@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 )
@@ -94,10 +96,18 @@ type Image struct {
 // ToolSet is what one turn may call: the definitions offered to the model, prompt guidance for
 // them, and the executor that runs every call under the turn's principal. An empty set runs the
 // turn without tools.
+//
+// A definition with a Group is deferred: the model is told of the group and loads it before the
+// group's tools are declared, and the group's guidance arrives with the load rather than in
+// Guidance. A runtime that does not support deferral, or a run kind that must not defer, runs on
+// Flatten instead.
 type ToolSet struct {
 	Definitions []ToolDefinition
 	Guidance    string
-	Executor    ToolExecutor
+	// Groups are the groups the deferred definitions name, in provider order; each has at least one
+	// offered tool.
+	Groups   []ToolGroup
+	Executor ToolExecutor
 	// Activities maps an offered tool's name to its activity key, for showing the user what the
 	// turn is doing. A runtime never sends it to the model.
 	Activities map[string]string
@@ -107,19 +117,65 @@ type ToolSet struct {
 }
 
 // OfferedBytes is the size of the tool definitions and guidance one source puts into a turn.
+// Deferred is the size of its deferred definitions and their groups' guidance, which Definitions and
+// Guidance leave out; DeferredGuidance is the guidance share of Deferred.
 type OfferedBytes struct {
-	Definitions int
-	Guidance    int
+	Definitions      int
+	Guidance         int
+	Deferred         int
+	DeferredGuidance int
+}
+
+// ToolGroup is a group of deferred tools. Summary is one line naming what the user would ask for;
+// Guidance is what the model reads when it loads the group.
+type ToolGroup struct {
+	Name     string
+	Summary  string
+	Guidance string
 }
 
 func (t ToolSet) Empty() bool {
 	return len(t.Definitions) == 0
 }
 
+// Flatten returns the set with nothing deferred: every definition declared directly, each group's
+// guidance joined into Guidance as the broker joins guidance, and the deferred bytes counted back
+// into definitions and guidance.
+func (t ToolSet) Flatten() ToolSet {
+	flat := t
+	flat.Groups = nil
+	flat.Definitions = slices.Clone(t.Definitions)
+	for i := range flat.Definitions {
+		flat.Definitions[i].Group = ""
+	}
+	guidance := make([]string, 0, 1+len(t.Groups))
+	if t.Guidance != "" {
+		guidance = append(guidance, t.Guidance)
+	}
+	for _, group := range t.Groups {
+		if group.Guidance != "" {
+			guidance = append(guidance, group.Guidance)
+		}
+	}
+	flat.Guidance = strings.Join(guidance, "\n")
+	if t.OfferedBytes != nil {
+		flat.OfferedBytes = make(map[string]OfferedBytes, len(t.OfferedBytes))
+		for source, size := range t.OfferedBytes {
+			size.Definitions += size.Deferred - size.DeferredGuidance
+			size.Guidance += size.DeferredGuidance
+			size.Deferred, size.DeferredGuidance = 0, 0
+			flat.OfferedBytes[source] = size
+		}
+	}
+	return flat
+}
+
 type ToolDefinition struct {
 	Name        string
 	Description string
 	InputSchema json.RawMessage
+	// Group names the ToolGroup a deferred definition belongs to; empty declares it directly.
+	Group string
 }
 
 // ToolExecutor runs the calls a model makes during one turn. The result is what the model may

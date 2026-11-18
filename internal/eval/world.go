@@ -220,6 +220,9 @@ func NewWorld(ctx context.Context, c Case, options WorldOptions) (world *World, 
 	if overrides := options.Variant.guidance(); len(overrides) > 0 {
 		w.Assembly.Tools.SetGuidanceOverrides(overrides)
 	}
+	if !options.Variant.deferral() {
+		w.Assembly.Tools.SetDeferral(false)
+	}
 	if err := w.guard(func() error { return w.seedStore(ctx) }); err != nil {
 		return nil, err
 	}

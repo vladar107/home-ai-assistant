@@ -154,6 +154,39 @@ func TestSwitchedOffIntegrationIsNeitherOfferedNorRun(t *testing.T) {
 	}
 }
 
+// deferredSwitchedProvider is a switchedProvider with its tool deferred in a group.
+type deferredSwitchedProvider struct{ *switchedProvider }
+
+func (p deferredSwitchedProvider) Contribute(ctx context.Context, principal string) (tools.Contribution, error) {
+	contribution, err := p.switchedProvider.Contribute(ctx, principal)
+	contribution.Definitions[0].DeferGroup = "deferred_extras"
+	contribution.Groups = []tools.Group{{Name: "deferred_extras", Summary: "Extra things.", Guidance: "Deferred guidance."}}
+	return contribution, err
+}
+
+func TestDeferredToolOfSwitchedOffIntegrationIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newSwitchFixture(t)
+	deferred := &switchedProvider{sw: extrasSwitch, tool: "deferred_tool"}
+	if err := f.broker.Register(deferredSwitchedProvider{deferred}); err != nil {
+		t.Fatal(err)
+	}
+	f.set("alice", extrasSwitch, true)
+	set := f.toolSet("alice")
+	if len(set.Groups) != 1 || set.Groups[0].Name != "deferred_extras" {
+		t.Fatalf("groups = %+v, want the deferred group", set.Groups)
+	}
+
+	f.set("alice", extrasSwitch, false)
+	refused := call(t, set, "deferred_tool")
+	if !refused.IsError || refused.Text != "Extras is off for this user; they can turn it on in /settings." {
+		t.Fatalf("deferred call after the switch = %+v", refused)
+	}
+	if got := deferred.calls.Load(); got != 0 {
+		t.Fatalf("provider ran %d calls with its integration off", got)
+	}
+}
+
 func TestDefaultOffIntegrationWaitsForThePrincipal(t *testing.T) {
 	t.Parallel()
 	f := newSwitchFixture(t)

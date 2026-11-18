@@ -25,9 +25,10 @@ const DefaultVariantsDir = "evals/variants"
 var variantName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // Variant is a named set of overrides of the assistant's fixed text: sections of the system
-// prompt, the guidance of the connectors that offer named tools, and the default model and effort.
-// It lives in evals/variants/<name>.json. Production never sees one: it reaches the runtime only
-// through the harness, on RunRequest.PromptSections and the broker's guidance overrides.
+// prompt, the guidance of the connectors that offer named tools, whether tool groups are deferred,
+// and the default model and effort. It lives in evals/variants/<name>.json. Production never sees
+// one: it reaches the runtime only through the harness, on RunRequest.PromptSections and the
+// broker's guidance overrides and deferral switch.
 type Variant struct {
 	Name        string `json:"-"`
 	Description string `json:"description"`
@@ -36,6 +37,9 @@ type Variant struct {
 	// ToolGuidance maps the name of a tool to the text that replaces the guidance of the connector
 	// offering it, write guidance included.
 	ToolGuidance map[string]string `json:"tool_guidance,omitempty"`
+	// ToolDeferral false declares every tool directly, with group guidance back in the system prompt;
+	// absent leaves deferred tool groups on.
+	ToolDeferral *bool `json:"tool_deferral,omitempty"`
 	// Model and Effort replace the run's default model and effort; a case that pins its own keeps it.
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
@@ -83,8 +87,8 @@ func (v *Variant) validate() error {
 	if strings.TrimSpace(v.Description) == "" {
 		return errors.New("description is required")
 	}
-	if len(v.Sections) == 0 && len(v.ToolGuidance) == 0 && v.Model == "" && v.Effort == "" {
-		return errors.New("a variant must override at least a section, a tool's guidance, the model or the effort")
+	if len(v.Sections) == 0 && len(v.ToolGuidance) == 0 && v.ToolDeferral == nil && v.Model == "" && v.Effort == "" {
+		return errors.New("a variant must override at least a section, a tool's guidance, tool deferral, the model or the effort")
 	}
 	for _, name := range slices.Sorted(maps.Keys(v.Sections)) {
 		if _, ok := prompt.Default.With(name, ""); !ok {
@@ -137,6 +141,10 @@ func (v *Variant) guidance() map[string]string {
 		return nil
 	}
 	return v.ToolGuidance
+}
+
+func (v *Variant) deferral() bool {
+	return v == nil || v.ToolDeferral == nil || *v.ToolDeferral
 }
 
 // OfferedTools builds the case's world on a runtime that never calls a model and returns the names

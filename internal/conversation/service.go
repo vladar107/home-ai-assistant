@@ -1190,6 +1190,9 @@ func (s *Service) recordTurnMetrics(ctx context.Context, principalID, safetyChec
 		if size.Guidance > 0 {
 			s.telemetry.RecordToolBytesOffered(ctx, principalID, "guidance", source, size.Guidance)
 		}
+		if size.Deferred > 0 {
+			s.telemetry.RecordToolBytesOffered(ctx, principalID, "deferred", source, size.Deferred)
+		}
 	}
 	if !hint.answered {
 		return

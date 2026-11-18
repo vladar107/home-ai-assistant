@@ -8,6 +8,8 @@ harness runs with `home-agent-eval run --variant <name>`. Production never reads
   `initiative`) mapped to its replacement text.
 - `tool_guidance`: a tool name mapped to text that replaces the guidance of the connector offering
   that tool.
+- `tool_deferral`: `false` declares every tool on chat turns directly, with each deferred group's
+  guidance back in the system prompt, to compare against deferred tool groups; absent means on.
 - `model`, `effort`: replace the run's defaults; a case that pins its own model keeps it. A
   `model` also replaces the task and Heads-up models, with the `effort` when one is set.
 

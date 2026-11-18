@@ -74,6 +74,7 @@ type Telemetry struct {
 	toolDuration                 metric.Float64Histogram
 	toolCallsPerTurn             metric.Int64Histogram
 	toolOfferedBytes             metric.Int64Histogram
+	toolGroupLoads               metric.Int64Counter
 	dayCardRenderDuration        metric.Float64Histogram
 	chartRenderDuration          metric.Float64Histogram
 	approvals                    metric.Int64Counter
@@ -399,6 +400,9 @@ func (t *Telemetry) createBusinessInstruments(meter metric.Meter) error {
 		return err
 	}
 	if t.toolOfferedBytes, err = counts("home_agent.tool.offered_bytes", "Tool definition and guidance bytes offered in one chat turn, by part and source.", "By", byteBoundaries); err != nil {
+		return err
+	}
+	if t.toolGroupLoads, err = counter("home_agent.tool.group_loads", "Deferred tool groups the model loaded, by group.", "{load}"); err != nil {
 		return err
 	}
 	if t.dayCardRenderDuration, err = seconds("home_agent.daycard.render.duration", "Day card render duration.", requestDurationBoundaries); err != nil {
@@ -839,6 +843,14 @@ func (t *Telemetry) RecordToolBytesOffered(ctx context.Context, principal, part,
 		principalAttr(principal),
 		labelAttr("home_agent.part", part, "unknown"),
 		labelAttr("home_agent.source", source, "unknown"),
+	))
+}
+
+// RecordToolGroupLoad counts one load of a deferred tool group by the model.
+func (t *Telemetry) RecordToolGroupLoad(ctx context.Context, principal, group string) {
+	t.toolGroupLoads.Add(ctx, 1, metric.WithAttributes(
+		principalAttr(principal),
+		labelAttr("home_agent.group", group, "unknown"),
 	))
 }
 

@@ -118,3 +118,45 @@ func TestChatTurnWithoutToolsRecordsNoOfferedToolBytes(t *testing.T) {
 		t.Errorf("offered bytes recorded for a turn without tools: %+v", got)
 	}
 }
+
+// archiveProvider offers one direct tool and one deferred in a group.
+type archiveProvider struct{}
+
+func (archiveProvider) Contribute(context.Context, string) (tools.Contribution, error) {
+	return tools.Contribution{
+		Guidance: "Archive guidance.",
+		Definitions: []tools.Definition{
+			{Name: "archive_list", Description: "A test tool.", InputSchema: json.RawMessage(`{"type":"object"}`), Risk: tools.RiskRead},
+			{Name: "archive_restore", Description: "A test tool.", InputSchema: json.RawMessage(`{"type":"object"}`), Risk: tools.RiskWrite, DeferGroup: "archive"},
+		},
+		Groups: []tools.Group{{Name: "archive", Summary: "Restore archived items.", Guidance: "Restore guidance."}},
+	}, nil
+}
+
+func (archiveProvider) Execute(context.Context, string, tools.Call) (tools.Result, error) {
+	return tools.Result{Text: "ok"}, nil
+}
+
+func TestChatTurnRecordsDeferredToolBytesApart(t *testing.T) {
+	env := newMetricsEnv(t)
+	service := env.serviceWithTools(t, answering("done", agentruntime.Usage{ModelCalls: 1}), env.brokerWith(t, archiveProvider{}), conversation.Config{})
+	env.enqueue(t, service, 1)
+	env.awaitReply(t)
+
+	attrs := func(part string) map[string]string {
+		return map[string]string{"home_agent.principal": "alice", "home_agent.part": part, "home_agent.source": "builtin"}
+	}
+	for _, tc := range []struct {
+		part string
+		want int
+	}{
+		{"definitions", len(`{"name":"archive_list","description":"A test tool.","parameters":{"type":"object"}}`)},
+		{"guidance", len("Archive guidance.")},
+		{"deferred", len(`{"name":"archive_restore","description":"A test tool.","parameters":{"type":"object"}}`) + len("Restore guidance.")},
+	} {
+		got := env.awaitObserved(t, "home_agent.tool.offered_bytes", attrs(tc.part))
+		if got.count != 1 || got.sum != float64(tc.want) {
+			t.Errorf("%s = %+v, want one point of %d bytes", tc.part, got, tc.want)
+		}
+	}
+}

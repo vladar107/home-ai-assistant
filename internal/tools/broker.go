@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
@@ -36,6 +37,11 @@ const (
 	screenFailed  = "failed"
 
 	builtinSource = "builtin"
+
+	// groupLoaderName is the tool the runtime registers to load deferred groups, so no provider
+	// may contribute it.
+	groupLoaderName = "load_tools"
+	maxGroupSummary = 200
 )
 
 type RiskClass string
@@ -85,6 +91,9 @@ type Definition struct {
 	// SourceLabel names what a call of the tool looked at, for explaining a reply later; nil
 	// records the tool's name alone.
 	SourceLabel SourceLabel
+	// DeferGroup names the contribution's group the tool belongs to: a chat turn declares the tool
+	// only once the model loads that group. Empty declares it always.
+	DeferGroup string
 }
 
 // Activity keys a connector's tools carry. A label belongs to a connector rather than to each tool.
@@ -104,11 +113,26 @@ const (
 )
 
 // Contribution is what a provider grants one principal at one moment. WriteGuidance describes the
-// write tools alone, so a read-only turn can leave it out with them.
+// write tools alone, so a read-only turn can leave it out with them. Groups describe the groups its
+// tools name in DeferGroup. A provider that defers tools moves their guidance into the group itself:
+// the broker never moves Guidance or WriteGuidance on its own.
 type Contribution struct {
 	Guidance      string
 	WriteGuidance string
 	Definitions   []Definition
+	Groups        []Group
+}
+
+// Group is a set of a provider's tools that the model loads before it can call them. Name follows
+// the tool-name pattern and is unique across a turn's providers; Summary is one line of at most
+// maxGroupSummary characters naming what the user would ask for; Guidance is what the model reads
+// when it loads the group. A group's guidance is offered whenever any of its tools is, so a group
+// mixing read and write tools keeps all of it on a read-only turn: keep write guidance in a group of
+// write tools only.
+type Group struct {
+	Name     string
+	Summary  string
+	Guidance string
 }
 
 type Call struct {
@@ -169,6 +193,7 @@ type Broker struct {
 	switches  integration.SwitchReader
 
 	guidanceOverrides map[string]string
+	deferralOff       bool
 }
 
 func NewBroker(logger *slog.Logger) (*Broker, error) {
@@ -237,10 +262,18 @@ func (b *Broker) SetOutcomes(recorder OutcomeRecorder) {
 }
 
 // SetGuidanceOverrides replaces the guidance of the provider that offers a named tool with the
-// text given for that name; the provider's write guidance is dropped with it. Only the evaluation
-// harness calls it, to try a guidance variant; production never does, so its guidance is unchanged.
+// text given for that name; the provider's write guidance and its groups' guidance are dropped with
+// it, while its groups stay. Only the evaluation harness calls it, to try a guidance variant;
+// production never does, so its guidance is unchanged.
 func (b *Broker) SetGuidanceOverrides(overrides map[string]string) {
 	b.guidanceOverrides = overrides
+}
+
+// SetDeferral turns deferred tool groups on or off; they are on by default. Off, every set is
+// flattened: each tool is declared directly and group guidance joins the rest. Only the evaluation
+// harness calls it, to compare the two; production never does.
+func (b *Broker) SetDeferral(enabled bool) {
+	b.deferralOff = !enabled
 }
 
 // SetScreener sets who screens results of tools marked Screen, at wiring time before turns start.
@@ -274,6 +307,8 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 	executor := &turnExecutor{broker: b, principalID: principalID, turn: TurnFrom(ctx), run: RunFrom(ctx), log: log, budget: callBudgetFrom(ctx), scope: scope, bindings: make(map[string]toolBinding)}
 	var guidance []string
 	var definitions []agentruntime.ToolDefinition
+	var groups []agentruntime.ToolGroup
+	groupNames := make(map[string]bool)
 	activities := make(map[string]string)
 	sizes := make(map[string]agentruntime.OfferedBytes)
 	for _, provider := range b.providers {
@@ -290,11 +325,19 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 		if err != nil {
 			return agentruntime.ToolSet{}, fmt.Errorf("collect tool contribution: %w", err)
 		}
+		described, err := validateGroups(contribution.Groups, groupNames)
+		if err != nil {
+			return agentruntime.ToolSet{}, err
+		}
+		deferred := make(map[string]bool)
 		offered := 0
 		override, overridden := "", false
 		for _, definition := range contribution.Definitions {
 			if err := validateDefinition(definition); err != nil {
 				return agentruntime.ToolSet{}, err
+			}
+			if definition.DeferGroup != "" && !described[definition.DeferGroup] {
+				return agentruntime.ToolSet{}, fmt.Errorf("tool %q names a group its provider does not describe", definition.Name)
 			}
 			if (readOnly && definition.Risk != RiskRead && !scope.writes(definition.Name)) || !scope.offers(definition.Name) {
 				continue
@@ -314,11 +357,29 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 				Name:        definition.Name,
 				Description: definition.Description,
 				InputSchema: definition.InputSchema,
+				Group:       definition.DeferGroup,
 			})
-			size.Definitions += definitionBytes(definition)
+			if definition.DeferGroup != "" {
+				deferred[definition.DeferGroup] = true
+				size.Deferred += definitionBytes(definition)
+			} else {
+				size.Definitions += definitionBytes(definition)
+			}
 			if definition.Activity != "" {
 				activities[definition.Name] = definition.Activity
 			}
+		}
+		for _, group := range contribution.Groups {
+			if !deferred[group.Name] {
+				continue
+			}
+			text := strings.TrimSpace(group.Guidance)
+			if overridden {
+				text = ""
+			}
+			groups = append(groups, agentruntime.ToolGroup{Name: group.Name, Summary: strings.TrimSpace(group.Summary), Guidance: text})
+			size.Deferred += len(text)
+			size.DeferredGuidance += len(text)
 		}
 		if overridden {
 			if text := strings.TrimSpace(override); text != "" {
@@ -345,13 +406,18 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 	if len(definitions) == 0 {
 		return agentruntime.ToolSet{}, nil
 	}
-	return agentruntime.ToolSet{
+	set := agentruntime.ToolSet{
 		Definitions:  definitions,
 		Guidance:     strings.Join(guidance, "\n"),
+		Groups:       groups,
 		Executor:     executor,
 		Activities:   activities,
 		OfferedBytes: sizes,
-	}, nil
+	}
+	if b.deferralOff {
+		return set.Flatten(), nil
+	}
+	return set, nil
 }
 
 // definitionBytes is the size of a tool as the runtime hands it to the model: its name,
@@ -383,9 +449,37 @@ func (b *Broker) switchedOff(ctx context.Context, provider Provider, principalID
 	return !enabled, sw, nil
 }
 
+// validateGroups checks a contribution's groups against the names the turn's earlier providers
+// took, adds its own to them, and returns the names it describes.
+func validateGroups(groups []Group, taken map[string]bool) (map[string]bool, error) {
+	described := make(map[string]bool, len(groups))
+	for _, group := range groups {
+		if !toolNamePattern.MatchString(group.Name) {
+			return nil, fmt.Errorf("tool group has an invalid name")
+		}
+		if taken[group.Name] {
+			return nil, fmt.Errorf("tool group %q is contributed twice", group.Name)
+		}
+		summary := strings.TrimSpace(group.Summary)
+		if summary == "" {
+			return nil, fmt.Errorf("tool group %q has no summary", group.Name)
+		}
+		// The summary is printed as one line of the system prompt.
+		if strings.ContainsAny(summary, "\r\n") || utf8.RuneCountInString(summary) > maxGroupSummary {
+			return nil, fmt.Errorf("tool group %q summary is not one short line", group.Name)
+		}
+		taken[group.Name] = true
+		described[group.Name] = true
+	}
+	return described, nil
+}
+
 func validateDefinition(definition Definition) error {
 	if !toolNamePattern.MatchString(definition.Name) {
 		return fmt.Errorf("tool definition has an invalid name")
+	}
+	if definition.Name == groupLoaderName {
+		return fmt.Errorf("tool %q is reserved for loading tool groups", definition.Name)
 	}
 	if strings.TrimSpace(definition.Description) == "" {
 		return fmt.Errorf("tool %q has no description", definition.Name)

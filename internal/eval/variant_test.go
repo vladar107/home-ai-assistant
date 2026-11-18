@@ -1,6 +1,8 @@
 package eval
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
 func writeVariant(t *testing.T, name, body string) string {
@@ -162,6 +165,72 @@ func TestWorldAppliesAVariantOnlyWhenGiven(t *testing.T) {
 	only := newVariantWorld(t, c, "", guidanceOnly).play(Step{Say: "hello"}).Runs[0].Request
 	if only.PromptSections != nil || Fingerprint(only) == Fingerprint(plain) {
 		t.Error("a guidance-only variant must keep the sections and still have its own fingerprint")
+	}
+}
+
+func TestLoadVariantDecodesToolDeferral(t *testing.T) {
+	dir := writeVariant(t, "direct", `{"description":"d","tool_deferral":false}`)
+	v, err := LoadVariant(dir, "direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ToolDeferral == nil || *v.ToolDeferral || v.deferral() {
+		t.Fatalf("tool_deferral = %v", v.ToolDeferral)
+	}
+	var none *Variant
+	if !none.deferral() || !(&Variant{}).deferral() {
+		t.Error("deferral is off without a tool_deferral field")
+	}
+}
+
+// groupedProvider offers one deferred tool in a group.
+type groupedProvider struct{}
+
+func (groupedProvider) Contribute(context.Context, string) (tools.Contribution, error) {
+	return tools.Contribution{
+		Definitions: []tools.Definition{{
+			Name: "variant_grouped", Description: "A grouped tool.", InputSchema: json.RawMessage(`{"type":"object"}`),
+			Risk: tools.RiskRead, DeferGroup: "variant_group",
+		}},
+		Groups: []tools.Group{{Name: "variant_group", Summary: "A grouped request.", Guidance: "GROUP GUIDANCE"}},
+	}, nil
+}
+
+func (groupedProvider) Execute(context.Context, string, tools.Call) (tools.Result, error) {
+	return tools.Result{Text: "ok"}, nil
+}
+
+func TestWorldTurnsDeferralOffOnlyWhenTheVariantDoes(t *testing.T) {
+	c := Case{
+		ID: "deferral-world", Title: "Deferral world", Kind: KindHappy, Clock: Clock{Local: clockLocal, Zone: clockZone},
+		Steps: []Step{{Say: "hello"}}, Trials: 1,
+	}
+	grouped := func(w testWorld) agentruntime.ToolSet {
+		t.Helper()
+		if err := w.Assembly.Tools.Register(groupedProvider{}); err != nil {
+			t.Fatal(err)
+		}
+		set, err := w.Assembly.Tools.ToolsFor(t.Context(), PrincipalID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+
+	plain := grouped(newCaseWorld(t, c, ""))
+	if len(plain.Groups) != 1 || strings.Contains(plain.Guidance, "GROUP GUIDANCE") {
+		t.Fatalf("default world: groups %+v, guidance has the group's: %v", plain.Groups, strings.Contains(plain.Guidance, "GROUP GUIDANCE"))
+	}
+
+	off := false
+	direct := grouped(newVariantWorld(t, c, "", &Variant{Name: "direct", Description: "d", ToolDeferral: &off}))
+	if direct.Groups != nil || !strings.Contains(direct.Guidance, "GROUP GUIDANCE") {
+		t.Fatalf("deferral-off world: groups %+v, guidance %q", direct.Groups, direct.Guidance)
+	}
+	for _, definition := range direct.Definitions {
+		if definition.Group != "" {
+			t.Fatalf("deferral-off world deferred %q", definition.Name)
+		}
 	}
 }
 
