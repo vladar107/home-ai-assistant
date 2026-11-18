@@ -89,10 +89,14 @@ func Notice(notice string) string {
 	return Marker + " " + notice
 }
 
-// ToolHint names the tool a turn's request most likely needs; empty gives no line.
-func ToolHint(tool string) string {
+// ToolHint names the tool a turn's request most likely needs and, when the tool is deferred, the
+// group that loads it; an empty tool gives no line.
+func ToolHint(tool, group string) string {
 	if tool == "" {
 		return ""
+	}
+	if group != "" {
+		return Marker + " Likely relevant tool: " + tool + ", in the " + group + " group; if you do not have it, call load_tools for that group first. Ignore this if it does not fit the request."
 	}
 	return Marker + " Likely relevant tool: " + tool + ". Ignore this if it does not fit the request."
 }

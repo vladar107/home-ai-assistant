@@ -768,6 +768,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 			Message:     request.Message,
 			Forwarded:   request.Forwarded,
 			Hint:        hint.name,
+			HintGroup:   hint.group,
 			Notice:      notice.text,
 			Subject:     s.subjectContext(turnCtx, request),
 			Attachments: attachments.Summary,
@@ -901,9 +902,11 @@ func (s *Service) staged(ctx context.Context, request Request) bool {
 }
 
 // toolHint is what a turn's tool hint came to. answered is false when no hint was asked or none
-// came back in time, so follow-through counts only hints that had their say.
+// came back in time, so follow-through counts only hints that had their say. group is the deferred
+// group the named tool belongs to, or "".
 type toolHint struct {
 	name     string
+	group    string
 	answered bool
 }
 
@@ -932,7 +935,7 @@ func (s *Service) startToolHint(ctx context.Context, request Request, tools agen
 		}
 		for _, definition := range tools.Definitions {
 			if definition.Name == name && name != "" {
-				result <- toolHint{name: name, answered: true}
+				result <- toolHint{name: name, group: definition.Group, answered: true}
 				return
 			}
 		}
@@ -1193,6 +1196,10 @@ func (s *Service) recordTurnMetrics(ctx context.Context, principalID, safetyChec
 		if size.Deferred > 0 {
 			s.telemetry.RecordToolBytesOffered(ctx, principalID, "deferred", source, size.Deferred)
 		}
+	}
+	// The group list and load_tools belong to no integration, so their cost counts as built in.
+	if size := tools.LoaderBytes(); size > 0 {
+		s.telemetry.RecordToolBytesOffered(ctx, principalID, "loader", "builtin", size)
 	}
 	if !hint.answered {
 		return

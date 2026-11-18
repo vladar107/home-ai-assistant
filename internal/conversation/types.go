@@ -361,7 +361,8 @@ type Telemetry interface {
 	RecordModelTurn(ctx context.Context, principal, safetyChecks string, calls int, promptTokens, outputTokens int64)
 	RecordToolCallsPerTurn(ctx context.Context, principal, safetyChecks string, calls int)
 	// RecordToolBytesOffered records the bytes of one part of a chat turn's offered tools, "definitions",
-	// "guidance" or "deferred", for one source, an integration name or "builtin".
+	// "guidance", "deferred", or "loader" for what loading groups adds, for one source, an
+	// integration name or "builtin".
 	RecordToolBytesOffered(ctx context.Context, principal, part, source string, bytes int)
 	RecordHintFollowThrough(ctx context.Context, principal, result string)
 	// RecordConversationResume counts a return to an earlier conversation by what triggered it.

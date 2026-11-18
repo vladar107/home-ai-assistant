@@ -46,3 +46,18 @@ func TestVariantSectionChangesOnlyItsPrompt(t *testing.T) {
 		t.Error("the initiative section changed the no-tools prompt")
 	}
 }
+
+func TestToolGroupsSectionHeadsTheGroupListOnly(t *testing.T) {
+	groups := []ToolGroup{{Name: "archive", Summary: "Restore archived items."}}
+	variant, _ := Default.With("tool_groups", "Load groups first:")
+	if got := variant.System(true, "Guidance.", false, groups...); !strings.HasSuffix(got, "Guidance.\n\nLoad groups first:\n- archive: Restore archived items.") {
+		t.Errorf("variant prompt = %q", got)
+	}
+	if variant.System(true, "Guidance.", false) != System(true, "Guidance.", false) {
+		t.Error("the tool_groups section changed a prompt without groups")
+	}
+	blank, _ := Default.With("tool_groups", "")
+	if got := blank.GroupBlock(groups); got != "- archive: Restore archived items." {
+		t.Errorf("block without a heading = %q", got)
+	}
+}

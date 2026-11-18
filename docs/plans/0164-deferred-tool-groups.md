@@ -113,7 +113,7 @@ what it would gain.
      everything direct, with group guidance joined into `Guidance`.
    - A broker setting that turns deferral off, which only the harness calls, and a variant field
      that sets it.
-   - A `home_agent.tool.group_loads` counter by group, and a `deferred` part for the size
+   - A `home_agent.tool.group_loads` counter of `load_tools` calls by group, and a `deferred` part for the size
      histogram.
 6. **C3b Runtime and bridge** (Jev: complex 0.98; after C0 and C3a).
    - The Pi runtime flattens for every kind except `RunChat`. For chat, `tools.json` carries the
@@ -128,10 +128,16 @@ what it would gain.
      a group before using its tools, to load again rather than rely on an older result, and not to
      load a group whose tools it already has. When the hint's tool is deferred, the hint line names
      the group to load.
-   - `load_tools` is left out of the call budget, calls per turn, hint follow-through and activity
-     labels.
-   - The Pi fixture reproduces the behaviour C0 recorded, so the tests check Pi's real behaviour
-     rather than a guess.
+   - `load_tools` is left out of the call budget, calls per turn, hint follow-through, activity
+     labels, the trace, the eval `max_calls` check and the stall-retry guard. It stays in eval
+     `ToolCalls`, so a case can still require or forbid it.
+   - Go writes every text the model reads: the group block, the `load_tools` definition, and the
+     load, reload and unknown-group answers. `bridge.ts` only picks one.
+   - The size histogram gains a `loader` part: the group block and the `load_tools` definition, sent
+     on every chat turn that has groups.
+   - The Pi fixture emits `load_tools` calls for the Go-side tests. A Node-driven test runs the real
+     `bridge.ts` against a fake extension API, and is skipped where Node cannot load TypeScript.
+     The pismoke test checks that the real Pi accepts it.
 7. **Group list** (orchestrator, after landing 1's data and before C4). Fix the groups from the
    production data by source and the 30-day call counts, and record the list here. C3a and C3b
    do not depend on it and may proceed while the data collects.
@@ -194,7 +200,11 @@ deferral was not adopted. C1 and C2 shipped, so `abandoned` does not fit.
   compaction or `/new`.
 - **The saving may be small** (about 6k tokens in the eval world, mostly cache reads). The C5
   thresholds decide whether C3a, C3b and C4 ship.
-- **Pi behaviour differs from its docs.** C0 checks it first, the fixture records it, and a Pi
-  upgrade must recheck it.
+- **The model may load a group it already has,** which costs a cached model call. The C5 limit
+  on model calls per turn catches it, and the `tool_groups` prompt section can be tuned in C4.
+- **After compaction, or any other removed tool, loads stop being anchored** for that session, so
+  each later load costs one uncached model call. Compaction is rare in household chat.
+- **Pi behaviour differs from its docs.** C0 checked it, and the bridge test and a live run cover
+  the rest. A Pi upgrade must recheck it.
 - **Compaction is untested end to end in evals,** because the eval worlds never reach the context
-  window. C0 and the fixture cover it.
+  window. C0, the bridge test and a live run cover it.

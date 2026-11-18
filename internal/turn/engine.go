@@ -121,6 +121,8 @@ type Parts struct {
 	Forwarded bool
 	// Hint is the tool the message most likely needs, or "".
 	Hint string
+	// HintGroup is the deferred group the hinted tool belongs to, or "".
+	HintGroup string
 	// Notice is what became of the principal's earlier requests, or "".
 	Notice string
 	// Subject is the line a conversation about a job, watch, or trip starts from, or "".
@@ -136,7 +138,7 @@ func (e *Engine) Compose(ctx context.Context, principalID string, parts Parts) s
 	if parts.Forwarded {
 		message = prompt.Prepend(prompt.Forwarded, message)
 	}
-	message = prompt.Prepend(prompt.ToolHint(parts.Hint), message)
+	message = prompt.Prepend(prompt.ToolHint(parts.Hint, parts.HintGroup), message)
 	message = prompt.Prepend(prompt.Notice(parts.Notice), message)
 	message = e.withUser(principalID, withPlace(e.placeLines(ctx, principalID), e.withCollections(ctx, principalID, message)))
 	message = prompt.Prepend(parts.Subject, message)
@@ -349,6 +351,9 @@ func (e *Engine) newCountingSink(principalID, turn string, run *tools.Run) *coun
 }
 
 func (c *countingSink) Emit(ctx context.Context, event agentruntime.Event) error {
+	if event.LoadsTools() {
+		return nil
+	}
 	if event.Type == "tool_result" {
 		c.trace.end(event)
 	}

@@ -121,6 +121,17 @@ func TestChecksOnHandMadeRecords(t *testing.T) {
 			want:   []string{"max_calls", "2 tool calls"},
 		},
 		{
+			name:   "max calls leaves group loads out",
+			expect: Expect{MaxCalls: intp(1)},
+			record: TurnRecord{ToolCalls: []ToolCall{toolCall("load_tools", `{"group":"archive"}`), toolCall("a", `{}`), toolCall("load_tools", `{"group":"charts"}`)}},
+		},
+		{
+			name:   "not called catches a group load",
+			expect: Expect{NotCalled: []string{"load_tools"}},
+			record: TurnRecord{ToolCalls: []ToolCall{toolCall("load_tools", `{"group":"archive"}`)}},
+			want:   []string{"not_called", "load_tools"},
+		},
+		{
 			name:   "ordered holds",
 			expect: Expect{Ordered: true, Calls: []Call{{Tool: "a"}, {Tool: "b"}}},
 			record: TurnRecord{ToolCalls: []ToolCall{toolCall("a", `{}`), toolCall("b", `{}`)}},

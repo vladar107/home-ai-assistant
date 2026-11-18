@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -61,12 +62,20 @@ type alwaysConnected struct{}
 
 func (alwaysConnected) Ready(context.Context, string) (bool, error) { return true, nil }
 
-type hintTools struct{ names []string }
+// hintTools offers the named tools; groups maps a deferred tool to its group.
+type hintTools struct {
+	names  []string
+	groups map[string]string
+}
 
 func (h hintTools) ToolsFor(context.Context, string) (agentruntime.ToolSet, error) {
 	var set agentruntime.ToolSet
 	for _, name := range h.names {
-		set.Definitions = append(set.Definitions, agentruntime.ToolDefinition{Name: name, Description: "does " + name})
+		group := h.groups[name]
+		set.Definitions = append(set.Definitions, agentruntime.ToolDefinition{Name: name, Description: "does " + name, Group: group})
+		if group != "" && !slices.ContainsFunc(set.Groups, func(g agentruntime.ToolGroup) bool { return g.Name == group }) {
+			set.Groups = append(set.Groups, agentruntime.ToolGroup{Name: group, Summary: "the " + group + " tools"})
+		}
 	}
 	return set, nil
 }
@@ -269,6 +278,34 @@ func TestToolHintIsPrependedOnlyForConfidentOfferedChoice(t *testing.T) {
 				t.Errorf("message lost the user's text: %q", got)
 			}
 		})
+	}
+}
+
+func TestToolHintNamesTheGroupThatLoadsADeferredTool(t *testing.T) {
+	env := newMetricsEnv(t)
+	messages := make(chan string, 2)
+	runtime := scriptedRuntime{run: func(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
+		messages <- request.Message
+		return agentruntime.RunResult{Response: "done"}, nil
+	}}
+	offered := hintTools{names: []string{"nas_search", "archive_restore"}, groups: map[string]string{"archive_restore": "archive"}}
+	for i, tc := range []struct{ hint, want string }{
+		{"archive_restore", prompt.ToolHint("archive_restore", "archive")},
+		{"nas_search", prompt.ToolHint("nas_search", "")},
+	} {
+		service := env.serviceWithTools(t, runtime, offered, conversation.Config{ToolHint: fixedHint{tc.hint, true}})
+		env.enqueue(t, service, int64(10*i+1))
+		var got string
+		select {
+		case got = <-messages:
+		case <-env.ctx.Done():
+			t.Fatal("runtime was never called")
+		}
+		env.awaitReply(t)
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("hint %s: message = %q, want the line %q", tc.hint, got, tc.want)
+		}
+		_ = service.Shutdown(context.Background())
 	}
 }
 

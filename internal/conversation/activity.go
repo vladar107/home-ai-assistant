@@ -213,6 +213,9 @@ type activitySink struct {
 }
 
 func (a activitySink) Emit(_ context.Context, event agentruntime.Event) error {
+	if event.LoadsTools() {
+		return nil
+	}
 	switch event.Type {
 	case "tool_call":
 		a.activity.show(activityKey(event.Text, a.activities))

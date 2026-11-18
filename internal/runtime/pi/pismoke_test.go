@@ -46,8 +46,11 @@ func TestRealPiAcceptsTheRuntimeArguments(t *testing.T) {
 		cfg.ExpectedVersion = "1.1.0"
 	}
 	r := newRuntime(t, cfg)
-	set := toolSet(t, &echoProvider{principal: testPrincipal}, testPrincipal)
+	// A chat turn with a group makes Pi parse a deferred registration, load_tools, and the bridge's
+	// session handlers too.
+	set, _ := groupedSet(t)
 	run := toolRequest("smoke", "hello", set)
+	run.Kind = agentruntime.RunChat
 	run.WebSearch = true
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

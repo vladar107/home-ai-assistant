@@ -5,7 +5,7 @@ harness runs with `home-agent-eval run --variant <name>`. Production never reads
 
 - `description` (required): what the variant tries.
 - `sections`: a system-prompt section name (`intro`, `no_tools`, `tools`, `web_search`, `outro`,
-  `initiative`) mapped to its replacement text.
+  `initiative`, `tool_groups`) mapped to its replacement text.
 - `tool_guidance`: a tool name mapped to text that replaces the guidance of the connector offering
   that tool.
 - `tool_deferral`: `false` declares every tool on chat turns directly, with each deferred group's

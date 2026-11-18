@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -13,10 +14,10 @@ import (
 )
 
 // Runtime is the layer nearest the model. It hides the request's message, memory, jobs and tool
-// guidance, and every tool result, behind tokens, resolves the tokens in the model's tool
-// arguments before a tool runs, and resolves them in the text the model streams and returns. It
-// fails the run when the vault cannot be read or written, so raw text never goes out in place of
-// tokens, and logs placeholder.vault.failed with the stage that failed.
+// guidance, deferred groups' guidance included, and every tool result, behind tokens, resolves the
+// tokens in the model's tool arguments before a tool runs, and resolves them in the text the model
+// streams and returns. It fails the run when the vault cannot be read or written, so raw text never
+// goes out in place of tokens, and logs placeholder.vault.failed with the stage that failed.
 type Runtime struct {
 	inner  agentruntime.AgentRuntime
 	vault  Vault
@@ -61,6 +62,17 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 				return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
 			}
 			*text = hidden
+		}
+		request.Tools.Groups = slices.Clone(request.Tools.Groups)
+		for i, group := range request.Tools.Groups {
+			if group.Guidance == "" {
+				continue
+			}
+			hidden, err := mapper.Hide(ctx, group.Guidance)
+			if err != nil {
+				return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
+			}
+			request.Tools.Groups[i].Guidance = hidden
 		}
 		if !request.Tools.Empty() {
 			request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + toolGuidance)

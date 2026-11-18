@@ -1,5 +1,7 @@
 package prompt
 
+import "strings"
+
 // What the broker answers a tool call with when the call did not reach the tool, or frames the
 // tool's own result with.
 const (
@@ -48,3 +50,29 @@ const (
 	ActRetried     = "This exact action was already tried in this turn and failed, so it was not repeated."
 	ActExecuting   = "This exact action is already being made in this turn, so it was not repeated."
 )
+
+// What load_tools, the tool that loads a deferred tool group, says to the model.
+const (
+	LoadToolsDescription      = "Load a tool group listed in the system prompt, so you can call its tools. The result says how to use them."
+	LoadToolsGroupDescription = "The name of the group to load."
+)
+
+// ToolGroupLoaded answers the load of a group whose guidance is empty.
+func ToolGroupLoaded(group string) string {
+	return "The " + group + " tools are loaded."
+}
+
+// ToolGroupAlreadyLoaded answers the load of a group whose tools the model already has, with the
+// group's guidance again.
+func ToolGroupAlreadyLoaded(group, guidance string) string {
+	text := "The " + group + " tools are already loaded; call them directly."
+	if guidance = strings.TrimSpace(guidance); guidance != "" {
+		text += "\n\n" + guidance
+	}
+	return text
+}
+
+// ToolGroupUnknown refuses the load of a group the turn does not have, naming the ones it has.
+func ToolGroupUnknown(groups []string) string {
+	return "There is no tool group with that name. The groups are: " + strings.Join(groups, ", ") + "."
+}

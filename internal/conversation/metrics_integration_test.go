@@ -312,6 +312,10 @@ func TestToolCallsAndHintFollowThroughAreCountedFromRuntimeEvents(t *testing.T) 
 		{"missed", fixedHint{"", true}, []string{"gmail_search"}, 1, "missed"},
 		{"answered none without a tool call", fixedHint{"", true}, nil, 0, ""},
 		{"no answer", fixedHint{}, []string{"nas_search", "web_search", "nas_search"}, 3, ""},
+		// load_tools runs inside the runtime and only declares tools, so it is no call of its own.
+		{"followed after a group load", fixedHint{"nas_search", true}, []string{"load_tools", "nas_search"}, 1, "followed"},
+		{"only a group load", fixedHint{"nas_search", true}, []string{"load_tools"}, 0, "no_tool"},
+		{"missed with only a group load", fixedHint{"", true}, []string{"load_tools"}, 0, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

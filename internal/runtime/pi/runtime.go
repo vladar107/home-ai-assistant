@@ -86,6 +86,9 @@ type Telemetry interface {
 	// RecordModelProcesses changes the count of Pi processes of a kind, chat, task, or background,
 	// in a state, running or waiting for a slot.
 	RecordModelProcesses(ctx context.Context, kind, state string, delta int64)
+	// RecordToolGroupLoad counts one load_tools call by the group it named: one of the turn's
+	// groups, or "unknown".
+	RecordToolGroupLoad(ctx context.Context, principal, group string)
 }
 
 // SetTelemetry must be called before the first turn.
@@ -224,6 +227,7 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 	if sink == nil {
 		return agentruntime.RunResult{}, fmt.Errorf("Pi runtime event sink is required")
 	}
+	request.Tools = request.RunTools()
 	agentDir, sessionDir, workDir, err := r.principalDirectories(request.PrincipalID)
 	if err != nil {
 		return agentruntime.RunResult{}, err
@@ -415,7 +419,7 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 		waitResult <- cmd.Wait()
 	}()
 
-	state := &turnState{toolsEnabled: toolsEnabled, sink: sink, telemetry: r.telemetry, logger: r.logger, principal: request.PrincipalID, effort: effort, kind: processKind(request.Kind), tools: !request.Tools.Empty()}
+	state := &turnState{toolsEnabled: toolsEnabled, sink: sink, telemetry: r.telemetry, logger: r.logger, principal: request.PrincipalID, effort: effort, kind: processKind(request.Kind), tools: !request.Tools.Empty(), groups: groupNames(request.Tools.Groups)}
 	prompt := map[string]any{
 		"id":      request.SessionID,
 		"type":    "prompt",
@@ -775,6 +779,32 @@ type turnState struct {
 	usage              agentruntime.Usage
 	modelCall          *modelCall
 	completedCalls     int
+	// groups are the turn's deferred tool groups by name.
+	groups map[string]bool
+}
+
+func groupNames(groups []agentruntime.ToolGroup) map[string]bool {
+	names := make(map[string]bool, len(groups))
+	for _, group := range groups {
+		names[group.Name] = true
+	}
+	return names
+}
+
+// recordGroupLoad counts a load_tools call by the group it names, keeping the label to the turn's
+// groups.
+func (s *turnState) recordGroupLoad(ctx context.Context, arguments json.RawMessage) {
+	if s.telemetry == nil {
+		return
+	}
+	var load struct {
+		Group string `json:"group"`
+	}
+	group := "unknown"
+	if json.Unmarshal(arguments, &load) == nil && s.groups[load.Group] {
+		group = load.Group
+	}
+	s.telemetry.RecordToolGroupLoad(ctx, s.principal, group)
 }
 
 // modelCall lasts from the moment control passes to the model until its outcome is known: an
@@ -897,7 +927,13 @@ func (s *turnState) consume(ctx context.Context, event rpcEvent) (bool, error) {
 		if !s.toolsEnabled {
 			return false, fmt.Errorf("Pi runtime emitted a tool event while tools are disabled")
 		}
-		s.toolStarted = true
+		// A group load has no effect outside the session, which a retry rewinds, so it alone does
+		// not stop a stalled turn from being retried.
+		if event.ToolName == agentruntime.LoadToolsName {
+			s.recordGroupLoad(ctx, event.Args)
+		} else {
+			s.toolStarted = true
+		}
 		if err := s.sink.Emit(ctx, agentruntime.Event{Type: "tool_call", Text: event.ToolName, Tool: event.ToolName, CallID: event.ToolCallID, Arguments: event.Args}); err != nil {
 			return false, fmt.Errorf("emit Pi runtime event: %w", err)
 		}

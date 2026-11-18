@@ -48,6 +48,9 @@ func TestSystemPrompt(t *testing.T) {
 		"system-tools-no-guidance": System(true, "", false),
 		"system-tools-sections":    WithSections(System(true, guidance, true), memory, " ", jobs),
 		"system-no-tools-sections": WithSections(System(false, "", false), memory),
+		"system-tools-groups": System(true, guidance, false,
+			ToolGroup{Name: "archive", Summary: "Restore or delete archived items."},
+			ToolGroup{Name: "charts", Summary: "Draw a chart of numbers."}),
 	}
 	for name, got := range cases {
 		checkGolden(t, name, got)
@@ -69,7 +72,7 @@ func TestTurnLines(t *testing.T) {
 	now := time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC)
 	message := Prepend(Forwarded, "Can you look at this?")
 	for _, line := range []string{
-		ToolHint("weather_get"),
+		ToolHint("weather_get", ""),
 		Notice("The user confirmed your schedule_create proposal and it was executed."),
 		Place("User's location: near the station."),
 		User("Alex"),
@@ -82,11 +85,12 @@ func TestTurnLines(t *testing.T) {
 	checkGolden(t, "turn-about-watch", AboutWatch("", "w1"))
 	checkGolden(t, "turn-about-trip", AboutTrip("Conference", "t1"))
 	checkGolden(t, "turn-about-project", AboutProject("Find a dentist", "p1", `status active; open items (1 of 2): [a1] "Call the clinic" due 2026-11-03; next due 2026-11-03.`))
+	checkGolden(t, "turn-hint-group", ToolHint("archive_restore", "archive"))
 	checkGolden(t, "turn-continue", Continue)
 	checkGolden(t, "turn-reconsider", ReconsiderAt(now.In(zone), false))
 	checkGolden(t, "turn-reconsider-learn", ReconsiderAt(now.In(zone), true))
 
-	for _, empty := range []string{ToolHint(""), Notice(""), Place(""), User("")} {
+	for _, empty := range []string{ToolHint("", "archive"), Notice(""), Place(""), User("")} {
 		if empty != "" {
 			t.Errorf("an empty value gave the line %q", empty)
 		}
@@ -137,5 +141,13 @@ func TestToolResults(t *testing.T) {
 		ActRepeated,
 		ActRetried,
 		ActExecuting,
+	}, "\n---\n"))
+	checkGolden(t, "group-loads", strings.Join([]string{
+		LoadToolsDescription,
+		LoadToolsGroupDescription,
+		ToolGroupLoaded("archive"),
+		ToolGroupAlreadyLoaded("archive", "Restore guidance."),
+		ToolGroupAlreadyLoaded("archive", ""),
+		ToolGroupUnknown([]string{"archive", "charts"}),
 	}, "\n---\n"))
 }

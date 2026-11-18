@@ -38,9 +38,6 @@ const (
 
 	builtinSource = "builtin"
 
-	// groupLoaderName is the tool the runtime registers to load deferred groups, so no provider
-	// may contribute it.
-	groupLoaderName = "load_tools"
 	maxGroupSummary = 200
 )
 
@@ -420,18 +417,9 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 	return set, nil
 }
 
-// definitionBytes is the size of a tool as the runtime hands it to the model: its name,
-// description and schema, encoded as the Pi bridge lists them.
+// definitionBytes is the size of a tool as the runtime declares it to the model.
 func definitionBytes(definition Definition) int {
-	encoded, err := json.Marshal(struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		Parameters  json.RawMessage `json:"parameters"`
-	}{definition.Name, definition.Description, definition.InputSchema})
-	if err != nil {
-		return 0
-	}
-	return len(encoded)
+	return agentruntime.ToolDefinition{Name: definition.Name, Description: definition.Description, InputSchema: definition.InputSchema}.Declaration().Size()
 }
 
 // switchedOff reports whether the provider belongs to an integration the principal has off, and
@@ -478,7 +466,7 @@ func validateDefinition(definition Definition) error {
 	if !toolNamePattern.MatchString(definition.Name) {
 		return fmt.Errorf("tool definition has an invalid name")
 	}
-	if definition.Name == groupLoaderName {
+	if definition.Name == agentruntime.LoadToolsName {
 		return fmt.Errorf("tool %q is reserved for loading tool groups", definition.Name)
 	}
 	if strings.TrimSpace(definition.Description) == "" {

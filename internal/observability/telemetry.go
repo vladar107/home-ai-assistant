@@ -402,7 +402,7 @@ func (t *Telemetry) createBusinessInstruments(meter metric.Meter) error {
 	if t.toolOfferedBytes, err = counts("home_agent.tool.offered_bytes", "Tool definition and guidance bytes offered in one chat turn, by part and source.", "By", byteBoundaries); err != nil {
 		return err
 	}
-	if t.toolGroupLoads, err = counter("home_agent.tool.group_loads", "Deferred tool groups the model loaded, by group.", "{load}"); err != nil {
+	if t.toolGroupLoads, err = counter("home_agent.tool.group_loads", "load_tools calls by the group named, reloads included; a group the turn does not have counts as unknown.", "{load}"); err != nil {
 		return err
 	}
 	if t.dayCardRenderDuration, err = seconds("home_agent.daycard.render.duration", "Day card render duration.", requestDurationBoundaries); err != nil {
@@ -846,7 +846,7 @@ func (t *Telemetry) RecordToolBytesOffered(ctx context.Context, principal, part,
 	))
 }
 
-// RecordToolGroupLoad counts one load of a deferred tool group by the model.
+// RecordToolGroupLoad counts one load_tools call by the group it named, or "unknown".
 func (t *Telemetry) RecordToolGroupLoad(ctx context.Context, principal, group string) {
 	t.toolGroupLoads.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),

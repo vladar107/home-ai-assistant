@@ -42,13 +42,25 @@ type RunRequest struct {
 	Metadata       map[string]string
 }
 
-// SystemPrompt renders the request's system prompt without memory and jobs.
+// SystemPrompt renders the request's system prompt without memory and jobs, for the tools RunTools
+// offers.
 func (r RunRequest) SystemPrompt() string {
 	sections := prompt.Default
 	if r.PromptSections != nil {
 		sections = *r.PromptSections
 	}
-	return sections.System(!r.Tools.Empty(), r.Tools.Guidance, r.WebSearch)
+	tools := r.RunTools()
+	return sections.System(!tools.Empty(), tools.Guidance, r.WebSearch, tools.promptGroups()...)
+}
+
+// RunTools is the set the run offers. Only a chat turn defers tool groups: it alone resumes a chat
+// session, so a session never alternates between a deferred and a flattened set. Every other kind
+// runs on the flattened set.
+func (r RunRequest) RunTools() ToolSet {
+	if r.Kind == RunChat {
+		return r.Tools
+	}
+	return r.Tools.Flatten()
 }
 
 // RunKind is what a request is for. A chat turn is never held up by more than the others' fair
@@ -178,6 +190,74 @@ type ToolDefinition struct {
 	Group string
 }
 
+// ToolDeclaration is a tool as a runtime declares it to the model, which is also how the offered
+// size counts it.
+type ToolDeclaration struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+func (d ToolDefinition) Declaration() ToolDeclaration {
+	return ToolDeclaration{Name: d.Name, Description: d.Description, Parameters: d.InputSchema}
+}
+
+// Size is the length of the encoded declaration, or zero when its schema is not valid JSON.
+func (d ToolDeclaration) Size() int {
+	encoded, err := json.Marshal(d)
+	if err != nil {
+		return 0
+	}
+	return len(encoded)
+}
+
+// LoadToolsName is the tool a chat turn with groups offers for loading them. It runs inside the
+// runtime and never reaches the executor, so no provider may contribute a tool of that name.
+const LoadToolsName = "load_tools"
+
+// GroupLoader is the load_tools definition for the set's groups; ok is false for a set without
+// any.
+func (t ToolSet) GroupLoader() (definition ToolDefinition, ok bool) {
+	if len(t.Groups) == 0 {
+		return ToolDefinition{}, false
+	}
+	names := make([]string, 0, len(t.Groups))
+	for _, group := range t.Groups {
+		names = append(names, group.Name)
+	}
+	// Maps of strings always encode; their keys come out sorted, so the schema is stable.
+	schema, _ := json.Marshal(map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"group": map[string]any{"type": "string", "enum": names, "description": prompt.LoadToolsGroupDescription},
+		},
+		"required":             []string{"group"},
+		"additionalProperties": false,
+	})
+	return ToolDefinition{Name: LoadToolsName, Description: prompt.LoadToolsDescription, InputSchema: schema}, true
+}
+
+// LoaderBytes is what deferral adds to a turn in the production wording: the group list in the
+// system prompt and the load_tools definition. A set without groups adds nothing.
+func (t ToolSet) LoaderBytes() int {
+	loader, ok := t.GroupLoader()
+	if !ok {
+		return 0
+	}
+	return len(prompt.Default.GroupBlock(t.promptGroups())) + loader.Declaration().Size()
+}
+
+func (t ToolSet) promptGroups() []prompt.ToolGroup {
+	if len(t.Groups) == 0 {
+		return nil
+	}
+	groups := make([]prompt.ToolGroup, 0, len(t.Groups))
+	for _, group := range t.Groups {
+		groups = append(groups, prompt.ToolGroup{Name: group.Name, Summary: group.Summary})
+	}
+	return groups
+}
+
 // ToolExecutor runs the calls a model makes during one turn. The result is what the model may
 // read; an error means the call could not be attempted at all.
 type ToolExecutor interface {
@@ -214,6 +294,19 @@ type Event struct {
 	// Usage is set on a "model_call" event, sent once per finished assistant message, so a long
 	// run can be measured and bounded while it is still going.
 	Usage Usage
+}
+
+// LoadsTools reports a "tool_call" or "tool_result" event of load_tools. Such a call runs inside
+// the runtime and only declares tools, so it is no lookup: it stays out of call counts, hint
+// follow-through, activity labels and traces.
+func (e Event) LoadsTools() bool {
+	switch e.Type {
+	case "tool_call":
+		return e.Text == LoadToolsName || e.Tool == LoadToolsName
+	case "tool_result":
+		return e.Tool == LoadToolsName
+	}
+	return false
 }
 
 type EventSink interface {

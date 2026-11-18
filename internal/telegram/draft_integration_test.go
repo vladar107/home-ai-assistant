@@ -161,6 +161,21 @@ func (h *conversationHarness) waitDraft(from int, label string) int {
 	}
 }
 
+// waitAnyDraft waits for a draft request at index from and returns the index.
+func (h *conversationHarness) waitAnyDraft(from int) int {
+	h.t.Helper()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for len(h.draftRequests()) <= from {
+		select {
+		case <-ticker.C:
+		case <-h.ctx.Done():
+			h.t.Fatalf("no draft after request %d", from)
+		}
+	}
+	return from
+}
+
 func (h *conversationHarness) waitIndicatorFailure(method string) {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -260,6 +275,14 @@ func TestLongTurnKeepsTypingAndItsDraftFollowsTheTools(t *testing.T) {
 	next = h.waitDraft(next, "Thinking…") + 1
 	emit(agentruntime.Event{Type: "tool_call", Text: "web_search"})
 	next = h.waitDraft(next, "Searching the web…") + 1
+	// Loading a tool group is no step of its own, so the draft keeps showing the search.
+	emit(agentruntime.Event{Type: "tool_call", Text: agentruntime.LoadToolsName, Tool: agentruntime.LoadToolsName})
+	emit(agentruntime.Event{Type: "tool_result", Tool: agentruntime.LoadToolsName, Text: "Group guidance."})
+	after := len(h.draftRequests())
+	if index := h.waitAnyDraft(after); draftText.FindStringSubmatch(h.draftRequests()[index].text)[1] != "Searching the web…" {
+		t.Fatalf("draft after a group load: %+v", h.draftRequests()[index])
+	}
+	next = after + 1
 	emit(agentruntime.Event{Type: "tool_call", Text: "unmarked_tool"})
 	h.waitDraft(next, "Thinking…")
 

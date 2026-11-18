@@ -69,6 +69,38 @@ func TestHidingTellsTheModelToPassPlaceholdersAsWritten(t *testing.T) {
 	}
 }
 
+// groupsRuntime records the guidance of the groups it was given and of its flattened set.
+type groupsRuntime struct{ seen *[]string }
+
+func (r groupsRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
+	*r.seen = append(*r.seen, request.Tools.Flatten().Guidance)
+	for _, group := range request.Tools.Groups {
+		*r.seen = append(*r.seen, group.Guidance)
+	}
+	return agentruntime.RunResult{}, nil
+}
+
+func TestHidingCoversDeferredGroupGuidance(t *testing.T) {
+	t.Parallel()
+	groups := []agentruntime.ToolGroup{{Name: "watch", Summary: "Watches.", Guidance: "Send watch alerts to someone@example.com."}}
+	tools := agentruntime.ToolSet{
+		Definitions: []agentruntime.ToolDefinition{{Name: "echo", Group: "watch"}},
+		Groups:      groups,
+		Executor:    &countingExecutor{},
+	}
+	var seen []string
+	if _, err := placeholder.NewRuntime(groupsRuntime{seen: &seen}, newVault(), true, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil); err != nil {
+		t.Fatal(err)
+	}
+	model := strings.Join(seen, "\n")
+	if strings.Contains(model, "someone@example.com") || strings.Count(model, "⟦email-aaaaaa example.com⟧") != 2 {
+		t.Errorf("guidance the model saw: %q", model)
+	}
+	if groups[0].Guidance != "Send watch alerts to someone@example.com." {
+		t.Errorf("the caller's groups changed: %q", groups[0].Guidance)
+	}
+}
+
 func TestAVaultErrorWhileResolvingFailsTheRun(t *testing.T) {
 	t.Parallel()
 	vault := newVault()

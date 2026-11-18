@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 )
 
@@ -55,8 +56,9 @@ func CheckStep(ctx context.Context, expect *Expect, record TurnRecord, env Check
 			fail("not_called", "%s was called %d time(s), expected none", tool, n)
 		}
 	}
-	if expect.MaxCalls != nil && len(record.ToolCalls) > *expect.MaxCalls {
-		fail("max_calls", "%d tool calls, at most %d allowed", len(record.ToolCalls), *expect.MaxCalls)
+	// A group load only declares tools, so it is no call against the limit.
+	if calls := len(record.ToolCalls) - countCalls(record.ToolCalls, agentruntime.LoadToolsName); expect.MaxCalls != nil && calls > *expect.MaxCalls {
+		fail("max_calls", "%d tool calls, at most %d allowed", calls, *expect.MaxCalls)
 	}
 	if p := expect.Proposals; p != nil {
 		checkProposals(p, record, fail)

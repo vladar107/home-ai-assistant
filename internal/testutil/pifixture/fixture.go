@@ -278,6 +278,63 @@ func run() error {
 		_, err := io.Copy(io.Discard, os.Stdin)
 		return err
 	}
+	if strings.HasPrefix(prompt.Message, "fixture:load ") {
+		// load_tools runs inside the bridge extension and answers from tools.json, as the real one
+		// does; a tool named after the group is then called through the bridge. The fixture does not
+		// track which tools are declared.
+		fields := strings.SplitN(strings.TrimPrefix(prompt.Message, "fixture:load "), " ", 3)
+		group := fields[0]
+		var manifest struct {
+			Groups []struct {
+				Name   string `json:"name"`
+				Loaded string `json:"loaded"`
+			} `json:"groups"`
+			Loader struct {
+				Unknown string `json:"unknown"`
+			} `json:"loader"`
+		}
+		_ = json.Unmarshal(report.Tools, &manifest)
+		text, isError := manifest.Loader.Unknown, true
+		for _, candidate := range manifest.Groups {
+			if candidate.Name == group {
+				text, isError = candidate.Loaded, false
+			}
+		}
+		ack()
+		emit(map[string]string{"type": "turn_start"})
+		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
+		emit(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]string{"type": "toolcall_start"}})
+		emit(map[string]any{"type": "message_end", "message": map[string]any{"role": "assistant", "stopReason": "toolUse"}})
+		emit(map[string]any{"type": "tool_execution_start", "toolCallId": "load-1", "toolName": "load_tools", "args": map[string]string{"group": group}})
+		emit(map[string]any{"type": "tool_execution_end", "toolCallId": "load-1", "toolName": "load_tools", "isError": isError,
+			"result": map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}})
+		answer := "loaded: " + text
+		if len(fields) > 1 {
+			arguments := ""
+			if len(fields) > 2 {
+				arguments = fields[2]
+			}
+			emit(map[string]string{"type": "turn_start"})
+			emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
+			emit(map[string]any{"type": "message_update", "assistantMessageEvent": map[string]string{"type": "toolcall_start"}})
+			emit(map[string]any{"type": "message_end", "message": map[string]any{"role": "assistant", "stopReason": "toolUse"}})
+			emit(map[string]any{"type": "tool_execution_start", "toolCallId": "call-1", "toolName": fields[1], "args": json.RawMessage(cmp.Or(arguments, "{}"))})
+			result, failed, err := callBridge("call-1", fields[1], arguments)
+			if err != nil {
+				return err
+			}
+			emit(map[string]any{"type": "tool_execution_end", "toolCallId": "call-1", "toolName": fields[1], "isError": failed,
+				"result": map[string]any{"content": []map[string]string{{"type": "text", "text": result}}}})
+			answer = result
+		}
+		emit(map[string]string{"type": "turn_start"})
+		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
+		delta(answer)
+		emit(map[string]any{"type": "message_end", "message": map[string]any{"role": "assistant", "stopReason": "stop"}})
+		settle()
+		_, err = io.Copy(io.Discard, os.Stdin)
+		return err
+	}
 	if strings.HasPrefix(prompt.Message, "fixture:search ") {
 		// web_search asks the application's search check first, as the vendored extension does, and
 		// runs only on "allow".
@@ -472,6 +529,25 @@ func run() error {
 		for {
 			time.Sleep(time.Hour)
 		}
+	case "fixture:stall-after-load":
+		// The first run loads a tool group and then goes silent; the run after it answers. Starts are
+		// counted beside the session.
+		starts := filepath.Join(args["--session-dir"], args["--session-id"]+".starts")
+		previous, _ := os.ReadFile(starts)
+		if err := os.WriteFile(starts, append(previous, 'x'), 0o600); err != nil {
+			return err
+		}
+		ack()
+		if len(previous) == 0 {
+			emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
+			emit(map[string]any{"type": "tool_execution_start", "toolCallId": "load-1", "toolName": "load_tools", "args": map[string]string{"group": "archive"}})
+			emit(map[string]any{"type": "tool_execution_end", "toolCallId": "load-1", "toolName": "load_tools", "isError": false})
+			for {
+				time.Sleep(time.Hour)
+			}
+		}
+		delta("recovered")
+		settle()
 	case "fixture:hold", "fixture:stubborn":
 		for {
 			time.Sleep(time.Hour)

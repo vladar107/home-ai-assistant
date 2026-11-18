@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/observability"
+	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/runtime/pi"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -106,6 +107,30 @@ func TestSilentTurnIsRetriedOnceWithoutRepeatingTheUserMessage(t *testing.T) {
 				t.Errorf("stall outcomes = %v, want one retried_ok", got)
 			}
 		})
+	}
+}
+
+// Serial: a start-up slowed by parallel tests must not read as a 1.5 s stall.
+func TestSilenceAfterOnlyAGroupLoadIsRetried(t *testing.T) {
+	r, cfg, reader := stallRuntime(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	set, _ := groupedSet(t)
+	run := toolRequest("load-stall", "fixture:stall-after-load", set)
+	run.Kind = agentruntime.RunChat
+	result, err := r.Run(ctx, run, &eventSink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Response != "recovered" {
+		t.Fatalf("response = %q", result.Response)
+	}
+	starts, err := os.ReadFile(filepath.Join(sessionDir(cfg, testPrincipal), "load-stall.starts"))
+	if err != nil || len(starts) != 2 {
+		t.Errorf("Pi started %d times (%v), want twice", len(starts), err)
+	}
+	if got := stallOutcomes(t, reader); len(got) != 1 || got["retried_ok"] != 1 {
+		t.Errorf("stall outcomes = %v, want one retried_ok", got)
 	}
 }
 

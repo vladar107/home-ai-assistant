@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -54,10 +55,32 @@ type bridge struct {
 	closed    chan struct{}
 }
 
+// bridgeTool is one tool of tools.json; a grouped tool names its group and is registered deferred.
 type bridgeTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"`
+	agentruntime.ToolDeclaration
+	Group string `json:"group,omitempty"`
+}
+
+// bridgeManifest is tools.json for a turn with tool groups. A turn without any gets the plain list
+// of its tools instead, as before groups existed.
+type bridgeManifest struct {
+	Tools  []bridgeTool  `json:"tools"`
+	Groups []bridgeGroup `json:"groups"`
+	Loader bridgeLoader  `json:"loader"`
+}
+
+// bridgeGroup holds what load_tools answers for the group: Loaded on its first load, Reloaded when
+// the model already has its tools.
+type bridgeGroup struct {
+	Name     string `json:"name"`
+	Loaded   string `json:"loaded"`
+	Reloaded string `json:"reloaded"`
+}
+
+// bridgeLoader is load_tools as the model sees it, and its answer to a group the turn lacks.
+type bridgeLoader struct {
+	agentruntime.ToolDeclaration
+	Unknown string `json:"unknown"`
 }
 
 func startBridge(ctx context.Context, agentDir string, tools agentruntime.ToolSet, check agentruntime.SearchCheck) (*bridge, error) {
@@ -73,7 +96,7 @@ func startBridge(ctx context.Context, agentDir string, tools agentruntime.ToolSe
 		check:     check,
 		closed:    make(chan struct{}),
 	}
-	if err := b.writeFiles(tools.Definitions); err != nil {
+	if err := b.writeFiles(tools); err != nil {
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
@@ -105,16 +128,8 @@ func startBridge(ctx context.Context, agentDir string, tools agentruntime.ToolSe
 	return b, nil
 }
 
-func (b *bridge) writeFiles(definitions []agentruntime.ToolDefinition) error {
-	listed := make([]bridgeTool, 0, len(definitions))
-	for _, definition := range definitions {
-		listed = append(listed, bridgeTool{
-			Name:        definition.Name,
-			Description: definition.Description,
-			Parameters:  definition.InputSchema,
-		})
-	}
-	encoded, err := json.Marshal(listed)
+func (b *bridge) writeFiles(tools agentruntime.ToolSet) error {
+	encoded, err := encodeTools(tools)
 	if err != nil {
 		return fmt.Errorf("encode Pi tool definitions: %w", err)
 	}
@@ -125,6 +140,31 @@ func (b *bridge) writeFiles(definitions []agentruntime.ToolDefinition) error {
 		return fmt.Errorf("write Pi tool definitions: %w", err)
 	}
 	return nil
+}
+
+// encodeTools renders tools.json: the list of tools for a set without groups, and otherwise the
+// tools with their groups, what loading each answers, and load_tools itself.
+func encodeTools(tools agentruntime.ToolSet) ([]byte, error) {
+	listed := make([]bridgeTool, 0, len(tools.Definitions))
+	for _, definition := range tools.Definitions {
+		listed = append(listed, bridgeTool{ToolDeclaration: definition.Declaration(), Group: definition.Group})
+	}
+	loader, deferred := tools.GroupLoader()
+	if !deferred {
+		return json.Marshal(listed)
+	}
+	manifest := bridgeManifest{Tools: listed, Loader: bridgeLoader{ToolDeclaration: loader.Declaration()}}
+	names := make([]string, 0, len(tools.Groups))
+	for _, group := range tools.Groups {
+		loaded := group.Guidance
+		if strings.TrimSpace(loaded) == "" {
+			loaded = prompt.ToolGroupLoaded(group.Name)
+		}
+		manifest.Groups = append(manifest.Groups, bridgeGroup{Name: group.Name, Loaded: loaded, Reloaded: prompt.ToolGroupAlreadyLoaded(group.Name, group.Guidance)})
+		names = append(names, group.Name)
+	}
+	manifest.Loader.Unknown = prompt.ToolGroupUnknown(names)
+	return json.Marshal(manifest)
 }
 
 func (b *bridge) environment() []string {

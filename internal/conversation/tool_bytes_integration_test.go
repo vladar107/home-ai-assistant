@@ -9,6 +9,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -105,6 +106,9 @@ func TestChatTurnRecordsOfferedToolBytesBySource(t *testing.T) {
 	if got := env.observed(t, "home_agent.tool.offered_bytes", attrs("definitions", "mailbox")); got.count != 0 {
 		t.Errorf("a source that offered no tools was recorded: %+v", got)
 	}
+	if got := env.observed(t, "home_agent.tool.offered_bytes", map[string]string{"home_agent.part": "loader"}); got.count != 0 {
+		t.Errorf("loader recorded for a turn without groups: %+v", got)
+	}
 }
 
 func TestChatTurnWithoutToolsRecordsNoOfferedToolBytes(t *testing.T) {
@@ -153,6 +157,10 @@ func TestChatTurnRecordsDeferredToolBytesApart(t *testing.T) {
 		{"definitions", len(`{"name":"archive_list","description":"A test tool.","parameters":{"type":"object"}}`)},
 		{"guidance", len("Archive guidance.")},
 		{"deferred", len(`{"name":"archive_restore","description":"A test tool.","parameters":{"type":"object"}}`) + len("Restore guidance.")},
+		// What deferral adds back: the group list in the system prompt and load_tools itself.
+		{"loader", len(prompt.Default.GroupBlock([]prompt.ToolGroup{{Name: "archive", Summary: "Restore archived items."}})) +
+			len(`{"name":"load_tools","description":"`+prompt.LoadToolsDescription+`","parameters":{"additionalProperties":false,"properties":{"group":{"description":"`+
+				prompt.LoadToolsGroupDescription+`","enum":["archive"],"type":"string"}},"required":["group"],"type":"object"}}`)},
 	} {
 		got := env.awaitObserved(t, "home_agent.tool.offered_bytes", attrs(tc.part))
 		if got.count != 1 || got.sum != float64(tc.want) {

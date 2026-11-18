@@ -1,0 +1,13 @@
+Load a tool group listed in the system prompt, so you can call its tools. The result says how to use them.
+---
+The name of the group to load.
+---
+The archive tools are loaded.
+---
+The archive tools are already loaded; call them directly.
+
+Restore guidance.
+---
+The archive tools are already loaded; call them directly.
+---
+There is no tool group with that name. The groups are: archive, charts.
