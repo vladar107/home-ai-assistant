@@ -34,13 +34,41 @@ What exists:
 ## Goal
 
 The model provider never receives an email address or phone number that appears in model-bound
-text, nor a calendar event's street address. It receives a placeholder instead. Users see real
+text. It receives a placeholder instead. Calendar street addresses were hidden too until the
+revision below; they now reach the provider as written. Users see real
 values everywhere: replies, cards and saved records. Tools receive real values when the model
 passes a placeholder back. Nothing a user can do works worse, apart from reasoning that needs a
 hidden part of a value.
 
 ## Decisions
 
+- **Revision, 2026-11-28: calendar addresses stay visible.** In the first production week,
+  hiding event locations broke the assistant's core travel work. The model could not tell
+  whether an event was at a place a job named, could not pick the event's town for a weather
+  check, and could not rewrite an address the journey planner rejected, because it saw only a
+  token. Event locations are mostly venues and offices, the same kind of public place the plan
+  already left visible in map results and saved places. Decision: stop hiding addresses, keep
+  emails and phones. The declared-values mechanism (`Result.Sensitive`, the calendar and trip
+  scan declaring places, the address shape rule, exact-match replacement of known addresses)
+  served only addresses and is removed. Address tokens already in sessions keep resolving, so
+  resumed sessions still reach tools and users with real values; their vault rows expire by the
+  existing 120-day prune. The bullets below that describe address hiding record the first
+  version and are superseded by this one.
+- **Revision, 2026-11-28: the journey planner reads "Street 15 Town, Country".** The bus
+  connector's geocoder keeps only matches in a town that one of the query's comma-separated parts
+  names. A calendar location written with the town glued to the street and the country after the
+  comma names no town, so every match is dropped. Before the revision the model could rewrite
+  such an address; a lookup must not depend on that. The rule applies only when the query's last
+  comma part, normalized, is the home country: "netherlands", "the netherlands", "nederland" or
+  "nl". Other countries are never dropped. Then the part before it is read with any postcode
+  removed. The town is the run of digit-free words after that part's last token holding a
+  digit, so "15A", "15-2", a numbered street name and a two-word town all split correctly. When
+  there is such a town, the query sent to the geocoder becomes the earlier parts, the street
+  part up to its house number, and the town, joined by commas, without the country. "Street 15,
+  Town" ranks the right street first where the glued form can rank a similar street first.
+  When there is no town, as in "Street 15, Netherlands" or "Venue, Netherlands", or the part
+  starts with its number, as a town named "2e Town" does, the query is left as it is and the
+  town rule judges it as today. Every other shape is untouched.
 - **Advisor consult:** where the mapping lives and how far it reaches. Decision: a per-principal
   persistent vault with bracketed tokens, applied to everything model-bound, with tokens treated
   as capabilities. The deciding reason: a per-turn map leaves dangling tokens in resumed
@@ -220,6 +248,60 @@ migration number is assigned when chunk 1 lands, after whatever migrations lande
    - Acceptance: the eval cases pass live. The session file shows tokens, and the reply and
      cards show real values.
 
+The revision adds chunks 7 and 8, which share no files and run in parallel, then chunk 9. Chunk
+6's open steps (the operator's confirmation and the full baseline) are folded into chunk 9.
+
+7. **Calendar addresses stay visible** — Complex (Jev: complex, 0.94).
+   - Task: remove address hiding and everything left without a caller. In
+     `internal/placeholder`: the `declared` parameter of `Hide`, `Declare`, `IsAddress`, the
+     address replacement and its helpers (word boundaries, overlaps, the street shape rule,
+     word counting, the URL and date patterns), `Vault.Entries`, and the package comment's
+     scope. Elsewhere: the store's `PlaceholderEntries`, the trip scan's `placeholderPlaces`,
+     `Sensitive` on the broker's and the runtime's results, and the calendar connector's
+     place listing. Resolution is unchanged, so address tokens still resolve in arguments,
+     replies, streams and conversation history. The tool guidance names emails and phones, and
+     says earlier turns may still hold `⟦address-…⟧` placeholders to pass on as written. The
+     Telegram integration tests that asserted address tokens assert the address reaching the
+     model as written instead. Case ph3 is pointed at a phone number in an event's description,
+     so it still guards the guidance that the user sees the real value. The architecture
+     section and `SECURITY.md` describe the narrower scope. Chunk 7 owns ph3; chunk 8 owns ph2.
+   - Acceptance, from integration tests:
+     - a calendar listing, an event read and a trip update reach the model with the street
+       address as written and no address token;
+     - an email or phone number inside an event's location or description is still a token;
+     - an address token allocated before the change, passed in a tool call, reaches the tool and
+       the user as the real address; a tool result can no longer carry one, so its rendering in
+       replies and streams stays covered by the resolver's own tests;
+     - an earlier conversation holding an address token reads back with the real address, to
+       the user and to the model;
+     - the existing email and phone tests pass with only the address assertions changed;
+     - no Go code names `Sensitive` on a tool result, `IsAddress`, `Declare`,
+       `placeholderPlaces` or `PlaceholderEntries`;
+     - the full suite passes with and without the race detector.
+8. **The journey planner reads "Street 15 Town, Country"** — Complex (Jev: complex, 0.74).
+   - Task: the query rewrite in the bus connector's geocoding, next to `queryParts`, and case
+     ph2's event location changed to that shape, so the live eval covers the production
+     failure. ph2 is renamed `ph2-bus-to-event-address-with-glued-town` and stops describing a
+     hidden address.
+   - Acceptance, from integration tests against the fake geocoder in
+     `internal/connectors/bus`, beside `TestGeocodedPlaceLiesInTheTownTheQueryNames`:
+     - "Street 15 Town, Netherlands", "Street 15A Town, Nederland", "Street 15-2 Town, NL",
+       "Street 15 1234 AB Town, Netherlands", "Laan 1945 12 Town, Netherlands", "Street 15 Den
+       Example, Netherlands" and "Venue, Street 15 Town, Netherlands" each reach the geocoder as
+       the comma-separated form and find the address in that town;
+     - the town rule still rejects a match in another town for that shape;
+     - "Street 15, Netherlands", "Venue, Netherlands" and "Street 15 Town, Belgium" are
+       rejected as before, and "Street 15, 2e Town, Netherlands" is still found;
+     - "Street 15, Town", "Street 15, 1234 AB Town", a query without a comma and a stop name
+       behave as before;
+     - ph2's checks still compare the real address.
+9. **Live check after the revision** — Orchestrator; depends on 7 and 8.
+   - Task: run ph1, ph2 and ph3 live on the eval profile, then record the full baseline once,
+     with the operator's OK on quota. After deploy, read the next morning briefing's session
+     file for an event with a street address and a job that names a venue.
+   - Acceptance: the three cases pass live. The session file shows street addresses as written
+     and emails as tokens, and the briefing routes to the event.
+
 ## Files affected
 
 - New: `internal/placeholder/`, a store migration and its methods in `internal/store/sqlite/`
@@ -227,6 +309,14 @@ migration number is assigned when chunk 1 lands, after whatever migrations lande
 - `internal/wiring/wiring.go`, `internal/eval/world.go`, `internal/config/`, the revocation path
 - `.env`, `deploy/.env.nas` (local, not committed)
 - `docs/architecture.md`, `SECURITY.md`, `docs/plans/README.md`
+- Revision: `internal/placeholder/`, `internal/store/sqlite/placeholders.go`,
+  `internal/tools/broker.go`, `internal/runtime/runtime.go`, `internal/connectors/calendar/`,
+  `internal/wiring/placeholders.go`, `internal/wiring/trips.go`, `internal/telegram/placeholders_*`,
+  `internal/store/sqlite/placeholders_test.go`, `internal/tools/telemetry_test.go`,
+  `internal/wiring/wiring.go`, `internal/config/conversation.go`,
+  `internal/connectors/bus/transitous.go` and its tests, `evals/cases/ph2-…`,
+  `evals/cases/ph3-…`, `docs/architecture.md`, `SECURITY.md`, `docs/operations.md`,
+  `.env.example`, `deploy/nas.env.example`
 
 ## Validation
 
@@ -235,6 +325,20 @@ migration number is assigned when chunk 1 lands, after whatever migrations lande
 - Chunk 6's live checks.
 
 ## Risks and open questions
+
+- **Revision: addresses reach the provider again.** A private address in a calendar event, such
+  as a friend's home, is sent as written, as it was before this plan. The other limits below
+  that concern addresses no longer apply.
+- **Revision: old address tokens in long-lived sessions.** The model still meets them in turns
+  written before the revision and still cannot read them. They resolve when passed on, and they
+  leave as the conversation closes; there is no backfill. Their vault rows are refreshed only
+  when a token is resolved, so a token nobody passes on or reads back for 120 days expires, and
+  a conversation still holding it then sees "(hidden place)" and a tool call with it fails.
+  That is accepted.
+- **Revision: shapes the journey planner still misses.** A house-number suffix written apart
+  ("Street 15 A Town"), a four-digit house number before a two-letter word, which reads as a
+  postcode, and a postcode in its own part before the country are left as they are and
+  rejected, as before the revision.
 
 - **Paths the layer cannot reach.** Images and photos are sent as pixels. The provider's own
   web search runs inside the provider. An address in free text is not detected. The

@@ -318,6 +318,7 @@ func TestPlaceholdersOffStillResolveEarlierTokens(t *testing.T) {
 const (
 	dinnerAddress = "Lindenlaan 12, Westfield"
 	readCalendar  = `calendar_events {"start":"2026-10-03","end":"2026-10-03"}`
+	readDinner    = `calendar_read_event {"account":"alice@example.com","calendar_id":"alice@example.com","event_id":"e3"}`
 )
 
 // travelTool times a trip to a destination, as a transit tool would, and keeps the destinations
@@ -353,41 +354,108 @@ func (p *travelTool) given() []string {
 	return slices.Clone(p.destinations)
 }
 
-// A calendar event's street address reaches the model as a token and an online meeting's place as
-// it is; the token the model passes on reaches the next tool, and the user, as the address.
-func TestPlaceholdersCarryAnEventAddressToTheNextTool(t *testing.T) {
+// A calendar event's street address reaches the model as written, in a listing and in the event
+// read alike, and the model passes it on to the next tool as it is; an email address or a phone
+// number in an event's location or description is still a token.
+func TestPlaceholdersLeaveEventAddressesAsWritten(t *testing.T) {
 	t.Parallel()
+	const (
+		hostPhone = "+31 20 555 0100"
+		deskEmail = "desk@example.org"
+	)
 	sim := googlesim.New(t)
 	calendar := calendarsim.New(t, sim.AccountFor)
 	calendar.AddCalendar(aliceMailbox, calendarsim.Calendar{ID: aliceMailbox, Summary: "Alice", Primary: true, AccessRole: "owner"})
 	calendar.AddEvents(aliceMailbox, aliceMailbox,
 		calendarsim.Event{ID: "e1", Summary: "Planning call", Location: "Zoom", Start: time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC), End: time.Date(2026, 10, 3, 9, 30, 0, 0, time.UTC)},
-		calendarsim.Event{ID: "e2", Summary: "Dinner at Robin's", Location: dinnerAddress, Start: time.Date(2026, 10, 3, 17, 0, 0, 0, time.UTC), End: time.Date(2026, 10, 3, 19, 0, 0, 0, time.UTC)},
+		calendarsim.Event{ID: "e2", Summary: "Viewing", Location: "Lobby, ask " + deskEmail, Start: time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC), End: time.Date(2026, 10, 3, 13, 0, 0, 0, time.UTC)},
+		calendarsim.Event{ID: "e3", Summary: "Dinner at Robin's", Location: dinnerAddress, Description: "Ring the bell; the host is on " + hostPhone + ".",
+			Start: time.Date(2026, 10, 3, 17, 0, 0, 0, time.UTC), End: time.Date(2026, 10, 3, 19, 0, 0, 0, time.UTC)},
 	)
 	travel := &travelTool{}
 	h, _, profiles := newPlaceholderHarnessWith(t, harnessOptions{
 		google: sim, calendar: calendar, placeholders: true, providers: []tools.Provider{travel},
 	}, bothProducts)
 
-	// The address is in no vault before the listing declares it.
-	answer := h.talk(4, 101, `fixture:relay `+readCalendar+` then travel_time {"destination":"$address"}`)
-	address := h.token("address", dinnerAddress, "")
+	answer := h.talk(4, 101, `fixture:relay `+readCalendar+` then `+readDinner+` then travel_time {"destination":"`+dinnerAddress+`"}`)
+	desk := h.token("email", deskEmail, "example.org")
+	host := h.token("phone", hostPhone, "")
 	results := h.lastReport(profiles).Results
-	if len(results) != 2 {
-		t.Fatalf("the fixture read %+v, want two results", results)
+	if len(results) != 3 {
+		t.Fatalf("the fixture read %+v, want three results", results)
 	}
-	if listed := results[0]; listed.IsError || !strings.Contains(listed.Text, "Location: "+address+"\n") || !strings.Contains(listed.Text, "Location: Zoom\n") ||
-		strings.Contains(listed.Text, dinnerAddress) || strings.Count(listed.Text, "⟦address-") != 1 {
-		t.Fatalf("the fixture read the events %+v, want the dinner's place as %s and the call's as Zoom", listed, address)
+	if listed := results[0]; listed.IsError || !strings.Contains(listed.Text, "Location: "+dinnerAddress+"\n") || !strings.Contains(listed.Text, "Location: Zoom\n") ||
+		!strings.Contains(listed.Text, "Location: Lobby, ask "+desk+"\n") || strings.Contains(listed.Text, deskEmail) || strings.Contains(listed.Text, "⟦address-") {
+		t.Fatalf("the fixture read the events %+v, want the dinner's place as written and the desk's address as %s", listed, desk)
+	}
+	if read := results[1]; read.IsError || !strings.Contains(read.Text, "Location: "+dinnerAddress+"\n") || !strings.Contains(read.Text, "the host is on "+host+".") ||
+		strings.Contains(read.Text, hostPhone) || strings.Contains(read.Text, "⟦address-") {
+		t.Fatalf("the fixture read the event %+v, want the place as written and the host's number as %s", read, host)
 	}
 	if given := travel.given(); !slices.Equal(given, []string{dinnerAddress}) {
 		t.Fatalf("travel_time was given %q, want the dinner's address", given)
 	}
-	if timed := results[1]; timed.IsError || !strings.HasSuffix(timed.Text, "\nTo "+address+": 25 minutes by bus.") {
-		t.Fatalf("the fixture read the travel time %+v, want the address as %s", timed, address)
+	if timed := results[2]; timed.IsError || !strings.HasSuffix(timed.Text, "\nTo "+dinnerAddress+": 25 minutes by bus.") {
+		t.Fatalf("the fixture read the travel time %+v, want the address as written", timed)
 	}
 	if !strings.HasSuffix(answer.text, "\nTo "+dinnerAddress+": 25 minutes by bus.") || strings.Contains(answer.text, "⟦") {
 		t.Fatalf("answer = %q, want the real address", answer.text)
+	}
+	if rows := h.countRows(`SELECT count(*) FROM placeholder_values WHERE principal_id = 'alice' AND kind = 'address'`); rows != 0 {
+		t.Fatalf("the vault holds %d addresses, want none", rows)
+	}
+}
+
+// An address token allocated while calendar addresses were still hidden reaches a tool, and the
+// user, as the address. An earlier conversation that holds one reads back with the address, to
+// the user and to the model alike.
+func TestPlaceholdersStillResolveEarlierAddressTokens(t *testing.T) {
+	t.Parallel()
+	travel := &travelTool{}
+	h, _, profiles := newPlaceholderHarnessWith(t, harnessOptions{google: googlesim.New(t), placeholders: true, providers: []tools.Provider{travel}}, mailOnly)
+	address := h.token("address", dinnerAddress, "")
+
+	answer := h.talk(4, 101, `fixture:relay travel_time {"destination":"`+strings.NewReplacer("⟦", "[[", "⟧", "]]").Replace(address)+`"}`)
+	if given := travel.given(); !slices.Equal(given, []string{dinnerAddress}) {
+		t.Fatalf("travel_time was given %q, want the address behind %s", given, address)
+	}
+	if timed := h.lastReport(profiles).Results[0]; timed.IsError || !strings.HasSuffix(timed.Text, "\nTo "+dinnerAddress+": 25 minutes by bus.") {
+		t.Fatalf("the fixture read the travel time %+v, want the address as written", timed)
+	}
+	if !strings.HasSuffix(answer.text, "\nTo "+dinnerAddress+": 25 minutes by bus.") || strings.Contains(answer.text, "⟦") {
+		t.Fatalf("answer = %q, want the real address", answer.text)
+	}
+
+	// The session file is rewritten as a conversation from before the change holds it, with the
+	// token where the model's answer named the address.
+	earlierID, runtimeID := h.activeSession("alice")
+	paths, err := filepath.Glob(filepath.Join(profiles, "alice", "sessions", "*_"+runtimeID+".jsonl"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("session files = %v %v", paths, err)
+	}
+	data, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "To "+dinnerAddress) {
+		t.Fatalf("session file holds no answer with the address:\n%s", data)
+	}
+	if err := os.WriteFile(paths[0], []byte(strings.ReplaceAll(string(data), "To "+dinnerAddress, "To "+address)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.push(textUpdate(5, 101, "/new"))
+	h.wantReply(101, 5, localetest.English(NewSessionReply))
+	read := h.talk(6, 101, `fixture:relay conversation_search {"query":"Westfield"} then conversation_read {"session_id":"`+earlierID+`","position":2}`)
+	results := h.lastReport(profiles).Results
+	if len(results) != 2 || results[0].IsError || !strings.Contains(results[0].Text, "conversation "+earlierID) || !strings.Contains(results[0].Text, dinnerAddress) {
+		t.Fatalf("search for the address = %+v, want a match in %s showing it", results, earlierID)
+	}
+	if earlier := results[1]; earlier.IsError || !strings.Contains(earlier.Text, "To "+dinnerAddress+": 25 minutes by bus.") ||
+		strings.ContainsAny(earlier.Text, "⟦⟧") || strings.Contains(earlier.Text, "To [address-") || strings.Contains(earlier.Text, "(hidden place)") {
+		t.Fatalf("read of the earlier conversation = %+v, want the address as written", earlier)
+	}
+	if !strings.Contains(read.text, "To "+dinnerAddress+": 25 minutes by bus.") || strings.Contains(read.text, "⟦") {
+		t.Fatalf("answer = %q, want the real address", read.text)
 	}
 }
 

@@ -11,9 +11,10 @@ Helpful details:
 - steps to reproduce
 - the impact you expect
 
-Email addresses, phone numbers and calendar street addresses reach the model
-provider only as placeholders; a way past that, beyond the limits listed under
-"Personal values behind placeholders" in `docs/architecture.md`, is in scope.
+Email addresses and phone numbers reach the model provider only as
+placeholders; a way past that, beyond the limits listed under "Personal values
+behind placeholders" in `docs/architecture.md`, is in scope. Street addresses,
+calendar ones included, are not hidden and reach the provider as written.
 
 There is no bounty. Responses are best-effort.
 

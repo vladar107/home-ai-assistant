@@ -16,13 +16,6 @@ const (
 	placeholderSuffixAttempts = 8
 )
 
-// PlaceholderEntry is one value in a principal's placeholder vault and the suffix of its token.
-type PlaceholderEntry struct {
-	Kind   string
-	Value  string
-	Suffix string
-}
-
 // PlaceholderToken returns the suffix of the principal's token for the value, allocating a new
 // random one the first time the value is seen, and marks the value seen now.
 func (s *Store) PlaceholderToken(ctx context.Context, principalID, kind, value string) (string, error) {
@@ -113,33 +106,6 @@ func (s *Store) PlaceholderValue(ctx context.Context, principalID, kind, suffix 
 		return "", false, fmt.Errorf("resolve placeholder: %w", err)
 	}
 	return value, true, nil
-}
-
-// PlaceholderEntries lists the principal's known values of the kind, for replacing them by exact
-// match.
-func (s *Store) PlaceholderEntries(ctx context.Context, principalID, kind string) ([]PlaceholderEntry, error) {
-	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("list placeholders: SQLite store is not open")
-	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT kind, value, suffix FROM placeholder_values WHERE principal_id = ? AND kind = ? ORDER BY value`,
-		principalID, kind)
-	if err != nil {
-		return nil, fmt.Errorf("list placeholders: %w", err)
-	}
-	defer rows.Close()
-	var entries []PlaceholderEntry
-	for rows.Next() {
-		var entry PlaceholderEntry
-		if err := rows.Scan(&entry.Kind, &entry.Value, &entry.Suffix); err != nil {
-			return nil, fmt.Errorf("scan placeholder: %w", err)
-		}
-		entries = append(entries, entry)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate placeholders: %w", err)
-	}
-	return entries, nil
 }
 
 // PrunePlaceholders removes every value last seen before the instant, so its token no longer

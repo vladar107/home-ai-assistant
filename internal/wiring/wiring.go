@@ -223,8 +223,8 @@ type CoreConfig struct {
 	TaskModel agentruntime.ModelEffort
 	// HeadsUpModel is what the Heads-up job runs on unless it has a model of its own.
 	HeadsUpModel agentruntime.ModelEffort
-	// Placeholders hides email addresses, phone numbers and declared street addresses from the
-	// model behind tokens; false still resolves the tokens the model sends back.
+	// Placeholders hides email addresses and phone numbers from the model behind tokens; false
+	// still resolves the tokens the model sends back.
 	Placeholders bool
 	ChatGPT      chatgpt.Config
 	Connection   connection.Config
@@ -947,9 +947,6 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return err
 	}
 	a.tripState = &tripScanState{schedules: scheduler, web: webSearch}
-	if in.Core.Placeholders {
-		a.tripState.places = placeholderPlaces{vault: placeholderVault{store: in.Store}}
-	}
 	tripTools.SetScanState(a.tripState)
 	tripLanguage, err := trip.NewLanguage(tabs.Trips, written, engine, in.Store, in.Logger)
 	if err != nil {

@@ -1,7 +1,6 @@
 package telegram
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 
@@ -9,8 +8,8 @@ import (
 )
 
 // An event that moves to a street address no listing showed reaches the model's rewrite of the
-// trip update as a token, and the user gets the update with the address.
-func TestATripUpdatesNewEventAddressReachesTheRewriteAsAToken(t *testing.T) {
+// trip update as written, and the user gets the update with the address.
+func TestATripUpdatesNewEventAddressReachesTheRewriteAsWritten(t *testing.T) {
 	t.Parallel()
 	const address = "Lindenlaan 12, Westfield"
 	h := newTripUpdateHarnessWith(t, harnessOptions{placeholders: true})
@@ -22,11 +21,10 @@ func TestATripUpdatesNewEventAddressReachesTheRewriteAsAToken(t *testing.T) {
 	done := h.begin("2026-09-28T17:00:00+02:00")
 	call := receive(t, h.ctx, h.runtime.calls)
 	message := call.request.Message
-	token := regexp.MustCompile(`⟦address-[a-z2-7]{6}⟧`).FindString(message)
-	if !strings.HasPrefix(message, rewriteOpening) || token == "" || !strings.Contains(message, "Museum visit: now at "+token+"\n---") || strings.Contains(message, "Lindenlaan") {
-		t.Fatalf("rewrite run = %q, want the new place as a token", message)
+	if !strings.HasPrefix(message, rewriteOpening) || !strings.Contains(message, "Museum visit: now at Lindenlaan 12\n---") || strings.Contains(message, "⟦address-") {
+		t.Fatalf("rewrite run = %q, want the new place as written", message)
 	}
-	call.answer <- agentruntime.RunResult{Final: "Conference: cambios en el calendario" + updateBullet + "Museum visit: ahora en " + token}
+	call.answer <- agentruntime.RunResult{Final: "Conference: cambios en el calendario" + updateBullet + "Museum visit: ahora en Lindenlaan 12"}
 	h.wantUpdate("Conference: cambios en el calendario" + updateBullet + "Museum visit: ahora en Lindenlaan 12")
 	receive(t, h.ctx, done)
 }

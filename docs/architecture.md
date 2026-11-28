@@ -508,9 +508,9 @@ scheduled runs and finished tasks, which no conversation refers to, are deleted
 
 ### Personal values behind placeholders
 
-The model provider receives email addresses, phone numbers and calendar street
-addresses as placeholders (plan 0170). The layer is a runtime decorator,
-`placeholder.Runtime`, nearest Pi: the wiring wraps the Pi runtime in it before
+The model provider receives email addresses and phone numbers as placeholders
+(plan 0170). The layer is a runtime decorator, `placeholder.Runtime`, nearest
+Pi: the wiring wraps the Pi runtime in it before
 anything else, and every model run of `internal/turn`, chat, task, scheduled,
 tab name and rewrite, goes through it.
 
@@ -521,23 +521,20 @@ tab name and rewrite, goes through it.
   found by pattern: an email is a standard addr-spec with a dotted domain, and a
   phone starts with `+` or `0` and has 9 to 15 digits, with optional spaces,
   dashes, dots or one bracketed group. Dates, times, number ranges, tracking
-  codes, IBANs and order numbers do not match. Street addresses come only from
-  values a provider declares on its result (`Sensitive`). Calendar declares an
-  event's location when it looks like a street address: at least eight
-  characters with a digit, a letter and a space, not a URL, date or time, and
-  either a comma or two words besides its numbers. "Home", "Zoom", meeting
-  links, "Platform 12" and "Terminal 2" stay readable. The trip check registers
-  the places of the calendar events it reads by the same rule, so a trip update
-  saying an event is "now at" a new address hides it. Once known, an address is
-  replaced wherever it appears again, by exact match on word boundaries,
-  longest first, and so is its part before the first comma when that part holds
-  a number.
-- **Token format.** `⟦email-k3f7qa example.com⟧`, `⟦phone-7hm2xe⟧`,
-  `⟦address-p4tq6n⟧`: the kind, a random six-character base32 suffix, and for
-  an email its domain. The domain stays visible on purpose, for reasoning about
-  a sender's organisation and the routine-reply checks; a personal domain still
-  names its owner. The email body is not an addr-spec, so a token whose brackets
-  the model dropped can never pass as an address.
+  codes, IBANs and order numbers do not match. Street addresses are not hidden:
+  calendar event locations, trip updates, saved places and map and place
+  results reach the provider as written, since the model needs to know where
+  an event is to plan travel to it and reason about it. An email or phone
+  number inside an event's location or description is still a placeholder.
+- **Token format.** `⟦email-k3f7qa example.com⟧`, `⟦phone-7hm2xe⟧`: the kind, a
+  random six-character base32 suffix, and for an email its domain. The domain
+  stays visible on purpose, for reasoning about a sender's organisation and the
+  routine-reply checks; a personal domain still names its owner. The email body
+  is not an addr-spec, so a token whose brackets the model dropped can never
+  pass as an address. Calendar street addresses were hidden too for a while, as
+  `⟦address-p4tq6n⟧`; no new address token is issued, but those already in
+  conversations and the vault still resolve wherever tokens do, until their
+  rows are pruned.
 - **The vault.** `placeholder_values` in SQLite holds each principal's values in
   plaintext with their suffixes and when each was first and last seen. The same
   value always gets the same token, so resumed sessions stay coherent and the
@@ -558,7 +555,8 @@ tab name and rewrite, goes through it.
   (`k3f7qa@example.com`, a known suffix at its own domain). With hiding on, the
   tool guidance tells the model that the user sees the real value wherever it
   writes a placeholder, so it answers with placeholders and never calls a value
-  hidden.
+  hidden, and passes an earlier turn's `⟦address-…⟧` placeholder on exactly as
+  written.
 - **Real values everywhere else.** Streamed text is held from `⟦` to `⟧`, at
   most the length of the longest token, so a token split across deltas resolves
   whole, and the run's `Response` and `Final` are resolved before the turn reads
@@ -595,15 +593,11 @@ What the layer does not cover:
   body is denied before the search check, with no card and no search, and the
   model is told to search without it, so a search cannot look up a hidden
   value. The turn's trace labels a search with the real value.
-- An address in free text, such as a mail body or a web page, is not detected
-  and reaches the provider as text. Saved places and map and place results are
-  not declared either: they are the household's own records and public business
-  addresses, which the model needs for distance and routing.
-- A location written differently elsewhere is not matched by exact replacement.
+- Street addresses, in calendar events, mail bodies, web pages or anywhere
+  else, reach the provider as text.
 - The model cannot read what a token hides: an email's local part, a phone's
-  country, where an event is. Domain-level reasoning stays; a check that
-  compares local parts, such as spotting `noreply@`, must compare tokens or move
-  server-side.
+  country. Domain-level reasoning stays; a check that compares local parts,
+  such as spotting `noreply@`, must compare tokens or move server-side.
 - A phone false positive hides a number the model needed, such as a tracking or
   order number; each known class is pinned by a test.
 - TypeSafe still reads raw third-party text for screening.

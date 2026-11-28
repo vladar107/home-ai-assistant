@@ -44,8 +44,8 @@ type ConversationConfig struct {
 	TurnTimeout          time.Duration
 	// ScheduledTurnTimeout bounds a scheduled model turn instead of TurnTimeout.
 	ScheduledTurnTimeout time.Duration
-	// Placeholders hides email addresses, phone numbers and declared street addresses from the
-	// model; false still resolves the tokens already in its sessions.
+	// Placeholders hides email addresses and phone numbers from the model; false still resolves
+	// the tokens already in its sessions.
 	Placeholders bool
 }
 

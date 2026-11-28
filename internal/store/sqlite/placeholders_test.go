@@ -34,7 +34,7 @@ func resolvePlaceholder(t *testing.T, store *Store, principalID, kind, suffix st
 
 func TestPlaceholderTokenIsStableForAValue(t *testing.T) {
 	t.Parallel()
-	store, ctx := openTestStore(t)
+	store, _ := openTestStore(t)
 
 	suffix := allocatePlaceholder(t, store, "alice", "email", "someone@bank.example")
 	if again := allocatePlaceholder(t, store, "alice", "email", "someone@bank.example"); again != suffix {
@@ -50,13 +50,8 @@ func TestPlaceholderTokenIsStableForAValue(t *testing.T) {
 	if _, found := resolvePlaceholder(t, store, "alice", "phone", suffix); found {
 		t.Fatal("an email suffix resolved as a phone")
 	}
-
-	entries, err := store.PlaceholderEntries(ctx, "alice", "email")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0] != (PlaceholderEntry{Kind: "email", Value: "someone@bank.example", Suffix: suffix}) {
-		t.Fatalf("email entries = %+v", entries)
+	if rows := countRows(t, store, `SELECT COUNT(*) FROM placeholder_values WHERE principal_id = ? AND kind = ?`, "alice", "email"); rows != 1 {
+		t.Fatalf("one email made %d rows", rows)
 	}
 }
 
@@ -101,12 +96,8 @@ func TestPlaceholderTokenAgreesUnderConcurrentAllocation(t *testing.T) {
 			t.Fatalf("one value got different suffixes: %v", shared)
 		}
 	}
-	entries, err := store.PlaceholderEntries(ctx, "alice", "phone")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("one value made %d rows", len(entries))
+	if rows := countRows(t, store, `SELECT COUNT(*) FROM placeholder_values WHERE principal_id = ? AND kind = ?`, "alice", "phone"); rows != 1 {
+		t.Fatalf("one value made %d rows", rows)
 	}
 }
 
@@ -135,7 +126,7 @@ func TestPlaceholderTokenRetriesASuffixClash(t *testing.T) {
 
 func TestPlaceholdersAreNeverSharedBetweenPrincipals(t *testing.T) {
 	t.Parallel()
-	store, ctx := openTestStore(t)
+	store, _ := openTestStore(t)
 	store.placeholderRandom = bytes.NewReader(make([]byte, 12))
 
 	alice := allocatePlaceholder(t, store, "alice", "email", "alice.contact@example.com")
@@ -152,12 +143,8 @@ func TestPlaceholdersAreNeverSharedBetweenPrincipals(t *testing.T) {
 	if value, found := resolvePlaceholder(t, store, "bob", "email", bob); !found || value != "bob.contact@example.com" {
 		t.Fatalf("bob resolved %q %v", value, found)
 	}
-	entries, err := store.PlaceholderEntries(ctx, "bob", "email")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Value != "bob.contact@example.com" {
-		t.Fatalf("bob's entries = %+v", entries)
+	if rows := countRows(t, store, `SELECT COUNT(*) FROM placeholder_values WHERE principal_id = ? AND kind = ?`, "bob", "email"); rows != 1 {
+		t.Fatalf("bob has %d email rows", rows)
 	}
 }
 
@@ -205,12 +192,8 @@ func TestRevokingAPrincipalDeletesItsPlaceholders(t *testing.T) {
 	if _, found := resolvePlaceholder(t, store, "bob", "email", bob); found {
 		t.Fatal("a revoked principal's token still resolves")
 	}
-	entries, err := store.PlaceholderEntries(ctx, "bob", "email")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("a revoked principal kept %+v", entries)
+	if rows := countRows(t, store, `SELECT COUNT(*) FROM placeholder_values WHERE principal_id = ?`, "bob"); rows != 0 {
+		t.Fatalf("a revoked principal kept %d rows", rows)
 	}
 	if _, found := resolvePlaceholder(t, store, "alice", "email", alice); !found {
 		t.Fatal("revoking bob removed alice's value")

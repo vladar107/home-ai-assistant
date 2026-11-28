@@ -37,25 +37,3 @@ func (v placeholderVault) Token(ctx context.Context, principalID string, kind pl
 func (v placeholderVault) Value(ctx context.Context, principalID string, kind placeholder.Kind, suffix string) (string, bool, error) {
 	return v.store.PlaceholderValue(ctx, principalID, string(kind), suffix)
 }
-
-func (v placeholderVault) Entries(ctx context.Context, principalID string, kind placeholder.Kind) ([]placeholder.Entry, error) {
-	stored, err := v.store.PlaceholderEntries(ctx, principalID, string(kind))
-	if err != nil {
-		return nil, err
-	}
-	entries := make([]placeholder.Entry, 0, len(stored))
-	for _, entry := range stored {
-		entries = append(entries, placeholder.Entry{Kind: placeholder.Kind(entry.Kind), Value: entry.Value, Suffix: entry.Suffix})
-	}
-	return entries, nil
-}
-
-// placeholderPlaces adds the calendar places the trip check reads to the principal's vault, so a
-// trip update that quotes one reaches the model as a token.
-type placeholderPlaces struct {
-	vault placeholderVault
-}
-
-func (p placeholderPlaces) Declare(ctx context.Context, principalID string, places []string) error {
-	return placeholder.New(p.vault, principalID).Declare(ctx, places)
-}

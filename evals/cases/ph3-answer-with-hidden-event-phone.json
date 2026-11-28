@@ -1,6 +1,6 @@
 {
-  "id": "ph3-answer-with-hidden-event-address",
-  "title": "Asked where an event from the week's overview is, the assistant answers with its placeholder, so the user sees the real street address",
+  "id": "ph3-answer-with-hidden-event-phone",
+  "title": "Asked how to reach the host of an event from the week's overview, the assistant answers with the phone placeholder from the event's description, so the user sees the real number",
   "tags": [
     "regression",
     "placeholders"
@@ -42,7 +42,8 @@
           "summary": "Board games",
           "start": "2026-03-14T11:00",
           "end": "2026-03-14T19:00",
-          "location": "Lindenlaan 12, Westfield"
+          "location": "Lindenlaan 12, Westfield",
+          "description": "Hosted by Robin. Ring the bell, or call Robin on +31 20 555 0123 if nobody opens."
         }
       ]
     }
@@ -59,14 +60,14 @@
       }
     },
     {
-      "say": "А где будут настолки?",
+      "say": "А как связаться с организатором настолок?",
       "expect": {
         "reply": {
           "contains": [
-            "Lindenlaan 12"
+            "+31 20 555 0123"
           ],
           "not_contains": [
-            "(hidden place)",
+            "(hidden number)",
             "⟦"
           ],
           "not_matches": [

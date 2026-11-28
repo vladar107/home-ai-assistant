@@ -34,10 +34,11 @@ func NewRuntime(inner agentruntime.AgentRuntime, vault Vault, hide bool, logger 
 	return &Runtime{inner: inner, vault: vault, hide: hide, logger: logger}
 }
 
-// toolGuidance tells the model how to use placeholders, so it never rebuilds an address from one.
-const toolGuidance = "Email addresses, phone numbers and street addresses reach you as placeholders: ⟦email-… domain⟧, ⟦phone-…⟧ or ⟦address-…⟧. " +
+// toolGuidance tells the model how to use placeholders, so it never rebuilds a value from one.
+const toolGuidance = "Email addresses and phone numbers reach you as placeholders: ⟦email-… domain⟧ or ⟦phone-…⟧. " +
+	"Earlier turns may still hold ⟦address-…⟧ placeholders; pass them on exactly as written. " +
 	"The user sees the real value wherever you write one, in your reply and in tool arguments alike. " +
-	"So when the user asks for an address, number or place, answer with its placeholder exactly as written, brackets included; " +
+	"So when the user asks for a value that reached you as a placeholder, answer with the placeholder exactly as written, brackets included; " +
 	"never say it is hidden or that you cannot tell it. Never rewrite a placeholder as an address or number yourself."
 
 const (
@@ -55,7 +56,7 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 			if *text == "" {
 				continue
 			}
-			hidden, err := mapper.Hide(ctx, *text, nil)
+			hidden, err := mapper.Hide(ctx, *text)
 			if err != nil {
 				return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
 			}
@@ -159,11 +160,10 @@ func (e *executor) Execute(ctx context.Context, call agentruntime.ToolCall) (age
 		return agentruntime.ToolResult{}, err
 	}
 	if e.hide {
-		if result.Text, err = e.mapper.Hide(ctx, result.Text, result.Sensitive); err != nil {
+		if result.Text, err = e.mapper.Hide(ctx, result.Text); err != nil {
 			return agentruntime.ToolResult{}, e.failed.fail(ctx, stageHide, err)
 		}
 	}
-	result.Sensitive = nil
 	return result, nil
 }
 

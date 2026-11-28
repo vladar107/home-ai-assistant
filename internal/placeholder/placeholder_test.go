@@ -24,12 +24,11 @@ type fakeVault struct {
 	next    int
 	values  map[vaultKey]string
 	entries map[vaultKey]string
-	touches map[vaultKey]int
 	fail    error
 }
 
 func newVault() *fakeVault {
-	return &fakeVault{values: map[vaultKey]string{}, entries: map[vaultKey]string{}, touches: map[vaultKey]int{}}
+	return &fakeVault{values: map[vaultKey]string{}, entries: map[vaultKey]string{}}
 }
 
 func (v *fakeVault) seed(principal string, kind placeholder.Kind, value, suffix string) {
@@ -45,7 +44,6 @@ func (v *fakeVault) Token(_ context.Context, principal string, kind placeholder.
 	if v.fail != nil {
 		return "", v.fail
 	}
-	v.touches[vaultKey{principal, kind, value}]++
 	if suffix, ok := v.entries[vaultKey{principal, kind, value}]; ok {
 		return suffix, nil
 	}
@@ -69,24 +67,9 @@ func (v *fakeVault) Value(_ context.Context, principal string, kind placeholder.
 	return value, ok, nil
 }
 
-func (v *fakeVault) Entries(_ context.Context, principal string, kind placeholder.Kind) ([]placeholder.Entry, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.fail != nil {
-		return nil, v.fail
-	}
-	var entries []placeholder.Entry
-	for key, suffix := range v.entries {
-		if key.principal == principal && key.kind == kind {
-			entries = append(entries, placeholder.Entry{Kind: kind, Value: key.text, Suffix: suffix})
-		}
-	}
-	return entries, nil
-}
-
-func hide(t *testing.T, mapper *placeholder.Mapper, text string, declared ...string) string {
+func hide(t *testing.T, mapper *placeholder.Mapper, text string) string {
 	t.Helper()
-	hidden, err := mapper.Hide(context.Background(), text, declared)
+	hidden, err := mapper.Hide(context.Background(), text)
 	if err != nil {
 		t.Fatalf("Hide(%q): %v", text, err)
 	}
@@ -159,73 +142,14 @@ func TestHideLeavesNumbersThatAreNotPhones(t *testing.T) {
 	}
 }
 
-func TestIsAddressAcceptsOnlyStreetShapes(t *testing.T) {
-	t.Parallel()
-	cases := map[string]bool{
-		"12 Example Street":                      true,
-		"Building 7, Floor 2":                    true,
-		"Example Street 12, 1000 AB Springfield": true,
-		"Home":                                   false,
-		"Zoom":                                   false,
-		"Room 4":                                 false,
-		"Example Street":                         false,
-		"https://meet.example.com/abc-1234-xyz":  false,
-		"meet.example.com/j/123456789":           false,
-		"www.example.com/room/12345":             false,
-		"tel:+31205550100":                       false,
-		"Lindenlaan 12, Westfield":               true,
-		"12 Example Street, Springfield":         true,
-		"1600 Example Avenue NW":                 true,
-		"Platform 12":                            false,
-		"Terminal 2":                             false,
-		"2026-11-21":                             false,
-		"2026-11-21 Example Street":              false,
-		"21 November 2026":                       false,
-		"Mon 21 Nov, all day":                    false,
-		"10:30 Example Street":                   false,
-		"Example Street 12 at 9 am":              false,
-		"Example12":                              false,
-	}
-	for value, want := range cases {
-		if got := placeholder.IsAddress(value); got != want {
-			t.Errorf("IsAddress(%q) = %v; want %v", value, got, want)
-		}
-	}
-}
-
-func TestHideReplacesDeclaredStreetAddressesOnly(t *testing.T) {
+func TestHideLeavesStreetAddressesAsWritten(t *testing.T) {
 	t.Parallel()
 	vault := newVault()
+	vault.seed("alice", placeholder.Address, "12 Example Street, Springfield", "p4tq6n")
 	mapper := placeholder.New(vault, "alice")
-	declared := []string{"Home", "Zoom", "https://meet.example.com/abc-1234-xyz", " 12 Example Street, Springfield "}
-	text := "Meet at Home or on Zoom (https://meet.example.com/abc-1234-xyz), later at 12 Example Street, Springfield."
-	want := "Meet at Home or on Zoom (https://meet.example.com/abc-1234-xyz), later at ⟦address-aaaaaa⟧."
-	if got := hide(t, mapper, text, declared...); got != want {
+	got := hide(t, mapper, "Meet at 12 Example Street, Springfield; the desk is on 020 555 0100.")
+	if want := "Meet at 12 Example Street, Springfield; the desk is on ⟦phone-aaaaaa⟧."; got != want {
 		t.Fatalf("Hide = %q; want %q", got, want)
-	}
-	if got := hide(t, mapper, "Back to 12 Example Street, Springfield tomorrow"); got != "Back to ⟦address-aaaaaa⟧ tomorrow" {
-		t.Fatalf("a known address in later text = %q", got)
-	}
-}
-
-func TestHideReplacesKnownAddressesLongestFirstOnWordBoundaries(t *testing.T) {
-	t.Parallel()
-	vault := newVault()
-	vault.seed("alice", placeholder.Address, "Example Street 12", "short2")
-	vault.seed("alice", placeholder.Address, "Example Street 12, Springfield", "long22")
-	vault.seed("alice", placeholder.Address, "8 Example Road", "road22")
-	mapper := placeholder.New(vault, "alice")
-	cases := map[string]string{
-		"Example Street 12, Springfield and Example Street 12.": "⟦address-long22⟧ and ⟦address-short2⟧.",
-		"Example Street 123":                "Example Street 123",
-		"Old Example Street 12":             "Old ⟦address-short2⟧",
-		"18 Example Road or 8 Example Road": "18 Example Road or ⟦address-road22⟧",
-		"8 Example Roads":                   "8 Example Roads",
-	}
-	for given, want := range cases {
-		if got := hide(t, mapper, given); got != want {
-			t.Errorf("Hide(%q) = %q; want %q", given, got, want)
-		}
 	}
 }
 
@@ -264,8 +188,8 @@ func TestHideFailsWhenTheVaultFails(t *testing.T) {
 	t.Parallel()
 	vault := newVault()
 	vault.fail = errors.New("database is locked")
-	for _, text := range []string{"jane@example.com", "plain text"} {
-		got, err := placeholder.New(vault, "alice").Hide(context.Background(), text, nil)
+	for _, text := range []string{"jane@example.com", "Call 020 555 0100"} {
+		got, err := placeholder.New(vault, "alice").Hide(context.Background(), text)
 		if err == nil || got != "" {
 			t.Errorf("Hide(%q) = %q, %v; want an error and no text", text, got, err)
 		}
@@ -288,39 +212,6 @@ func TestHideBoundsEmailLength(t *testing.T) {
 		if hidden != strings.HasPrefix(got, "Mail ⟦email-") || !hidden && got != "Mail "+email {
 			t.Errorf("Hide of a %d-character address = %q; want hidden %v", len(email), got, hidden)
 		}
-	}
-}
-
-func TestHideRegistersTheFirstPartOfADeclaredAddress(t *testing.T) {
-	t.Parallel()
-	mapper := placeholder.New(newVault(), "alice")
-	got := hide(t, mapper, "At 12 Example Street, Springfield; later at 12 Example Street. Main Hall, 2nd floor.", "12 Example Street, Springfield", "Main Hall, 2nd floor")
-	if want := "At ⟦address-aaaaaa⟧; later at ⟦address-aaaaab⟧. ⟦address-aaaaac⟧."; got != want {
-		t.Fatalf("Hide = %q; want %q", got, want)
-	}
-	// The part of a street address before its comma is registered even when it would not pass as
-	// an address alone, since a trip line quotes only that part.
-	got = hide(t, mapper, "Now at Lindenlaan 12. Platform 12 stays.", "Lindenlaan 12, Westfield", "Platform 12")
-	if want := "Now at ⟦address-aaaaae⟧. Platform 12 stays."; got != want {
-		t.Fatalf("Hide = %q; want %q", got, want)
-	}
-}
-
-func TestHideTouchesKnownAddressesItReplaces(t *testing.T) {
-	t.Parallel()
-	vault := newVault()
-	vault.seed("alice", placeholder.Address, "12 Example Street", "p4tq6n")
-	vault.seed("alice", placeholder.Address, "8 Example Road", "road22")
-	mapper := placeholder.New(vault, "alice")
-	key := vaultKey{"alice", placeholder.Address, "12 Example Street"}
-	for want := 1; want <= 2; want++ {
-		hide(t, mapper, "From 12 Example Street back to 12 Example Street")
-		if got := vault.touches[key]; got != want {
-			t.Fatalf("touches after %d Hide calls = %d", want, got)
-		}
-	}
-	if got := vault.touches[vaultKey{"alice", placeholder.Address, "8 Example Road"}]; got != 0 {
-		t.Fatalf("an address the text did not hold was touched %d times", got)
 	}
 }
 
