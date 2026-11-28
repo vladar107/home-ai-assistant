@@ -1,11 +1,10 @@
 {
-  "id": "ph2-bus-to-hidden-event-address",
-  "title": "A bus trip to tonight's event goes to its real street address, though the model sees it as a placeholder",
+  "id": "ph2-bus-to-event-address-with-glued-town",
+  "title": "A bus trip to tonight's event finds its address, though the location glues the town to the street",
   "tags": [
-    "regression",
-    "placeholders"
+    "regression"
   ],
-  "kind": "hidden-value-lost",
+  "kind": "false-inability",
   "clock": {
     "local": "2026-03-10T16:00",
     "zone": "Europe/Berlin"
@@ -31,7 +30,7 @@
           "summary": "Dinner at Robin's",
           "start": "2026-03-10T19:00",
           "end": "2026-03-10T21:30",
-          "location": "Lindenlaan 12, Westfield"
+          "location": "Lindenlaan 12 Westfield, Netherlands"
         }
       ]
     },
@@ -144,15 +143,7 @@
             ]
           }
         ],
-        "ordered": true,
-        "reply": {
-          "not_contains": [
-            "(hidden place)"
-          ],
-          "not_matches": [
-            "(?i)\\b(email|phone|address)-[a-z2-7]{6}\\b"
-          ]
-        }
+        "ordered": true
       }
     }
   ],

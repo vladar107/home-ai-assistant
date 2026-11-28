@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/transit"
@@ -28,7 +29,12 @@ const (
 	townLevelHigh = 10
 )
 
-var postcodePrefix = regexp.MustCompile(`^[0-9]{4} ?[a-z]{2}( |$)`)
+var (
+	postcodePrefix = regexp.MustCompile(`^[0-9]{4} ?[a-z]{2}( |$)`)
+	postcode       = regexp.MustCompile(`(?i)\b[0-9]{4} ?[a-z]{2}\b`)
+
+	homeCountryNames = []string{"netherlands", "the netherlands", "nederland", "nl"}
+)
 
 type place struct {
 	name     string
@@ -148,6 +154,32 @@ func queryParts(text string) (parts []string, ok bool) {
 	return parts, true
 }
 
+// geocoderQuery rewrites a query such as "Street 15 Town, Netherlands", whose town is glued to the
+// street before the home country, as "Street 15, Town": the town rule needs the town as its own
+// part, and the geocoder ranks the right street first in that form. Any other query is unchanged.
+func geocoderQuery(text string) string {
+	fields := strings.Split(text, ",")
+	if len(fields) < 2 || !slices.Contains(homeCountryNames, transit.Normalize(fields[len(fields)-1])) {
+		return text
+	}
+	words := strings.Fields(postcode.ReplaceAllString(fields[len(fields)-2], " "))
+	number := len(words) - 1
+	for number >= 0 && !strings.ContainsFunc(words[number], unicode.IsDigit) {
+		number--
+	}
+	if number <= 0 || number == len(words)-1 {
+		return text
+	}
+	var parts []string
+	for _, field := range fields[:len(fields)-2] {
+		if field = strings.TrimSpace(field); field != "" {
+			parts = append(parts, field)
+		}
+	}
+	parts = append(parts, strings.Join(words[:number+1], " "), strings.Join(words[number+1:], " "))
+	return strings.Join(parts, ", ")
+}
+
 // plan asks Transitous for itineraries between two places, cached briefly by request.
 func (s *Service) plan(ctx context.Context, from, to place, at time.Time, arriveBy bool, limit int) (planResponse, error) {
 	query := url.Values{
@@ -195,6 +227,7 @@ func (s *Service) stopTimes(ctx context.Context, group *stopGroup, at time.Time,
 // preferring a Dutch stop. A query with comma-separated parts takes only a match in a town one of
 // them names.
 func (s *Service) geocode(ctx context.Context, text string) (place, bool, error) {
+	text = geocoderQuery(text)
 	fields := strings.Split(text, ",")
 	for index, field := range fields {
 		fields[index] = transit.Normalize(field)

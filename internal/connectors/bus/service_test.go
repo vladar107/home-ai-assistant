@@ -870,6 +870,69 @@ func TestGeocodedPlaceLiesInTheTownTheQueryNames(t *testing.T) {
 	}
 }
 
+func TestTownGluedToTheStreetBeforeTheCountryIsItsOwnPart(t *testing.T) {
+	t.Parallel()
+	wrongTownStop := geocodeMatch("STOP", "Westfield, Somestraat", 51.2, 5.9, townAreas("Southmark", "Westfield"))
+	address := func(name, town string) map[string]any {
+		return geocodeMatch("ADDRESS", name, 52.15, 5.38, townAreas("Northmark", town))
+	}
+	for _, test := range []struct {
+		name  string
+		query string
+		// sent is the text the geocoder receives.
+		sent    string
+		matches []map[string]any
+		// want is the chosen place's name, or empty when no place may be found.
+		want string
+	}{
+		{"a house number", "Somestraat 15 Eastbrook, Netherlands", "Somestraat 15, Eastbrook",
+			[]map[string]any{wrongTownStop, address("Somestraat 15", "Eastbrook")}, "Somestraat 15"},
+		{"a house number with a letter", "Somestraat 15A Eastbrook, Nederland", "Somestraat 15A, Eastbrook",
+			[]map[string]any{wrongTownStop, address("Somestraat 15A", "Eastbrook")}, "Somestraat 15A"},
+		{"a house number with an addition", "Somestraat 15-2 Eastbrook, NL", "Somestraat 15-2, Eastbrook",
+			[]map[string]any{wrongTownStop, address("Somestraat 15-2", "Eastbrook")}, "Somestraat 15-2"},
+		{"a postcode before the town", "Somestraat 15 1234 AB Eastbrook, The Netherlands", "Somestraat 15, Eastbrook",
+			[]map[string]any{wrongTownStop, address("Somestraat 15", "Eastbrook")}, "Somestraat 15"},
+		{"a numbered street", "Laan 1945 12 Eastbrook, Netherlands", "Laan 1945 12, Eastbrook",
+			[]map[string]any{wrongTownStop, address("Laan 1945 12", "Eastbrook")}, "Laan 1945 12"},
+		{"a two-word town", "Somestraat 15 Den Example, Netherlands", "Somestraat 15, Den Example",
+			[]map[string]any{wrongTownStop, address("Somestraat 15", "Den Example")}, "Somestraat 15"},
+		{"a venue before the street", "Venue, Somestraat 15 Eastbrook, Netherlands", "Venue, Somestraat 15, Eastbrook",
+			[]map[string]any{wrongTownStop, address("Somestraat 15", "Eastbrook")}, "Somestraat 15"},
+		{"a match in another town", "Somestraat 15 Eastbrook, Netherlands", "Somestraat 15, Eastbrook",
+			[]map[string]any{wrongTownStop}, ""},
+		{"no town before the country", "Somestraat 15, Netherlands", "Somestraat 15, Netherlands",
+			[]map[string]any{address("Somestraat 15", "Eastbrook")}, ""},
+		{"only a venue before the country", "Venue, Netherlands", "Venue, Netherlands",
+			[]map[string]any{address("Venue", "Eastbrook")}, ""},
+		{"another country", "Somestraat 15 Eastbrook, Belgium", "Somestraat 15 Eastbrook, Belgium",
+			[]map[string]any{address("Somestraat 15", "Eastbrook")}, ""},
+		{"a number that starts the part", "Somestraat 15, 2e Eastbrook, Netherlands", "Somestraat 15, 2e Eastbrook, Netherlands",
+			[]map[string]any{address("Somestraat 15", "2e Eastbrook")}, "Somestraat 15"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, options{contact: contact})
+			f.server.answerGeocode(test.matches...)
+			result := f.call("bus_trip", map[string]any{"to": test.query, "date_time": "2026-10-05T08:00"})
+			if requests := f.server.seen("/transitous/v1/geocode"); len(requests) != 1 || requests[0].URL.Query().Get("text") != test.sent {
+				t.Fatalf("geocode requests = %v, want one for %q", requests, test.sent)
+			}
+			if test.want == "" {
+				if !result.IsError {
+					t.Fatalf("a place was planned to:\n%s", result.Text)
+				}
+				wantContains(t, result.Text, fmt.Sprintf("%q", test.query))
+				return
+			}
+			if result.IsError {
+				t.Fatalf("no place was found: %s", result.Text)
+			}
+			wantContains(t, result.Text, "to "+test.want+",")
+		})
+	}
+}
+
 func TestWithoutContactTransitousStillPlans(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
