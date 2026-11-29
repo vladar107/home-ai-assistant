@@ -1,0 +1,4 @@
+{
+  "description": "Declare every tool on chat turns directly, with each deferred group's guidance back in the system prompt, as the baseline the deferred tool groups of plan 0164 are compared against.",
+  "tool_deferral": false
+}

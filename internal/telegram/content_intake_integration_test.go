@@ -46,7 +46,7 @@ func forwardInvoice(t *testing.T, h *conversationHarness, runtime *controlledRun
 	if attachmentID == nil || !slices.Contains(toolNames(call.request.Tools), "intake_record") {
 		t.Fatalf("turn = %q with tools %v", call.request.Message, toolNames(call.request.Tools))
 	}
-	if !strings.Contains(call.request.Tools.Guidance, "Content intake: when the user sends a photo, a file, or a forwarded message") {
+	if !strings.Contains(call.request.Tools.Flatten().Guidance, "Content intake: when the user sends a photo, a file, or a forwarded message") {
 		t.Fatal("the turn lacks the intake guidance")
 	}
 	kept := executeTool(t, call.ctx, call.request.Tools, "intake_record", fmt.Sprintf(sampleInvoice, attachmentID[1]))

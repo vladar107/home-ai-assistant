@@ -154,8 +154,8 @@ func TestWatchIsProposedConfirmedAndManagedByItsOwnerOnly(t *testing.T) {
 			t.Fatalf("chat tools = %v", names)
 		}
 	}
-	if !strings.Contains(chat.request.Tools.Guidance, "instead of a scheduled report") {
-		t.Fatalf("guidance = %q", chat.request.Tools.Guidance)
+	if guidance := chat.request.Tools.Flatten().Guidance; !strings.Contains(guidance, "instead of a scheduled report") {
+		t.Fatalf("guidance = %q", guidance)
 	}
 	for _, invalid := range []string{
 		`{"kind":"departure","mode":"train","from":"Utrecht Centraal","to":"Amsterdam Centraal","days":["mon"]}`,

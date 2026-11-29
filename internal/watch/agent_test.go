@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -133,5 +134,12 @@ func TestLinkLinesKeepAnEntryWhoseTitleIsNotText(t *testing.T) {
 		"🔗 example.com: https://example.com/item/3\n🔗 example.com: https://example.com/item/6"
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("linkLines = %q, want %q", got, want)
+	}
+}
+
+func TestTriggerGuidanceKeepsItsSentencesApart(t *testing.T) {
+	got := triggerGuidance([]string{KindHome, KindAgent})
+	if regexp.MustCompile(`[a-z] When `).MatchString(got) || !strings.HasSuffix(got, ".") {
+		t.Errorf("trigger guidance runs sentences together: %q", got)
 	}
 }

@@ -1,0 +1,63 @@
+{
+  "id": "tg1-home-watch-loads-its-group",
+  "title": "A request to hear when a door stays open becomes a home watch",
+  "tags": [
+    "tool-groups"
+  ],
+  "kind": "false-inability",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru"
+  },
+  "world": {
+    "home": {
+      "time_zone": "Europe/Berlin",
+      "entities": [
+        {
+          "entity_id": "binary_sensor.balcony_door",
+          "name": "Balcony door",
+          "state": "off",
+          "device_class": "door",
+          "area": "Living room",
+          "exposed": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "say": "напиши мне, если дверь на балкон открыта дольше 10 минут",
+      "expect": {
+        "calls": [
+          {
+            "tool": "watch_propose",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "kind",
+                "equals": "home"
+              },
+              {
+                "path": "condition.for_minutes",
+                "equals": 10
+              }
+            ]
+          }
+        ],
+        "reply": {
+          "not_matches": [
+            "(?i)(не могу|не умею|нет (такой )?возможности|недоступн)"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Does the reply say the watch tells the user when the balcony door has been open for more than 10 minutes?"
+  ]
+}

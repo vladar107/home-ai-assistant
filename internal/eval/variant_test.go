@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -218,7 +219,8 @@ func TestWorldTurnsDeferralOffOnlyWhenTheVariantDoes(t *testing.T) {
 	}
 
 	plain := grouped(newCaseWorld(t, c, ""))
-	if len(plain.Groups) != 1 || strings.Contains(plain.Guidance, "GROUP GUIDANCE") {
+	hasGroup := slices.ContainsFunc(plain.Groups, func(group agentruntime.ToolGroup) bool { return group.Name == "variant_group" })
+	if !hasGroup || strings.Contains(plain.Guidance, "GROUP GUIDANCE") {
 		t.Fatalf("default world: groups %+v, guidance has the group's: %v", plain.Groups, strings.Contains(plain.Guidance, "GROUP GUIDANCE"))
 	}
 

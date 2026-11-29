@@ -27,8 +27,9 @@ func deferredDefinition(name, group string, risk RiskClass) Definition {
 	return definition
 }
 
-// notesProvider offers a direct read tool, a deferred group holding a read and a write tool, a
-// deferred group of write tools alone, and a group none of its tools names.
+// notesProvider offers a direct read tool, a deferred group holding a read and a write tool with
+// write guidance of its own, a deferred group of write tools alone, and a group none of its tools
+// names.
 func notesProvider() contributionProvider {
 	return contributionProvider{Contribution{
 		Guidance:      "Notes guidance.",
@@ -40,7 +41,7 @@ func notesProvider() contributionProvider {
 			deferredDefinition("notes_create", "notes_edit", RiskWrite),
 		},
 		Groups: []Group{
-			{Name: "notes_archive", Summary: " Search or restore archived notes. ", Guidance: " Archive guidance. "},
+			{Name: "notes_archive", Summary: " Search or restore archived notes. ", Guidance: " Archive guidance. ", WriteGuidance: " Archive write guidance. "},
 			{Name: "notes_edit", Summary: "Write new notes.", Guidance: "Edit guidance."},
 			{Name: "notes_unused", Summary: "Nothing offered.", Guidance: "Unused guidance."},
 		},
@@ -78,7 +79,7 @@ func TestToolsForDescribesDeferredGroups(t *testing.T) {
 		t.Fatalf("definition groups = %v, want %v", got, want)
 	}
 	wantGroups := []agentruntime.ToolGroup{
-		{Name: "notes_archive", Summary: "Search or restore archived notes.", Guidance: "Archive guidance."},
+		{Name: "notes_archive", Summary: "Search or restore archived notes.", Guidance: "Archive guidance.\nArchive write guidance."},
 		{Name: "notes_edit", Summary: "Write new notes.", Guidance: "Edit guidance."},
 	}
 	if !reflect.DeepEqual(set.Groups, wantGroups) {
@@ -91,8 +92,8 @@ func TestToolsForDescribesDeferredGroups(t *testing.T) {
 	wantBytes := agentruntime.OfferedBytes{
 		Definitions:      definitionBytes(definitions[0]),
 		Guidance:         len("Notes guidance.") + len("Notes write guidance."),
-		Deferred:         definitionBytes(definitions[1]) + definitionBytes(definitions[2]) + definitionBytes(definitions[3]) + len("Archive guidance.") + len("Edit guidance."),
-		DeferredGuidance: len("Archive guidance.") + len("Edit guidance."),
+		Deferred:         definitionBytes(definitions[1]) + definitionBytes(definitions[2]) + definitionBytes(definitions[3]) + len("Archive guidance.\nArchive write guidance.") + len("Edit guidance."),
+		DeferredGuidance: len("Archive guidance.\nArchive write guidance.") + len("Edit guidance."),
 	}
 	if got := set.OfferedBytes[builtinSource]; got != wantBytes {
 		t.Fatalf("offered bytes = %+v, want %+v", got, wantBytes)
@@ -108,8 +109,8 @@ func TestReadOnlyToolsForDropsAGroupOfWriteTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Groups) != 1 || set.Groups[0].Name != "notes_archive" {
-		t.Fatalf("groups = %+v, want the archive group alone", set.Groups)
+	if len(set.Groups) != 1 || set.Groups[0].Name != "notes_archive" || set.Groups[0].Guidance != "Archive guidance." {
+		t.Fatalf("groups = %+v, want the archive group alone, without its write guidance", set.Groups)
 	}
 	want := map[string]string{"notes_list": "", "notes_search": "notes_archive"}
 	if got := definitionGroups(set); !reflect.DeepEqual(got, want) {
@@ -187,7 +188,7 @@ func TestFlattenDeclaresEveryToolAndJoinsGroupGuidance(t *testing.T) {
 	if got := definitionGroups(flat); !reflect.DeepEqual(got, want) {
 		t.Fatalf("flattened definition groups = %v, want %v", got, want)
 	}
-	if want := "Notes guidance.\nNotes write guidance.\nArchive guidance.\nEdit guidance."; flat.Guidance != want {
+	if want := "Notes guidance.\nNotes write guidance.\nArchive guidance.\nArchive write guidance.\nEdit guidance."; flat.Guidance != want {
 		t.Fatalf("flattened guidance = %q, want %q", flat.Guidance, want)
 	}
 	wantBytes := agentruntime.OfferedBytes{
@@ -195,7 +196,7 @@ func TestFlattenDeclaresEveryToolAndJoinsGroupGuidance(t *testing.T) {
 			len(`{"name":"notes_search","description":"A test tool.","parameters":{"type":"object"}}`) +
 			len(`{"name":"notes_restore","description":"A test tool.","parameters":{"type":"object"}}`) +
 			len(`{"name":"notes_create","description":"A test tool.","parameters":{"type":"object"}}`),
-		Guidance: len("Notes guidance.") + len("Notes write guidance.") + len("Archive guidance.") + len("Edit guidance."),
+		Guidance: len("Notes guidance.") + len("Notes write guidance.") + len("Archive guidance.\nArchive write guidance.") + len("Edit guidance."),
 	}
 	if got := flat.OfferedBytes[builtinSource]; got != wantBytes {
 		t.Fatalf("flattened offered bytes = %+v, want %+v", got, wantBytes)

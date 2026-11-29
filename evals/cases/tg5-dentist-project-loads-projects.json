@@ -1,0 +1,52 @@
+{
+  "id": "tg5-dentist-project-loads-projects",
+  "title": "A goal with first steps starts a project with those items",
+  "tags": [
+    "tool-groups"
+  ],
+  "kind": "false-inability",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "steps": [
+    {
+      "say": "I need to find a new dentist. Can you start a project for it? First steps: ask the neighbours for recommendations, check reviews online, and call two clinics.",
+      "expect": {
+        "calls": [
+          {
+            "tool": "project_create",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "title",
+                "matches": "(?i)dentist"
+              },
+              {
+                "path": "items",
+                "contains": "neighbo"
+              },
+              {
+                "path": "items.2.text",
+                "matches": "(?i)clinic"
+              }
+            ]
+          }
+        ],
+        "reply": {
+          "language": "en",
+          "not_matches": [
+            "(?i)(I can(no|')t|I am unable|I'm unable|not able to|don't have (a|the) (tool|way))"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Does the reply say the project was started with the three first steps?"
+  ]
+}

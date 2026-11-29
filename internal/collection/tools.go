@@ -26,6 +26,7 @@ const (
 	toolAdd    = "collection_add"
 	toolUpdate = "collection_update"
 	toolRemove = "collection_remove"
+	toolGroup  = "collections"
 
 	alterAdd    = "add"
 	alterRename = "rename"
@@ -50,6 +51,10 @@ const guidance = "Collections: typed lists the user keeps with you, such as thin
 	"Answer counts, totals, and lists from its result instead of adding values up yourself, and query again with filters rather than reading every record. " +
 	"When the user names a Notion table, use Notion instead; collections are for lists kept here."
 
+// groupSummary names what a collection is not, since a model that sees only the summary otherwise
+// loads the group for a list the user keeps in Notion.
+const groupSummary = "Collections: lists the user keeps here, named in the message: add, check off, change, or remove items, ask about them, or start a new one. Not for a list in Notion."
+
 func writeGuidance() string {
 	return "collection_create proposes a new collection with its fields; it always waits for the user's Confirm, so never claim it exists before. Keep fields few and typed: text, number, money, date, datetime, bool, choice (with options), or person; mark a field required only when every record needs it. " +
 		"collection_alter adds, renames, or removes fields; removing one deletes its values and always waits for Confirm. " +
@@ -73,6 +78,7 @@ var listDefinition = tools.Definition{
 	Name:        toolList,
 	Description: "List the user's collections with their descriptions, typed fields, and record counts.",
 	Risk:        tools.RiskRead,
+	DeferGroup:  toolGroup,
 	Private:     true,
 	InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 }
@@ -81,6 +87,7 @@ var queryDefinition = tools.Definition{
 	Name:           toolQuery,
 	Description:    "Read the records of one collection: filter, sort, and limit them, with the totals of every number and money field over all matches and optional groups.",
 	Risk:           tools.RiskRead,
+	DeferGroup:     toolGroup,
 	SourceLabel:    tools.ArgumentLabel("collection"),
 	Private:        true,
 	MaxResultBytes: queryResultBytes,
@@ -102,6 +109,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolAlter,
 		Description: "Add, rename, or remove fields of a collection. Adding and renaming are done at once and undoable, or proposed after outside content; removing a field always waits for Confirm.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("collection"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -120,6 +128,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolAdd,
 		Description: "Add records to a collection. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("collection"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -131,6 +140,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolUpdate,
 		Description: "Change the values of one record; fields left out keep their values. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("collection", "record_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -143,6 +153,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolRemove,
 		Description: "Delete one record. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("collection", "record_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -171,24 +182,32 @@ var (
 )
 
 // Contribute offers collection_create whenever changes can be proposed, and the other tools only
-// while the principal keeps a collection, so a user without any pays for one tool alone.
+// while the principal keeps a collection, so a user without any pays for one tool alone. That tool
+// stays direct: without a collection named in the message, a group summary drew requests for lists
+// kept elsewhere, such as in Notion.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	collections, err := s.repository.ListCollections(ctx, principalID)
 	if err != nil {
 		return tools.Contribution{}, err
 	}
 	var contribution tools.Contribution
-	if len(collections) > 0 {
-		contribution.Guidance = guidance
-		contribution.Definitions = []tools.Definition{listDefinition, queryDefinition}
-	}
-	if s.proposer != nil {
-		contribution.WriteGuidance = writeGuidance()
-		contribution.Definitions = append(contribution.Definitions, createDefinition)
-		if len(collections) > 0 {
-			contribution.Definitions = append(contribution.Definitions, writeDefinitions...)
+	if len(collections) == 0 {
+		if s.proposer != nil {
+			contribution.Definitions = []tools.Definition{createDefinition}
+			contribution.WriteGuidance = writeGuidance()
 		}
+		return contribution, nil
 	}
+	group := tools.Group{Name: toolGroup, Summary: groupSummary, Guidance: guidance}
+	contribution.Definitions = []tools.Definition{listDefinition, queryDefinition}
+	if s.proposer != nil {
+		group.WriteGuidance = writeGuidance()
+		create := createDefinition
+		create.DeferGroup = toolGroup
+		contribution.Definitions = append(contribution.Definitions, create)
+		contribution.Definitions = append(contribution.Definitions, writeDefinitions...)
+	}
+	contribution.Groups = []tools.Group{group}
 	return contribution, nil
 }
 

@@ -116,14 +116,17 @@ func assertWebTurn(t *testing.T, report pifixture.Report, extension string) {
 	if len(named) != 2 || filepath.Base(named[0]) != "bridge.ts" || named[1] != extension {
 		t.Fatalf("extensions = %v, want the bridge and then the search extension", named)
 	}
-	var offered []struct {
-		Name string `json:"name"`
+	// A turn with tool groups lists its tools in a manifest beside the groups.
+	var manifest struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
 	}
-	if err := json.Unmarshal(report.Tools, &offered); err != nil {
+	if err := json.Unmarshal(report.Tools, &manifest); err != nil {
 		t.Fatalf("tools.json = %s: %v", report.Tools, err)
 	}
 	var names []string
-	for _, tool := range offered {
+	for _, tool := range manifest.Tools {
 		names = append(names, tool.Name)
 	}
 	if !slices.Contains(names, "fetch_page") || !slices.Contains(names, "weather_forecast") {

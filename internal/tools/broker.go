@@ -123,13 +123,13 @@ type Contribution struct {
 // Group is a set of a provider's tools that the model loads before it can call them. Name follows
 // the tool-name pattern and is unique across a turn's providers; Summary is one line of at most
 // maxGroupSummary characters naming what the user would ask for; Guidance is what the model reads
-// when it loads the group. A group's guidance is offered whenever any of its tools is, so a group
-// mixing read and write tools keeps all of it on a read-only turn: keep write guidance in a group of
-// write tools only.
+// when it loads the group, offered whenever any of its tools is. WriteGuidance describes the group's
+// write tools alone and follows Guidance, so a read-only turn leaves it out with them.
 type Group struct {
-	Name     string
-	Summary  string
-	Guidance string
+	Name          string
+	Summary       string
+	Guidance      string
+	WriteGuidance string
 }
 
 type Call struct {
@@ -371,6 +371,9 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 				continue
 			}
 			text := strings.TrimSpace(group.Guidance)
+			if write := strings.TrimSpace(group.WriteGuidance); write != "" && !readOnly {
+				text = strings.TrimSpace(text + "\n" + write)
+			}
 			if overridden {
 				text = ""
 			}

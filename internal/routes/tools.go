@@ -26,6 +26,8 @@ const (
 	toolUpdate = "route_update"
 	toolRemove = "route_remove"
 
+	writeGroup = "route_writes"
+
 	legReplace = "replace"
 	legInsert  = "insert"
 	legRemove  = "remove"
@@ -43,6 +45,12 @@ const guidance = "Routes: the user's saved journeys, such as work, each with the
 	"For any question or report about a saved route, such as report my work route, call route_check once and report its legs in order, copying each status phrase word for word; never plan a leg it checked again with other tools, and say which legs failed to check instead of guessing. " +
 	"When no saved train of a leg can be taken, route_check continues on an alternative the train service plans and still lists the saved departures with why each failed: report both, with the alternative's times. A saved departure that is not in the timetable comes with the nearest real one; when it never runs, offer to replace it in the route. " +
 	"A scheduled report about a commute should only name the route to check, such as \"check my work route with route_check and report it\", or \"check today's route with route_check\" for one weekday job that serves routes differing by day, instead of spelling out legs and times in the prompt."
+
+const writeSummary = "Routes: save a new route, or change or delete a saved one: its legs, departures, weekdays, or arrival target."
+
+// writesNote ends each read tool's description while the write tools are offered, which a chat turn
+// declares only once their group is loaded.
+const writesNote = " route_save, route_update, and route_remove, in the " + writeGroup + " group, save, change, and delete a route."
 
 func writeGuidance() string {
 	return "route_save saves a new route; route_update changes one, either named fields or one leg by its number from route_get, with leg_action replace (fields you leave out keep their values), insert, or remove; route_remove deletes one. " +
@@ -99,6 +107,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolSave,
 		Description: "Save a new route with its weekdays, optional arrival target, and legs. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"name":{"type":"string","description":"A short name, such as work."},` +
@@ -111,6 +120,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolUpdate,
 		Description: "Change a saved route: its name, weekdays, or arrival target, or one leg by its number. Omitted fields keep their values. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"name":{"type":"string","description":"The route's current name."},` +
@@ -126,6 +136,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolRemove,
 		Description: "Delete a saved route. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"name":{"type":"string","description":"The route's name."}},` +
@@ -145,8 +156,11 @@ func (s *Service) Contribute(context.Context, string) (tools.Contribution, error
 	}
 	contribution := tools.Contribution{Guidance: guidance, Definitions: slices.Clone(readDefinitions)}
 	if s.proposer != nil {
-		contribution.WriteGuidance = writeGuidance()
+		for i := range contribution.Definitions {
+			contribution.Definitions[i].Description += writesNote
+		}
 		contribution.Definitions = append(contribution.Definitions, writeDefinitions...)
+		contribution.Groups = []tools.Group{{Name: writeGroup, Summary: writeSummary, WriteGuidance: writeGuidance()}}
 	}
 	return contribution, nil
 }

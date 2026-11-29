@@ -21,6 +21,8 @@ import (
 
 const (
 	toolGenerateImage = "generate_image"
+	toolGroup         = "images"
+	groupSummary      = "Images: draw, create, or make a picture, or change a photo the user sent."
 
 	maximumPromptRunes = 4000
 	maximumReferences  = 4
@@ -100,12 +102,13 @@ func NewService(cfg Config, generator Generator, sender Sender, attachments Atta
 
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	return tools.Contribution{
-		Guidance: guidance,
+		Groups: []tools.Group{{Name: toolGroup, Summary: groupSummary, Guidance: guidance}},
 		Definitions: []tools.Definition{{
 			Name:        toolGenerateImage,
 			Description: "Draw a picture from a description, optionally from photos the user sent, and show it to the user in this chat.",
 			InputSchema: schema,
 			Risk:        tools.RiskRead,
+			DeferGroup:  toolGroup,
 			Timeout:     generateTimeout,
 			Activity:    tools.ActivityImage,
 		}},

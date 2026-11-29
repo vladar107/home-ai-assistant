@@ -1006,6 +1006,23 @@ reply that was not the JSON asked for, `looseend.scan.close_refused` a close
 that failed the domain or DMARC check, and `looseend.nudge.failed` a nudge that
 could not be sent. Logs carry IDs and counts, never item text.
 
+### Deferred tool groups
+
+Chat turns declare rarely used tools only after the model loads their group
+with `load_tools` (plan 0164): watch writes, route writes, intake,
+collections (while the user keeps one), projects, charts, and images. Every
+other run kind declares all tools directly. There is no setting or migration;
+turning it off is a new tagged deploy. A conversation started before the deploy
+resends its tool list once, uncached, on its first turn after it, and loads
+groups as it needs them from then on. Compaction unloads the groups.
+
+`home_agent_tool_offered_bytes` records what each chat turn offers by `source`
+and `part`: `definitions` and `guidance` are sent on every turn, `deferred` is
+what the groups hold back, and `loader` is the group list and `load_tools`
+itself. `home_agent_tool_group_loads` counts `load_tools` calls by `group`. A
+group loaded again and again in one conversation, or a turn that answers "I
+can't" for something a group does, points at a group summary to rewrite.
+
 ### Reply traces and /why
 
 Migration 052 adds `turn_traces`, `turn_trace_calls`, and `turn_messages`, and

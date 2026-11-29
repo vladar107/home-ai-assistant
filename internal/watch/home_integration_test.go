@@ -523,8 +523,8 @@ func TestHomeKindIsOfferedOnlyWithAnEvaluator(t *testing.T) {
 		t.Fatal(err)
 	}
 	contribution, err := service.Contribute(e.ctx, "alice")
-	if err != nil || strings.Contains(contribution.WriteGuidance, "home watch") || !strings.Contains(contribution.WriteGuidance, "available now are: departure.") {
-		t.Fatalf("guidance without home = %q %v", contribution.WriteGuidance, err)
+	if err != nil || strings.Contains(contribution.Groups[0].WriteGuidance, "home watch") || !strings.Contains(contribution.Groups[0].WriteGuidance, "available now are: departure.") {
+		t.Fatalf("guidance without home = %q %v", contribution.Groups[0].WriteGuidance, err)
 	}
 	raw, _ := json.Marshal(map[string]any{"kind": "home", "name": "Balcony door", "days": []string{"mon"}, "condition": map[string]any{"state": []string{"open"}}})
 	result, err := service.Execute(e.ctx, "alice", tools.Call{Name: "watch_propose", Arguments: raw})

@@ -22,6 +22,8 @@ const (
 	toolUpdate  = "watch_update"
 	toolRemove  = "watch_remove"
 
+	writeGroup = "watch_writes"
+
 	// actTimeout lets a change made at once run as long as one made after Confirm.
 	actTimeout = 45 * time.Second
 )
@@ -67,10 +69,22 @@ const listGuidance = "Watches: watch_list shows the user's watches with their id
 
 const agentListGuidance = " An agent watch instead runs one read-only model turn per check, on the user's own subscription, to check anything the tools can look at, such as a price, a mail, or a page."
 
+// triggerGuidance is when to offer or propose a watch. It stays direct while the write tools are
+// deferred, so the model offers a watch it has not loaded yet.
+func triggerGuidance(kinds []string) string {
+	guidance := "Suggest a watch instead of a scheduled report when the user wants to hear only when something goes wrong, such as tell me if my 07:42 is cancelled or more than 5 minutes late, or warn me about disruptions before I leave: a watch stays silent while all is fine, costs no model turn, and alerts within minutes, while a scheduled report runs the model at a fixed time and always sends a message. A report remains right for a summary the user wants every time."
+	if slices.Contains(kinds, KindHome) {
+		guidance += " When the user asks to be told when something at home starts, finishes, opens, or changes, propose a home watch at once rather than reading a schedule or the current state."
+	}
+	if slices.Contains(kinds, KindAgent) {
+		guidance += " When a site or service the user asks about is down, offer in one line to watch it and tell them when it is back; call watch_propose only after the user agrees."
+	}
+	return guidance
+}
+
 func proposeGuidance(zone string, kinds []string) string {
 	transit := slices.ContainsFunc(kinds, func(kind string) bool { return !allDay(kind) })
-	guidance := "Suggest a watch instead of a scheduled report when the user wants to hear only when something goes wrong, such as tell me if my 07:42 is cancelled or more than 5 minutes late, or warn me about disruptions before I leave: a watch stays silent while all is fine, costs no model turn, and alerts within minutes, while a scheduled report runs the model at a fixed time and always sends a message. A report remains right for a summary the user wants every time. " +
-		"The kinds available now are: " + strings.Join(kinds, ", ") + ". " +
+	guidance := "The kinds available now are: " + strings.Join(kinds, ", ") + ". " +
 		"A watch runs on days, such as mon to fri, or once on a date (YYYY-MM-DD) and then ends; times are local HH:MM in " + zone + " unless the user names another time zone. " +
 		"Set language to the language the user writes to you in, such as Russian, so the watch's messages are written in it; leave it out for English, and pass English to switch a watch back. " +
 		"When the user asked for it in this conversation and the conversation has read no outside content, watch_propose, watch_update, and watch_remove make the change at once and the user can undo it; tell the user it is done. After outside content, such as a web page or an email, they only propose it with Confirm and Reject buttons, so never claim it is set. " +
@@ -83,7 +97,6 @@ func proposeGuidance(zone string, kinds []string) string {
 	}
 	if slices.Contains(kinds, KindHome) {
 		guidance += " A home watch tells the user when a device or sensor at home enters a condition, such as the washing machine being done, the balcony door being open for more than 10 minutes, or the freezer going above -15. " +
-			"When the user asks to be told when something at home starts, finishes, opens, or changes, propose a home watch at once rather than reading a schedule or the current state. " +
 			"Prefer the device's own entity, such as the vacuum itself with Home Assistant's standard states like cleaning, docked, or returning, over a vendor status sensor. " +
 			"Give the device's name as the user says it in name (or its entity id in entity) and a condition with exactly one of state (the states that count, such as on, off, or idle; a door, window, motion, or leak sensor reports on when open, moving, or wet, and open or detected are mapped to on), above, or below (a number), and optionally for_minutes (1 to 240) for how long it must hold first. " +
 			"Its triggers are enter, when the condition starts to hold, and clear, when it ends after an alert; a numeric condition uses both by default and a state condition only enter, so ask for clear only when the user wants to hear it ends. " +
@@ -95,8 +108,7 @@ func proposeGuidance(zone string, kinds []string) string {
 			"Each check is one read-only model turn on the user's own subscription with the tools the user has switched on, run without this conversation, so write check.instruction (up to 600 characters) so that a fresh turn can do it alone: what to look at and how, with any URL, search, or mail query to use. Put when to tell the user in check.condition (up to 300 characters), such as the cheapest price is below 150 euros. " +
 			"Give it a short name, such as Lisbon flight price. Pick the longest check.interval_minutes (30 to 1440, 60 by default) that still serves the request and say the interval in your proposal; set check.until (YYYY-MM-DD), the last day before the watch is deleted, when it stops mattering after a date. " +
 			"Its triggers are enter, when the condition starts to hold (the default), change, when the value it reports changes while the condition holds, and clear, when it stops holding after an alert; ask for change or clear only when the user wants to hear them. " +
-			"An agent watch runs every day and all day unless the user narrows it. With tabs on it gets its own tab with a pinned summary, where its messages go and where the user can talk about it. Each user may have " + fmt.Sprint(MaximumAgentWatchesPerPrincipal) + " agent watches. " +
-			"When a site or service the user asks about is down, offer in one line to watch it and tell them when it is back; call watch_propose only after the user agrees."
+			"An agent watch runs every day and all day unless the user narrows it. With tabs on it gets its own tab with a pinned summary, where its messages go and where the user can talk about it. Each user may have " + fmt.Sprint(MaximumAgentWatchesPerPrincipal) + " agent watches."
 	}
 	if slices.Contains(kinds, KindWeather) {
 		guidance += " A weather watch tells the user when rain is coming at a place, such as tell me when rain is coming at home, from the 15-minute forecast: give the place in name, as the user says it, such as a town or a saved place, or current_location true for wherever the user's shared location is at each check. " +
@@ -111,12 +123,20 @@ func proposeGuidance(zone string, kinds []string) string {
 	return guidance
 }
 
+const listDescription = "List the user's watches with their ids, targets, triggers, days, and windows."
+
+// listWritesDescription is watch_list's description while the write tools are offered, which a chat
+// turn declares only once their group is loaded.
+const listWritesDescription = listDescription + " watch_propose, watch_update, and watch_remove, in the " + writeGroup + " group, set up, change, and delete a watch."
+
 var listDefinition = tools.Definition{
 	Name:        toolList,
-	Description: "List the user's watches with their ids, targets, triggers, days, and windows.",
+	Description: listDescription,
 	Risk:        tools.RiskRead,
 	InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 }
+
+const writeSummary = "Watches: set up, change, or stop a watch that tells the user when something changes or goes wrong: a train or bus, a route, disruptions, a device at home, rain, a place, a price, a site, or a mail."
 
 const specProperties = `"mode":{"type":"string","enum":["train","bus"]},` +
 	`"from":{"type":"string","description":"Train: departure station."},` +
@@ -158,6 +178,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolPropose,
 		Description: "Set up a watch that messages the user only when something changes.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"kind":{"type":"string","enum":["departure","disruptions","route","home","agent","weather","place"],"description":"What to watch."},` +
@@ -167,6 +188,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolUpdate,
 		Description: "Change one of the user's watches.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"watch_id":{"type":"string","description":"The id from watch_list."},` +
@@ -176,6 +198,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolRemove,
 		Description: "Delete one of the user's watches. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"watch_id":{"type":"string","description":"The id from watch_list."}},` +
@@ -199,8 +222,11 @@ func (s *Service) Contribute(context.Context, string) (tools.Contribution, error
 	}
 	contribution := tools.Contribution{Guidance: guidance, Definitions: []tools.Definition{listDefinition}}
 	if s.proposer != nil {
-		contribution.WriteGuidance = proposeGuidance(s.zone, s.kinds())
-		contribution.Definitions = append(contribution.Definitions, writeDefinitions...)
+		list := listDefinition
+		list.Description = listWritesDescription
+		contribution.Definitions = append([]tools.Definition{list}, writeDefinitions...)
+		contribution.WriteGuidance = triggerGuidance(s.kinds())
+		contribution.Groups = []tools.Group{{Name: writeGroup, Summary: writeSummary, WriteGuidance: proposeGuidance(s.zone, s.kinds())}}
 	}
 	return contribution, nil
 }

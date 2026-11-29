@@ -206,8 +206,8 @@ func TestIntakeToolsMarkTheirResultsAsOutsideContent(t *testing.T) {
 			t.Fatalf("%s = %+v, want a write", name, definition)
 		}
 	}
-	if !strings.Contains(contribution.WriteGuidance, "collection_add") || !strings.Contains(contribution.WriteGuidance, "at most five") {
-		t.Fatalf("write guidance = %q", contribution.WriteGuidance)
+	if !strings.Contains(contribution.Groups[0].WriteGuidance, "collection_add") || !strings.Contains(contribution.Groups[0].WriteGuidance, "at most five") {
+		t.Fatalf("write guidance = %q", contribution.Groups[0].WriteGuidance)
 	}
 }
 

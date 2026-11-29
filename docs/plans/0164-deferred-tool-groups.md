@@ -55,19 +55,26 @@ what it would gain.
   call for a follow-up plan.
 - Pi does not carry loads across processes. A new process starts from the registered direct
   tools and records the deferred ones as removed, which resends the full list. So at session
-  start the bridge restores the deferred tools that the session's recorded tool changes show as
-  active after its last compaction. It skips any that are no longer registered. Loads then hold
-  for the conversation, and the tool set stays additive.
+  start the bridge restores every group that a successful `load_tools` call loaded after the
+  session's last compaction, whole, with the tools the turn registers for it. Only a load counts,
+  because its result is where the model read the group's guidance. A group that gained tools
+  since, such as collections after the first one is created, is never half loaded. Loads then
+  hold for the conversation, and the tool set stays additive.
 - On `session_compact`, the bridge deactivates the deferred tools. The summary may have lost their
   guidance, and compaction rewrites the cached prefix anyway.
-- A session written before deferral restores its tools that are now deferred, because they were
-  active in it, so it keeps its full set. The saving starts with new sessions and after
-  compaction. This keeps old conversations working without a migration.
+- A session written before deferral had the now-deferred tools without a load, so they stay
+  deferred: its first turn after the deploy resends the tool list once, uncached, and the model
+  loads a group when it needs one and reads its guidance there. Restoring them instead would keep
+  tools whose guidance the system prompt no longer carries. No migration is needed.
 - The model calls only declared tools, so a call to an unloaded deferred tool needs no handling.
   The risk is that it answers from an older result in history instead of loading the group. The
   system prompt line and the eval cases address that.
 - Two landings. Landing 1 (C1, C2) deploys first to collect a production baseline. Landing 2
   (C3a, C3b, C4) follows the A/B.
+- C5 (2026-11-29): deferral is adopted. The A/B found two C4 mistakes, fixed before the last run:
+  the collections summary drew requests for a list kept in Notion, and the rule to suggest a
+  watch had moved into its group. The operator accepted the last run's per-case variance on two
+  cases served by direct tools against the "at most one lost trial" threshold.
 
 ## Approach
 
@@ -113,17 +120,19 @@ what it would gain.
      everything direct, with group guidance joined into `Guidance`.
    - A broker setting that turns deferral off, which only the harness calls, and a variant field
      that sets it.
-   - A `home_agent.tool.group_loads` counter of `load_tools` calls by group, and a `deferred` part for the size
-     histogram.
+   - A `home_agent.tool.group_loads` counter of `load_tools` calls by group, and a `deferred` part
+     for the size histogram.
+   - A group may carry `WriteGuidance` beside its guidance, which a read-only turn leaves out with
+     the write tools, so a group mixing read and write tools keeps today's read-only prompts.
 6. **C3b Runtime and bridge** (Jev: complex 0.98; after C0 and C3a).
    - The Pi runtime flattens for every kind except `RunChat`. For chat, `tools.json` carries the
      groups, and `bridge.ts` registers deferred tools with `exposure: "deferred"` and one
      `load_tools` tool, whose `group` argument is an enum of this turn's groups.
      `load_tools` activates the group, returns its guidance, and answers again when called for a
      group that is already loaded.
-   - At session start, the bridge restores loads from the session's tool changes after its last
-     compaction, keeping only tools that are still registered. On `session_compact` it
-     deactivates the deferred tools. Both follow Decisions.
+   - At session start, the bridge restores the groups a successful `load_tools` call loaded since
+     the session's last compaction, whole and with only the tools still registered. On
+     `session_compact` it deactivates the deferred tools. Both follow Decisions.
    - The system prompt lists each group with its summary in one line. It tells the model to load
      a group before using its tools, to load again rather than rely on an older result, and not to
      load a group whose tools it already has. When the hint's tool is deferred, the hint line names
@@ -141,6 +150,30 @@ what it would gain.
 7. **Group list** (orchestrator, after landing 1's data and before C4). Fix the groups from the
    production data by source and the 30-day call counts, and record the list here. C3a and C3b
    do not depend on it and may proceed while the data collects.
+   - Fixed 2026-11-29. MCP connectors are about 3% of offered bytes, so they stay direct. The
+     groups, each called at most a few times a month (names follow the tool-name pattern, so they
+     use underscores):
+     - `watch_writes`: `watch_propose`, `watch_update`, `watch_remove` and the watch write
+       guidance; `watch_list` stays direct.
+     - `route_writes`: `route_save`, `route_update`, `route_remove` and their write guidance;
+       `route_list`, `route_get` and `route_check`, called daily, stay direct. Added to the
+       initial list: about 5 KB, called three times in 30 days.
+     - `intake`: every `intake_` tool and the intake guidance.
+     - `collections`: every `collection_` tool and the collection guidance, while the user keeps
+       a collection. Without one, `collection_create` stays direct: the message names no list the
+       summary could be told apart from, and in the A/B the model loaded the group for a list kept
+       in Notion.
+     - `projects`: every `project_` tool and the project guidance.
+     - `charts`: `chart`.
+     - `images`: `generate_image`.
+   - The groups section tells the model to use a direct tool that already does what the user asks
+     before loading a group.
+   - Guidance that says when to offer a group's tools stays direct, such as suggesting a watch
+     for a site that is down: the model reads a group's guidance only after loading it. A group
+     summary names what the group is not where a direct tool serves a similar request, such as a
+     list in Notion for collections.
+   - Schedule, reminder, loose-end and movie tools stay direct: they are called weekly or more,
+     or a stated commitment must reach them without a load.
 8. **C4 Initial groups and evals** (Jev: simple 0.61, below the threshold; complex, because the
    summaries decide whether the model loads a group; after C3b and the group list).
    - Mark the groups and move their guidance into group guidance. For watch, only the write tools
@@ -173,21 +206,29 @@ deferral was not adopted. C1 and C2 shipped, so `abandoned` does not fit.
 
 - `internal/watch/tools.go`, `internal/schedule/tools.go`, `internal/intake/service.go`,
   `internal/collection/tools.go`, `internal/project/tools.go`, `internal/chart/tool.go`,
-  `internal/imagegen/`
+  `internal/imagegen/`, `internal/routes/tools.go`, and their tests
+- `internal/testutil/schemashape/` and the schema shape tests in `internal/watch`,
+  `internal/schedule` and `internal/intake`
+- `internal/placeholder/runtime.go`: group guidance is hidden like the rest of the tool guidance
 - `internal/tools/broker.go`, `internal/runtime/runtime.go`, `internal/runtime/pi/bridge.go`,
   `internal/runtime/pi/bridge.ts`, `internal/runtime/pi/runtime.go`, `internal/prompt/`
-- `internal/conversation/service.go`, `internal/observability/telemetry.go`
-- `internal/testutil/pifixture/`, `internal/eval/variant.go`, `evals/cases/`, `evals/variants/`
+- `internal/conversation/service.go`, `activity.go` and `types.go`, `internal/turn/engine.go`,
+  `internal/observability/telemetry.go`
+- `internal/testutil/homesim/`: statistics by the hour, as Home Assistant answers them
+- `internal/testutil/pifixture/`, `internal/eval/variant.go`, `checks.go` and `world.go`,
+  `evals/cases/`, `evals/variants/`
 - `docs/operations.md`, `docs/plans/README.md`, this plan
 
 ## Validation
 
 - `gofmt`, the module check, `go vet`, `go test ./...` (and `-race`), `go build`,
   `scripts/check-plans`.
-- Integration tests through the Pi fixture: a deferred tool is not declared before the load and
-  is callable after it in the same turn; a load holds on the next turn of the session and is
-  dropped after compaction; unattended turns declare everything; a call to a tool the principal
-  is no longer granted is refused.
+- Integration tests through the Pi fixture: a load answers from the turn's groups and its tool is
+  callable after it in the same turn; unattended turns declare everything; a tool of an
+  integration switched off is neither offered nor callable.
+- The Node test of the real `bridge.ts`: a deferred tool is not declared before the load, a load
+  holds on the next turn of the session, a restore brings back only loaded groups, and compaction
+  drops them. It needs Node with type stripping (22.6 or later) and skips without it.
 - C1: the baseline cases pass at least as often as before, and the schema comparison test holds.
 - C5: the thresholds above, then the Grafana comparison after deploy.
 
@@ -206,5 +247,8 @@ deferral was not adopted. C1 and C2 shipped, so `abandoned` does not fit.
   each later load costs one uncached model call. Compaction is rare in household chat.
 - **Pi behaviour differs from its docs.** C0 checked it, and the bridge test and a live run cover
   the rest. A Pi upgrade must recheck it.
+- **A stop written in reverse,** as "Market Square, Eastbrook" for a stop the directory lists as
+  "Eastbrook, Market Square", is not found by the bus stop lookup. A lookup that accepts either
+  order is a follow-up.
 - **Compaction is untested end to end in evals,** because the eval worlds never reach the context
   window. C0, the bridge test and a live run cover it.

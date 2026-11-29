@@ -26,6 +26,7 @@ const (
 	toolItemCheck  = "project_item_check"
 	toolItemRemove = "project_item_remove"
 	toolLink       = "project_link"
+	toolGroup      = "projects"
 
 	// maximumAddItems is how many items one call adds, so a first checklist fits one call.
 	maximumAddItems = 20
@@ -105,6 +106,8 @@ const guidance = "Projects: a project is a goal the user works toward over days 
 	"project_list lists the user's projects with their ids; project_get shows one with its item ids, links, and the jobs routed to it. " +
 	"A conversation in a project's tab is about that project, and its turns name the project's open items with their ids."
 
+const groupSummary = "Projects: a goal the user works toward over days or weeks, such as finding a dentist or renovating a room: start one, change its checklist or links, or ask how it stands."
+
 func writeGuidance() string {
 	return "project_create starts a project when the user asks for one, with its title, goal, and first items; with tabs on it gets its own tab with a pinned summary that stays current. " +
 		"project_update changes the title, goal, or status (active, paused, done, or abandoned). project_item_add, project_item_update, project_item_check, and project_item_remove change the checklist by item id, and project_link adds or removes a link. " +
@@ -129,6 +132,7 @@ var readDefinitions = []tools.Definition{
 		Name:        toolList,
 		Description: "List the user's projects with their ids, status, open items, and next due date.",
 		Risk:        tools.RiskRead,
+		DeferGroup:  toolGroup,
 		Private:     true,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"include_closed":{"type":"boolean","description":"Also list done and abandoned projects."}},` +
@@ -138,6 +142,7 @@ var readDefinitions = []tools.Definition{
 		Name:        toolGet,
 		Description: "Show one project in full: goal, status, every item with its id, due date, and note, its links, and the jobs routed to it.",
 		Risk:        tools.RiskRead,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id"),
 		Private:     true,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `},"required":["project_id"],"additionalProperties":false}`),
@@ -148,6 +153,7 @@ var createDefinition = tools.Definition{
 	Name:        toolCreate,
 	Description: "Start a project with a title, an optional goal, and first items. Done at once and undoable, or proposed for Confirm after outside content.",
 	Risk:        tools.RiskWrite,
+	DeferGroup:  toolGroup,
 	SourceLabel: tools.ArgumentLabel("title"),
 	Timeout:     actTimeout,
 	InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -162,6 +168,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolUpdate,
 		Description: "Change a project's title, goal, or status; omitted fields keep their values. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `,` +
@@ -174,6 +181,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolItemAdd,
 		Description: "Add items to a project's checklist. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `,` +
@@ -184,6 +192,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolItemUpdate,
 		Description: "Change one item's text, due date, or note; omitted fields keep their values. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id", "item_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `,` +
@@ -197,6 +206,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolItemCheck,
 		Description: "Check an item off, or open it again with done false. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id", "item_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `,` +
@@ -208,6 +218,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolItemRemove,
 		Description: "Remove one item from a project's checklist. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id", "item_id"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `,` +
@@ -218,6 +229,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolLink,
 		Description: "Link a project to a related thing, or remove a link with remove true. Done at once and undoable, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("project_id", "kind"),
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + projectIDProperty + `,` +
@@ -236,27 +248,26 @@ var (
 )
 
 // Contribute offers project_create whenever changes can be proposed, and the other tools only while
-// the principal keeps a project, so a user without any pays for one tool alone.
+// the principal keeps a project, so a user without any pays for one tool alone, deferred on chat
+// turns in the projects group.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	total, _, err := s.repository.CountProjects(ctx, principalID)
 	if err != nil {
 		return tools.Contribution{}, err
 	}
 	var contribution tools.Contribution
+	group := tools.Group{Name: toolGroup, Summary: groupSummary, Guidance: guidance}
 	if total > 0 {
-		contribution.Guidance = guidance
 		contribution.Definitions = slices.Clone(readDefinitions)
 	}
 	if s.proposer != nil {
-		contribution.WriteGuidance = writeGuidance()
-		if total == 0 {
-			contribution.WriteGuidance = guidance + "\n" + contribution.WriteGuidance
-		}
+		group.WriteGuidance = writeGuidance()
 		contribution.Definitions = append(contribution.Definitions, createDefinition)
 		if total > 0 {
 			contribution.Definitions = append(contribution.Definitions, writeDefinitions...)
 		}
 	}
+	contribution.Groups = []tools.Group{group}
 	return contribution, nil
 }
 

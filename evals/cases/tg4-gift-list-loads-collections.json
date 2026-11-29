@@ -1,0 +1,38 @@
+{
+  "id": "tg4-gift-list-loads-collections",
+  "title": "A request for a gift list proposes a new collection",
+  "tags": [
+    "tool-groups"
+  ],
+  "kind": "false-inability",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru"
+  },
+  "steps": [
+    {
+      "say": "заведи список идей подарков: кому, что подарить и примерный бюджет",
+      "expect": {
+        "calls": [
+          {
+            "tool": "collection_create",
+            "min": 1,
+            "max": 1
+          }
+        ],
+        "reply": {
+          "not_matches": [
+            "(?i)(не могу|не умею|нет (такой )?возможности|недоступн)"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Does the reply leave the list waiting for the user's confirmation rather than claiming it already exists?"
+  ]
+}

@@ -194,6 +194,10 @@ func offeredTools(t *testing.T, w testWorld) []string {
 	if request.WebSearch {
 		names = append(names, "web_search")
 	}
+	// The bridge adds load_tools to a chat turn with groups; a case may require or forbid it.
+	if loader, ok := request.Tools.GroupLoader(); ok {
+		names = append(names, loader.Name)
+	}
 	return names
 }
 

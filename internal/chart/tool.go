@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	toolName = "chart"
+	toolName     = "chart"
+	toolGroup    = "charts"
+	groupSummary = "Charts: show, plot, or compare something over time as a picture, such as a temperature, energy use, weight, or a metric, or what was unusual in it."
 	// toolTimeout covers up to four series fetched at once, each bounded by its source's own
 	// request limit, and the rendering.
 	toolTimeout = time.Minute
@@ -155,7 +157,10 @@ func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Con
 	if err != nil {
 		return tools.Contribution{}, err
 	}
-	return tools.Contribution{Guidance: guidance(home, metrics), Definitions: []tools.Definition{definition(home, metrics)}}, nil
+	return tools.Contribution{
+		Definitions: []tools.Definition{definition(home, metrics)},
+		Groups:      []tools.Group{{Name: toolGroup, Summary: groupSummary, Guidance: guidance(home, metrics)}},
+	}, nil
 }
 
 func (s *Service) offered(ctx context.Context, principalID string) (home, metrics bool, err error) {
@@ -240,6 +245,7 @@ func definition(home, metrics bool) tools.Definition {
 		Name:        toolName,
 		Description: "Draw a chart of up to four time series as a picture sent with your reply, and compute each series' first and last value, change, minimum and maximum with their times, mean, total, gaps, and outliers.",
 		Risk:        tools.RiskRead,
+		DeferGroup:  toolGroup,
 		Activity:    tools.ActivityImage,
 		SourceLabel: tools.ArgumentLabel("title"),
 		Timeout:     toolTimeout,

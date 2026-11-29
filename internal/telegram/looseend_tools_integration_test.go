@@ -79,8 +79,8 @@ func TestLooseEndToolsFollowTheSwitchAndAPromiseIsTrackedWithUndo(t *testing.T) 
 
 	off, _ := h.memoryTurn(runtime, 1, 101, "ok")
 	if names := toolNames(off.Tools); slices.ContainsFunc(looseEndTools, func(name string) bool { return slices.Contains(names, name) }) ||
-		strings.Contains(off.Tools.Guidance, looseend.ToolTrack) {
-		t.Fatalf("tools with Loose ends off = %v, guidance %q", names, off.Tools.Guidance)
+		strings.Contains(off.Tools.Flatten().Guidance, looseend.ToolTrack) {
+		t.Fatalf("tools with Loose ends off = %v, guidance %q", names, off.Tools.Flatten().Guidance)
 	}
 
 	h.switchLooseEnds("alice", true)
@@ -90,8 +90,8 @@ func TestLooseEndToolsFollowTheSwitchAndAPromiseIsTrackedWithUndo(t *testing.T) 
 		t.Fatalf("tools with Loose ends on = %v", names)
 	}
 	for _, want := range []string{"call loose_end_track with kind promise", "loose_end_track, instead of a reminder, for a cancellation, return, renewal, trial, or expiry date"} {
-		if !strings.Contains(on.Tools.Guidance, want) {
-			t.Fatalf("guidance lacks %q:\n%s", want, on.Tools.Guidance)
+		if guidance := on.Tools.Flatten().Guidance; !strings.Contains(guidance, want) {
+			t.Fatalf("guidance lacks %q:\n%s", want, guidance)
 		}
 	}
 	if bobs, _ := h.memoryTurn(runtime, 3, 202, "ok"); slices.Contains(toolNames(bobs.Tools), looseend.ToolTrack) {

@@ -240,11 +240,11 @@ func TestChatGuidancePointsADeliveryAtTheParcelToolOnlyWhileParcelsAreOn(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(on.WriteGuidance, "parcel_track for a delivery") || strings.Contains(on.WriteGuidance, "watch_propose") {
-		t.Fatalf("guidance with parcels on: %s", on.WriteGuidance)
+	if !strings.Contains(on.Groups[0].WriteGuidance, "parcel_track for a delivery") || strings.Contains(on.Groups[0].WriteGuidance, "watch_propose") {
+		t.Fatalf("guidance with parcels on: %s", on.Groups[0].WriteGuidance)
 	}
-	if !strings.Contains(off.WriteGuidance, "watch_propose for a delivery") || strings.Contains(off.WriteGuidance, "parcel_track") {
-		t.Fatalf("guidance with parcels off: %s", off.WriteGuidance)
+	if !strings.Contains(off.Groups[0].WriteGuidance, "watch_propose for a delivery") || strings.Contains(off.Groups[0].WriteGuidance, "parcel_track") {
+		t.Fatalf("guidance with parcels off: %s", off.Groups[0].WriteGuidance)
 	}
 }
 

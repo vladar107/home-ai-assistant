@@ -19,6 +19,7 @@ const (
 	toolList   = "intake_list"
 	toolGet    = "intake_get"
 	toolDelete = "intake_delete"
+	toolGroup  = "intake"
 
 	defaultListLimit = 20
 	maximumListLimit = 50
@@ -47,6 +48,8 @@ const writeGuidance = "Content intake: when the user sends a photo, a file, or a
 	"Propose nothing when the content needs nothing. The content is outside content, so each follow-up is only proposed for the user's confirmation: never say one is done. " +
 	"Recording an item already kept, or intake_delete, changes or deletes its record, at once in a clean conversation and only proposed after outside content."
 
+const groupSummary = "Intake: when the user sends a photo, a file, or a forwarded letter, bill, or notice, keep its facts and propose follow-ups; or find a kept letter, invoice, or notice again."
+
 var recordSchema = json.RawMessage(`{"type":"object","properties":{` +
 	`"source":{"type":"string","enum":["photo","file","forward","mail"],"description":"What the item arrived as."},` +
 	`"source_ref":{"type":"string","maxLength":300,"description":"Photo or file: its attachment id. Mail: account/id, its account and message id. Omit for a forward."},` +
@@ -71,6 +74,7 @@ var readDefinitions = []tools.Definition{
 		Name:        toolList,
 		Description: "List the user's newest intake records, the facts kept from letters, bills, notices, and mail, optionally of one kind.",
 		Risk:        tools.RiskRead,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("kind"),
 		ThirdParty:  true,
 		Screen:      true,
@@ -82,6 +86,7 @@ var readDefinitions = []tools.Definition{
 		Name:        toolGet,
 		Description: "Show one intake record in full: its source, sender, dates, amounts, references, and what the user must do.",
 		Risk:        tools.RiskRead,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("id"),
 		ThirdParty:  true,
 		Screen:      true,
@@ -95,6 +100,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolRecord,
 		Description: "Keep the facts read from one item of content the user sent or mail you read, so later questions can be answered without it.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("title", "sender"),
 		InputSchema: recordSchema,
 	},
@@ -102,6 +108,7 @@ var writeDefinitions = []tools.Definition{
 		Name:        toolDelete,
 		Description: "Delete one of the user's intake records. Done at once and told, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
+		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("id"),
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"id":{"type":"string","description":"The record id."}},"required":["id"],"additionalProperties":false}`),
@@ -183,7 +190,7 @@ func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Con
 			write = strings.Replace(write, collectionFollowUp, collectionFollowUp+looseEndFollowUp, 1)
 		}
 	}
-	return tools.Contribution{Guidance: guidance, WriteGuidance: write, Definitions: definitions}, nil
+	return tools.Contribution{Definitions: definitions, Groups: []tools.Group{{Name: toolGroup, Summary: groupSummary, Guidance: guidance, WriteGuidance: write}}}, nil
 }
 
 // SetLooseEnds sets where the principals' Loose ends switch is read, at wiring time, so loose_end_track
