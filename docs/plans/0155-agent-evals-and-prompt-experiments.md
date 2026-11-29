@@ -1,6 +1,6 @@
 # 0155 — Regular agent evaluations and prompt experiments
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
@@ -296,6 +296,12 @@ trials each; a Markdown report, run by hand from the operator's Mac.
   twice, with the order swapped, and counts only agreeing verdicts. The judge is trusted for a
   question only after the operator labels a sample of replies and the agreement report clears a
   threshold.
+- **The operator labels no more after the first run.** Decided at the close of chunk 11: the
+  operator labelled one full run and will not label again, because the labelling view spreads a
+  case's trials apart and some questions need too much material checked by eye. One run gives
+  each question at most three pairs, fewer than trust needs, so no question becomes trusted and
+  the judge's verdicts stay advisory in the report. Calibrating the judge another way would be a
+  new plan. The weekly reminder leaves out labelling.
 - **The suite is tested as well as the agent.** Two checks find cases that would pass whatever
   the model did. Both come from talks at the Podlodka AI Engineers Club ("Архитектура приложений
   будущего" and "Демодень: Собственный eval агентов").
