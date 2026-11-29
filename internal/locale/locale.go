@@ -46,10 +46,16 @@ func With(ctx context.Context, language Language) context.Context {
 	return context.WithValue(ctx, languageKey{}, language)
 }
 
-// From returns the context's language, English when it carries none.
+// From returns the context's language, English when it carries none. Within a turn it is the
+// turn's latest language, unless a context below the turn set its own With.
 func From(ctx context.Context) Language {
-	language, _ := ctx.Value(languageKey{}).(Language)
-	return language
+	switch language := ctx.Value(languageKey{}).(type) {
+	case Language:
+		return language
+	case *turnCell:
+		return Language(language.language.Load())
+	}
+	return English
 }
 
 // Text is one message in both languages.

@@ -598,6 +598,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	broker.SetTurnExposure(exposures)
 	broker.SetTurnPrivacy(exposures)
 	approvals.SetExposure(exposures)
+	approvals.SetConversations(in.Store, exposures)
 	searchChecks, err := searchcheck.NewService(exposures, approvals, in.Logger, in.Core.Now)
 	if err != nil {
 		return fmt.Errorf("initialize search checks: %w", err)
@@ -859,11 +860,12 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	conversationService, err := conversation.NewService(
 		conversation.Config{
-			Engine:    engine,
-			ChatModel: a.ChatModel,
-			TaskModel: a.TaskModel,
-			Models:    a.Models,
-			Languages: in.Store,
+			Engine:        engine,
+			ChatModel:     a.ChatModel,
+			TaskModel:     a.TaskModel,
+			Models:        a.Models,
+			Languages:     in.Store,
+			Conversations: in.Store,
 			// The engine writes a chat turn's trace off the reply's path and holds a link until it is written.
 			Traces:             engine,
 			FollowUp:           approvals,

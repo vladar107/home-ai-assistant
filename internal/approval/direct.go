@@ -220,10 +220,10 @@ func (s *Service) sendDirect(ctx context.Context, principalID string, chatID int
 	sending := s.proposalLock(principalID)
 	sending.Lock()
 	defer sending.Unlock()
-	if unsent, err = s.repository.UnsentDirectApprovals(ctx, principalID, thread.From(ctx), s.now()); err != nil {
+	if unsent, err = s.repository.UnsentDirectApprovals(ctx, principalID, thread.From(ctx), s.now()); err != nil || len(unsent) == 0 {
 		return
 	}
-	language := s.language(ctx, principalID)
+	language := s.language(ctx, unsent[len(unsent)-1])
 	for _, group := range s.directMessages(unsent, language) {
 		messageID, err := s.deliverer.SendDirectActions(ctx, chatID, s.directActions(group, language))
 		if err != nil {
@@ -341,7 +341,7 @@ func (s *Service) Undo(ctx context.Context, principalID, recordID string) (Undid
 	if !found || record.PrincipalID != principalID {
 		return Undid{}, nil
 	}
-	language := s.language(ctx, principalID)
+	language := s.language(ctx, record)
 	if answer := s.undoRefusal(record, language); answer != "" {
 		return Undid{Owned: true, Answer: answer}, nil
 	}
@@ -428,7 +428,7 @@ func (s *Service) showDirect(ctx context.Context, record Record) {
 	if err != nil || len(shown) == 0 {
 		return
 	}
-	if err := s.deliverer.EditDirectActions(ctx, record.ChatID, record.MessageID, s.directActions(shown, s.language(ctx, record.PrincipalID))); err != nil {
+	if err := s.deliverer.EditDirectActions(ctx, record.ChatID, record.MessageID, s.directActions(shown, s.language(ctx, record))); err != nil {
 		s.logger.WarnContext(ctx, "approval.direct.unshown", "principal_id", record.PrincipalID, "approval_id", record.ID, "error", err)
 	}
 }

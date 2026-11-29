@@ -88,6 +88,12 @@ func (s *Service) UserChatRequest(ctx context.Context) (string, bool) {
 	return outbox.ChatRequest(tools.TurnFrom(ctx))
 }
 
+// ChatRequest returns the chat request of a call made in any chat turn, a continuation's or a
+// reconsider's included; a scheduled or task run reports false.
+func (s *Service) ChatRequest(ctx context.Context) (string, bool) {
+	return outbox.ChatRequest(tools.TurnFrom(ctx))
+}
+
 // Exposed reports whether the calling run has read outside text, or the chat conversation it
 // belongs to any third-party content, the household's own devices included. A call without a chat
 // turn, or a failed lookup, counts as exposed.

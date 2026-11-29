@@ -143,7 +143,7 @@ func (s *Service) directNote(ctx context.Context, principalID string) string {
 // keeps them while anything is still waiting, and loses them once nothing is.
 func (s *Service) showWithdrawal(ctx context.Context, bundle []Record, withdrawn []Record) {
 	last := bundle[len(bundle)-1]
-	language := s.language(ctx, last.PrincipalID)
+	language := s.language(ctx, last)
 	edited := map[int64]bool{last.MessageID: true}
 	for _, record := range withdrawn {
 		if edited[record.MessageID] || record.MessageID == 0 {

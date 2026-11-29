@@ -196,6 +196,9 @@ type Service struct {
 	logger       *slog.Logger
 	telemetry    Telemetry
 
+	// conversations gives an update the language of its tab's conversation over languages.
+	conversations locale.Conversations
+
 	// freshTabs holds the tabs the user just opened, with when, until their first message.
 	freshTabs sync.Map
 
@@ -250,6 +253,9 @@ type Dependencies struct {
 	// without it everyone has English. Chats finds the chat whose menu a language change sets.
 	Languages locale.Preferences
 	Chats     activeChats
+	// Conversations gives an update the language of its tab's conversation, when it holds one,
+	// instead of the interface language.
+	Conversations locale.Conversations
 
 	// Sections are the /settings pages, in any order: settingsGroups places the pages, sectionOrder
 	// their app_help topics, and privacyOrder their /privacy lines.
@@ -307,6 +313,8 @@ func NewService(deps Dependencies) (*Service, error) {
 		sections:     inSectionOrder(sections),
 		logger:       deps.Logger,
 		telemetry:    telemetryOrNoop(deps.Telemetry),
+
+		conversations: deps.Conversations,
 	}
 	if language != nil {
 		language.service = service

@@ -574,6 +574,9 @@ type Config struct {
 	// Languages gives each request's turn and delivery the principal's interface language; nil
 	// leaves them in English.
 	Languages locale.Preferences
+	// Conversations gives them the language of the request's conversation instead, when it holds
+	// one; nil leaves the interface language.
+	Conversations locale.Conversations
 	// ChatModel is the model and effort a chat turn runs on when its lane has no choice of its own.
 	ChatModel agentruntime.ModelEffort
 	// TaskModel is the task default; with ChatModel it is what a choice may name while the

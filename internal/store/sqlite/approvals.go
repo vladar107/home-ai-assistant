@@ -70,8 +70,8 @@ func createApproval(ctx context.Context, tx *sql.Tx, record approval.Record, rep
 	}
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO approvals (id, bundle_id, position, principal_id, tool, arguments, arguments_hash, summary, status, created_at, expires_at, thread_id, heading, title, silent)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO approvals (id, bundle_id, position, principal_id, tool, arguments, arguments_hash, summary, status, created_at, expires_at, thread_id, heading, title, silent, request_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		record.ID,
 		record.BundleID,
 		record.Position,
@@ -86,6 +86,7 @@ func createApproval(ctx context.Context, tx *sql.Tx, record approval.Record, rep
 		sql.NullString{String: record.Heading, Valid: record.Heading != ""},
 		record.Title,
 		record.Silent,
+		record.RequestID,
 	); err != nil {
 		return fmt.Errorf("insert approval: %w", err)
 	}

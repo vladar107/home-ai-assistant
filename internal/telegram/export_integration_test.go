@@ -219,9 +219,14 @@ func (h *conversationHarness) restorePreview(updateID, userID int64, data []byte
 // restore previews the file, confirms the restore, and returns the preview and the outcome.
 func (h *conversationHarness) restore(updateID, userID int64, data []byte) (string, string) {
 	h.t.Helper()
+	principal := map[int64]string{101: "alice", 202: "bob"}[userID]
+	language, _, err := h.store.LoadLanguage(h.ctx, principal)
+	if err != nil {
+		h.t.Fatal(err)
+	}
 	preview := h.restorePreview(updateID, userID, data)
 	card := h.nextMessage()
-	if !strings.HasPrefix(card.text, localetest.English(export.RestoreHeading)) {
+	if !strings.HasPrefix(card.text, export.RestoreHeading.In(language)) {
 		h.t.Fatalf("restore card = %+v after preview %q", card, preview)
 	}
 	confirm, _ := approvalButtons(h.t, card.keyboard)

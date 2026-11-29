@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
 // Row is one stored row as a section carries it: column names to values, which are strings,
@@ -145,6 +147,7 @@ type Store interface {
 	// RestoreRows inserts the rows for the principal in one transaction, all or none, and fails
 	// it when the rows would pass a limit.
 	RestoreRows(ctx context.Context, principalID string, writes []Write, limits []Limit) error
+	locale.Preferences
 }
 
 // The kinds of record a later section refers to, which Planning.Refer and Planning.Resolve name.

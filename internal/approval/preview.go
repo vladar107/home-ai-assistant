@@ -39,7 +39,7 @@ type PreviewPressed struct {
 // be previewed.
 func (s *Service) buttons(ctx context.Context, bundle []Record) Buttons {
 	id := bundle[0].BundleID
-	buttons := Buttons{Confirm: callbackData(ActionConfirm, id), Reject: callbackData(ActionReject, id), Language: s.language(ctx, bundle[0].PrincipalID)}
+	buttons := Buttons{Confirm: callbackData(ActionConfirm, id), Reject: callbackData(ActionReject, id), Language: s.language(ctx, bundle[0])}
 	if len(s.previewable(ctx, bundle)) > 0 {
 		buttons.Preview = callbackData(ActionPreview, id)
 	}
@@ -85,7 +85,7 @@ func (s *Service) Preview(ctx context.Context, principalID, approvalID, trigger 
 	if !found || record.PrincipalID != principalID {
 		return PreviewPressed{}, nil
 	}
-	language := s.language(ctx, principalID)
+	language := s.language(ctx, record)
 	bundle, err := s.repository.LoadBundle(ctx, record.BundleID)
 	if err != nil {
 		return PreviewPressed{}, err

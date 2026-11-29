@@ -466,7 +466,7 @@ func (a *App) buildTelegram(ctx context.Context, client *telegram.Client, config
 		if asm.ParcelLoop != nil {
 			deps.Parcels = &telegram.ParcelTaps{Parcels: a.store, Tracker: asm.ParcelLoop}
 		}
-		deps.Languages = a.store
+		deps.Languages, deps.Conversations = a.store, a.store
 		deps.Chats = a.store
 		deps.Transcriber = asm.ChatGPT
 		deps.Model = &telegram.ModelCommand{

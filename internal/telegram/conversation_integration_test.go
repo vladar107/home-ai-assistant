@@ -690,7 +690,7 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 		deps.Watches = asm.Watches
 	}
 	if h.languages {
-		deps.Languages, deps.Chats = h.store, h.store
+		deps.Languages, deps.Chats, deps.Conversations = h.store, h.store, h.store
 	}
 	deps.Model = &ModelCommand{
 		Lanes: asm.Conversation, Catalog: asm.Models, Usage: asm.ChatGPT,

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/attachment"
@@ -15,7 +16,98 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-var _ conversation.Repository = (*Store)(nil)
+var (
+	_ conversation.Repository = (*Store)(nil)
+	_ locale.Conversations    = (*Store)(nil)
+)
+
+// chosenLanguage is the language a new conversation starts in, its principal's interface language,
+// given the principal's ID.
+const chosenLanguage = `COALESCE((SELECT language FROM principal_languages WHERE principal_id = ?), 'en')`
+
+func (s *Store) LaneLanguage(ctx context.Context, principalID string, threadID int64) (locale.ConversationLanguage, error) {
+	if s == nil || s.db == nil {
+		return locale.ConversationLanguage{}, fmt.Errorf("load lane language: SQLite store is not open")
+	}
+	return scanConversationLanguage(s.db.QueryRowContext(
+		ctx,
+		`SELECT id, COALESCE(language, ''), COALESCE(fixed_language, '')
+		 FROM conversation_sessions WHERE principal_id = ? AND thread_id = ? AND status = 'active'`,
+		principalID,
+		threadID,
+	), "load lane language")
+}
+
+func (s *Store) RequestLanguage(ctx context.Context, principalID, requestID string) (locale.ConversationLanguage, error) {
+	if s == nil || s.db == nil {
+		return locale.ConversationLanguage{}, fmt.Errorf("load request language: SQLite store is not open")
+	}
+	return scanConversationLanguage(s.db.QueryRowContext(
+		ctx,
+		`SELECT session.id, COALESCE(session.language, ''), COALESCE(session.fixed_language, '')
+		 FROM conversation_requests AS request
+		 JOIN conversation_sessions AS session
+		   ON session.id = request.session_id AND session.principal_id = request.principal_id
+		 WHERE request.id = ? AND request.principal_id = ?`,
+		requestID,
+		principalID,
+	), "load request language")
+}
+
+func (s *Store) SetSessionLanguage(ctx context.Context, principalID, sessionID, tag string) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("save conversation language: SQLite store is not open")
+	}
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return fmt.Errorf("save conversation language: the tag is empty")
+	}
+	var fixed any
+	if language, ok := locale.TagLanguage(tag); ok {
+		fixed = language.String()
+	}
+	result, err := s.db.ExecContext(
+		ctx,
+		`UPDATE conversation_sessions
+		 SET language = ?, fixed_language = COALESCE(?, fixed_language)
+		 WHERE id = ? AND principal_id = ?`,
+		tag,
+		fixed,
+		sessionID,
+		principalID,
+	)
+	if err != nil {
+		return fmt.Errorf("save conversation language: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read saved conversation language count: %w", err)
+	}
+	if changed == 0 {
+		return fmt.Errorf("save conversation language: the conversation is unknown")
+	}
+	return nil
+}
+
+func scanConversationLanguage(row *sql.Row, operation string) (locale.ConversationLanguage, error) {
+	var held locale.ConversationLanguage
+	var fixed string
+	err := row.Scan(&held.SessionID, &held.Tag, &fixed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return locale.ConversationLanguage{}, nil
+	}
+	if err != nil {
+		return locale.ConversationLanguage{}, fmt.Errorf("%s: %w", operation, err)
+	}
+	if fixed != "" {
+		language, ok := locale.Parse(fixed)
+		if !ok {
+			return locale.ConversationLanguage{}, fmt.Errorf("%s: stored language %q is unknown", operation, fixed)
+		}
+		held.Fixed, held.HasFixed = language, true
+	}
+	return held, nil
+}
 
 func (s *Store) EnqueueConversation(
 	ctx context.Context,
@@ -88,12 +180,15 @@ func (s *Store) EnqueueConversation(
 		}
 		if _, err := tx.ExecContext(
 			ctx,
-			`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id, thread_id, subject) VALUES (?, ?, ?, ?, NULLIF(?, ''))`,
+			`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id, thread_id, subject, language, fixed_language)
+			 VALUES (?, ?, ?, ?, NULLIF(?, ''), `+chosenLanguage+`, `+chosenLanguage+`)`,
 			session.ID,
 			session.PrincipalID,
 			session.RuntimeSessionID,
 			input.ThreadID,
 			subject,
+			session.PrincipalID,
+			session.PrincipalID,
 		); err != nil {
 			return conversation.EnqueueResult{}, fmt.Errorf("create conversation session: %w", err)
 		}
@@ -777,12 +872,15 @@ func switchToSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane, su
 	}
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id, thread_id, subject) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id, thread_id, subject, language, fixed_language)
+		 VALUES (?, ?, ?, ?, ?, `+chosenLanguage+`, `+chosenLanguage+`)`,
 		candidate.ID,
 		candidate.PrincipalID,
 		candidate.RuntimeSessionID,
 		lane.ThreadID,
 		subject,
+		candidate.PrincipalID,
+		candidate.PrincipalID,
 	); err != nil {
 		return switchOutcome{}, fmt.Errorf("create subject conversation: %w", err)
 	}

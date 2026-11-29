@@ -182,8 +182,10 @@ type Record struct {
 	ExpiresAt  time.Time
 	StartedAt  time.Time
 	FinishedAt time.Time
-	// Mode tells a proposal from a direct action, which carries the chat request it was made in.
-	Mode      string
+	// Mode tells a proposal from a direct action.
+	Mode string
+	// RequestID is the chat request the record was made in, which a direct action always has, or an
+	// unattended action's UnattendedRequest key; a proposal made outside a chat request has none.
 	RequestID string
 	// Undo is the payload a done direct action's executor returned to reverse it, until UndoUntil.
 	Undo      json.RawMessage
@@ -254,6 +256,12 @@ type Exposure interface {
 	// Exposed reports whether the call's run or conversation has read any third-party content, the
 	// household's own devices included.
 	Exposed(ctx context.Context, principalID string) bool
+}
+
+// ChatTurns names the chat request of a call made in a chat turn, a continuation's or a
+// reconsider's included, read from the call's context as Exposure does.
+type ChatTurns interface {
+	ChatRequest(ctx context.Context) (string, bool)
 }
 
 // ActionError marks a failed execution with a short reason word and the sentence shown to the user.
@@ -512,7 +520,11 @@ type Service struct {
 	switches  integration.SwitchReader
 	widgets   WidgetPreference
 	languages locale.Preferences
-	intents   map[string]Intent
+	// conversations gives a record a chat request made the language of that request's conversation,
+	// and turns names the chat request a proposal is made in.
+	conversations locale.Conversations
+	turns         ChatTurns
+	intents       map[string]Intent
 	// notices holds what became of resolved proposals per tab, so the outcome reaches the
 	// conversation that made them.
 	notices map[lane]notice
@@ -637,23 +649,36 @@ func (s *Service) SetLanguages(languages locale.Preferences) {
 	s.languages = languages
 }
 
-// language is the language the principal's proposals are shown in: their own choice, read from the
-// store whatever work asks, so a background edit writes the language of the record's owner. A
-// choice that cannot be read leaves the context's language.
-func (s *Service) language(ctx context.Context, principalID string) locale.Language {
+// SetConversations sets where the language of each conversation is read, and which chat request a
+// proposal is made in, at wiring time. Without them every record but a direct action is shown in
+// its principal's interface language.
+func (s *Service) SetConversations(conversations locale.Conversations, turns ChatTurns) {
 	s.mu.Lock()
-	languages := s.languages
+	defer s.mu.Unlock()
+	s.conversations, s.turns = conversations, turns
+}
+
+// language is the language a record is shown in, read from the store whatever work asks, so a
+// background edit writes the language the record was made in. A record a chat request made follows
+// the conversation of that request, even once it is closed; any other follows its principal's
+// choice. A language that cannot be read leaves the context's.
+func (s *Service) language(ctx context.Context, record Record) locale.Language {
+	s.mu.Lock()
+	languages, conversations := s.languages, s.conversations
 	s.mu.Unlock()
-	if languages == nil || principalID == "" {
+	if languages == nil || record.PrincipalID == "" {
 		return locale.From(ctx)
 	}
-	language, chosen, err := languages.LoadLanguage(ctx, principalID)
+	var conversation locale.ConversationLanguage
+	if conversations != nil && record.RequestID != "" && !strings.HasPrefix(record.RequestID, UnattendedRequest) {
+		var err error
+		if conversation, err = conversations.RequestLanguage(ctx, record.PrincipalID, record.RequestID); err != nil {
+			s.logger.WarnContext(ctx, "approval.language.unread", "principal_id", record.PrincipalID, "error", err)
+		}
+	}
+	language, err := locale.FixedLanguage(ctx, languages, record.PrincipalID, conversation)
 	if err != nil {
-		s.logger.WarnContext(ctx, "approval.language.unread", "principal_id", principalID, "error", err)
-		return locale.From(ctx)
-	}
-	if !chosen {
-		return locale.English
+		s.logger.WarnContext(ctx, "approval.language.unread", "principal_id", record.PrincipalID, "error", err)
 	}
 	return language
 }
@@ -906,7 +931,7 @@ func (s *Service) store(ctx context.Context, principalID, tool string, canonical
 	}
 	now := s.now()
 	s.mu.Lock()
-	lifetime := s.lifetime
+	lifetime, turns := s.lifetime, s.turns
 	s.mu.Unlock()
 	record := Record{
 		ID:          id,
@@ -921,6 +946,11 @@ func (s *Service) store(ctx context.Context, principalID, tool string, canonical
 		ThreadID:    thread.From(ctx),
 		CreatedAt:   now,
 		ExpiresAt:   now.Add(lifetime),
+	}
+	if turns != nil {
+		if requestID, chat := turns.ChatRequest(ctx); chat {
+			record.RequestID = requestID
+		}
 	}
 	if joinable(pending, now, lifetime) {
 		for _, item := range pending {
@@ -1083,7 +1113,7 @@ func (s *Service) checkIntent(ctx context.Context, record Record) {
 	if record.Mode == ModeDirect {
 		warning = directIntentWarning
 	}
-	summary := clip.Runes(warning.In(s.language(ctx, record.PrincipalID))+"\n\n"+record.Summary, maximumSummaryRunes)
+	summary := clip.Runes(warning.In(s.language(ctx, record))+"\n\n"+record.Summary, maximumSummaryRunes)
 	if err := s.repository.SetApprovalWarning(ctx, record.ID, summary); err != nil {
 		s.logger.WarnContext(ctx, "approval.intent_warning.unsaved", "principal_id", record.PrincipalID, "approval_id", record.ID)
 	}
@@ -1112,7 +1142,7 @@ func (s *Service) send(ctx context.Context, bundle []Record, chatID int64) error
 		}
 	}
 	ranges := messageRanges(bundle, start)
-	language := s.language(ctx, first.PrincipalID)
+	language := s.language(ctx, first)
 	for index, span := range ranges {
 		shown := messageShown(bundle, span[0], span[1], language)
 		shown.Silent = first.Silent
@@ -1154,7 +1184,7 @@ func (s *Service) sendChanges(ctx context.Context, bundle []Record, chatID int64
 	}
 	buttons := s.buttons(ctx, bundle)
 	buttons.Widget, buttons.Kind = true, ChangesWidget
-	shown := changesShown(bundle, s.language(ctx, bundle[0].PrincipalID))
+	shown := changesShown(bundle, s.language(ctx, bundle[0]))
 	shown.Silent = bundle[0].Silent
 	messageID, kind, err := s.deliverer.SendProposal(ctx, chatID, shown, buttons)
 	if err != nil {
@@ -1230,7 +1260,7 @@ func (s *Service) Press(ctx context.Context, principalID, action, approvalID str
 	if len(bundle) == 0 {
 		return Pressed{Owned: true}, nil
 	}
-	language := s.language(ctx, principalID)
+	language := s.language(ctx, bundle[0])
 	pending := slices.IndexFunc(bundle, func(item Record) bool { return item.Status == StatusPending })
 	if pending < 0 {
 		return Pressed{Shown: bundleShown(bundle, language), Owned: true}, nil
@@ -1360,7 +1390,7 @@ func (s *Service) PressKept(ctx context.Context, principalID, approvalID string,
 // stored is the answer to a press that names changes: the bundle as stored, with the buttons its
 // message keeps while anything still waits.
 func (s *Service) stored(ctx context.Context, bundle []Record, changed, ran bool) Pressed {
-	pressed := Pressed{Shown: bundleShown(bundle, s.language(ctx, bundle[0].PrincipalID)), Owned: true, Changed: changed, Ran: ran}
+	pressed := Pressed{Shown: bundleShown(bundle, s.language(ctx, bundle[0])), Owned: true, Changed: changed, Ran: ran}
 	if slices.ContainsFunc(bundle, func(record Record) bool { return record.Status == StatusPending }) {
 		pressed.Buttons = s.buttons(ctx, bundle)
 	}
@@ -1517,10 +1547,10 @@ func (s *Service) execute(ctx context.Context, record Record) Record {
 // runExecutor runs a started record's action, returning whether it succeeded, the failure reason,
 // the outcome line, the same line in the user's language when the executor wrote one, and the undo
 // payload of a success. An action whose integration the principal has switched off since it was
-// proposed is not run. The executor runs in the principal's language, so the line it writes for the
-// user is in it.
+// proposed is not run. The executor runs in the language the record is shown in, so the line it
+// writes for the user is in it.
 func (s *Service) runExecutor(ctx context.Context, executor Executor, record Record) (bool, string, string, string, json.RawMessage) {
-	ctx = locale.With(ctx, s.language(ctx, record.PrincipalID))
+	ctx = locale.With(ctx, s.language(ctx, record))
 	if switched, ok := executor.(integration.Switched); ok {
 		s.mu.Lock()
 		switches := s.switches
@@ -1585,7 +1615,7 @@ func (s *Service) report(ctx context.Context, records []Record) {
 		if last.ChatID == 0 || last.MessageID == 0 || last.Mode == ModeDirect {
 			continue
 		}
-		if err := s.deliverer.EditText(ctx, last.ChatID, last.MessageID, bundleShown(bundle, s.language(ctx, last.PrincipalID))); err != nil {
+		if err := s.deliverer.EditText(ctx, last.ChatID, last.MessageID, bundleShown(bundle, s.language(ctx, last))); err != nil {
 			s.logger.WarnContext(ctx, "approval.report.failed", "principal_id", last.PrincipalID, "bundle_id", last.BundleID, "error", err)
 		}
 	}

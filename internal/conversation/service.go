@@ -614,7 +614,7 @@ func (s *Service) runWorker(ctx context.Context, lane Lane, wake <-chan struct{}
 			if !found {
 				break
 			}
-			requestCtx := s.withLanguage(ctx, principalID)
+			requestCtx := s.withLanguage(ctx, request)
 			if request.State == RequestStateReady {
 				if err := s.deliver(requestCtx, request); err != nil {
 					if ctx.Err() != nil {
@@ -638,12 +638,12 @@ func (s *Service) runWorker(ctx context.Context, lane Lane, wake <-chan struct{}
 	}
 }
 
-// withLanguage reads the principal's interface language when a request starts, so a change made
-// while the lane runs reaches its next request.
-func (s *Service) withLanguage(ctx context.Context, principalID string) context.Context {
-	withLanguage, err := locale.ForPrincipal(ctx, s.config.Languages, principalID)
+// withLanguage reads the language of the request's conversation, or the principal's interface
+// language, when a request starts, so a change made while the lane runs reaches its next request.
+func (s *Service) withLanguage(ctx context.Context, request Request) context.Context {
+	withLanguage, err := locale.ForRequest(ctx, s.config.Conversations, s.config.Languages, request.PrincipalID, request.ID)
 	if err != nil {
-		s.logger.WarnContext(ctx, "conversation.language.load_failed", "principal_id", principalID, "error", err)
+		s.logger.WarnContext(ctx, "conversation.language.load_failed", "principal_id", request.PrincipalID, "error", err)
 	}
 	return withLanguage
 }
@@ -654,6 +654,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 		return
 	}
 	defer release()
+	ctx = locale.WithTurn(ctx, locale.From(ctx))
 
 	run := tools.NewRun(request.Message)
 	// A continuation's or a reconsider's Telegram message is one of the bot's own, so nothing may act

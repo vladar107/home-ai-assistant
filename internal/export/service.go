@@ -431,7 +431,7 @@ func (s *Service) PreviewRestore(ctx context.Context, principalID string, data [
 	}
 	s.logger.InfoContext(ctx, "export.restore.previewed", "principal_id", principalID, "additions", report.Additions())
 	return Preview{
-		Pages: pages(s.previewText(ctx, report)), Summary: s.summaryText(ctx, report), Additions: report.Additions(),
+		Pages: pages(s.previewText(ctx, report)), Summary: s.summaryText(s.inUserLanguage(ctx, principalID), report), Additions: report.Additions(),
 		digest: digest(data), additions: report.fingerprint(), data: data,
 	}, nil
 }
@@ -471,7 +471,7 @@ func (s *Service) OfferRestore(ctx context.Context, principalID string, chatID, 
 	s.held[principalID] = held
 	s.mu.Unlock()
 	time.AfterFunc(s.cfg.Lifetime+time.Minute, func() { s.release(principalID, held.digest) })
-	records, err := s.offers.Offer(ctx, principalID, chatID, threadID, RestoreHeading.Format(ctx), s.cfg.Lifetime, []approval.Proposal{{
+	records, err := s.offers.Offer(ctx, principalID, chatID, threadID, RestoreHeading.Format(s.inUserLanguage(ctx, principalID)), s.cfg.Lifetime, []approval.Proposal{{
 		Tool: RestoreTool, Arguments: arguments, Summary: preview.Summary,
 		Intent: approval.Intent{Verb: "restore", TargetKind: "export"},
 	}})
@@ -484,6 +484,16 @@ func (s *Service) OfferRestore(ctx context.Context, principalID string, chatID, 
 		s.logger.WarnContext(ctx, "export.restore.offer_undelivered", "principal_id", principalID, "error", err)
 	}
 	return nil
+}
+
+// inUserLanguage reads the context in the language the principal chose in /settings, as the offer's
+// buttons are shown, which an offer without a request cannot take from the update.
+func (s *Service) inUserLanguage(ctx context.Context, principalID string) context.Context {
+	withLanguage, err := locale.ForPrincipal(ctx, s.store, principalID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "export.restore.language_unread", "principal_id", principalID, "error", err)
+	}
+	return withLanguage
 }
 
 // release forgets the principal's held file when it is still the one with the digest.

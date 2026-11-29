@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
 const languageSectionPrefix = "language"
@@ -71,10 +72,11 @@ func (l *languageSection) act(ctx context.Context, principalID string, chatID in
 	return settingsOutcome{}, nil
 }
 
-// withLanguage puts the principal's chosen language in the context, as the update's sender was
-// just authorized. A store failure leaves English and is logged.
+// withLanguage puts the language of the conversation in the update's tab in the context, as the
+// update's sender was just authorized, or the principal's chosen language when it holds none. A
+// store failure falls back to the choice, or English, and is logged.
 func (s *Service) withLanguage(ctx context.Context, principalID string) context.Context {
-	withLanguage, err := locale.ForPrincipal(ctx, s.languages, principalID)
+	withLanguage, err := locale.ForLane(ctx, s.conversations, s.languages, principalID, thread.From(ctx))
 	if err != nil {
 		s.telemetry.ContextLogger(ctx, s.logger).WarnContext(ctx, "telegram.language.load_failed", "principal_id", principalID, "error", err)
 	}
