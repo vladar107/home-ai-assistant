@@ -25,6 +25,7 @@ const (
 	minimumConversationTimeout  = 5 * time.Second
 	maximumConversationTimeout  = 10 * time.Minute
 	maximumRuntimeValueRunes    = 200
+	piCacheRetentionDay         = "24h"
 )
 
 type ConversationConfig struct {
@@ -47,6 +48,12 @@ type ConversationConfig struct {
 	// Placeholders hides email addresses and phone numbers from the model; false still resolves
 	// the tokens already in its sessions.
 	Placeholders bool
+	// PiCacheRetention asks the provider to keep the cached prompt prefix of runs with tools that
+	// long; empty leaves its default.
+	PiCacheRetention string
+	// PiStableCacheKey gives background runs with tools a cache key derived from their prompt and
+	// tools instead of their fresh session.
+	PiStableCacheKey bool
 }
 
 func defaultConversationConfig() ConversationConfig {
@@ -88,6 +95,14 @@ func loadConversationConfig(cfg *ConversationConfig) error {
 	}
 	cfg.PiVersion = envOrDefault("HOME_AGENT_PI_VERSION", DefaultPiVersion)
 	cfg.PiWebSearchExtension = envOrDefault("HOME_AGENT_PI_WEB_SEARCH_EXTENSION", defaultPiWebSearchExtension)
+	cfg.PiCacheRetention = os.Getenv("HOME_AGENT_PI_CACHE_RETENTION")
+	if value := os.Getenv("HOME_AGENT_PI_STABLE_CACHE_KEY"); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return fmt.Errorf("HOME_AGENT_PI_STABLE_CACHE_KEY: must be true or false")
+		}
+		cfg.PiStableCacheKey = enabled
+	}
 
 	if value := os.Getenv("HOME_AGENT_CONVERSATION_TURN_TIMEOUT"); value != "" {
 		timeout, err := time.ParseDuration(value)
@@ -155,6 +170,9 @@ func (c ConversationConfig) validate() error {
 	if !filepath.IsAbs(c.PiWebSearchExtension) || c.PiWebSearchExtension != filepath.Clean(c.PiWebSearchExtension) ||
 		!utf8.ValidString(c.PiWebSearchExtension) || strings.IndexFunc(c.PiWebSearchExtension, unicode.IsControl) >= 0 {
 		return fmt.Errorf("HOME_AGENT_PI_WEB_SEARCH_EXTENSION: must be a clean absolute path")
+	}
+	if c.PiCacheRetention != "" && c.PiCacheRetention != piCacheRetentionDay {
+		return fmt.Errorf("HOME_AGENT_PI_CACHE_RETENTION: must be empty or 24h")
 	}
 	if c.TurnTimeout < minimumConversationTimeout || c.TurnTimeout > maximumConversationTimeout {
 		return fmt.Errorf("HOME_AGENT_CONVERSATION_TURN_TIMEOUT: must be between 5s and 10m")

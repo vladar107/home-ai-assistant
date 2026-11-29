@@ -295,6 +295,8 @@ func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, config
 		ExpectedVersion:    cfg.Conversation.PiVersion,
 		ProfilesDir:        profilesDir,
 		WebSearchExtension: webSearchExtension,
+		CacheRetention:     cfg.Conversation.PiCacheRetention,
+		StableCacheKey:     cfg.Conversation.PiStableCacheKey,
 		Logger:             a.logger,
 	})
 	if err != nil {

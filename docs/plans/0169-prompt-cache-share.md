@@ -111,6 +111,9 @@ for supported trials: chunk 4, then chunk 5, then chunk 6.
    - Task: read the split panel after a week and decide, by the rule under Decisions, which
      trials to build. Record the outcome in this plan.
    - Acceptance: this plan names the trials to build, or ends here with the reason.
+   - Outcome (2026-11-29): build both trials. Chat turns' first calls sit more than ten points
+     below their later calls, and background runs with tools sit more than ten points below
+     chat turns' later calls, so both conditions under Decisions hold.
 4. **Cache options in the bridge** — Complex (Jev: complex, 0.55, below threshold; taken as
    complex because it rewrites the provider payload and derives the key); depends on 3. It
    edits the Pi runtime after chunk 1 and reuses chunk 1's kind and tools plumbing.
@@ -166,5 +169,12 @@ for supported trials: chunk 4, then chunk 5, then chunk 6.
   onto whatever 0164 has landed and keeps its deferred-tool handling intact. Plan 0170 also
   edits `docs/architecture.md`; whichever lands second rebases its section.
 - **A Pi upgrade may change the payload shape.** The handler leaves an unexpected payload
-  untouched, and the fixture test pins the expected fields, so an upgrade that changes them
-  fails the test instead of silently dropping the trial.
+  untouched. The fixture payload is written by hand, so a Pi upgrade needs it re-checked
+  against Pi's Codex request; a trial that silently stops shows on the dashboard split and in
+  the probe.
+- **The cache may be routed by a header.** Pi builds the Codex `session-id` and
+  `x-client-request-id` headers from the session ID after the caller's headers are merged, so
+  no extension hook can change them. The stable-key trial changes only the body's
+  `prompt_cache_key`. If the backend routes its cache by the header, the trial shows no gain and
+  is removed under the keep rule. The probe's background pair tells this apart from the
+  retention trial.

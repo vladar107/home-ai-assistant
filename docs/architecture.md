@@ -506,6 +506,43 @@ feedback, and attachment rows, and the prune deletes its file. The files of
 scheduled runs and finished tasks, which no conversation refers to, are deleted
 30 days after they were last written.
 
+### Prompt cache options
+
+Every model call resends the system prompt, the tool definitions, and the
+session's history, and the provider serves the part of that prefix it still
+holds from its prompt cache. Pi sends the Codex backend the session ID as
+`prompt_cache_key` and nothing about retention. Two trials of plan 0169 change
+that request, both off by default and both only on runs with application tools,
+since only those load the bridge extension:
+
+- `HOME_AGENT_PI_CACHE_RETENTION` (empty or `24h`) adds
+  `prompt_cache_retention` to the request.
+- `HOME_AGENT_PI_STABLE_CACHE_KEY` (`false` or `true`) gives background runs,
+  which start a fresh session each time, a stable `prompt_cache_key` in place
+  of the session ID: the first 32 hex characters of a SHA-256 over the run
+  kind, the model, the rendered system prompt, and the tool definitions as the
+  bridge declares them. Nothing that identifies the principal or the session
+  goes into it. It is derived from the application's part of the prefix; Pi
+  appends its own sections, such as the working directory, and the effort is
+  not in it. Each principal's runs stay on their own subscription. Chat turns
+  and tasks keep the session key, since their sessions resume.
+
+The runtime passes both to the bridge through its environment
+(`HOME_AGENT_TOOL_BRIDGE_CACHE_RETENTION`, `HOME_AGENT_TOOL_BRIDGE_CACHE_KEY`),
+and the bridge's `before_provider_request` handler rewrites only a Codex
+request that carries Pi's `prompt_cache_key`; any other provider or payload
+shape goes out untouched. With both settings off the handler is not registered,
+so the request is exactly Pi's.
+
+Longer retention is a privacy choice. With `24h` the provider keeps the cached
+prefix for up to a day instead of minutes, and that prefix holds the system
+prompt, the principal's memory and jobs, and the session's history with its
+tool results. The operator turns it on knowingly.
+
+If the backend starts rejecting the retention field, every run with tools
+fails. Clearing `HOME_AGENT_PI_CACHE_RETENTION` and redeploying restores
+Pi's own request.
+
 ### Personal values behind placeholders
 
 The model provider receives email addresses and phone numbers as placeholders

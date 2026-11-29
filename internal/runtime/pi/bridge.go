@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/hex"
@@ -36,6 +37,14 @@ const (
 	bridgeShutdownTimeout = time.Second
 )
 
+const (
+	cacheRetentionVariable = "HOME_AGENT_TOOL_BRIDGE_CACHE_RETENTION"
+	cacheKeyVariable       = "HOME_AGENT_TOOL_BRIDGE_CACHE_KEY"
+	// cacheKeyHexLength keeps 128 bits of the digest, well inside the 64 characters Pi allows for
+	// prompt_cache_key.
+	cacheKeyHexLength = 32
+)
+
 //go:embed bridge.ts
 var bridgeExtension []byte
 
@@ -45,6 +54,7 @@ type bridge struct {
 	directory string
 	extension string
 	toolsPath string
+	tools     []byte
 	token     string
 	url       string
 	checkURL  string
@@ -139,6 +149,7 @@ func (b *bridge) writeFiles(tools agentruntime.ToolSet) error {
 	if err := os.WriteFile(b.toolsPath, encoded, 0o600); err != nil {
 		return fmt.Errorf("write Pi tool definitions: %w", err)
 	}
+	b.tools = encoded
 	return nil
 }
 
@@ -174,6 +185,18 @@ func (b *bridge) environment() []string {
 		bridgeToolsVariable + "=" + b.toolsPath,
 		searchCheckVariable + "=" + b.checkURL,
 	}
+}
+
+// stableCacheKey groups only runs that send the same prefix: it is derived from the run kind, the
+// model, the system prompt and the tool definitions, and from nothing that identifies the principal
+// or the session.
+func stableCacheKey(kind agentruntime.RunKind, model, systemPrompt string, tools []byte) string {
+	digest := sha256.New()
+	for _, field := range [][]byte{[]byte(processKind(kind)), []byte(model), []byte(systemPrompt), tools} {
+		_, _ = fmt.Fprintf(digest, "%d:", len(field))
+		_, _ = digest.Write(field)
+	}
+	return hex.EncodeToString(digest.Sum(nil))[:cacheKeyHexLength]
 }
 
 // close refuses further calls, cancels calls in flight, and removes the turn's files.

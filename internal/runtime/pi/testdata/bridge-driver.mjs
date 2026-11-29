@@ -1,4 +1,4 @@
-// Runs the real bridge.ts against a fake Pi extension API for bridge_test.go. The steps arrive as
+// Runs the real bridge.ts against a fake Pi extension API for the bridge tests. The steps arrive as
 // JSON on stdin; the output is one JSON array: what was registered, then one result per step.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -42,6 +42,24 @@ for (const step of JSON.parse(readFileSync(0, "utf8"))) {
 		}
 		if (step.compact) {
 			await handlers.get("session_compact")({ reason: "threshold" });
+		}
+		if (step.request !== undefined) {
+			// As Pi does: the payload goes out unchanged without a handler, or when it returns nothing.
+			let payload = step.request.payload;
+			const handler = handlers.get("before_provider_request");
+			result.handled = handler !== undefined;
+			if (handler) {
+				const ctx = step.request.brokenContext
+					? {
+							get model() {
+								throw new Error("extension context is stale");
+							},
+						}
+					: { model: step.request.model };
+				const replaced = await handler({ type: "before_provider_request", payload }, ctx);
+				if (replaced !== undefined) payload = replaced;
+			}
+			result.payload = JSON.stringify(payload);
 		}
 	} catch (error) {
 		result.error = error.message;
