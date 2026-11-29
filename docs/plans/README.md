@@ -179,7 +179,7 @@ plan that links back to the earlier record.
 | 0167 | [A quieter assistant: card-only confirmations, mail triage, routine replies](0167-quiet-assistant-and-mail-triage.md) | in-progress |
 | 0168 | [Security audit fixes: outside text, link previews, revocation](0168-security-audit-fixes.md) | done |
 | 0169 | [Prompt cache share by run kind, and two cache trials](0169-prompt-cache-share.md) | in-progress |
-| 0170 | [Placeholders for email addresses, phone numbers and addresses](0170-personal-value-placeholders.md) | in-progress |
+| 0170 | [Placeholders for email addresses, phone numbers and addresses](0170-personal-value-placeholders.md) | done |
 | 0171 | [Scheduled model turns run beside chat, with a longer limit](0171-scheduled-turns-beside-chat.md) | done |
 | 0172 | [Saved routes and watches in every turn's prompt](0172-routes-and-watches-in-the-prompt.md) | done |
 | 0173 | [Race suite under five minutes: template store and parallel eval tests](0173-eval-tests-under-five-minutes.md) | done |

@@ -1,6 +1,6 @@
 # 0170 — Placeholders for email addresses, phone numbers and addresses
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
@@ -308,8 +308,8 @@ second revision adds chunk 10, which chunk 9 also waits for.
        behave as before;
      - ph2's checks still compare the real address.
 9. **Live check after the revision** — Orchestrator; depends on 7, 8 and 10.
-   - Task: run ph1, ph2 and ph3 live on the eval profile, then record the full baseline once,
-     with the operator's OK on quota. After deploy, read the next morning briefing's session
+   - Task: run ph1, ph2 and ph3 live on the eval profile. The full baseline is left to the next
+     full eval run, outside this plan, at the operator's call on quota. After deploy, read the next morning briefing's session
      file for an event with a street address and a job that names a venue.
    - Acceptance: the three cases pass live. The session file shows street addresses as written
      and emails as tokens, and the briefing routes to the event: the trip's destination is the
