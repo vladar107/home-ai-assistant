@@ -176,7 +176,7 @@ plan that links back to the earlier record.
 | 0164 | [Deferred tool groups](0164-deferred-tool-groups.md) | in-progress |
 | 0165 | [The assistant's own mailbox](0165-assistant-mailbox.md) | done |
 | 0166 | [The assistant's own identity](0166-assistant-identity.md) | in-progress |
-| 0167 | [A quieter assistant: card-only confirmations, mail triage, routine replies](0167-quiet-assistant-and-mail-triage.md) | in-progress |
+| 0167 | [A quieter assistant: card-only confirmations, mail triage, routine replies](0167-quiet-assistant-and-mail-triage.md) | done |
 | 0168 | [Security audit fixes: outside text, link previews, revocation](0168-security-audit-fixes.md) | done |
 | 0169 | [Prompt cache share by run kind, and two cache trials](0169-prompt-cache-share.md) | in-progress |
 | 0170 | [Placeholders for email addresses, phone numbers and addresses](0170-personal-value-placeholders.md) | done |

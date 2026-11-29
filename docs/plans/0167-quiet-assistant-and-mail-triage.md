@@ -1,6 +1,6 @@
 # 0167 — A quieter assistant: card-only confirmations, mail triage, routine replies
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
