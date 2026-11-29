@@ -45,35 +45,6 @@ export default function (pi: ExtensionAPI) {
 	if (!url || !token || !toolsPath) {
 		throw new Error("tool bridge environment is incomplete");
 	}
-
-	// Prompt cache trials (plan 0169). Without either setting no handler is registered, so Pi's
-	// payload goes out as built. Only a Codex request carrying Pi's prompt_cache_key is changed;
-	// anything else, including a failure here, leaves the payload alone rather than failing the call.
-	const cacheRetention = process.env.HOME_AGENT_TOOL_BRIDGE_CACHE_RETENTION;
-	const cacheKey = process.env.HOME_AGENT_TOOL_BRIDGE_CACHE_KEY;
-	if (cacheRetention || cacheKey) {
-		pi.on("before_provider_request", (event, ctx) => {
-			try {
-				if (ctx.model?.provider !== "openai-codex" || ctx.model?.api !== "openai-codex-responses") {
-					return undefined;
-				}
-				const payload = event.payload;
-				if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-					return undefined;
-				}
-				if (typeof (payload as Record<string, unknown>).prompt_cache_key !== "string") {
-					return undefined;
-				}
-				return {
-					...payload,
-					...(cacheKey ? { prompt_cache_key: cacheKey } : {}),
-					...(cacheRetention ? { prompt_cache_retention: cacheRetention } : {}),
-				};
-			} catch {
-				return undefined;
-			}
-		});
-	}
 	const parsed = JSON.parse(readFileSync(toolsPath, "utf8")) as BridgeTool[] | BridgeManifest;
 	// A turn without groups lists its tools alone.
 	const manifest: BridgeManifest | undefined = Array.isArray(parsed) ? undefined : parsed;

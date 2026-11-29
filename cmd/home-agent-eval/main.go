@@ -20,7 +20,7 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-const usageText = "usage: home-agent-eval <login|usage|scan|probe|run|cache-probe|review|report|import|trend|compare|replay> [flags]"
+const usageText = "usage: home-agent-eval <login|usage|scan|probe|run|review|report|import|trend|compare|replay> [flags]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -46,8 +46,6 @@ func run(ctx context.Context, args []string) error {
 		return runProbe(ctx, args[1:])
 	case "run":
 		return runSuite(ctx, args[1:])
-	case "cache-probe":
-		return runCacheProbe(ctx, args[1:])
 	case "review":
 		return runReview(args[1:])
 	case "report":
@@ -211,17 +209,23 @@ func runSuite(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	setting, err := readSettings(*envPath)
+	env, err := eval.ReadEnvFile(*envPath)
 	if err != nil {
 		return err
 	}
-	models, err := modelSettings(setting)
-	if err != nil {
-		return err
+	setting := func(name string) string {
+		if value := os.Getenv(name); value != "" {
+			return value
+		}
+		return env[name]
 	}
-	piOptions, err := piSettings(setting)
-	if err != nil {
-		return err
+	models := map[string]agentruntime.ModelEffort{}
+	for _, name := range []string{"HOME_AGENT_PI_MODEL", "HOME_AGENT_PI_TASK_MODEL", "HOME_AGENT_PI_HEADSUP_MODEL"} {
+		if value := setting(name); value != "" {
+			if models[name], err = agentruntime.ParseModelEffort(value); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+		}
 	}
 	typeSafeKey, err := typeSafeKey(setting)
 	if err != nil {
@@ -235,13 +239,23 @@ func runSuite(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "home-agent-eval: web search extension not found; running without web search")
 		webSearch = ""
 	}
-	piOptions.WebSearchExtension = webSearch
+	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
+	if err != nil {
+		return err
+	}
+	nodeBinary, err := executablePath(setting("HOME_AGENT_PI_NODE_BINARY"))
+	if err != nil {
+		return err
+	}
 	result, err := eval.Run(ctx, eval.RunOptions{
 		Profiles: profiles, CasesDir: *casesDir, CaseIDs: caseIDs, Tags: tags, Trials: *trials,
 		Budget: *budget, MaxUsedPercent: *maxUsed, ResultsDir: *results,
 		ScanEnvPaths: []string{*envPath, filepath.Join(filepath.Dir(*envPath), "deploy", ".env.nas")},
 		ScanDirs:     []string{*casesDir, *variantsDir}, Variant: variant,
-		Pi:        piOptions,
+		Pi: eval.PiOptions{
+			Binary: piBinary, NodeBinary: nodeBinary,
+			Provider: setting("HOME_AGENT_PI_PROVIDER"), WebSearchExtension: webSearch,
+		},
 		ChatModel: models["HOME_AGENT_PI_MODEL"], TaskModel: models["HOME_AGENT_PI_TASK_MODEL"], HeadsUpModel: models["HOME_AGENT_PI_HEADSUP_MODEL"],
 		TypeSafe: judgment.Config{APIKey: typeSafeKey}, Commit: gitDescribe(), Out: os.Stdout,
 	})
@@ -259,101 +273,6 @@ func runSuite(ctx context.Context, args []string) error {
 		return fmt.Errorf("run stopped early (%s): %s", result.Stopped, result.StoppedDetail)
 	}
 	return nil
-}
-
-func runCacheProbe(ctx context.Context, args []string) error {
-	flags, root, envPath := profilesFlags("cache-probe")
-	budget := flags.Int("budget", eval.DefaultBudget, "most model calls the probe may spend")
-	maxUsed := flags.Float64("max-used", eval.DefaultMaxUsedPercent, "refuse when any quota window is above this percent used")
-	gap := flags.Duration("gap", eval.DefaultCacheProbeGap, "time between the two runs of the pairs that outlast the provider's default retention")
-	repeats := flags.Int("repeats", eval.DefaultCacheProbeRepeats, "times each measurement runs per setting")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if *gap <= 0 || *repeats <= 0 {
-		return errors.New("--gap and --repeats must be positive")
-	}
-	profiles, err := prepareProfiles(*root, *envPath)
-	if err != nil {
-		return err
-	}
-	setting, err := readSettings(*envPath)
-	if err != nil {
-		return err
-	}
-	models, err := modelSettings(setting)
-	if err != nil {
-		return err
-	}
-	piOptions, err := piSettings(setting)
-	if err != nil {
-		return err
-	}
-	result, err := eval.CacheProbe(ctx, eval.CacheProbeOptions{
-		Profiles: profiles, Pi: piOptions, Model: models["HOME_AGENT_PI_MODEL"], Gap: *gap, Repeats: *repeats,
-		Budget: *budget, MaxUsedPercent: *maxUsed, Commit: gitDescribe(), Out: os.Stdout,
-	})
-	if err != nil {
-		return err
-	}
-	fmt.Print("\n" + result.Markdown())
-	if result.Stopped != "" {
-		return fmt.Errorf("probe stopped early (%s): %s", result.Stopped, result.StoppedDetail)
-	}
-	return nil
-}
-
-// readSettings reads a setting from the environment first and the env file second.
-func readSettings(envPath string) (func(string) string, error) {
-	env, err := eval.ReadEnvFile(envPath)
-	if err != nil {
-		return nil, err
-	}
-	return func(name string) string {
-		if value := os.Getenv(name); value != "" {
-			return value
-		}
-		return env[name]
-	}, nil
-}
-
-func modelSettings(setting func(string) string) (map[string]agentruntime.ModelEffort, error) {
-	models := map[string]agentruntime.ModelEffort{}
-	for _, name := range []string{"HOME_AGENT_PI_MODEL", "HOME_AGENT_PI_TASK_MODEL", "HOME_AGENT_PI_HEADSUP_MODEL"} {
-		if value := setting(name); value != "" {
-			model, err := agentruntime.ParseModelEffort(value)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", name, err)
-			}
-			models[name] = model
-		}
-	}
-	return models, nil
-}
-
-// piSettings reads how production starts Pi, checking the prompt cache trial settings by
-// production's rules; web search is left to the caller.
-func piSettings(setting func(string) string) (eval.PiOptions, error) {
-	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
-	if err != nil {
-		return eval.PiOptions{}, err
-	}
-	nodeBinary, err := executablePath(setting("HOME_AGENT_PI_NODE_BINARY"))
-	if err != nil {
-		return eval.PiOptions{}, err
-	}
-	retention := setting("HOME_AGENT_PI_CACHE_RETENTION")
-	if err := config.CheckPiCacheRetention(retention); err != nil {
-		return eval.PiOptions{}, err
-	}
-	stableKey, err := config.ParsePiStableCacheKey(setting("HOME_AGENT_PI_STABLE_CACHE_KEY"))
-	if err != nil {
-		return eval.PiOptions{}, err
-	}
-	return eval.PiOptions{
-		Binary: piBinary, NodeBinary: nodeBinary, Provider: setting("HOME_AGENT_PI_PROVIDER"),
-		CacheRetention: retention, StableCacheKey: stableKey,
-	}, nil
 }
 
 // executablePath makes a binary setting that names a path independent of the working directory,

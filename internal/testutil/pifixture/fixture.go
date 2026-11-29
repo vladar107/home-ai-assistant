@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,7 +12,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -48,8 +45,6 @@ type Report struct {
 	// Results are the tool results the relay scenario read, as the model would, rewritten after
 	// each call.
 	Results []BridgeResult `json:"results"`
-	// Resumed is set by the cache scenario when the session already had a session file.
-	Resumed bool `json:"resumed"`
 }
 
 // Image is one picture the prompt carried, kept as Pi receives it.
@@ -360,17 +355,6 @@ func run() error {
 		settle()
 		_, err = io.Copy(io.Discard, os.Stdin)
 		return err
-	}
-	if script, ok := strings.CutPrefix(prompt.Message, "fixture:cache "); ok {
-		earlier, err := filepath.Glob(filepath.Join(args["--session-dir"], "*_"+args["--session-id"]+".jsonl"))
-		if err != nil {
-			return err
-		}
-		report.Resumed = len(earlier) > 0
-		if err := writeReport(); err != nil {
-			return err
-		}
-		return playCacheScript(script, prompt.Message, report.SystemPrompt, directory, args, ack, delta, emit, settle)
 	}
 	switch prompt.Message {
 	case "fixture:model":
@@ -687,72 +671,6 @@ func run() error {
 		settle()
 	}
 	_, err = io.Copy(io.Discard, os.Stdin)
-	return err
-}
-
-// CacheMessage is one assistant message a cache script plays: the usage it reports, or the error
-// text it fails with.
-type CacheMessage struct {
-	Input      int    `json:"input"`
-	Output     int    `json:"output"`
-	CacheRead  int    `json:"cacheRead"`
-	CacheWrite int    `json:"cacheWrite"`
-	Error      string `json:"error,omitempty"`
-}
-
-// CacheScript is the message of the cache scenario, "fixture:cache " and this map as JSON. The first
-// key, in sorted order, that the system prompt contains picks a list of runs; how many runs with the
-// same system prompt came before, counted beside the session, picks the run; and each run is the
-// assistant messages it plays. The exchange is recorded in the session file, as Pi does.
-type CacheScript map[string][][]CacheMessage
-
-func playCacheScript(encoded, message, systemPrompt, directory string, args map[string]string, ack func(), delta func(string), emit func(any), settle func()) error {
-	var script CacheScript
-	if err := json.Unmarshal([]byte(encoded), &script); err != nil {
-		return err
-	}
-	keys := make([]string, 0, len(script))
-	for key := range script {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	index := slices.IndexFunc(keys, func(key string) bool { return strings.Contains(systemPrompt, key) })
-	if index < 0 {
-		return fmt.Errorf("no cache script key in the system prompt")
-	}
-	runs := script[keys[index]]
-	sum := sha256.Sum256([]byte(systemPrompt))
-	counter := filepath.Join(args["--session-dir"], hex.EncodeToString(sum[:8])+".runs")
-	previous, _ := os.ReadFile(counter)
-	if err := os.WriteFile(counter, append(previous, 'x'), 0o600); err != nil {
-		return err
-	}
-	if len(previous) >= len(runs) {
-		return fmt.Errorf("cache script %q has no run %d", keys[index], len(previous)+1)
-	}
-	ack()
-	var answer string
-	for _, played := range runs[len(previous)] {
-		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant", "provider": args["--provider"], "model": args["--model"]}})
-		if played.Error != "" {
-			emit(map[string]any{"type": "message_end", "message": map[string]any{"role": "assistant", "stopReason": "error", "errorMessage": played.Error}})
-			answer = ""
-			continue
-		}
-		answer = "A clear daytime sky is blue."
-		delta(answer)
-		emit(map[string]any{"type": "message_end", "message": map[string]any{
-			"role": "assistant", "provider": args["--provider"], "model": args["--model"], "stopReason": "stop",
-			"usage": map[string]int{"input": played.Input, "output": played.Output, "cacheRead": played.CacheRead, "cacheWrite": played.CacheWrite,
-				"totalTokens": played.Input + played.Output + played.CacheRead + played.CacheWrite},
-		}})
-	}
-	if err := recordExchange(args["--session-dir"], args["--session-id"], directory, message, nil, answer); err != nil {
-		return err
-	}
-	emit(map[string]string{"type": "agent_end"})
-	settle()
-	_, err := io.Copy(io.Discard, os.Stdin)
 	return err
 }
 

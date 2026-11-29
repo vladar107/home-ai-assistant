@@ -43,12 +43,6 @@ type Config struct {
 	// WebSearchExtension is the entry file of the vendored search extension; empty disables web
 	// search.
 	WebSearchExtension string
-	// CacheRetention is the prompt cache retention the bridge asks the Codex provider for on runs
-	// with tools; empty sends none.
-	CacheRetention string
-	// StableCacheKey replaces the session's cache key of background runs with tools by one derived
-	// from their prompt and tools.
-	StableCacheKey bool
 	// StallTimeout overrides the silence that marks a turn as stalled; zero keeps the default.
 	StallTimeout time.Duration
 	// StopGrace is how long a stop waits after closing Pi's input before it interrupts Pi; zero
@@ -67,8 +61,6 @@ type Runtime struct {
 	model              agentruntime.ModelEffort
 	profilesDir        string
 	webSearchExtension string
-	cacheRetention     string
-	stableCacheKey     bool
 	logger             *slog.Logger
 	telemetry          Telemetry
 	stallTimeout       time.Duration
@@ -97,13 +89,6 @@ type Telemetry interface {
 	// RecordToolGroupLoad counts one load_tools call by the group it named: one of the turn's
 	// groups, or "unknown".
 	RecordToolGroupLoad(ctx context.Context, principal, group string)
-}
-
-// ModelErrorTelemetry is a Telemetry that also reads the provider's text of a model call that
-// failed. Production's telemetry does not implement it, so that text stays out of its logs and
-// metrics; the eval harness's cache probe does, to report what a refused request was told.
-type ModelErrorTelemetry interface {
-	RecordModelError(ctx context.Context, principal, text string)
 }
 
 // SetTelemetry must be called before the first turn.
@@ -195,8 +180,6 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 		model:              cfg.Model,
 		profilesDir:        profilesDir,
 		webSearchExtension: cfg.WebSearchExtension,
-		cacheRetention:     cfg.CacheRetention,
-		stableCacheKey:     cfg.StableCacheKey,
 		logger:             logger,
 		stallTimeout:       stallTimeout,
 		stopGrace:          stopGrace,
@@ -265,8 +248,7 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		return agentruntime.RunResult{}, fmt.Errorf("create Pi turn directory: %w", err)
 	}
 	defer os.RemoveAll(turnDir)
-	systemPrompt := prompt.WithSections(request.SystemPrompt(), request.Memory, request.Jobs)
-	promptPath, err := writeSystemPrompt(turnDir, systemPrompt)
+	promptPath, err := writeSystemPrompt(turnDir, prompt.WithSections(request.SystemPrompt(), request.Memory, request.Jobs))
 	if err != nil {
 		return agentruntime.RunResult{}, err
 	}
@@ -287,7 +269,6 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		// register tools.
 		args = append(args, "--no-builtin-tools")
 	}
-	var bridgeTools []byte
 	if !request.Tools.Empty() || request.WebSearch {
 		turnBridge, err := startBridge(ctx, agentDir, request.Tools, request.SearchCheck)
 		if err != nil {
@@ -296,7 +277,6 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		defer turnBridge.close()
 		if !request.Tools.Empty() {
 			args = append(args, "--extension", turnBridge.extension)
-			bridgeTools = turnBridge.tools
 		}
 		environment = append(environment, turnBridge.environment()...)
 	}
@@ -326,9 +306,6 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 	if chosen.Effort != "" {
 		args = append(args, "--thinking", chosen.Effort)
 	}
-	if bridgeTools != nil {
-		environment = append(environment, r.cacheEnvironment(request.Kind, chosen.Model, systemPrompt, bridgeTools)...)
-	}
 
 	snapshot, err := snapshotSession(sessionDir, request.SessionID)
 	if err != nil {
@@ -356,19 +333,6 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 	}
 	r.recordStall(ctx, request.PrincipalID, "retried_ok")
 	return result, nil
-}
-
-// cacheEnvironment passes the bridge the prompt cache options of a run with tools. Only background
-// runs get a stable key: chat and task sessions resume, so their session key already repeats.
-func (r *Runtime) cacheEnvironment(kind agentruntime.RunKind, model, systemPrompt string, tools []byte) []string {
-	var environment []string
-	if r.cacheRetention != "" {
-		environment = append(environment, cacheRetentionVariable+"="+r.cacheRetention)
-	}
-	if r.stableCacheKey && kind == agentruntime.RunBackground {
-		environment = append(environment, cacheKeyVariable+"="+stableCacheKey(kind, model, systemPrompt, tools))
-	}
-	return environment
 }
 
 func (r *Runtime) recordStall(ctx context.Context, principal, outcome string) {
@@ -998,9 +962,6 @@ func (s *turnState) recordAssistantMessage(ctx context.Context, message *rpcMess
 	s.openModelCall(ctx)
 	if message.StopReason == "error" || message.StopReason == "aborted" {
 		s.modelCall.failed = true
-		if recorder, ok := s.telemetry.(ModelErrorTelemetry); ok && message.StopReason == "error" {
-			recorder.RecordModelError(ctx, s.principal, message.ErrorMessage)
-		}
 	} else {
 		s.closeModelCall("completed")
 	}

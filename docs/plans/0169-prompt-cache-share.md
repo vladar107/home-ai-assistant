@@ -1,6 +1,6 @@
 # 0169 — Prompt cache share by run kind, and two cache trials
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
@@ -152,6 +152,12 @@ for supported trials: chunk 4, then chunk 5, then chunk 6.
      favours. After a week, keep or remove each trial by the keep rule.
    - Acceptance: each trial is either on with its setting and the privacy note documented, or
      removed with its code and setting.
+   - Outcome (2026-11-29): both trials removed without a production week. The Codex backend
+     refuses `prompt_cache_retention` as an unsupported parameter, and a stable
+     `prompt_cache_key` did not let a fresh session hit the cached prefix, as the header risk
+     below anticipated. The probe, the eval settings pass-through and the cache settings went
+     with them. The token attributes and dashboard split of chunks 1 and 2 stay, and so does
+     the directory race fix found while building the probe.
 
 ## Files affected
 

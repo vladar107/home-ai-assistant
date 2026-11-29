@@ -16,8 +16,6 @@ func loadConversation(t *testing.T, chat, task *string) (ConversationConfig, err
 	t.Setenv("HOME_AGENT_PI_HEADSUP_MODEL", "")
 	t.Setenv("HOME_AGENT_SCHEDULED_TURN_TIMEOUT", "")
 	t.Setenv("HOME_AGENT_PLACEHOLDERS", "")
-	t.Setenv("HOME_AGENT_PI_CACHE_RETENTION", "")
-	t.Setenv("HOME_AGENT_PI_STABLE_CACHE_KEY", "")
 	if chat != nil {
 		t.Setenv("HOME_AGENT_PI_MODEL", *chat)
 	}
@@ -151,27 +149,5 @@ func TestPlaceholdersSetting(t *testing.T) {
 	cfg = defaultConversationConfig()
 	if err := loadConversationConfig(&cfg); err == nil || !strings.Contains(err.Error(), "HOME_AGENT_PLACEHOLDERS") {
 		t.Errorf("error = %v, want one naming HOME_AGENT_PLACEHOLDERS", err)
-	}
-}
-
-func TestCacheTrialSettings(t *testing.T) {
-	cfg, err := loadConversation(t, ptr("model-a"), nil)
-	if err != nil || cfg.PiCacheRetention != "" || cfg.PiStableCacheKey {
-		t.Fatalf("default retention = %q, stable key = %v, error = %v, want both off", cfg.PiCacheRetention, cfg.PiStableCacheKey, err)
-	}
-	t.Setenv("HOME_AGENT_PI_CACHE_RETENTION", "24h")
-	t.Setenv("HOME_AGENT_PI_STABLE_CACHE_KEY", "true")
-	cfg = defaultConversationConfig()
-	if err := loadConversationConfig(&cfg); err != nil || cfg.PiCacheRetention != "24h" || !cfg.PiStableCacheKey {
-		t.Fatalf("retention = %q, stable key = %v, error = %v, want 24h and on", cfg.PiCacheRetention, cfg.PiStableCacheKey, err)
-	}
-	for name, value := range map[string]string{"HOME_AGENT_PI_CACHE_RETENTION": "1h", "HOME_AGENT_PI_STABLE_CACHE_KEY": "sometimes"} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(name, value)
-			cfg := defaultConversationConfig()
-			if err := loadConversationConfig(&cfg); err == nil || !strings.Contains(err.Error(), name) {
-				t.Errorf("error = %v, want one naming %s", err, name)
-			}
-		})
 	}
 }
