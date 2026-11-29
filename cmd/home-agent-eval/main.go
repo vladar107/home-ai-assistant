@@ -20,7 +20,7 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-const usageText = "usage: home-agent-eval <login|usage|scan|probe|run|review|report|import|trend|compare|replay> [flags]"
+const usageText = "usage: home-agent-eval <login|usage|scan|probe|run|cache-probe|review|report|import|trend|compare|replay> [flags]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -46,6 +46,8 @@ func run(ctx context.Context, args []string) error {
 		return runProbe(ctx, args[1:])
 	case "run":
 		return runSuite(ctx, args[1:])
+	case "cache-probe":
+		return runCacheProbe(ctx, args[1:])
 	case "review":
 		return runReview(args[1:])
 	case "report":
@@ -255,6 +257,48 @@ func runSuite(ctx context.Context, args []string) error {
 	}
 	if result.Stopped != "" {
 		return fmt.Errorf("run stopped early (%s): %s", result.Stopped, result.StoppedDetail)
+	}
+	return nil
+}
+
+func runCacheProbe(ctx context.Context, args []string) error {
+	flags, root, envPath := profilesFlags("cache-probe")
+	budget := flags.Int("budget", eval.DefaultBudget, "most model calls the probe may spend")
+	maxUsed := flags.Float64("max-used", eval.DefaultMaxUsedPercent, "refuse when any quota window is above this percent used")
+	gap := flags.Duration("gap", eval.DefaultCacheProbeGap, "time between the two runs of the pairs that outlast the provider's default retention")
+	repeats := flags.Int("repeats", eval.DefaultCacheProbeRepeats, "times each measurement runs per setting")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *gap <= 0 || *repeats <= 0 {
+		return errors.New("--gap and --repeats must be positive")
+	}
+	profiles, err := prepareProfiles(*root, *envPath)
+	if err != nil {
+		return err
+	}
+	setting, err := readSettings(*envPath)
+	if err != nil {
+		return err
+	}
+	models, err := modelSettings(setting)
+	if err != nil {
+		return err
+	}
+	piOptions, err := piSettings(setting)
+	if err != nil {
+		return err
+	}
+	result, err := eval.CacheProbe(ctx, eval.CacheProbeOptions{
+		Profiles: profiles, Pi: piOptions, Model: models["HOME_AGENT_PI_MODEL"], Gap: *gap, Repeats: *repeats,
+		Budget: *budget, MaxUsedPercent: *maxUsed, Commit: gitDescribe(), Out: os.Stdout,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Print("\n" + result.Markdown())
+	if result.Stopped != "" {
+		return fmt.Errorf("probe stopped early (%s): %s", result.Stopped, result.StoppedDetail)
 	}
 	return nil
 }

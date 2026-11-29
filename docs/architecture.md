@@ -544,6 +544,23 @@ fails. Clearing `HOME_AGENT_PI_CACHE_RETENTION` and redeploying restores
 Pi's own request.
 
 `home-agent-eval run` passes both settings to Pi as production does.
+`home-agent-eval cache-probe --profiles <root>` measures the trials on the eval
+profile, with `run`'s `--env`, `--budget` and `--max-used` and its own `--gap`
+(15m) and `--repeats` (3). It plays a fixed synthetic prompt of about 2,500
+words with one tool the model is told not to call, through the Pi runtime
+directly, and only on the Codex provider. Retention is measured on two chat turns
+in one session a gap apart, with the setting off and on. The stable key is
+measured on two background runs in fresh sessions: off and on 10 seconds apart,
+which shows only whether the body's key routes a fresh session to the cached
+prefix, and on with `24h` retention a gap apart, the spacing that matters in
+production. Every repeat leads its system prompt with its own label, so no run
+warms the cache for another, and all repeats run at once, so the probe takes
+about one gap and spends ten model calls per repeat. A measured call hit the
+cache when at least half of its input was cached, and each side needs two usable
+runs. Retention is conclusive only when every off run missed; the stable key's
+sides are reported by their hit rates. A request the provider refused without a
+retry is reported with the provider's text, and a side is called rejected only
+when every run it started was refused. The report goes to standard output.
 
 ### Personal values behind placeholders
 

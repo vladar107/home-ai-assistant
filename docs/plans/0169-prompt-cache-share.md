@@ -138,6 +138,15 @@ for supported trials: chunk 4, then chunk 5, then chunk 6.
      was too short.
    - Acceptance: with the Pi fixture, the command reports the counts it was fed, marks an
      off run that hit as inconclusive, and reports a payload rejection as such.
+   - Decided while building it: the probe drives the Pi runtime directly and reuses plan
+     0155's eval profile, quota preflight and budget, not its case worlds. A measured call hit
+     the cache when at least 50% of its input was cached; one that made more than one model
+     call or sent fewer than 1024 input tokens is left out, and each side needs two usable
+     runs. The stable key is measured 10 seconds apart, which shows only whether the key
+     routes, and with `24h` retention at the gap, the spacing production sees. All pairs run
+     at once with their own label leading the system prompt, so the probe takes about one gap
+     and no pair warms another's cache. A rejection is a failed run whose model call ended in
+     an error Pi did not retry. `run` now passes both settings to Pi.
 6. **Live probe and decision** — Orchestrator; depends on 5.
    - Task: run the probe on the eval profile, and turn on in production the settings it
      favours. After a week, keep or remove each trial by the keep rule.

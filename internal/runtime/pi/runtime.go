@@ -99,6 +99,13 @@ type Telemetry interface {
 	RecordToolGroupLoad(ctx context.Context, principal, group string)
 }
 
+// ModelErrorTelemetry is a Telemetry that also reads the provider's text of a model call that
+// failed. Production's telemetry does not implement it, so that text stays out of its logs and
+// metrics; the eval harness's cache probe does, to report what a refused request was told.
+type ModelErrorTelemetry interface {
+	RecordModelError(ctx context.Context, principal, text string)
+}
+
 // SetTelemetry must be called before the first turn.
 func (r *Runtime) SetTelemetry(telemetry Telemetry) {
 	r.telemetry = telemetry
@@ -991,6 +998,9 @@ func (s *turnState) recordAssistantMessage(ctx context.Context, message *rpcMess
 	s.openModelCall(ctx)
 	if message.StopReason == "error" || message.StopReason == "aborted" {
 		s.modelCall.failed = true
+		if recorder, ok := s.telemetry.(ModelErrorTelemetry); ok && message.StopReason == "error" {
+			recorder.RecordModelError(ctx, s.principal, message.ErrorMessage)
+		}
 	} else {
 		s.closeModelCall("completed")
 	}
