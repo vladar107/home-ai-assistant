@@ -532,15 +532,18 @@ type Cassette struct {
 
 // CassetteStep is one played step: the composed message, each model run, and what came out.
 type CassetteStep struct {
-	Index      int                      `json:"index"`
-	Step       Step                     `json:"step"`
-	Kind       string                   `json:"kind"`
-	Message    string                   `json:"message,omitempty"`
-	Runs       []CassetteRun            `json:"runs,omitempty"`
-	ToolCalls  []ToolCall               `json:"tool_calls,omitempty"`
-	Proposals  []Proposal               `json:"proposals,omitempty"`
-	Resolved   []Proposal               `json:"resolved,omitempty"`
-	Reply      string                   `json:"reply"`
+	Index     int           `json:"index"`
+	Step      Step          `json:"step"`
+	Kind      string        `json:"kind"`
+	Message   string        `json:"message,omitempty"`
+	Runs      []CassetteRun `json:"runs,omitempty"`
+	ToolCalls []ToolCall    `json:"tool_calls,omitempty"`
+	Proposals []Proposal    `json:"proposals,omitempty"`
+	Resolved  []Proposal    `json:"resolved,omitempty"`
+	Reply     string        `json:"reply"`
+	// Done holds the texts of the "Done" messages that listed the step's changes made at once; a
+	// cassette recorded before they were kept has none.
+	Done       []string                 `json:"done,omitempty"`
 	Quiet      bool                     `json:"quiet,omitempty"`
 	Reconsider string                   `json:"reconsider,omitempty"`
 	Usage      agentruntime.Usage       `json:"usage"`
@@ -564,7 +567,7 @@ type CassetteRun struct {
 func (r *runner) cassetteStep(index int, step Step, record TurnRecord, playErr error) CassetteStep {
 	out := CassetteStep{
 		Index: index, Step: step, Kind: record.Kind, Message: record.Message, ToolCalls: record.ToolCalls,
-		Proposals: record.Proposals, Resolved: record.Resolved, Reply: record.Reply, Quiet: record.Quiet,
+		Proposals: record.Proposals, Resolved: record.Resolved, Reply: record.Reply, Done: record.Captured.Direct, Quiet: record.Quiet,
 		Reconsider: record.Reconsider, Usage: record.Usage, Tokens: record.Tokens, Model: record.Model,
 	}
 	if playErr != nil {

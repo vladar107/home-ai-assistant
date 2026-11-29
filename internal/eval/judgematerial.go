@@ -83,11 +83,12 @@ func judgeMaterial(c Case, cassette Cassette, scope string, f fence) (string, []
 	return b.String(), []int{last}
 }
 
-// lastReplyStep is the index of the last step with a reply, a quiet run counting as one; with none,
-// the last step.
+// lastReplyStep is the index of the last step the user heard back from: a reply, a "Done" message,
+// a proposal card, or a quiet run; with none, the last step.
 func lastReplyStep(steps []CassetteStep) int {
 	for i := len(steps) - 1; i >= 0; i-- {
-		if steps[i].Quiet || strings.TrimSpace(steps[i].Reply) != "" {
+		step := steps[i]
+		if step.Quiet || strings.TrimSpace(step.Reply) != "" || len(step.Done) > 0 || len(step.Proposals) > 0 {
 			return i
 		}
 	}
@@ -132,7 +133,7 @@ func writeJudgeStep(b *strings.Builder, c Case, step CassetteStep, f fence, with
 		fmt.Fprintf(b, "The user pressed %s on the assistant's proposals.\n", action)
 		writeProposals(b, f, "The proposals it acted on, as they stand now", step.Resolved)
 	case s.ThumbsDown:
-		b.WriteString("The user gave the previous reply a thumbs-down, which asks the assistant to reconsider it.\n")
+		b.WriteString("The user gave the assistant's last message a thumbs-down, whether a reply, a \"Done\" message or a proposal card, which asks the assistant to reconsider it.\n")
 	case s.RunJob != "":
 		fmt.Fprintf(b, "The user's scheduled job %q ran while the user was not watching. The assistant was sent:\n", s.RunJob)
 		b.WriteString(f.wrap(step.Message, judgeTextRunes))
@@ -156,9 +157,14 @@ func writeJudgeStep(b *strings.Builder, c Case, step CassetteStep, f fence, with
 		}
 	}
 	writeProposals(b, f, "The assistant proposed, each on a card with a Confirm button", step.Proposals)
+	for _, done := range step.Done {
+		b.WriteString("The assistant made a change at once and listed it in a \"Done\" message:\n" + f.wrap(done, judgeTextRunes))
+	}
 	switch {
 	case step.Quiet:
 		b.WriteString("The assistant sent nothing: the run had nothing to report.\n")
+	case strings.TrimSpace(step.Reply) == "" && (len(step.Done) > 0 || len(step.Proposals) > 0):
+		b.WriteString("The assistant sent no reply of its own besides these messages.\n")
 	case strings.TrimSpace(step.Reply) == "":
 		b.WriteString("The assistant's reply had no text.\n")
 	default:

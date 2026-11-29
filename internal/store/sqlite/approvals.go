@@ -296,6 +296,56 @@ func (s *Store) SetApprovalMessage(ctx context.Context, ids []string, chatID, me
 	return nil
 }
 
+func (s *Store) SetApprovalShownMessage(ctx context.Context, principalID, requestID string, ids []string, chatID, messageID int64, widget approval.WidgetKind) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("record approval shown message: SQLite store is not open")
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	// One transaction, so a message is never recorded on the records without its reply row or the
+	// reverse, which would let a resend credit the same records to a second request.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin approval shown message: %w", err)
+	}
+	defer tx.Rollback()
+	arguments := []any{chatID, messageID, string(widget), principalID}
+	for _, id := range ids {
+		arguments = append(arguments, id)
+	}
+	result, err := tx.ExecContext(
+		ctx,
+		`UPDATE approvals SET chat_id = ?, message_id = NULLIF(?, 0), widget_kind = ? WHERE principal_id = ? AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`,
+		arguments...,
+	)
+	if err != nil {
+		return fmt.Errorf("record approval shown message: %w", err)
+	}
+	shown, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read approval shown message count: %w", err)
+	}
+	if shown == 0 {
+		return nil
+	}
+	var sessionID string
+	err = tx.QueryRowContext(ctx, `SELECT session_id FROM conversation_requests WHERE id = ? AND principal_id = ?`, requestID, principalID).Scan(&sessionID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("query approval shown message request: %w", err)
+	default:
+		if err := recordConversationReply(ctx, tx, principalID, sessionID, requestID, messageID); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit approval shown message: %w", err)
+	}
+	return nil
+}
+
 // MoveOfferedApprovals moves the principal's pending proposals that were offered outside a chat
 // turn, which have a heading and continue no conversation, from a tab that is gone to the tab that
 // replaced it, and reports how many it moved. A card already sent went with the gone tab, so its

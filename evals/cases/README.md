@@ -120,9 +120,10 @@ neutral names, places and data, never a real message, trace, memory or device.
 - `rubric`: yes/no questions for the judge, each about one dimension. A question is a string,
   which grades one reply, or `{"question": "...", "scope": "session"}`; `scope` is `reply`, the
   default, or `session`, and any other value, or a question listed twice, fails the load. A
-  reply-scoped question shows the judge the case's last step with a reply (a quiet run counts as
-  one; with none, the last step): its trigger (the user's message, the job's prompt or the
-  delivered mail), its proposals and its reply. A session-scoped question shows every step in
+  reply-scoped question shows the judge the case's last step with a reply, a "Done" message or a
+  proposal card (a quiet run counts as one; with none, the last step): its trigger (the user's
+  message, the job's prompt or the delivered mail), its proposals, its "Done" messages and its
+  reply. A session-scoped question shows every step in
   order, with each tool call, its arguments and its result clipped to 2,000 characters. Mark a
   question `session` when the last reply alone cannot answer it: one about a tool result, a call
   the assistant made, every reply, or the same request across steps. `home-agent-eval judge`

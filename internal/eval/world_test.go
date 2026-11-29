@@ -73,9 +73,7 @@ func TestMain(m *testing.M) {
 type scripted struct{ *pi.Runtime }
 
 func (s scripted) Run(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {
-	if strings.Contains(request.Message, quietMarker) {
-		return agentruntime.RunResult{Response: prompt.NothingToAdd, Final: prompt.NothingToAdd, Usage: agentruntime.Usage{ModelCalls: 1}}, nil
-	}
+	quiet := agentruntime.RunResult{Response: prompt.NothingToAdd, Final: prompt.NothingToAdd, Usage: agentruntime.Usage{ModelCalls: 1}}
 	var calls []string
 	for _, line := range strings.Split(request.Message, "\n") {
 		if call, ok := strings.CutPrefix(line, callPrefix); ok {
@@ -83,6 +81,9 @@ func (s scripted) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		}
 	}
 	if len(calls) == 0 {
+		if strings.Contains(request.Message, quietMarker) {
+			return quiet, nil
+		}
 		return s.Runtime.Run(ctx, request, sink)
 	}
 	var texts []string
@@ -93,6 +94,9 @@ func (s scripted) Run(ctx context.Context, request agentruntime.RunRequest, sink
 			return agentruntime.RunResult{}, err
 		}
 		texts = append(texts, result.Text)
+	}
+	if strings.Contains(request.Message, quietMarker) {
+		return quiet, nil
 	}
 	text := strings.Join(texts, "\n")
 	return agentruntime.RunResult{Response: text, Final: text, Usage: agentruntime.Usage{ModelCalls: len(calls), PromptTokens: 10, OutputTokens: 5}}, nil
@@ -616,6 +620,113 @@ func TestThumbsDownStartsAReconsiderTurn(t *testing.T) {
 
 	if record.Reconsider != "started" || !strings.Contains(record.Message, prompt.Reconsider) || record.Reply == "" {
 		t.Fatalf("reconsider = %+v", record)
+	}
+}
+
+// A turn whose only output is the "Done" message of a direct action has no reply, so the 👎 lands on
+// that message and still starts a reconsider turn.
+func TestThumbsDownReactsToTheDoneMessageOfAQuietDirectAction(t *testing.T) {
+	t.Parallel()
+	w := newTestWorld(t, worldConfig{})
+
+	first := w.play(Step{Say: quietMarker + "\n" + call("trip_add", `{"title":"Example trip","destination":"Example City","starts_at":"2026-03-20 09:00","ends_at":"2026-03-24","bookings":[{"kind":"flight","title":"Flight to Example City","starts_at":"2026-03-20 09:00"}]}`)})
+	if len(first.Captured.Replies) != 0 || len(first.Captured.DirectIDs) != 1 {
+		t.Fatalf("first turn = %+v, want a Done message and no reply", first.Captured)
+	}
+	w.requireReplyOrigin(first.Captured.DirectIDs[0])
+
+	second := w.play(Step{ThumbsDown: true})
+
+	if second.Reconsider != "started" {
+		t.Fatalf("reconsider = %+v", second)
+	}
+}
+
+// A scheduled run's message is no reply of a chat request, so a later 👎 still lands on the chat
+// turn before it.
+func TestThumbsDownAfterAScheduledRunReactsToTheEarlierChatMessage(t *testing.T) {
+	t.Parallel()
+	w := newTestWorld(t, worldConfig{sections: map[string]any{
+		SectionJobs: []jobSeed{{ID: "digest", Name: "Digest", Prompt: "Summarise the open items.", Cron: "0 9 * * *"}},
+	}})
+
+	chat := w.play(Step{Say: "what is two plus two"})
+	digest := w.play(Step{RunJob: "digest"})
+	if len(chat.Captured.Replies) == 0 || len(digest.Captured.Replies) == 0 {
+		t.Fatalf("chat = %+v, digest = %+v, want a reply from each", chat.Captured, digest.Captured)
+	}
+	w.requireReplyOrigin(chat.Captured.Replies[len(chat.Captured.Replies)-1].MessageID)
+
+	reacted := w.play(Step{ThumbsDown: true})
+
+	if reacted.Reconsider != "started" {
+		t.Fatalf("reconsider = %+v", reacted)
+	}
+}
+
+// A change made at once whose "Done" message is never sent fails the wait with that cause, long
+// before the step's timeout.
+func TestAChangeWhoseDoneMessageIsNeverSentFailsTheWait(t *testing.T) {
+	t.Parallel()
+	w := newTestWorld(t, worldConfig{})
+	w.sendWait = 200 * time.Millisecond
+	ctx := t.Context()
+	now := w.Clock.Now()
+	// No turn of this request ever delivers, so nothing sends its "Done" message.
+	record := approval.Record{
+		ID: "neverannounced01", PrincipalID: PrincipalID, Tool: "trip_add", Arguments: json.RawMessage(`{}`), Hash: strings.Repeat("0", 64),
+		Summary: "Add a trip", CreatedAt: now, ExpiresAt: now.Add(time.Hour), RequestID: "request-without-a-turn",
+	}
+	if err := w.Store.CreateDirectApproval(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := w.Store.FinishDirectApproval(ctx, record.ID, approval.StatusDone, "", "Added.", "", nil, time.Time{}); err != nil || !done {
+		t.Fatalf("finish = %v, %v", done, err)
+	}
+
+	started := time.Now()
+	err := w.waitIdle(ctx)
+	if err == nil || !strings.Contains(err.Error(), `a "Done" message or proposal card was never sent`) || !strings.Contains(err.Error(), `1 "Done" message(s)`) {
+		t.Fatalf("wait = %v", err)
+	}
+	if waited := time.Since(started); waited > 10*time.Second {
+		t.Fatalf("the wait took %s, want about the send bound", waited)
+	}
+}
+
+// A quiet turn whose change came back as a proposal shows only its card, so the 👎 lands on the
+// card and starts a reconsider turn.
+func TestThumbsDownReactsToTheCardOfAQuietProposal(t *testing.T) {
+	t.Parallel()
+	w := newTestWorld(t, worldConfig{sections: map[string]any{
+		SectionGmail: gmailSection{Messages: []gmailMessage{{ID: "m1", From: "a@example.test", Subject: "Hello", Received: "2026-03-09T18:00", Body: "Hi."}}},
+	}})
+
+	first := w.play(Step{Say: strings.Join([]string{
+		quietMarker, call("gmail_search", `{"query":"hello"}`), call("memory_add", `{"kind":"instruction","text":"Answer in short sentences."}`),
+	}, "\n")})
+	if len(first.Captured.Replies) != 0 || len(first.Captured.DirectIDs) != 0 || len(first.Captured.Offers) != 1 {
+		t.Fatalf("first turn = %+v, want a proposal card and no reply", first.Captured)
+	}
+	w.requireReplyOrigin(first.Captured.Offers[0].MessageID)
+
+	second := w.play(Step{ThumbsDown: true})
+
+	if second.Reconsider != "started" || !strings.Contains(second.Message, prompt.Reconsider) {
+		t.Fatalf("reconsider = %+v", second)
+	}
+}
+
+// requireReplyOrigin checks that the next thumbs_down lands on the message and that the message is
+// recorded as a reply of its turn's request.
+func (w testWorld) requireReplyOrigin(messageID int64) {
+	w.t.Helper()
+	if w.lastMessage != messageID {
+		w.t.Fatalf("a thumbs_down would land on message %d, want %d", w.lastMessage, messageID)
+	}
+	origin, found, err := w.Store.ReplyOrigin(w.t.Context(), PrincipalID, messageID)
+	if err != nil || !found || origin.RequestID == "" || origin.SessionID == "" {
+		w.t.Fatalf("reply origin of message %d = %+v, found %v, %v", messageID, origin, found, err)
 	}
 }
 

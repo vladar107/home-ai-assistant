@@ -140,11 +140,14 @@ type World struct {
 	assistantMail     *googlesim.Simulator
 	assistantMailSeed assistantMailSection
 
-	mu         sync.Mutex
-	counter    int64
-	pending    []Offer
-	lastReply  int64
-	scheduling bool
+	mu      sync.Mutex
+	counter int64
+	pending []Offer
+	// lastMessage is the newest message a chat turn sent, which a thumbs_down step reacts to.
+	lastMessage int64
+	scheduling  bool
+	// sendWait is how long a card or "Done" message may stay unsent once no turn is active.
+	sendWait time.Duration
 }
 
 // NewWorld builds the world for the case and starts the model connection, the conversation
@@ -164,7 +167,7 @@ func NewWorld(ctx context.Context, c Case, options WorldOptions) (world *World, 
 	}
 	w := &World{
 		Case: c, options: options, Clock: NewFixedClock(start), Location: start.Location(), Chat: newChat(),
-		chatID: evalTelegramUserID, reporter: &reporter{}, jobIDs: map[string]string{},
+		chatID: evalTelegramUserID, reporter: &reporter{}, jobIDs: map[string]string{}, sendWait: defaultSendWait,
 	}
 	defer func() {
 		if err != nil {

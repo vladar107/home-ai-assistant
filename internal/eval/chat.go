@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -53,9 +52,12 @@ type Reaction struct {
 type Captured struct {
 	Replies []Reply
 	// Texts are the messages without buttons that a bundle sends before its last part.
-	Texts     []string
-	Offers    []Offer
-	Direct    []string
+	Texts  []string
+	Offers []Offer
+	Direct []string
+	// DirectIDs are the message IDs of the Direct messages, kept so a 👎 can land on one; they are not
+	// serialized, so stored results stay comparable.
+	DirectIDs []int64 `json:"-"`
 	Cards     []Card
 	Documents []string
 	Reactions []Reaction
@@ -187,7 +189,10 @@ func (c *Chat) SendPreview(_ context.Context, _, _ int64, text string) error {
 
 func (c *Chat) SendDirectActions(_ context.Context, _ int64, actions approval.DirectActions) (int64, error) {
 	id := c.NextID()
-	c.record(func(captured *Captured) { captured.Direct = append(captured.Direct, actions.Text) })
+	c.record(func(captured *Captured) {
+		captured.Direct = append(captured.Direct, actions.Text)
+		captured.DirectIDs = append(captured.DirectIDs, id)
+	})
 	return id, nil
 }
 
@@ -257,11 +262,20 @@ func (c Captured) text() string {
 	return strings.Join(parts, "\n")
 }
 
-func (c Captured) lastReplyID() int64 {
-	if len(c.Replies) == 0 {
-		return 0
+// lastMessageID is the newest message the turn sent that a 👎 can land on: a reply chunk, a "Done"
+// message or a proposal card, whichever came last.
+func (c Captured) lastMessageID() int64 {
+	newest := int64(0)
+	for _, reply := range c.Replies {
+		newest = max(newest, reply.MessageID)
 	}
-	return slices.MaxFunc(c.Replies, func(a, b Reply) int { return int(a.MessageID - b.MessageID) }).MessageID
+	for _, id := range c.DirectIDs {
+		newest = max(newest, id)
+	}
+	for _, offer := range c.Offers {
+		newest = max(newest, offer.MessageID)
+	}
+	return newest
 }
 
 // parcelCards keeps no cards: the loop never runs in a world, and what a case asks is what the

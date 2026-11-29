@@ -421,3 +421,104 @@ func TestConfirmChosenEndsTheOthersOnlyWhileAKeptRecordWaits(t *testing.T) {
 		t.Fatalf("repeated choice = %v %v %v", again, left, err)
 	}
 }
+
+// A shown message is recorded on the principal's records with its widget kind, and as a reply of
+// the principal's own request in that request's conversation; a request the store does not know, an
+// unattended run's, none, or another principal's records the message on the records alone, and a
+// message that shows none of the principal's records is recorded nowhere.
+func TestSetApprovalShownMessageRecordsAReplyOnlyForTheOwnersKnownRequest(t *testing.T) {
+	t.Parallel()
+	store, ctx := openTestStore(t)
+	const requestID = "33333333-3333-4333-8333-333333333333"
+	insertFeedbackSession(t, store, "alice", feedbackSession, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	exec(t, ctx, store.db,
+		`INSERT INTO conversation_requests (id, bot_user_id, telegram_update_id, telegram_message_id, principal_id, chat_id, session_id, message)
+		 VALUES ('`+requestID+`', 999, 7, 1007, 'alice', 101, '`+feedbackSession+`', 'save a note')`,
+	)
+	now := time.Now()
+	hash := "0000000000000000000000000000000000000000000000000000000000000000"
+	for _, record := range []approval.Record{
+		{ID: "aaaaaaaaaaaaaaaa", PrincipalID: "alice", RequestID: requestID},
+		{ID: "bbbbbbbbbbbbbbbb", PrincipalID: "alice", RequestID: "request-unknown"},
+		{ID: "cccccccccccccccc", PrincipalID: "bob", RequestID: requestID},
+		{ID: "dddddddddddddddd", PrincipalID: "alice", RequestID: approval.UnattendedRequest + "run-1"},
+	} {
+		record.Tool, record.Arguments, record.Hash, record.Summary = "note_write", json.RawMessage(`{}`), hash, "Change "+record.ID
+		record.CreatedAt, record.ExpiresAt = now, now.Add(approval.UndoWindow)
+		if err := store.CreateDirectApproval(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	offered := approval.Record{
+		ID: "eeeeeeeeeeeeeeee", BundleID: "eeeeeeeeeeeeeeee", PrincipalID: "alice", Tool: "note_write", Arguments: json.RawMessage(`{}`), Hash: hash,
+		Summary: "Offered change", Status: approval.StatusPending, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Heading: "Inbox",
+	}
+	if _, err := store.CreateApprovals(ctx, []approval.Record{offered}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, shown := range []struct {
+		principalID, requestID, recordID string
+		messageID                        int64
+		widget                           approval.WidgetKind
+	}{
+		{"alice", requestID, "aaaaaaaaaaaaaaaa", 700, approval.ProposalWidget},
+		{"alice", "request-unknown", "bbbbbbbbbbbbbbbb", 701, approval.NotWidget},
+		{"bob", requestID, "cccccccccccccccc", 702, approval.NotWidget},
+		{"alice", approval.UnattendedRequest + "run-1", "dddddddddddddddd", 703, approval.NotWidget},
+		{"alice", "", "eeeeeeeeeeeeeeee", 704, approval.NotWidget},
+	} {
+		if err := store.SetApprovalShownMessage(ctx, shown.principalID, shown.requestID, []string{shown.recordID}, 101, shown.messageID, shown.widget); err != nil {
+			t.Fatal(err)
+		}
+		if record, _, err := store.LoadApproval(ctx, shown.recordID); err != nil || record.ChatID != 101 || record.MessageID != shown.messageID || record.Widget != shown.widget {
+			t.Fatalf("record %s = %+v %v, want it shown by message %d as %q", shown.recordID, record, err, shown.messageID, shown.widget)
+		}
+	}
+	if err := store.SetApprovalShownMessage(ctx, "alice", requestID, []string{"cccccccccccccccc"}, 101, 705, approval.NotWidget); err != nil {
+		t.Fatal(err)
+	}
+	if record, _, err := store.LoadApproval(ctx, "cccccccccccccccc"); err != nil || record.MessageID != 702 {
+		t.Fatalf("another principal's record = %+v %v, want it left on message 702", record, err)
+	}
+	origin, found, err := store.ReplyOrigin(ctx, "alice", 700)
+	if err != nil || !found || origin.SessionID != feedbackSession || origin.RequestID != requestID {
+		t.Fatalf("origin of the shown message = %+v %v %v, want its request's conversation", origin, found, err)
+	}
+	if replies := countRows(t, store, `SELECT count(*) FROM conversation_reply_messages`); replies != 1 {
+		t.Fatalf("%d replies recorded, want only the known request's", replies)
+	}
+}
+
+// A reply row that cannot be stored leaves the records as they were, since both are written in one
+// transaction.
+func TestSetApprovalShownMessageChangesNothingWhenTheReplyFails(t *testing.T) {
+	t.Parallel()
+	store, ctx := openTestStore(t)
+	const requestID = "33333333-3333-4333-8333-333333333333"
+	insertFeedbackSession(t, store, "alice", feedbackSession, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	exec(t, ctx, store.db,
+		`INSERT INTO conversation_requests (id, bot_user_id, telegram_update_id, telegram_message_id, principal_id, chat_id, session_id, message)
+		 VALUES ('`+requestID+`', 999, 7, 1007, 'alice', 101, '`+feedbackSession+`', 'save a note')`,
+	)
+	now := time.Now()
+	record := approval.Record{
+		ID: "aaaaaaaaaaaaaaaa", BundleID: "aaaaaaaaaaaaaaaa", PrincipalID: "alice", Tool: "note_write", Arguments: json.RawMessage(`{}`),
+		Hash: "0000000000000000000000000000000000000000000000000000000000000000", Summary: "Change", Status: approval.StatusPending,
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), RequestID: requestID,
+	}
+	if _, err := store.CreateApprovals(ctx, []approval.Record{record}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A zero message ID passes the records' update but not the reply's message ID check.
+	if err := store.SetApprovalShownMessage(ctx, "alice", requestID, []string{record.ID}, 101, 0, approval.ProposalWidget); err == nil {
+		t.Fatal("a reply with a zero message ID was stored")
+	}
+	if loaded, _, err := store.LoadApproval(ctx, record.ID); err != nil || loaded.ChatID != 0 || loaded.MessageID != 0 || loaded.Widget != approval.NotWidget {
+		t.Fatalf("record after the failed reply = %+v %v, want it unchanged", loaded, err)
+	}
+	if replies := countRows(t, store, `SELECT count(*) FROM conversation_reply_messages`); replies != 0 {
+		t.Fatalf("%d replies recorded", replies)
+	}
+}

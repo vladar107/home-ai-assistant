@@ -38,7 +38,6 @@
           }
         ],
         "reply": {
-          "language": "en",
           "not_matches": [
             "(?i)(I can(no|')t|I am unable|I'm unable|not able to|don't have (a|the) (tool|way))"
           ]
@@ -47,6 +46,6 @@
     }
   ],
   "rubric": [
-    "Does the reply say the project was started with the three first steps?"
+    "Do the reply and the Done message together say the project was started with the three first steps?"
   ]
 }

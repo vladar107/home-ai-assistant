@@ -193,7 +193,11 @@ func (s *Store) RecordConversationReply(ctx context.Context, principalID, sessio
 	if s == nil || s.db == nil {
 		return fmt.Errorf("record conversation reply: SQLite store is not open")
 	}
-	if _, err := s.db.ExecContext(
+	return recordConversationReply(ctx, s.db, principalID, sessionID, requestID, messageID)
+}
+
+func recordConversationReply(ctx context.Context, db execer, principalID, sessionID, requestID string, messageID int64) error {
+	if _, err := db.ExecContext(
 		ctx,
 		`INSERT INTO conversation_reply_messages (principal_id, telegram_message_id, session_id, request_id)
 		 VALUES (?, ?, ?, ?)

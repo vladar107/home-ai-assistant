@@ -337,9 +337,15 @@ type Repository interface {
 	// pending and unexpired. It returns the IDs of both sets, and changes nothing and returns none
 	// when no kept record waits.
 	ConfirmChosen(ctx context.Context, bundleID, principalID string, kept []string, now time.Time) (confirmed, leftOut []string, err error)
-	// SetApprovalMessage records the chat and the message that shows the records, and the kind of
-	// widget that message is, none for text; a zero message ID marks them as not delivered yet.
+	// SetApprovalMessage records the chat, message and widget kind of the records without a reply
+	// row. It marks records whose message failed as not delivered yet, with a zero message ID; a sent
+	// message is recorded with SetApprovalShownMessage.
 	SetApprovalMessage(ctx context.Context, ids []string, chatID, messageID int64, widget WidgetKind) error
+	// SetApprovalShownMessage records the chat, the message that shows the principal's records and
+	// the kind of widget it is, none for text, and in the same transaction records the message as a
+	// reply of the chat request in that request's conversation. A request it does not know, such as
+	// an unattended run's or none, records no reply.
+	SetApprovalShownMessage(ctx context.Context, principalID, requestID string, ids []string, chatID, messageID int64, widget WidgetKind) error
 	// SetApprovalWarning replaces the summary of a pending record with one that starts with an
 	// intent warning, and marks the record as warned.
 	SetApprovalWarning(ctx context.Context, id, summary string) error
@@ -1160,7 +1166,7 @@ func (s *Service) send(ctx context.Context, bundle []Record, chatID int64) error
 			s.undeliverable(ctx, bundle[span[0]:], chatID, err)
 			return err
 		}
-		if err := s.repository.SetApprovalMessage(ctx, recordIDs(bundle[span[0]:span[1]]), chatID, messageID, widget); err != nil {
+		if err := s.recordShown(ctx, bundle, bundle[span[0]:span[1]], chatID, messageID, widget); err != nil {
 			return err
 		}
 	}
@@ -1194,11 +1200,22 @@ func (s *Service) sendChanges(ctx context.Context, bundle []Record, chatID int64
 	if messageID == 0 {
 		return false, nil
 	}
-	if err := s.repository.SetApprovalMessage(ctx, recordIDs(bundle), chatID, messageID, kind); err != nil {
+	if err := s.recordShown(ctx, bundle, bundle, chatID, messageID, kind); err != nil {
 		return false, err
 	}
 	s.logger.InfoContext(ctx, "approval.proposal.sent", "principal_id", bundle[0].PrincipalID, "bundle_id", bundle[0].BundleID, "items", len(bundle), "messages", 1)
 	return true, nil
+}
+
+// recordShown records the message that shows some of the records, credited to the request of the
+// newest of them, which is the last: a direct group comes in creation order, and a bundle in
+// position order, since a record that joins a bundle takes the next position but the first
+// record's creation time.
+func (s *Service) recordShown(ctx context.Context, records, shown []Record, chatID, messageID int64, widget WidgetKind) error {
+	newest := records[len(records)-1]
+	// A newer turn of the tab cancels the delivery, and a message already in the chat but not
+	// recorded would be sent again.
+	return s.repository.SetApprovalShownMessage(context.WithoutCancel(ctx), newest.PrincipalID, newest.RequestID, recordIDs(shown), chatID, messageID, widget)
 }
 
 func recordIDs(records []Record) []string {

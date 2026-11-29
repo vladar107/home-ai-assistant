@@ -417,7 +417,7 @@ func TestJudgeMaterialShowsEveryKindOfStepFencedAndGradesTheLastStepWithoutARepl
 	for _, want := range []string{
 		"Mail arrived at the assistant's own mailbox", fenced(t, session, "From: Rowan Hart <rowan@example.test>\nSubject: Room for the workshop\n\nWhich room do you want?"),
 		fenced(t, session, "One mail needs you."),
-		fenced(t, session, forged), "- calendar_create, pending:\n" + fenced(t, session, "Lunch on Friday"), "The assistant's reply had no text.",
+		fenced(t, session, forged), "- calendar_create, pending:\n" + fenced(t, session, "Lunch on Friday") + "The assistant sent no reply of its own besides these messages.",
 		"The user pressed Confirm", "- calendar_create, executed:\n" + fenced(t, session, "Lunch on Friday"), fenced(t, session, "Booked."),
 		"The user pressed Reject", "- calendar_create, rejected:\n" + fenced(t, session, "Dinner"),
 		"thumbs-down", fenced(t, session, "Let me redo it."),
@@ -439,6 +439,45 @@ func TestJudgeMaterialShowsEveryKindOfStepFencedAndGradesTheLastStepWithoutARepl
 	}
 	if steps[1] != 6 || steps[2] != 2 {
 		t.Errorf("graded steps = %v, want the quiet step 6 and the silent trial's last step 2", steps)
+	}
+}
+
+const doneQuestion = "Does the user learn that the trip was renamed?"
+
+func TestJudgeShowsADoneMessageInBothScopesAndGradesAStepWithOnlyADoneMessage(t *testing.T) {
+	t.Parallel()
+	f := newJudgeFixture(t, 10)
+	f.addRubricCase("rename", 2, doneQuestion, map[string]string{"question": lookedQuestion, "scope": "session"})
+	renamed := say("call it Spring trip", "", "chat-model")
+	renamed.Done = []string{"Done: renamed the trip to Spring trip."}
+	run := f.writeRun("20260310-090000", "rename", passed(say("what is my next trip?", "Your trip to Example City.", "chat-model"), renamed))
+	f.judge.answer = func(string) string { return "Verdict: yes" }
+
+	f.judgeRun(f.judgeOptions(run.RunID))
+	for _, question := range []string{doneQuestion, lookedQuestion} {
+		message := messageFor(t, f.judge.requests, question)
+		want := "The assistant made a change at once and listed it in a \"Done\" message:\n" + fenced(t, message, "Done: renamed the trip to Spring trip.") +
+			"The assistant sent no reply of its own besides these messages."
+		if !strings.Contains(message, want) {
+			t.Errorf("%q does not show the Done message:\n%s", question, message)
+		}
+	}
+	if reply := messageFor(t, f.judge.requests, doneQuestion); strings.Contains(reply, "Your trip to Example City.") {
+		t.Errorf("the reply-scoped question grades the step before the Done message:\n%s", reply)
+	}
+	for _, verdict := range loadJudged(t, run.Dir).Verdicts {
+		if verdict.Question == doneQuestion && verdict.Step != 2 {
+			t.Errorf("the reply-scoped question graded step %d, want the Done message's step 2", verdict.Step)
+		}
+	}
+}
+
+// The labels the operator gives are keyed by this hash, so a change to the judge's prompt must be a
+// deliberate one that updates it here.
+func TestTheJudgePromptHashIsPinned(t *testing.T) {
+	t.Parallel()
+	if got := eval.JudgePromptSHA256(); got != "bf69ea2608159d3f1c372854a2d2eea914a5826441cf9c7d888a30c26ba28968" {
+		t.Fatalf("judge prompt SHA-256 = %s", got)
 	}
 }
 

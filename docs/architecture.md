@@ -366,9 +366,17 @@ is refused as unreadable instead of exhausting the service's memory.
    the tool call and deduplicated per turn. After the reply, a "Done" message
    lists the direct actions not yet shown, with one Undo button each, so the
    model does not restate them: it says only what that message cannot show, or
-   replies with only the silent sentinel. Writes outside approvals, such as
-   `reminder_set`, the backlog, Home Assistant actions, NAS sends, and new
-   intake items, get no "Done" message and are still told in the reply.
+   replies with only the silent sentinel. Every message that shows approval
+   records, a "Done" message, each part of a proposal card and a change set's
+   message, is recorded as a reply of the chat request of the newest record it
+   shows, in the same transaction that records it on the approval rows. A 👎 on
+   it reconsiders that turn, and replying to it returns to that conversation.
+   All parts of one card are credited to one request, so they share one
+   reconsider. A proposal of a scheduled run, or one offered without a chat
+   request, is no reply of any conversation. Writes outside
+   approvals, such as `reminder_set`, the backlog, Home Assistant actions, NAS
+   sends, and new intake items, get no "Done" message and are still told in
+   the reply.
    - Undo is the owner's, works once, and lasts 24 hours.
    - It is refused when the object has changed since.
    - A restart during an Undo leaves it pressable again.
@@ -466,11 +474,13 @@ is refused as unreadable instead of exhausting the service's memory.
    tool may set, becomes the reaction, or the reply is dropped when the turn
    already reacted. `home_agent.reactions.sent` counts the reactions by emoji
    and `home_agent.reactions.converted` the replies turned into one.
-   The user's own reactions to their recorded replies, in their private chat,
-   are kept as feedback: only the latest class (positive, negative, or other) and
-   emoji per message, never the text, and removing the reaction removes it. The
-   first 👎 on a reply, whichever of its messages it lands on, queues one turn in
-   that reply's conversation, returning to it if it was closed, with a fixed
+   The user's own reactions to their recorded replies, "Done" messages and
+   proposal cards included, in their private chat, are kept as feedback: only
+   the latest class (positive, negative, or other) and emoji per message, never
+   the text, and removing the reaction removes it. The first 👎 on a reply,
+   whichever of its messages it lands on, its "Done" message or card included,
+   queues one turn in that reply's conversation, returning to it if it was
+   closed, with a fixed
    message naming when the reply was sent and asking the model to look at it
    again, quoting the reply in Telegram; like the turn after
    Confirm, its message is ours, so it offers no `react`, starts no tool hint, and
@@ -2148,8 +2158,8 @@ defaults to `HOME_AGENT_PI_TASK_MODEL` and is required when that is unset. Each
 question runs in a fresh session whose files are deleted after the call, with a
 system prompt of the judge's instructions alone: no memory, jobs, tools or web
 search. The message states the question first, then the material, and fences
-every recorded text (messages, mail, tool arguments and results, proposals and
-replies) between lines carrying a token drawn for that message, so recorded text
+every recorded text (messages, mail, tool arguments and results, proposals,
+"Done" messages and replies) between lines carrying a token drawn for that message, so recorded text
 cannot pose as a step or a question. The judge answers with its reasoning and a
 last line `Verdict: yes`, `no` or `unknown`; anything else counts as unknown. A
 question is skipped and listed when any step it grades ran on the judge's own

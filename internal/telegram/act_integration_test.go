@@ -13,9 +13,12 @@ import (
 	"unicode/utf16"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
@@ -545,5 +548,382 @@ func TestManyDirectActionsSplitAcrossDoneMessages(t *testing.T) {
 	}
 	if messages < 3 || fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("%d done messages with buttons %v, want every action's Undo in order across several messages", messages, got)
+	}
+}
+
+// quietDirectAction runs a chat turn that saves a note at once and replies with only the sentinel,
+// and returns the turn and its "Done" message once the message is recorded.
+func (h *conversationHarness) quietDirectAction(runtime *controlledRuntime, updateID int64) (runtimeCall, sentMessage) {
+	h.t.Helper()
+	h.push(textUpdate(updateID, 101, "save my grocery note"))
+	call := receive(h.t, h.ctx, runtime.calls)
+	text, err := writeNote(call.ctx, h, "groceries", false)
+	wantDone(h.t, text, err)
+	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
+	done := h.nextMessage()
+	if !strings.HasPrefix(done.text, "Done:") {
+		h.t.Fatalf("message of a quiet direct action = %+v, want its Done message", done)
+	}
+	h.waitState(updateID, "delivered")
+	h.waitMessageRecorded(done.messageID)
+	return call, done
+}
+
+// A 👎 on the "Done" message of a quiet direct action starts a reconsider turn in the conversation
+// that made the change, quoting the message; a second 👎 on it finds the reconsider already done.
+func TestThumbsDownOnADoneMessageReconsidersTheChangeOnce(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	call, done := h.quietDirectAction(runtime, 1)
+
+	h.push(reactionUpdate(2, 101, done.messageID, "👎"))
+	reconsider := receive(t, h.ctx, runtime.calls)
+	if !strings.HasPrefix(reconsider.request.Message, prompt.Reconsider) || reconsider.request.SessionID != call.request.SessionID {
+		t.Fatalf("reconsider turn = %q in %s, want the reconsider message in %s", reconsider.request.Message, reconsider.request.SessionID, call.request.SessionID)
+	}
+	reconsider.answer <- agentruntime.RunResult{Response: "I saved the wrong note."}
+	if answer := h.nextMessage(); answer.replyTo != done.messageID || answer.text != "I saved the wrong note." {
+		t.Fatalf("reconsider answer = %+v, want it quoting %d", answer, done.messageID)
+	}
+	h.waitState(2, "delivered")
+
+	again, err := h.conversation.React(h.ctx, conversation.ReactionInput{
+		BotUserID: 999, TelegramUpdateID: 3, PrincipalID: "alice", ChatID: 101, MessageID: done.messageID, Emojis: []string{"👎"},
+	})
+	if err != nil || again.Reconsider != conversation.ReconsiderAlready {
+		t.Fatalf("second 👎 = %+v %v, want the reconsider already done", again, err)
+	}
+	if requests := h.countRows(`SELECT count(*) FROM conversation_requests`); requests != 2 {
+		t.Fatalf("%d requests after the second 👎, want 2", requests)
+	}
+}
+
+// A reply to the "Done" message of a quiet direct action returns to the conversation that made the
+// change.
+func TestReplyToADoneMessageReturnsToItsConversation(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	first, done := h.quietDirectAction(runtime, 1)
+	h.replyReturnsToItsConversation(runtime, first, done.messageID)
+}
+
+// replyReturnsToItsConversation moves the chat to a new conversation with a turn of its own, then
+// replies to the message of the first turn, update 1, and checks that the reply continues the
+// first turn's conversation.
+func (h *conversationHarness) replyReturnsToItsConversation(runtime *controlledRuntime, first runtimeCall, messageID int64) {
+	h.t.Helper()
+	h.push(textUpdate(2, 101, "/new"))
+	h.wantReply(101, 2, localetest.English(NewSessionReply))
+	h.push(textUpdate(3, 101, "book a table for Friday"))
+	later := receive(h.t, h.ctx, runtime.calls)
+	if later.request.SessionID == first.request.SessionID {
+		h.t.Fatal("/new kept the conversation")
+	}
+	h.finishTurn(later, 3, "Booked.")
+
+	answer := textUpdate(4, 101, "make it the shopping note instead")
+	answer.Message.ReplyToMessage = &Message{MessageID: messageID}
+	h.push(answer)
+	resumed := receive(h.t, h.ctx, runtime.calls)
+	if resumed.request.SessionID != first.request.SessionID {
+		h.t.Fatalf("reply continued in %s, want the first turn's %s", resumed.request.SessionID, first.request.SessionID)
+	}
+	resumed.answer <- agentruntime.RunResult{Response: "Switching to the shopping note."}
+	if reply := h.nextMessage(); !strings.HasSuffix(reply.text, "Switching to the shopping note.") {
+		h.t.Fatalf("answer to the reply = %+v", reply)
+	}
+	h.waitState(4, "delivered")
+}
+
+// A "Done" message that also shows the actions of an earlier turn whose reply never went out is a
+// reply of the newer request that sent it.
+func TestADoneMessageWithAnEarlierTurnsActionsBelongsToTheNewerRequest(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	h.push(textUpdate(1, 101, "save a note"))
+	call := receive(t, h.ctx, runtime.calls)
+	text, err := writeNote(call.ctx, h, "groceries", false)
+	wantDone(t, text, err)
+	h.push(textUpdate(2, 101, "/cancel"))
+	h.wantReply(101, 2, localetest.English(CancelledReply))
+	receive(t, h.ctx, call.ctx.Done())
+	h.waitState(1, "cancelled")
+
+	h.push(textUpdate(3, 101, "and the errands note"))
+	call = receive(t, h.ctx, runtime.calls)
+	text, err = writeNote(call.ctx, h, "errands", false)
+	wantDone(t, text, err)
+	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
+	done := h.nextMessage()
+	if !strings.HasPrefix(done.text, "Done, 2 changes:") {
+		t.Fatalf("done message = %+v, want both turns' actions", done)
+	}
+	h.waitState(3, "delivered")
+	h.waitMessageRecorded(done.messageID)
+
+	var sessionID string
+	if err := h.db.QueryRowContext(h.ctx, `SELECT session_id FROM conversation_requests WHERE id = ?`, h.requestID(3)).Scan(&sessionID); err != nil {
+		t.Fatal(err)
+	}
+	origin, found, err := h.store.ReplyOrigin(h.ctx, "alice", done.messageID)
+	if err != nil || !found || origin.RequestID != h.requestID(3) || origin.SessionID != sessionID {
+		t.Fatalf("origin of the Done message = %+v %v %v, want request %s in %s", origin, found, err, h.requestID(3), sessionID)
+	}
+}
+
+// replyRequest returns the request a message of Alice's chat is recorded as a reply of, and
+// whether it is one.
+func (h *conversationHarness) replyRequest(messageID int64) (conversation.ReplyOrigin, bool) {
+	h.t.Helper()
+	origin, found, err := h.store.ReplyOrigin(h.ctx, "alice", messageID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return origin, found
+}
+
+// quietProposal runs a chat turn that reads outside text, so its note is proposed, and replies with
+// only the sentinel; it returns the turn and its card once the card is recorded.
+func (h *conversationHarness) quietProposal(runtime *controlledRuntime, updateID int64) (runtimeCall, sentMessage) {
+	h.t.Helper()
+	h.push(textUpdate(updateID, 101, "check the page and save my grocery note"))
+	call := receive(h.t, h.ctx, runtime.calls)
+	executeTool(h.t, h.ctx, call.request.Tools, "outside_read", `{}`)
+	text, err := writeNote(call.ctx, h, "groceries", false)
+	wantProposed(h.t, text, err)
+	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
+	card := h.nextMessage()
+	if !strings.Contains(card.text, "Save the note groceries") || len(card.keyboard) == 0 {
+		h.t.Fatalf("message of a quiet proposal = %+v, want its card", card)
+	}
+	h.waitState(updateID, "delivered")
+	h.waitMessageRecorded(card.messageID)
+	return call, card
+}
+
+// cardReconsider marks the card 👎 and returns the reconsider turn it starts in the proposing
+// turn's conversation.
+func (h *conversationHarness) cardReconsider(runtime *controlledRuntime, call runtimeCall, card sentMessage, updateID int64) runtimeCall {
+	h.t.Helper()
+	h.push(reactionUpdate(updateID, 101, card.messageID, "👎"))
+	reconsider := receive(h.t, h.ctx, runtime.calls)
+	if !strings.HasPrefix(reconsider.request.Message, prompt.Reconsider) || reconsider.request.SessionID != call.request.SessionID {
+		h.t.Fatalf("reconsider turn = %q in %s, want the reconsider message in %s", reconsider.request.Message, reconsider.request.SessionID, call.request.SessionID)
+	}
+	return reconsider
+}
+
+// A 👎 on the card of a quiet turn whose change came back as a proposal starts a reconsider turn in
+// that turn's conversation, quoting the card.
+func TestThumbsDownOnAQuietTurnsCardReconsidersIt(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	call, card := h.quietProposal(runtime, 1)
+	if origin, found := h.replyRequest(card.messageID); !found || origin.RequestID != h.requestID(1) {
+		t.Fatalf("card origin = %+v %v, want request %s", origin, found, h.requestID(1))
+	}
+
+	reconsider := h.cardReconsider(runtime, call, card, 2)
+	reconsider.answer <- agentruntime.RunResult{Response: "The note is right."}
+	if answer := h.nextMessage(); answer.replyTo != card.messageID || answer.text != "The note is right." {
+		t.Fatalf("reconsider answer = %+v, want it quoting %d", answer, card.messageID)
+	}
+	h.waitState(2, "delivered")
+}
+
+// A reply to a card returns to the conversation that proposed it.
+func TestReplyToACardReturnsToItsConversation(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	first, card := h.quietProposal(runtime, 1)
+	h.replyReturnsToItsConversation(runtime, first, card.messageID)
+}
+
+// A reconsider that proposes again replaces the pending card with its own, as any new bundle does.
+func TestAReconsiderThatProposesAgainReplacesThePendingCard(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	call, card := h.quietProposal(runtime, 1)
+	reconsider := h.cardReconsider(runtime, call, card, 2)
+	text, err := writeNote(reconsider.ctx, h, "errands", false)
+	wantProposed(t, text, err)
+	if edit := h.nextEdit(); edit.messageID != card.messageID || len(edit.keyboard) != 0 {
+		t.Fatalf("pending card after a new proposal = %+v, want it edited without buttons", edit)
+	}
+	var status, reason string
+	if err := h.db.QueryRowContext(h.ctx, `SELECT status, COALESCE(reason, '') FROM approvals WHERE message_id = ?`, card.messageID).Scan(&status, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if status != approval.StatusExpired || reason != approval.ReasonReplaced {
+		t.Fatalf("replaced record = %s %s, want expired as replaced", status, reason)
+	}
+	reconsider.answer <- agentruntime.RunResult{Response: "The errands note fits better."}
+	if answer := h.nextMessage(); answer.replyTo != card.messageID || answer.text != "The errands note fits better." {
+		t.Fatalf("reconsider answer = %+v, want it quoting %d", answer, card.messageID)
+	}
+	if replacement := h.nextMessage(); !strings.Contains(replacement.text, "Save the note errands") || len(replacement.keyboard) == 0 {
+		t.Fatalf("message after the reconsider = %+v, want its card", replacement)
+	}
+	h.waitState(2, "delivered")
+}
+
+// A reconsider that proposes nothing leaves the pending card confirmable.
+func TestAReconsiderThatProposesNothingLeavesTheCardConfirmable(t *testing.T) {
+	t.Parallel()
+	h, runtime, book := newActHarness(t, readingTools{})
+	call, card := h.quietProposal(runtime, 1)
+	reconsider := h.cardReconsider(runtime, call, card, 2)
+	reconsider.answer <- agentruntime.RunResult{Response: "The note is right."}
+	if answer := h.nextMessage(); answer.replyTo != card.messageID || answer.text != "The note is right." {
+		t.Fatalf("reconsider answer = %+v, want it quoting %d", answer, card.messageID)
+	}
+	h.waitState(2, "delivered")
+
+	confirm, _ := approvalButtons(t, card.keyboard)
+	h.push(callbackUpdate(3, 101, card.messageID, confirm))
+	h.wantAnswer(3)
+	h.nextEdit()
+	if note, found := book.note("groceries"); !found || note != "buy bread" {
+		t.Fatalf("note after confirming = %q %v, want it written", note, found)
+	}
+	continued := receive(t, h.ctx, runtime.calls)
+	continued.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
+	h.waitState(3, "delivered")
+}
+
+// A card that a scheduled run's proposal goes out in, and one offered outside any turn, have no
+// chat request, so neither is recorded as a reply.
+func TestCardsWithoutAChatRequestAreNoReplies(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	clock := newTestClock(t, mondayMorning)
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: clock})
+	h.provision("alice", "acct-alice-1111")
+	if err := h.approvals.RegisterExecutor(&noteBook{notes: make(map[string]string)}); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	job := h.createJob("alice", "00000000000000ee", "Notes", "0 9 * * *", "Save the morning note.")
+
+	clock.Set(t, "2026-09-28T09:00:05+02:00")
+	h.scheduler.Wake()
+	run := receive(t, h.ctx, runtime.calls)
+	text, err := writeNote(run.ctx, h, "morning", false)
+	wantProposed(t, text, err)
+	run.answer <- agentruntime.RunResult{Response: "Proposed.", Final: "Proposed."}
+	h.wantMessage(101, "<b>Scheduled: Notes</b>\n\nProposed.")
+	h.waitRun(job.ID, schedule.StatusDelivered)
+	h.push(textUpdate(1, 101, "good morning"))
+	h.finishTurn(receive(t, h.ctx, runtime.calls), 1, "Morning.")
+	scheduled := h.nextMessage()
+	if !strings.Contains(scheduled.text, "Save the note morning") {
+		t.Fatalf("message after the chat reply = %+v, want the scheduled run's card", scheduled)
+	}
+	h.waitMessageRecorded(scheduled.messageID)
+	if _, found := h.replyRequest(scheduled.messageID); found {
+		t.Fatal("a scheduled run's card is recorded as a reply")
+	}
+
+	if _, err := h.approvals.Offer(h.ctx, "alice", 101, 0, "Weekly review", time.Hour, []approval.Proposal{{
+		Tool: noteTool, Arguments: json.RawMessage(`{"name":"review","text":"tidy up"}`), Summary: "Save the note review",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	offered := h.nextMessage()
+	if !strings.Contains(offered.text, "Weekly review") {
+		t.Fatalf("offered message = %+v, want the offered card", offered)
+	}
+	h.waitMessageRecorded(offered.messageID)
+	if _, found := h.replyRequest(offered.messageID); found {
+		t.Fatal("an offered card is recorded as a reply")
+	}
+	if replies := h.countRows(`SELECT count(*) FROM conversation_reply_messages WHERE telegram_message_id IN (?, ?)`, scheduled.messageID, offered.messageID); replies != 0 {
+		t.Fatalf("%d reply rows for cards without a chat request", replies)
+	}
+}
+
+// Every message of a bundle split over several is a reply of the one request that proposed it, so
+// a 👎 on a second part after a reconsider of the first finds it already reconsidered.
+func TestABundleSplitOverMessagesIsReconsideredOnce(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: newTestClock(t, mondayMorning)})
+	h.provision("alice", "account-alice")
+	h.start()
+	messages := h.proposeLongBatch(runtime, 1, 10)
+	requireSplitBatch(t, messages, 10)
+	h.waitMessageRecorded(messages[len(messages)-1].messageID)
+	for index, message := range messages {
+		if origin, found := h.replyRequest(message.messageID); !found || origin.RequestID != h.requestID(1) {
+			t.Fatalf("origin of part %d = %+v %v, want request %s", index+1, origin, found, h.requestID(1))
+		}
+	}
+
+	h.push(reactionUpdate(2, 101, messages[0].messageID, "👎"))
+	reconsider := receive(t, h.ctx, runtime.calls)
+	if !strings.HasPrefix(reconsider.request.Message, prompt.Reconsider) {
+		t.Fatalf("reconsider message = %q", reconsider.request.Message)
+	}
+	reconsider.answer <- agentruntime.RunResult{Response: "The batch is right."}
+	if answer := h.nextMessage(); answer.replyTo != messages[0].messageID || answer.text != "The batch is right." {
+		t.Fatalf("reconsider answer = %+v, want it quoting %d", answer, messages[0].messageID)
+	}
+	h.waitState(2, "delivered")
+	again, err := h.conversation.React(h.ctx, conversation.ReactionInput{
+		BotUserID: 999, TelegramUpdateID: 3, PrincipalID: "alice", ChatID: 101, MessageID: messages[1].messageID, Emojis: []string{"👎"},
+	})
+	if err != nil || again.Reconsider != conversation.ReconsiderAlready {
+		t.Fatalf("👎 on the second part = %+v %v, want the reconsider already done", again, err)
+	}
+}
+
+// The single message of a change set is recorded as a reply of the request that proposed it.
+func TestAChangeSetMessageIsAReplyOfItsRequest(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newWidgetHarness(t, runtime, harnessOptions{})
+	h.setWidgets("alice", true)
+	h.proposeReports(runtime, 1, "Summarise report one.", "Summarise report two.")
+	widget := h.nextWidget()
+	h.waitUntil("the change set recorded", func() bool {
+		return h.countRows(`SELECT count(*) FROM approvals WHERE message_id = ? AND widget_kind = ?`, widget.messageID, string(approval.ChangesWidget)) == 2
+	})
+	if origin, found := h.replyRequest(widget.messageID); !found || origin.RequestID != h.requestID(1) {
+		t.Fatalf("origin of the change set = %+v %v, want request %s", origin, found, h.requestID(1))
+	}
+}
+
+// A proposal that joins the unsent bundle of a cancelled turn shows in one card with it, and the
+// card is credited to the newer request that joined it.
+func TestACardJoinedByANewerTurnIsCreditedToIt(t *testing.T) {
+	t.Parallel()
+	h, runtime, _ := newActHarness(t, readingTools{})
+	h.push(textUpdate(1, 101, "check the page and save my grocery note"))
+	call := receive(t, h.ctx, runtime.calls)
+	executeTool(t, h.ctx, call.request.Tools, "outside_read", `{}`)
+	text, err := writeNote(call.ctx, h, "groceries", false)
+	wantProposed(t, text, err)
+	h.push(textUpdate(2, 101, "/cancel"))
+	h.wantReply(101, 2, localetest.English(CancelledReply))
+	receive(t, h.ctx, call.ctx.Done())
+	h.waitState(1, "cancelled")
+
+	h.push(textUpdate(3, 101, "and the errands note"))
+	call = receive(t, h.ctx, runtime.calls)
+	executeTool(t, h.ctx, call.request.Tools, "outside_read", `{}`)
+	text, err = writeNote(call.ctx, h, "errands", false)
+	wantProposed(t, text, err)
+	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
+	card := h.nextMessage()
+	if !strings.Contains(card.text, "Save the note groceries") || !strings.Contains(card.text, "Save the note errands") {
+		t.Fatalf("card = %+v, want both turns' proposals", card)
+	}
+	h.waitState(3, "delivered")
+	h.waitMessageRecorded(card.messageID)
+	if bundles := h.countRows(`SELECT count(DISTINCT bundle_id) FROM approvals WHERE message_id = ?`, card.messageID); bundles != 1 {
+		t.Fatalf("the card shows %d bundles, want one joined bundle", bundles)
+	}
+	if origin, found := h.replyRequest(card.messageID); !found || origin.RequestID != h.requestID(3) {
+		t.Fatalf("card origin = %+v %v, want the newer request %s", origin, found, h.requestID(3))
 	}
 }

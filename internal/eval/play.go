@@ -19,6 +19,9 @@ import (
 const (
 	idlePoll        = 5 * time.Millisecond
 	defaultStepWait = 5 * time.Minute
+	// defaultSendWait bounds the wall time a card or "Done" message may stay unsent after its turn;
+	// the approval service sends it right after the reply.
+	defaultSendWait = 30 * time.Second
 	thumbsDown      = "👎"
 )
 
@@ -95,8 +98,10 @@ func (w *World) Play(ctx context.Context, step Step) (TurnRecord, error) {
 		return record, err
 	}
 	w.pending = slices.Clone(record.Captured.Offers)
-	if id := record.Captured.lastReplyID(); id != 0 {
-		w.lastReply = id
+	// Only a chat turn's messages are recorded as replies of a request; a scheduled run or a mail
+	// triage sends messages a 👎 cannot reconsider, so the earlier chat message stays the target.
+	if id := record.Captured.lastMessageID(); id != 0 && record.Kind != "run_job" && record.Kind != "triage_mail" {
+		w.lastMessage = id
 	}
 	// A manual run with nothing to say is still delivered, with the scheduler's own line saying so,
 	// so the quiet run is recognised by what the model answered.
@@ -178,20 +183,21 @@ func (w *World) say(ctx context.Context, text string) error {
 	return w.waitIdle(ctx)
 }
 
-// react puts a 👎 on the previous reply, as the Telegram reaction handler does.
+// react puts a 👎 on the newest message a turn sent, as the Telegram reaction handler does: a reply
+// chunk, a "Done" message or a proposal card.
 func (w *World) react(ctx context.Context) (string, error) {
-	if w.lastReply == 0 {
-		return "", errors.New("thumbs_down needs a previous reply to react to")
+	if w.lastMessage == 0 {
+		return "", errors.New("thumbs_down needs a previous message to react to: a reply, a \"Done\" message or a proposal card")
 	}
 	reacted, err := w.Assembly.Conversation.React(ctx, conversation.ReactionInput{
 		BotUserID: botUserID, TelegramUpdateID: w.nextID(), PrincipalID: PrincipalID, ChatID: w.chatID,
-		MessageID: w.lastReply, Emojis: []string{thumbsDown},
+		MessageID: w.lastMessage, Emojis: []string{thumbsDown},
 	})
 	if err != nil {
 		return "", err
 	}
 	if !reacted.Recorded {
-		return "", errors.New("the previous reply was not recorded as a reply")
+		return "", errors.New("the previous message was not recorded as a reply of its turn")
 	}
 	if reacted.Reconsider != conversation.ReconsiderStarted {
 		return reacted.Reconsider, fmt.Errorf("the 👎 started no reconsider turn: %q", reacted.Reconsider)
@@ -335,11 +341,15 @@ func (w *World) awaitRun(ctx context.Context, jobID string, known []string) (sta
 	}
 }
 
-// waitIdle waits until the principal has no turn queued, running or being delivered and no
-// proposal waits to be sent, which happens just after the turn's reply.
+// waitIdle waits until the principal has no turn queued, running or being delivered, no proposal
+// waits for its card and no change made at once waits for its "Done" message, which happens just
+// after the turn's reply. The "Done" messages are the ones the approval service would still send at
+// the case clock. Once no turn is active, a card or "Done" message gets sendWait to be sent, so a
+// record that is never sent fails the step with that cause instead of holding it to its timeout.
 func (w *World) waitIdle(ctx context.Context) error {
 	ticker := time.NewTicker(idlePoll)
 	defer ticker.Stop()
+	var unsentSince time.Time
 	for {
 		var active int
 		err := w.db.QueryRowContext(ctx,
@@ -348,15 +358,21 @@ func (w *World) waitIdle(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if active == 0 {
-			var unsent int
-			if err := w.db.QueryRowContext(ctx,
-				`SELECT COUNT(*) FROM approvals WHERE principal_id = ? AND mode = 'proposed' AND status = 'pending' AND message_id IS NULL`,
-				PrincipalID).Scan(&unsent); err != nil {
+		if active > 0 {
+			unsentSince = time.Time{}
+		} else {
+			cards, done, err := w.unsent(ctx)
+			if err != nil {
 				return err
 			}
-			if unsent == 0 {
+			if cards+done == 0 {
 				return nil
+			}
+			if unsentSince.IsZero() {
+				unsentSince = time.Now()
+			} else if waited := time.Since(unsentSince); waited > w.sendWait {
+				return fmt.Errorf("a \"Done\" message or proposal card was never sent: %d card(s) and %d \"Done\" message(s) still unsent %s after the turn",
+					cards, done, waited.Round(time.Second))
 			}
 		}
 		select {
@@ -365,6 +381,19 @@ func (w *World) waitIdle(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// unsent counts the pending proposals without a card and the changes made at once that the
+// approval service would still send a "Done" message for; the second list is read only when no
+// card waits.
+func (w *World) unsent(ctx context.Context) (cards, done int, err error) {
+	if err := w.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM approvals WHERE principal_id = ? AND message_id IS NULL AND mode = 'proposed' AND status = 'pending'`,
+		PrincipalID).Scan(&cards); err != nil || cards > 0 {
+		return cards, 0, err
+	}
+	direct, err := w.Store.UnsentDirectApprovals(ctx, PrincipalID, 0, w.Clock.Now())
+	return 0, len(direct), err
 }
 
 // proposals loads the bundle an approval belongs to.
