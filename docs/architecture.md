@@ -354,7 +354,7 @@ is refused as unreadable instead of exhausting the service's memory.
    the exact bytes; connectors keep their own tool descriptions and guidance.
 5. Every tool call returns over loopback to `tools`, which rechecks the grant and
    bounds it to 15 seconds, 16 KiB, and 8 calls per turn.
-6. A write either acts at once or becomes a proposal. Tools that act and tell
+6. A write either acts at once or becomes a proposal. Tools that act at once
    (scheduled jobs, watches, routes, collection records and field additions, projects,
    memory instructions, and Notion property updates) call `approval.Act`, which acts directly only in a clean turn:
    - a chat turn whose run answers the user's own message, so not a
@@ -364,7 +364,11 @@ is refused as unreadable instead of exhausting the service's memory.
    Anything else, or anything it cannot check, proposes instead. A direct
    action is an approval record in the `direct` mode, executed once inside
    the tool call and deduplicated per turn. After the reply, a "Done" message
-   lists the direct actions not yet shown, with one Undo button each.
+   lists the direct actions not yet shown, with one Undo button each, so the
+   model does not restate them: it says only what that message cannot show, or
+   replies with only the silent sentinel. Writes outside approvals, such as
+   `reminder_set`, the backlog, Home Assistant actions, NAS sends, and new
+   intake items, get no "Done" message and are still told in the reply.
    - Undo is the owner's, works once, and lasts 24 hours.
    - It is refused when the object has changed since.
    - A restart during an Undo leaves it pressable again.
@@ -1200,7 +1204,7 @@ transaction that opens one.
 
 `project_create` and `project_update` (title, goal, or status), the item tools
 `project_item_add`, `project_item_update`, `project_item_check`, and
-`project_item_remove`, and `project_link` act and tell. Each executes on the
+`project_item_remove`, and `project_link` act at once. Each executes on the
 project as it is then, under a per-project lock, and saves the whole project
 only while it is unchanged since it was read; the approval's ID names the
 project and its new items, so a second execution creates nothing twice. Undo
@@ -1460,7 +1464,8 @@ a Go value written in both languages where it is used (`locale.T`, `locale.N` fo
 and the language of the moment travels in the context, as the tab does. The Telegram
 service reads the language through `locale.Preferences` right after it authorizes the
 sender of an update, and again after the Language page's own press so the page is redrawn
-at once; the conversation lane reads it when each request starts. A change made on the page sets the menu of the chat the press came from, in that
+at once; the conversation lane reads it when each request starts. For an update and a
+chat request, the conversation's own language comes first (see Conversation language). A change made on the page sets the menu of the chat the press came from, in that
 chat's own scope (`ChatCommandScope`); choosing English deletes the chat's list so it
 falls back to the shared English one. A restore that sets a language does the same for
 the principal's chat found through `ResolveActiveChat`, and the service sets the menu
@@ -1468,6 +1473,27 @@ again at start for each user who chose Russian; the default and all-private-chat
 keep the English list. The model-facing
 system prompt, tool descriptions, and tool results stay English. The export carries the
 choice as the `language` section, and a restore leaves a choice already made as it is.
+
+### Conversation language
+
+Each conversation keeps the language the user writes in (plan 0179), on its session row:
+`language`, a BCP-47 tag the model set, and `fixed_language`, the last `en` or `ru` it held.
+A new conversation is seeded with the `/settings` choice. Every chat turn's message carries
+a line, never the system prompt, that tells the model to reply in the language of the
+user's message and, when that differs from the conversation's, to call
+`conversation_language` first. The tool is always loaded, writes the tag, and updates a
+turn-scoped language cell in the context (`locale.WithTurn`, `locale.SetTurn`), so a card
+proposed later in the same turn follows the switch; it shows the user nothing. On the bot's
+own continuation and reconsider turns and on forwarded messages, the line drops the switch
+instruction and the tool refuses. Before a turn, code sets `ru` only when the user's
+message is clearly Cyrillic over a tag of another script; every other switch is the
+model's. Fixed texts that serve a conversation, its command replies, cards, "Done" lines
+and their later edits, read `fixed_language`, then the `/settings` choice
+(`locale.ForLane`, `locale.ForRequest`); a pending proposal stores the chat request it was
+made in for this. Unattended work, its proposals, and offers such as a restore keep the
+`/settings` choice. The Language page shows both the setting and the current conversation's
+language, and a press there sets both. A reply whose script disagrees with the stored
+language is counted in `home_agent.conversation.language_mismatch`.
 
 ### Charts
 
@@ -1567,7 +1593,7 @@ an optional direction, fixed departures, and optional ride minutes. The tools
 refuse a missing number instead of choosing one, and station and stop names are
 looked up through the NS and bus connectors when a leg is proposed, so the stored
 names are the ones the checks find again. `route_save`, `route_update` (named
-fields or one leg by number), and `route_remove` act and tell like other own-data
+fields or one leg by number), and `route_remove` act at once like other own-data
 writes, and an update's summary shows only what changes. `route_check` is code: for a day,
 the named route or the one whose weekdays include that day, it runs the departure
 checks for each train and bus leg, takes the first departure that runs and leaves
@@ -1602,9 +1628,9 @@ inserts.
 
 `collection_create` always proposes, because a schema is hard to undo once
 records exist, and the approval's ID becomes the collection's. `collection_alter`
-acts and tells when it only adds or renames fields and proposes when it removes
+acts at once when it only adds or renames fields and proposes when it removes
 one. `collection_add` (up to 20 records per call), `collection_update`, and
-`collection_remove` act and tell, and Undo deletes the records added that still
+`collection_remove` act at once, and Undo deletes the records added that still
 exist, restores the values replaced or the fields as they were, or recreates the
 record removed, refusing anything changed since; undoing a field addition is
 also refused once a record holds a value in it. Every value is checked against its field in Go, and checked again on
@@ -1645,8 +1671,8 @@ currencies, at most 10 dates and 5 amounts and references) into
 `intake_records`, which holds the facts, never the content. `UNIQUE(principal_id,
 source, source_ref)` makes one record per attachment or mail message, and a
 forwarded message is its own item. Recording an item already kept with other
-facts, and `intake_delete`, go through `approval.Act`: done and told in a clean
-conversation, a card after outside content, and applied on Confirm only while the
+facts, and `intake_delete`, go through `approval.Act`: done at once and shown in a
+"Done" message in a clean conversation, a card after outside content, and applied on Confirm only while the
 record is unchanged. `intake_list` and `intake_get` are third-party reads,
 screened like mail, so a turn that reads a record is exposed and a follow-up it
 suggests needs a card.
@@ -2236,7 +2262,7 @@ and no network.
   environment without the Telegram token. A call that ends in an error gives its
   budget slot back, and a ceiling of twice the budget, failed calls included,
   still bounds a turn.
-- **Read first, act and tell, confirm the rest.** Writes to Notion and the NAS
+- **Read first, act at once, confirm the rest.** Writes to Notion and the NAS
   are off until the user turns them on. In a clean turn, scheduled jobs,
   watches, routes, collection records, projects, memory instructions, and Notion
   property updates act at once with Undo. New Notion pages, appended blocks, and NAS saves are
@@ -2267,7 +2293,7 @@ and no network.
   and names no map point of interest. A run is marked when such a read starts, so a write
   running beside it in the same batch proposes too.
   In a marked conversation, or a run that has read such text:
-  - home actions, `reminder_set`, `task_start`, and every act-and-tell tool
+  - home actions, `reminder_set`, `task_start`, and every tool that acts at once
     are proposed for Confirm;
   - `fetch_page` opens only addresses from the user's message or from what the
     run has read;

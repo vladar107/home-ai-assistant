@@ -15,7 +15,10 @@ borrowed between users.
 
 - **Conversation.** Natural-language chat with per-user context, backed by the
   [Pi](https://github.com/badlogic/pi-mono) agent runtime on the user's own model
-  subscription. `/backlog`, `/cancel`, `/collections`, `/export`, `/jobs`, `/memory`, `/model`, `/new`,
+  subscription. A conversation keeps the language the user writes in, any language, until
+  they write in another; its buttons, cards, and command replies follow it in English or
+  Russian, and otherwise the language chosen in `/settings`, which every new conversation
+  starts from. `/backlog`, `/cancel`, `/collections`, `/export`, `/jobs`, `/memory`, `/model`, `/new`,
   `/projects`, `/restore`, `/sessions`, `/settings`, `/tasks`, and `/why` are deterministic shortcuts in the slash menu, with
   `/close` there too while tabs are on, and
   `/status` and `/privacy` answer when typed. Asked how to
