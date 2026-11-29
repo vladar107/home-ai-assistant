@@ -42,7 +42,7 @@ func TestLanguagePageSwitchesTheInterfaceToRussian(t *testing.T) {
 	h.push(callbackUpdate(3, 101, settings.messageID, "nav:language"))
 	h.wantAnswer(3)
 	page := h.nextEdit()
-	if !strings.HasPrefix(page.text, "Settings › Language\n\nInterface language: English.") || strings.Join(buttonData(page.keyboard), " ") != "language:en language:ru nav:root" {
+	if !strings.HasPrefix(page.text, "Settings › Language\n\nSetting: English.") || strings.Join(buttonData(page.keyboard), " ") != "language:en language:ru nav:root" {
 		t.Fatalf("language page = %+v", page)
 	}
 	if labels := buttonLabels(page.keyboard); len(labels) < 2 || labels[0] != "English" || labels[1] != "Русский" {
@@ -52,7 +52,7 @@ func TestLanguagePageSwitchesTheInterfaceToRussian(t *testing.T) {
 	h.push(callbackUpdate(4, 101, settings.messageID, "language:ru"))
 	h.wantAnswer(4)
 	chosen := h.nextEdit()
-	if !strings.HasPrefix(chosen.text, "Настройки › Язык\n\nЯзык интерфейса: русский.") || len(localetest.Latin(chosen.text)) != 0 {
+	if !strings.HasPrefix(chosen.text, "Настройки › Язык\n\nНастройка: русский.") || len(localetest.Latin(chosen.text)) != 0 {
 		t.Fatalf("page after choosing Russian = %q", chosen.text)
 	}
 	if language, found, err := h.store.LoadLanguage(h.ctx, "alice"); err != nil || !found || language != locale.Russian {
@@ -83,7 +83,7 @@ func TestLanguagePageSwitchesTheInterfaceToRussian(t *testing.T) {
 
 	h.push(callbackUpdate(9, 101, settings.messageID, "language:en"))
 	h.wantAnswer(9)
-	if back := h.nextEdit(); !strings.HasPrefix(back.text, "Settings › Language\n\nInterface language: English.") {
+	if back := h.nextEdit(); !strings.HasPrefix(back.text, "Settings › Language\n\nSetting: English.") {
 		t.Fatalf("page after choosing English = %q", back.text)
 	}
 	if menu := receive(t, h.ctx, h.registrations); !menu.deleted || strings.Join(menu.scope, "") != `{"type":"chat","chat_id":101}` {

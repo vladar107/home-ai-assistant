@@ -25,12 +25,53 @@ var languageChoices = []struct {
 	{locale.Russian, "Русский"},
 }
 
-var languagePageLine = locale.T(
-	"Interface language: English. My replies, buttons, and menus are written in it; a conversation goes on in whatever language you write.",
-	"Язык интерфейса: русский. На нём написаны мои ответы, кнопки и меню; разговор идёт на том языке, на котором ты пишешь.",
+var (
+	languageSettingLine = locale.T(
+		"Setting: %s. My buttons, menus, and notices are written in it, and every new conversation starts in it.",
+		"Настройка: %s. На нём написаны мои кнопки, меню и уведомления, и с него начинается каждый новый разговор.",
+	)
+	languageConversationLine = locale.T(
+		"This conversation: %s. My replies, cards, and buttons follow the language you write in.",
+		"Этот разговор: %s. Мои ответы, карточки и кнопки идут на том языке, на котором ты пишешь.",
+	)
+	languageNames = map[locale.Language]locale.Text{
+		locale.English: locale.T("English", "английский"),
+		locale.Russian: locale.T("Russian", "русский"),
+	}
 )
 
-var languageState = locale.T("English", "русский")
+// languageLabel names a language of the catalog in the page's language.
+func languageLabel(ctx context.Context, language locale.Language) string {
+	return languageNames[language].Format(ctx)
+}
+
+// chosenLanguage is the principal's saved choice, English when none was saved.
+func (l *languageSection) chosenLanguage(ctx context.Context, principalID string) (locale.Language, error) {
+	language, chosen, err := l.service.languages.LoadLanguage(ctx, principalID)
+	if err != nil || !chosen {
+		return locale.English, err
+	}
+	return language, nil
+}
+
+// conversationLabel names the language of the tab's conversation, and a tag the catalog does not
+// have as itself; a tab without a conversation reads as the choice its next conversation starts from.
+func (l *languageSection) conversationLabel(ctx context.Context, principalID string, choice locale.Language) (string, error) {
+	var held locale.ConversationLanguage
+	if l.service.conversations != nil {
+		var err error
+		if held, err = l.service.conversations.LaneLanguage(ctx, principalID, thread.From(ctx)); err != nil {
+			return "", err
+		}
+	}
+	if held.Tag == "" {
+		return languageLabel(ctx, choice), nil
+	}
+	if language, ok := locale.TagLanguage(held.Tag); ok {
+		return languageLabel(ctx, language), nil
+	}
+	return held.Tag, nil
+}
 
 // languageSection is the Language page, at the top of /settings. The service sets its own
 // pointer, because choosing a language also sets the chat's slash menu.
@@ -47,16 +88,29 @@ func withLanguageSection(sections []Section, language *languageSection) []Sectio
 
 func (l *languageSection) prefix() string { return languageSectionPrefix }
 
-func (l *languageSection) summary(ctx context.Context, _ string) (settingsSummary, error) {
-	return settingsSummary{name: locale.T("Language", "Язык").Format(ctx), state: languageState.Format(ctx)}, nil
+func (l *languageSection) summary(ctx context.Context, principalID string) (settingsSummary, error) {
+	choice, err := l.chosenLanguage(ctx, principalID)
+	if err != nil {
+		return settingsSummary{}, err
+	}
+	return settingsSummary{name: locale.T("Language", "Язык").Format(ctx), state: languageLabel(ctx, choice)}, nil
 }
 
-func (l *languageSection) render(ctx context.Context, _ string) (settingsView, error) {
+func (l *languageSection) render(ctx context.Context, principalID string) (settingsView, error) {
+	choice, err := l.chosenLanguage(ctx, principalID)
+	if err != nil {
+		return settingsView{}, err
+	}
+	conversation, err := l.conversationLabel(ctx, principalID, choice)
+	if err != nil {
+		return settingsView{}, err
+	}
 	buttons := make([]InlineButton, 0, len(languageChoices))
 	for _, choice := range languageChoices {
 		buttons = append(buttons, InlineButton{Text: choice.label, CallbackData: languageSectionPrefix + ":" + choice.language.String()})
 	}
-	return settingsView{lines: []string{languagePageLine.Format(ctx)}, buttons: buttons}, nil
+	lines := []string{languageSettingLine.Format(ctx, languageLabel(ctx, choice)), languageConversationLine.Format(ctx, conversation)}
+	return settingsView{lines: lines, buttons: buttons}, nil
 }
 
 func (l *languageSection) act(ctx context.Context, principalID string, chatID int64, action string) (settingsOutcome, error) {
@@ -67,9 +121,25 @@ func (l *languageSection) act(ctx context.Context, principalID string, chatID in
 	if err := l.service.languages.SaveLanguage(ctx, principalID, language); err != nil {
 		return settingsOutcome{}, err
 	}
+	if err := l.setConversationLanguage(ctx, principalID, language); err != nil {
+		return settingsOutcome{}, err
+	}
 	l.service.telemetry.ContextLogger(ctx, l.service.logger).InfoContext(ctx, "language.changed", "principal_id", principalID, "language", language.String())
 	l.service.setChatMenu(ctx, principalID, chatID, language)
 	return settingsOutcome{}, nil
+}
+
+// setConversationLanguage sets the conversation of the tab the press came from to the chosen
+// language; a tab without a conversation only changes the choice, which seeds the next one.
+func (l *languageSection) setConversationLanguage(ctx context.Context, principalID string, language locale.Language) error {
+	if l.service.conversations == nil {
+		return nil
+	}
+	held, err := l.service.conversations.LaneLanguage(ctx, principalID, thread.From(ctx))
+	if err != nil || held.SessionID == "" {
+		return err
+	}
+	return l.service.conversations.SetSessionLanguage(ctx, principalID, held.SessionID, language.String())
 }
 
 // withLanguage puts the language of the conversation in the update's tab in the context, as the
