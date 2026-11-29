@@ -188,7 +188,7 @@ plan that links back to the earlier record.
 | 0176 | [Quiet parcel messages, postcode tracking links, and cards that name the parcel](0176-quiet-parcels-and-better-cards.md) | done |
 | 0177 | [Turning tabs off after using them](0177-tabs-off-after-tabs.md) | done |
 | 0178 | [Loose ends: deadlines nobody asked about, and promises the user made](0178-loose-ends.md) | done |
-| 0179 | [A conversation keeps the language the user writes in](0179-conversation-language.md) | in-progress |
+| 0179 | [A conversation keeps the language the user writes in](0179-conversation-language.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.
