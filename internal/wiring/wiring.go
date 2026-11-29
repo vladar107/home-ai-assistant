@@ -37,6 +37,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/web"
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/conversation/history"
+	conversationlanguage "github.com/vladar107/home-ai-assistant/internal/conversation/language"
 	"github.com/vladar107/home-ai-assistant/internal/delivery"
 	"github.com/vladar107/home-ai-assistant/internal/events"
 	"github.com/vladar107/home-ai-assistant/internal/export"
@@ -195,6 +196,9 @@ type Inputs struct {
 	WatchEvaluators map[string]watch.Evaluator
 	// LooseEndScanner is the scan the Loose ends job runs after its nudges; it is for tests.
 	LooseEndScanner looseend.Scanner
+	// NoConversationLanguage leaves the line naming the conversation's language out of chat turns,
+	// so a test compares the message the user sent; it is for tests.
+	NoConversationLanguage bool
 }
 
 // CoreConfig configures the services every assembly has, and the optional core features.
@@ -577,6 +581,13 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	if err := broker.Register(reactions); err != nil {
 		return fmt.Errorf("register reaction tools: %w", err)
 	}
+	languages, err := conversationlanguage.NewProvider(in.Store)
+	if err != nil {
+		return fmt.Errorf("initialize conversation languages: %w", err)
+	}
+	if err := broker.Register(languages); err != nil {
+		return fmt.Errorf("register conversation language tools: %w", err)
+	}
 	memoryService, err := usermemory.NewService(usermemory.Config{Now: in.Core.Now}, in.Store, approvals, in.Logger)
 	if err != nil {
 		return fmt.Errorf("initialize memory: %w", err)
@@ -710,21 +721,22 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	routeSection := routes.NewPromptSection(in.Store, in.Logger)
 	watchSection := watch.NewPromptSection(in.Store, in.Logger)
 	engine, err := turn.New(turn.Config{
-		TurnTimeout:          in.Core.TurnTimeout,
-		ScheduledTurnTimeout: in.Core.ScheduledTurnTimeout,
-		Location:             in.Core.TurnZone,
-		Now:                  in.Core.Now,
-		DisplayNames:         a.displayNames,
-		Memory:               memoryService,
-		Sections:             []turn.Section{schedule.NewPromptSection(in.Store, in.Zone, in.Logger), routeSection, watchSection},
-		ScheduledSections:    []turn.Section{routeSection, watchSection},
-		WebSearch:            webSearch,
-		SearchChecks:         searchChecks,
-		Exposure:             exposures,
-		Locations:            turnLocations,
-		Trips:                tripReader,
-		Collections:          collections,
-		Traces:               in.Store,
+		TurnTimeout:            in.Core.TurnTimeout,
+		ScheduledTurnTimeout:   in.Core.ScheduledTurnTimeout,
+		Location:               in.Core.TurnZone,
+		Now:                    in.Core.Now,
+		DisplayNames:           a.displayNames,
+		NoConversationLanguage: in.NoConversationLanguage,
+		Memory:                 memoryService,
+		Sections:               []turn.Section{schedule.NewPromptSection(in.Store, in.Zone, in.Logger), routeSection, watchSection},
+		ScheduledSections:      []turn.Section{routeSection, watchSection},
+		WebSearch:              webSearch,
+		SearchChecks:           searchChecks,
+		Exposure:               exposures,
+		Locations:              turnLocations,
+		Trips:                  tripReader,
+		Collections:            collections,
+		Traces:                 in.Store,
 	}, in.Runtime, connections, broker, in.Logger, telemetry)
 	if err != nil {
 		return fmt.Errorf("initialize turn engine: %w", err)

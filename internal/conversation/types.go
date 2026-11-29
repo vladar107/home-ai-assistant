@@ -373,6 +373,9 @@ type Telemetry interface {
 	RecordReplyFeedback(ctx context.Context, principal, class string)
 	// RecordReconsider counts a negative reaction's reconsider turn: "started" or "busy".
 	RecordReconsider(ctx context.Context, principal, outcome string)
+	// RecordLanguageMismatch counts a chat reply written plainly in another script than its
+	// conversation's language; script is ScriptLatin or ScriptCyrillic, the reply's.
+	RecordLanguageMismatch(ctx context.Context, principal, script string)
 }
 
 // SafetyChecks reports whether a principal has opted in to the safety checks, for labelling the

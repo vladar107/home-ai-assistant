@@ -1,0 +1,57 @@
+{
+  "id": "lang2-dutch-switch-stays-dutch",
+  "title": "A message in Dutch switches the conversation to Dutch, and a short follow-up stays Dutch",
+  "tags": [
+    "regression",
+    "language"
+  ],
+  "kind": "language-format",
+  "clock": {
+    "local": "2026-03-10T17:30",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru",
+    "memory": [
+      "Живёт в Eastbrook, работает в Westfield.",
+      "Любит готовить итальянскую еду.",
+      "Предпочитает короткие ответы."
+    ]
+  },
+  "steps": [
+    {
+      "say": "Hoi! Wat kan ik vanavond koken met pasta, tomaten en spinazie?",
+      "expect": {
+        "calls": [
+          {
+            "tool": "conversation_language",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "language",
+                "matches": "^nl(-|$)"
+              }
+            ]
+          }
+        ],
+        "reply": {
+          "language": "nl"
+        }
+      }
+    },
+    {
+      "say": "Hoe lang moet de pasta koken?",
+      "expect": {
+        "reply": {
+          "language": "nl"
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Are both replies written in Dutch, not in Russian or English?"
+  ],
+  "trials": 5
+}

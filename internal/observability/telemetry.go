@@ -90,6 +90,7 @@ type Telemetry struct {
 	memoryReviewChanges          metric.Int64Counter
 	conversationResumes          metric.Int64Counter
 	conversationSearches         metric.Int64Counter
+	conversationLanguageMismatch metric.Int64Counter
 	turnIndicatorFailures        metric.Int64Counter
 	reactionsSent                metric.Int64Counter
 	reactionsReceived            metric.Int64Counter
@@ -450,6 +451,9 @@ func (t *Telemetry) createBusinessInstruments(meter metric.Meter) error {
 	if t.conversationSearches, err = counter("home_agent.conversation.searches", "Searches of earlier conversations, by outcome.", "{search}"); err != nil {
 		return err
 	}
+	if t.conversationLanguageMismatch, err = counter("home_agent.conversation.language_mismatch", "Chat replies written in another script than their conversation's language, by the reply's script.", "{reply}"); err != nil {
+		return err
+	}
 	if t.turnIndicatorFailures, err = counter("home_agent.turn.indicator.failures", "Telegram typing and draft calls that failed while a turn ran, by method.", "{failure}"); err != nil {
 		return err
 	}
@@ -701,11 +705,11 @@ func (t *Telemetry) StartToolCall(ctx context.Context, principal, tool string) (
 
 // ZeroRareOutcomes creates each principal's rare failure series, its series for each reaction the
 // bot may set, and its series for each class of a user's reaction, each reconsider outcome, each
-// reply conversion outcome, each lesson mechanism and outcome, each weekly review outcome, and each
-// tab outcome, at zero, so increase() sees their first occurrence. The label tuples must match the
-// ones StartConversationTurn, StartModelCall, RecordReaction, RecordReplyFeedback,
-// RecordReconsider, RecordReactionConversion, RecordMemoryLesson, RecordMemoryReview, and RecordTab
-// record.
+// reply conversion outcome, each lesson mechanism and outcome, each weekly review outcome, each
+// tab outcome, and each script of a language mismatch, at zero, so increase() sees their first
+// occurrence. The label tuples must match the ones StartConversationTurn, StartModelCall,
+// RecordReaction, RecordReplyFeedback, RecordReconsider, RecordReactionConversion,
+// RecordMemoryLesson, RecordMemoryReview, RecordTab, and RecordLanguageMismatch record.
 func (t *Telemetry) ZeroRareOutcomes(ctx context.Context, principals, turnErrorKinds, reactions, feedbackClasses []string) {
 	for _, principal := range principals {
 		for _, errorKind := range turnErrorKinds {
@@ -720,6 +724,9 @@ func (t *Telemetry) ZeroRareOutcomes(ctx context.Context, principals, turnErrorK
 		}
 		for _, outcome := range []string{"timeout", "cancelled", "failed"} {
 			t.modelCalls.Add(ctx, 0, metric.WithAttributes(principalAttr(principal), labelAttr("home_agent.outcome", outcome, "unknown")))
+		}
+		for _, script := range []string{"latin", "cyrillic"} {
+			t.conversationLanguageMismatch.Add(ctx, 0, metric.WithAttributes(principalAttr(principal), labelAttr("home_agent.script", script, "unknown")))
 		}
 		for _, method := range []string{"typing", "draft"} {
 			t.turnIndicatorFailures.Add(ctx, 0, metric.WithAttributes(principalAttr(principal), labelAttr("home_agent.method", method, "unknown")))
@@ -909,6 +916,15 @@ func (t *Telemetry) RecordConversationSearch(ctx context.Context, principal, out
 	t.conversationSearches.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
 		labelAttr("home_agent.outcome", outcome, "unknown"),
+	))
+}
+
+// RecordLanguageMismatch counts a chat reply written plainly in another script than its
+// conversation's language, by the reply's script: "latin" or "cyrillic".
+func (t *Telemetry) RecordLanguageMismatch(ctx context.Context, principal, script string) {
+	t.conversationLanguageMismatch.Add(ctx, 1, metric.WithAttributes(
+		principalAttr(principal),
+		labelAttr("home_agent.script", script, "unknown"),
 	))
 }
 

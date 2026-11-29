@@ -113,6 +113,7 @@ func (quietTelemetry) RecordConversationResume(context.Context, string, string) 
 func (quietTelemetry) RecordTurnIndicatorFailure(context.Context, string, string)                 {}
 func (quietTelemetry) RecordReplyFeedback(context.Context, string, string)                        {}
 func (quietTelemetry) RecordReconsider(context.Context, string, string)                           {}
+func (quietTelemetry) RecordLanguageMismatch(context.Context, string, string)                     {}
 
 type hintEnv struct {
 	ctx       context.Context

@@ -129,6 +129,11 @@ type Parts struct {
 	Subject string
 	// Attachments describes the files the message carried, or "".
 	Attachments string
+	// Language is the BCP-47 tag of the language the conversation is written in, or "".
+	Language string
+	// LanguageHeld keeps the conversation's language whatever the message is written in, for a
+	// message that is not the user's own words.
+	LanguageHeld bool
 }
 
 // Compose builds the message the model receives for a chat turn: the user's text with the lines
@@ -142,6 +147,13 @@ func (e *Engine) Compose(ctx context.Context, principalID string, parts Parts) s
 	message = prompt.Prepend(prompt.Notice(parts.Notice), message)
 	message = e.withUser(principalID, withPlace(e.placeLines(ctx, principalID), e.withCollections(ctx, principalID, message)))
 	message = prompt.Prepend(parts.Subject, message)
+	switch {
+	case e.config.NoConversationLanguage:
+	case parts.LanguageHeld:
+		message = prompt.Prepend(prompt.ConversationLanguageHeld(parts.Language), message)
+	default:
+		message = prompt.Prepend(prompt.ConversationLanguage(parts.Language), message)
+	}
 	message = e.withTime(message)
 	if parts.Attachments == "" {
 		return message

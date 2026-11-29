@@ -125,6 +125,9 @@ type Config struct {
 	// DisplayNames tells each turn which household member its user is; a principal without a
 	// name goes unnamed.
 	DisplayNames map[string]string
+	// NoConversationLanguage leaves the line naming the conversation's language out of chat turns;
+	// only tests that compare the message the user sent set it.
+	NoConversationLanguage bool
 	// Memory goes into every turn's system prompt; nil leaves memory out.
 	Memory Memory
 	// Sections go into the system prompt of chat turns and background tasks after memory, in

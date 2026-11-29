@@ -262,6 +262,9 @@ type harnessOptions struct {
 	// languages adds the Language page to /settings and gives each chat a slash menu in its user's
 	// language, as the application does.
 	languages bool
+	// conversationLanguage starts each chat turn's message with the line naming its conversation's
+	// language, as the application does; without it tests compare the message the user sent.
+	conversationLanguage bool
 	// deps changes the Telegram service's dependencies before it is built, for a feature the
 	// application assembles outside the assembly.
 	deps func(h *conversationHarness, deps *Dependencies)
@@ -522,9 +525,10 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 	if clock != nil {
 		now = clock.Now
 	}
-	// The application starts every turn's message with the time and with the user's name. Here a
-	// turn carries the time only with the location option and never the name, so tests compare the
-	// message the user sent.
+	// The application starts every turn's message with the time, the user's name and, in a chat
+	// turn, the conversation's language. Here a turn carries the time only with the location option,
+	// the language only with the conversationLanguage option and never the name, so tests compare
+	// the message the user sent.
 	unnamed := make([]identity.ConfiguredPrincipal, 0, len(principals))
 	for _, principal := range principals {
 		principal.DisplayName = ""
@@ -569,7 +573,7 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 			Tasks:    options.tasks,
 			Watches:  options.watches != nil,
 		},
-		ExtraProviders: options.providers,
+		ExtraProviders: options.providers, NoConversationLanguage: !options.conversationLanguage,
 	}
 	in.Core.Placeholders = options.placeholders
 	if options.schedules != nil {

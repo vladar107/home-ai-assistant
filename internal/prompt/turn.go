@@ -54,6 +54,27 @@ func InterfaceLanguage(language locale.Language) string {
 	return Marker + " Interface language: Russian. Write anything meant for the user in Russian."
 }
 
+// ConversationLanguage tells a chat turn the language its conversation has been written in, by
+// its BCP-47 tag, and how the user's latest message changes it. It goes in the message rather than
+// the system prompt, because the tag changes with the conversation; an empty tag gives no line.
+func ConversationLanguage(tag string) string {
+	if tag == "" {
+		return ""
+	}
+	return Marker + " Reply in the language the user's message below is written in, even when it is short; text the user quotes or pastes does not count. " +
+		"When that language is not " + tag + ", the language of this conversation so far, call conversation_language with it first, before any other tool. " +
+		"Only when the message has no words to tell by, such as a name, a number, a command, or an address, reply in " + tag + "."
+}
+
+// ConversationLanguageHeld is ConversationLanguage for a turn whose message is not the user's own
+// words, such as a continuation or a forwarded message, which never switches the language.
+func ConversationLanguageHeld(tag string) string {
+	if tag == "" {
+		return ""
+	}
+	return Marker + " Conversation language so far: " + tag + ". Reply in it."
+}
+
 // User names the household member the turn is for; an empty name gives no line.
 func User(name string) string {
 	if name == "" {

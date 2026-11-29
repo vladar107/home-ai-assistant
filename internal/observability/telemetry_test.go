@@ -36,6 +36,7 @@ func TestBusinessMetricsAreRecordedWithNormalizedLabels(t *testing.T) {
 	telemetry.RecordJudgmentDecision(ctx, "alice", "hint", "hinted")
 	telemetry.RecordSearchCheck(ctx, "alice", "confirm", "pattern")
 	telemetry.RecordHintFollowThrough(ctx, "alice", "followed")
+	telemetry.RecordLanguageMismatch(ctx, "alice", "")
 	telemetry.RecordScheduleRun(ctx, "alice", "success")
 	telemetry.RecordScheduleTravelPaused(ctx, "alice")
 	telemetry.ZeroWatchOutcomes(ctx, []string{"alice"}, []string{"departure"})
@@ -90,6 +91,7 @@ func TestBusinessMetricsAreRecordedWithNormalizedLabels(t *testing.T) {
 		{"home_agent.judgment.decisions", map[string]string{"home_agent.purpose": "hint", "home_agent.result": "hinted"}, 1},
 		{"home_agent.search.checks", map[string]string{"home_agent.verdict": "confirm", "home_agent.reason": "pattern"}, 1},
 		{"home_agent.hint.follow_through", map[string]string{"home_agent.result": "followed"}, 1},
+		{"home_agent.conversation.language_mismatch", map[string]string{"home_agent.principal": "alice", "home_agent.script": "unknown"}, 1},
 		{"home_agent.schedule.runs", map[string]string{"home_agent.outcome": "success"}, 1},
 		{"home_agent.watch.checks", map[string]string{"home_agent.kind": "departure", "home_agent.outcome": "triggered"}, 2},
 		{"home_agent.watch.alerts", map[string]string{"home_agent.type": "alert", "home_agent.outcome": "delivered"}, 2},

@@ -25,6 +25,8 @@ type Run struct {
 	private  bool
 	// userMessage marks a run that answers a message the user wrote, rather than one of ours.
 	userMessage bool
+	// forwarded marks a run whose user message the user forwarded from someone else.
+	forwarded bool
 	// reconsider marks a run that looks again at a reply the user marked 👎, sent at reconsidered.
 	reconsider   bool
 	reconsidered time.Time
@@ -118,6 +120,22 @@ func (r *Run) UserMessage() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.userMessage
+}
+
+// MarkForwarded records that the run's message is one the user forwarded from someone else, so
+// tools that read the message as the user's own words refuse it. It is set before the run's tools
+// are called.
+func (r *Run) MarkForwarded() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.forwarded = true
+}
+
+// Forwarded reports whether the run's message is one the user forwarded from someone else.
+func (r *Run) Forwarded() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.forwarded
 }
 
 // MarkReconsider records that the run looks again at a reply the user marked 👎, sent at sentAt,

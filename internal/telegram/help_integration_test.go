@@ -13,10 +13,11 @@ import (
 )
 
 // coreToolNames are the tools every chat turn is offered without an integration, in the order the
-// application registers them: pictures, withdrawing a proposal, reactions, jobs and reminders,
-// memory, collections, projects, intake records, trips, and the backlog.
+// application registers them: pictures, withdrawing a proposal, reactions, the conversation's
+// language, jobs and reminders, memory, collections, projects, intake records, trips, and the
+// backlog.
 var coreToolNames = []string{
-	"generate_image", "proposal_withdraw", "react",
+	"generate_image", "proposal_withdraw", "react", "conversation_language",
 	"schedule_list", "schedule_get", "reminder_set", "reminder_cancel", "schedule_propose", "schedule_update", "schedule_remove",
 	"memory_add", "memory_replace", "memory_remove", "procedure_save", "collection_create", "project_create",
 	"intake_list", "intake_get", "intake_record", "intake_delete",

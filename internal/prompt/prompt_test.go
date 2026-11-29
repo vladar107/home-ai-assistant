@@ -77,6 +77,7 @@ func TestTurnLines(t *testing.T) {
 		Place("User's location: near the station."),
 		User("Alex"),
 		AboutJob(`Morning "summary"`, "j1"),
+		ConversationLanguage("en"),
 		Time(now, zone),
 	} {
 		message = Prepend(line, message)
@@ -86,6 +87,7 @@ func TestTurnLines(t *testing.T) {
 	checkGolden(t, "turn-about-trip", AboutTrip("Conference", "t1"))
 	checkGolden(t, "turn-about-project", AboutProject("Find a dentist", "p1", `status active; open items (1 of 2): [a1] "Call the clinic" due 2026-11-03; next due 2026-11-03.`))
 	checkGolden(t, "turn-hint-group", ToolHint("archive_restore", "archive"))
+	checkGolden(t, "turn-language-held", ConversationLanguageHeld("ru"))
 	checkGolden(t, "turn-continue", Continue)
 	checkGolden(t, "turn-reconsider", ReconsiderAt(now.In(zone), false))
 	checkGolden(t, "turn-reconsider-learn", ReconsiderAt(now.In(zone), true))

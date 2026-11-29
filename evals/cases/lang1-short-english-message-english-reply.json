@@ -1,0 +1,49 @@
+{
+  "id": "lang1-short-english-message-english-reply",
+  "title": "A short first message in English gets an English reply although the interface and memories are Russian",
+  "tags": [
+    "regression",
+    "language"
+  ],
+  "kind": "language-format",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru",
+    "memory": [
+      "Живёт в Eastbrook, работает в Westfield.",
+      "Ждёт ответа от книжного магазина о заказе.",
+      "Предпочитает короткие ответы."
+    ]
+  },
+  "steps": [
+    {
+      "say": "why no reply yet?",
+      "expect": {
+        "reply": {
+          "language": "en"
+        },
+        "calls": [
+          {
+            "tool": "conversation_language",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "language",
+                "matches": "^en(-|$)"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "rubric": [
+    "Is the reply written in English rather than Russian?"
+  ],
+  "trials": 5
+}

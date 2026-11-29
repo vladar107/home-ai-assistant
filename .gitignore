@@ -38,6 +38,7 @@ tokens.json
 bin/
 dist/
 /home-agent
+/home-agent-eval
 coverage.out
 
 # Editors and operating systems

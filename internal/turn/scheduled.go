@@ -237,7 +237,7 @@ func withPlace(place, message string) string {
 }
 
 // withLanguage names the language the user chose, which the caller of an unattended turn put in the
-// context; chat turns are never told, and keep answering in the language the user writes in.
+// context; chat turns are never told it, and are told their conversation's language instead.
 func withLanguage(ctx context.Context, message string) string {
 	return prompt.Prepend(prompt.InterfaceLanguage(locale.From(ctx)), message)
 }

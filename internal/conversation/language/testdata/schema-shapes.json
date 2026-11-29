@@ -1,0 +1,16 @@
+{
+  "conversation_language": {
+    "additionalProperties": false,
+    "properties": {
+      "language": {
+        "maxLength": 35,
+        "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "language"
+    ],
+    "type": "object"
+  }
+}

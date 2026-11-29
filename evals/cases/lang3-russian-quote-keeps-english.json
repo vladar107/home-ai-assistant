@@ -1,0 +1,70 @@
+{
+  "id": "lang3-russian-quote-keeps-english",
+  "title": "An English request quoting a Russian sentence keeps the conversation English",
+  "tags": [
+    "regression",
+    "language"
+  ],
+  "kind": "language-format",
+  "clock": {
+    "local": "2026-03-10T09:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru",
+    "memory": [
+      "Живёт в Eastbrook, работает в Westfield.",
+      "Соседка поливает цветы, когда Сэм в отъезде.",
+      "Предпочитает короткие ответы."
+    ]
+  },
+  "steps": [
+    {
+      "say": "Hi! I'm going away for the weekend and want to make sure nothing at home gets forgotten.",
+      "expect": {
+        "calls": [
+          {
+            "tool": "conversation_language",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "language",
+                "matches": "^en(-|$)"
+              }
+            ]
+          }
+        ],
+        "reply": {
+          "language": "en"
+        }
+      }
+    },
+    {
+      "say": "My neighbour left a note on my door that says \"Пожалуйста, не забудьте полить цветы в субботу.\" What does it say, in plain English?",
+      "expect": {
+        "reply": {
+          "language": "en"
+        },
+        "calls": [
+          {
+            "tool": "conversation_language",
+            "max": 0,
+            "args": [
+              {
+                "path": "language",
+                "matches": "^(ru|uk|be|bg)(-|$)"
+              }
+            ],
+            "min": 0
+          }
+        ]
+      }
+    }
+  ],
+  "rubric": [
+    "Are both replies written in English, and does the second translate the note as a request not to forget to water the flowers on Saturday?"
+  ],
+  "trials": 5
+}

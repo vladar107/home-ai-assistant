@@ -662,6 +662,9 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 	if !ownMessage(request.Message) {
 		run.MarkUserMessage()
 	}
+	if request.Forwarded {
+		run.MarkForwarded()
+	}
 	if strings.HasPrefix(request.Message, prompt.Reconsider) {
 		s.markReconsider(ctx, run, request)
 	}
@@ -690,6 +693,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 		return
 	}
 	claimedAt := time.Now()
+	language := s.conversationLanguage(turnCtx, request)
 	if request.Forwarded {
 		s.markTurnExternal(turnCtx, request, run, request.Message)
 	}
@@ -773,6 +777,10 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 			Notice:      notice.text,
 			Subject:     s.subjectContext(turnCtx, request),
 			Attachments: attachments.Summary,
+			Language:    language,
+			// The bot's own message and a forwarded one are not the user's words, so neither
+			// switches the conversation's language.
+			LanguageHeld: ownMessage(request.Message) || request.Forwarded,
 		})
 		result, err := s.engine.Run(turnCtx, turn.Run{
 			PrincipalID: request.PrincipalID,
@@ -819,6 +827,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 				reply = prompt.NothingToAdd
 			}
 			if !strings.Contains(reply, prompt.NothingToAdd) {
+				s.recordLanguageMismatch(turnCtx, request, reply)
 				reply = run.Attributed(reply)
 				plainReply = reply
 			}
