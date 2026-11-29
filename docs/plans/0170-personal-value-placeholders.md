@@ -69,6 +69,17 @@ hidden part of a value.
   When there is no town, as in "Street 15, Netherlands" or "Venue, Netherlands", or the part
   starts with its number, as a town named "2e Town" does, the query is left as it is and the
   town rule judges it as today. Every other shape is untouched.
+- **Revision, 2026-11-29: an address beats a stop in its own town.** The first live trip after
+  the revision found the event's address but planned to a stop elsewhere in the same town:
+  geocoding takes any Dutch stop in a named town first, so an exact address loses to whichever
+  stop the geocoder also returned. For a public address the geocoder ranked the address first
+  and a stop second, and the connector still took the stop. Decision: when the town rule applies, an `ADDRESS`
+  match in the home country, in a named town, comes first if its house number, lowercased, is a
+  word of one of the query's parts and the words before that number in the same part start its
+  street, so "Some 15" takes "Somestraat 15" and "Van Astraat 15" never takes "Van Bstraat 15".
+  An address whose street the part names in full wins over one it only starts; otherwise the
+  geocoder's order decides. Without such a match the existing order runs unchanged, so stop
+  names and queries without a comma behave as before.
 - **Advisor consult:** where the mapping lives and how far it reaches. Decision: a per-principal
   persistent vault with bracketed tokens, applied to everything model-bound, with tokens treated
   as capabilities. The deciding reason: a per-turn map leaves dangling tokens in resumed
@@ -249,7 +260,8 @@ migration number is assigned when chunk 1 lands, after whatever migrations lande
      cards show real values.
 
 The revision adds chunks 7 and 8, which share no files and run in parallel, then chunk 9. Chunk
-6's open steps (the operator's confirmation and the full baseline) are folded into chunk 9.
+6's open steps (the operator's confirmation and the full baseline) are folded into chunk 9. The
+second revision adds chunk 10, which chunk 9 also waits for.
 
 7. **Calendar addresses stay visible** — Complex (Jev: complex, 0.94).
    - Task: remove address hiding and everything left without a caller. In
@@ -295,12 +307,30 @@ The revision adds chunks 7 and 8, which share no files and run in parallel, then
      - "Street 15, Town", "Street 15, 1234 AB Town", a query without a comma and a stop name
        behave as before;
      - ph2's checks still compare the real address.
-9. **Live check after the revision** — Orchestrator; depends on 7 and 8.
+9. **Live check after the revision** — Orchestrator; depends on 7, 8 and 10.
    - Task: run ph1, ph2 and ph3 live on the eval profile, then record the full baseline once,
      with the operator's OK on quota. After deploy, read the next morning briefing's session
      file for an event with a street address and a job that names a venue.
    - Acceptance: the three cases pass live. The session file shows street addresses as written
-     and emails as tokens, and the briefing routes to the event.
+     and emails as tokens, and the briefing routes to the event: the trip's destination is the
+     event's street and house number, not a stop.
+10. **An address beats a stop in its own town** — Complex (Jev: complex, 0.70).
+    - Task: the address step in the bus connector's geocoding, before the existing preference
+      order, reading the geocoder's `street` and `houseNumber` fields.
+    - Acceptance, from rows in `TestGeocodedPlaceLiesInTheTownTheQueryNames`, each with a stop in
+      the named town listed first unless stated:
+      - "Street 15, Town" finds the address, and so do the glued-town, postcode and house-number
+        letter forms; the first of these fails without the change;
+      - a query naming the start of the street finds the address, and one naming a street in
+        full takes that street over a longer street it only starts;
+      - an address with another number, on another street, in another town, outside the home
+        country, or on a street sharing only the first word stays behind the stop;
+      - of two qualifying addresses the first wins, whether both name the street in full or both
+        only start it;
+      - "Town, Stop 2" with a numbered address listed first, and a stop name with an unnumbered
+        address listed first, still find the stop;
+      - existing rows pass unchanged, and the full suite passes with and without the race
+        detector.
 
 ## Files affected
 
@@ -339,6 +369,14 @@ The revision adds chunks 7 and 8, which share no files and run in parallel, then
   ("Street 15 A Town"), a four-digit house number before a two-letter word, which reads as a
   postcode, and a postcode in its own part before the country are left as they are and
   rejected, as before the revision.
+- **Second revision: what the address step leaves.** A street that only starts with the query's
+  street can win, as "Somestraat 15" does for "Some 15" while a stop stands on a street named
+  Some; it is still the right house number in the right town. A numbered stop name such as
+  "Town, Station 2" can lose to "Stationsplein 2". A suffix written apart or with a hyphen
+  ("15 A", "15-2") is read as the base number, so an address with the base number can win and
+  the suffixed address itself is not matched. A number before the street and a query without a
+  comma keep the stop-first order. Case ph2 has no stop in the event's own town; the connector
+  test covers it.
 
 - **Paths the layer cannot reach.** Images and photos are sent as pixels. The provider's own
   web search runs inside the provider. An address in free text is not detected. The

@@ -777,6 +777,14 @@ func geocodeMatch(kind, name string, lat, lon float64, areas []area) map[string]
 	return match
 }
 
+// addressMatch is a geocoded address with the street and house number the geocoder gives it.
+func addressMatch(name, street, number string, lat, lon float64, areas []area) map[string]any {
+	match := geocodeMatch("ADDRESS", name, lat, lon, areas)
+	match["street"] = street
+	match["houseNumber"] = number
+	return match
+}
+
 func (s *simulator) answerGeocode(matches ...map[string]any) {
 	s.t.Helper()
 	body, err := json.Marshal(matches)
@@ -820,6 +828,13 @@ func TestGeocodedPlaceLiesInTheTownTheQueryNames(t *testing.T) {
 	t.Parallel()
 	wrongTownStop := geocodeMatch("STOP", "Westfield, Somestraat", 51.2, 5.9, townAreas("Southmark", "Westfield"))
 	address := geocodeMatch("ADDRESS", "Somestraat 15", 52.15, 5.38, townAreas("Northmark", "Eastbrook"))
+	townStop := geocodeMatch("STOP", "Eastbrook, Harbour Road", 52.16, 5.39, townAreas("Northmark", "Eastbrook"))
+	numbered := func(name, street, number string) map[string]any {
+		return addressMatch(name, street, number, 52.15, 5.38, townAreas("Northmark", "Eastbrook"))
+	}
+	belgian := numbered("Somestraat 15", "Somestraat", "15")
+	belgian["country"] = "BE"
+	belgian["areas"] = []map[string]any{{"name": "Belgium", "adminLevel": 2.0}, {"name": "Eastbrook", "adminLevel": 8.0}}
 	for _, test := range []struct {
 		name    string
 		query   string
@@ -849,6 +864,51 @@ func TestGeocodedPlaceLiesInTheTownTheQueryNames(t *testing.T) {
 		{"only a postcode after the street", "Somestraat 15, 1234 AB", []map[string]any{wrongTownStop, address}, ""},
 		{"a query without a comma keeps the stop first", "Somestraat 15 Eastbrook", []map[string]any{address, wrongTownStop}, "Westfield, Somestraat"},
 		{"a trailing comma keeps the stop first", "Somestraat 15 Eastbrook,", []map[string]any{address, wrongTownStop}, "Westfield, Somestraat"},
+		{"an address the query gives wins over a stop in its town", "Somestraat 15, Eastbrook", []map[string]any{
+			townStop, numbered("Somestraat 15", "Somestraat", "15"),
+		}, "Somestraat 15"},
+		{"an address with the town glued before the country", "Somestraat 15 Eastbrook, Netherlands", []map[string]any{
+			townStop, numbered("Somestraat 15", "Somestraat", "15"),
+		}, "Somestraat 15"},
+		{"an address with a postcode before the town", "Somestraat 15, 1234 AB Eastbrook", []map[string]any{
+			townStop, numbered("Somestraat 15", "Somestraat", "15"),
+		}, "Somestraat 15"},
+		{"an address with a house number letter", "Somestraat 15a, Eastbrook", []map[string]any{
+			townStop, numbered("Somestraat 15A", "Somestraat", "15A"),
+		}, "Somestraat 15A"},
+		{"an address by the start of its street", "Some 15, Eastbrook", []map[string]any{
+			townStop, numbered("Somestraat 15", "Somestraat", "15"),
+		}, "Somestraat 15"},
+		{"an address whose street the query names in full", "Somestraat 15, Eastbrook", []map[string]any{
+			townStop, numbered("Somestraatweg 15", "Somestraatweg", "15"), numbered("Somestraat 15", "Somestraat", "15"),
+		}, "Somestraat 15"},
+		{"an address with another house number", "Somestraat 15, Eastbrook", []map[string]any{
+			townStop, numbered("Somestraat 17", "Somestraat", "17"),
+		}, "Eastbrook, Harbour Road"},
+		{"an address in another street", "Somestraat 15, Eastbrook", []map[string]any{
+			townStop, numbered("Otherweg 15", "Otherweg", "15"),
+		}, "Eastbrook, Harbour Road"},
+		{"an address in another town", "Somestraat 15, Eastbrook", []map[string]any{
+			townStop, addressMatch("Somestraat 15", "Somestraat", "15", 51.2, 5.9, townAreas("Southmark", "Westfield")),
+		}, "Eastbrook, Harbour Road"},
+		{"an address in another country", "Somestraat 15, Eastbrook", []map[string]any{townStop, belgian}, "Eastbrook, Harbour Road"},
+		{"an address whose street shares only a first word", "Van Astraat 15, Eastbrook", []map[string]any{
+			townStop, numbered("Van Bstraat 15", "Van Bstraat", "15"),
+		}, "Eastbrook, Harbour Road"},
+		{"the first of two addresses in the same street", "Somestraat 15, Eastbrook", []map[string]any{
+			townStop, numbered("Somestraat 15", "Somestraat", "15"),
+			addressMatch("Somestraat 15 (rear)", "Somestraat", "15", 52.17, 5.4, townAreas("Northmark", "Eastbrook")),
+		}, "Somestraat 15"},
+		{"the first of two addresses by the start of their streets", "Some 15, Eastbrook", []map[string]any{
+			townStop, numbered("Someweg 15", "Someweg", "15"), numbered("Somestraat 15", "Somestraat", "15"),
+		}, "Someweg 15"},
+		{"a stop whose platform number is an address's house number", "Eastbrook, Perron 2", []map[string]any{
+			numbered("Somestraat 2", "Somestraat", "2"),
+			geocodeMatch("STOP", "Eastbrook, Perron 2", 52.16, 5.39, townAreas("Northmark", "Eastbrook")),
+		}, "Eastbrook, Perron 2"},
+		{"a stop named for a street without a house number", "Eastbrook, Harbour Road", []map[string]any{
+			numbered("Harbour Road", "Harbour Road", ""), townStop,
+		}, "Eastbrook, Harbour Road"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

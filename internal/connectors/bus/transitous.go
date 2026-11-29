@@ -19,9 +19,10 @@ const (
 	// which is how its stops and lines meet the alert feed.
 	openOVPrefix = "nl-OpenOV_"
 
-	geocodeTypeStop = "STOP"
-	homeCountry     = "NL"
-	modeWalk        = "WALK"
+	geocodeTypeAddress = "ADDRESS"
+	geocodeTypeStop    = "STOP"
+	homeCountry        = "NL"
+	modeWalk           = "WALK"
 
 	// Transitous gives the gemeente as admin level 8 and the woonplaats as 10; lower levels are the
 	// country and province, higher ones districts and neighbourhoods.
@@ -109,12 +110,14 @@ type planResponse struct {
 }
 
 type geocodeMatch struct {
-	Type    string        `json:"type"`
-	Name    string        `json:"name"`
-	Lat     float64       `json:"lat"`
-	Lon     float64       `json:"lon"`
-	Country string        `json:"country"`
-	Areas   []geocodeArea `json:"areas"`
+	Type        string        `json:"type"`
+	Name        string        `json:"name"`
+	Lat         float64       `json:"lat"`
+	Lon         float64       `json:"lon"`
+	Country     string        `json:"country"`
+	Street      string        `json:"street"`
+	HouseNumber string        `json:"houseNumber"`
+	Areas       []geocodeArea `json:"areas"`
 }
 
 type geocodeArea struct {
@@ -132,6 +135,53 @@ func (m geocodeMatch) inTown(parts []string) bool {
 	}
 	town, _, named := strings.Cut(m.Name, ",")
 	return m.Type == geocodeTypeStop && named && slices.Contains(parts, transit.Normalize(town))
+}
+
+func (m geocodeMatch) place() place {
+	return place{name: clip.Runes(strings.TrimSpace(m.Name), maximumStopRunes), lat: m.Lat, lon: m.Lon}
+}
+
+// streetNamed tells whether the words before the match's house number in one of the parts start
+// its street, as "some" starts "somestraat", and whether they are the whole street.
+func (m geocodeMatch) streetNamed(parts []string) (named, full bool) {
+	number := strings.ToLower(strings.TrimSpace(m.HouseNumber))
+	street := transit.Normalize(m.Street)
+	for _, part := range parts {
+		words := strings.Fields(part)
+		for index := 1; index < len(words); index++ {
+			if words[index] != number {
+				continue
+			}
+			given := strings.Join(words[:index], " ")
+			if given == street {
+				return true, true
+			}
+			if strings.HasPrefix(street, given) {
+				named = true
+			}
+		}
+	}
+	return named, false
+}
+
+// numberedAddress finds a Dutch address in a town the query names whose street and house number
+// a part gives, preferring the first whose street the part names in full.
+func numberedAddress(matches []geocodeMatch, parts []string) (geocodeMatch, bool) {
+	var first geocodeMatch
+	found := false
+	for _, match := range matches {
+		if match.Type != geocodeTypeAddress || match.Country != homeCountry || strings.TrimSpace(match.Name) == "" || !match.inTown(parts) {
+			continue
+		}
+		named, full := match.streetNamed(parts)
+		if full {
+			return match, true
+		}
+		if named && !found {
+			first, found = match, true
+		}
+	}
+	return first, found
 }
 
 // queryParts splits a query such as "Street 15, 1234 AB Town" into its normalized comma-separated
@@ -225,7 +275,7 @@ func (s *Service) stopTimes(ctx context.Context, group *stopGroup, at time.Time,
 
 // geocode finds a place the stop directory does not know, such as a railway station or an address,
 // preferring a Dutch stop. A query with comma-separated parts takes only a match in a town one of
-// them names.
+// them names, and first a Dutch address whose street and house number one of them gives.
 func (s *Service) geocode(ctx context.Context, text string) (place, bool, error) {
 	text = geocoderQuery(text)
 	fields := strings.Split(text, ",")
@@ -243,19 +293,24 @@ func (s *Service) geocode(ctx context.Context, text string) (place, bool, error)
 	}
 	parts, townNamed := queryParts(text)
 	var chosen place
+	if townNamed {
+		if address, found := numberedAddress(matches, parts); found {
+			chosen = address.place()
+		}
+	}
 	for _, preferred := range []func(geocodeMatch) bool{
 		func(m geocodeMatch) bool { return m.Type == geocodeTypeStop && m.Country == homeCountry },
 		func(m geocodeMatch) bool { return m.Country == homeCountry },
 		func(geocodeMatch) bool { return true },
 	} {
-		for _, match := range matches {
-			if preferred(match) && strings.TrimSpace(match.Name) != "" && (!townNamed || match.inTown(parts)) {
-				chosen = place{name: clip.Runes(strings.TrimSpace(match.Name), maximumStopRunes), lat: match.Lat, lon: match.Lon}
-				break
-			}
-		}
 		if chosen.name != "" {
 			break
+		}
+		for _, match := range matches {
+			if preferred(match) && strings.TrimSpace(match.Name) != "" && (!townNamed || match.inTown(parts)) {
+				chosen = match.place()
+				break
+			}
 		}
 	}
 	s.store(key, chosen, geocodeLifetime)
