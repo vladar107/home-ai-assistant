@@ -52,6 +52,9 @@ type PiOptions struct {
 	// WebSearchExtension is the entry file of the vendored search extension, as production
 	// configures it; empty runs without web search.
 	WebSearchExtension string
+	// CacheRetention and StableCacheKey are production's prompt cache trial settings.
+	CacheRetention string
+	StableCacheKey bool
 }
 
 // RunOptions is everything a run needs from its caller.
@@ -183,7 +186,8 @@ func Run(ctx context.Context, opts RunOptions) (*Result, error) {
 	piRuntime, err := pi.New(ctx, pi.Config{
 		Binary: cmp.Or(opts.Pi.Binary, "pi"), NodeBinary: opts.Pi.NodeBinary, Provider: provider,
 		Model: opts.ChatModel, ExpectedVersion: piVersion, ProfilesDir: opts.Profiles.Root,
-		WebSearchExtension: opts.Pi.WebSearchExtension, Logger: log.logger(),
+		WebSearchExtension: opts.Pi.WebSearchExtension, CacheRetention: opts.Pi.CacheRetention, StableCacheKey: opts.Pi.StableCacheKey,
+		Logger: log.logger(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start Pi %s: %w", piVersion, err)

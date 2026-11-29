@@ -209,23 +209,17 @@ func runSuite(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	env, err := eval.ReadEnvFile(*envPath)
+	setting, err := readSettings(*envPath)
 	if err != nil {
 		return err
 	}
-	setting := func(name string) string {
-		if value := os.Getenv(name); value != "" {
-			return value
-		}
-		return env[name]
+	models, err := modelSettings(setting)
+	if err != nil {
+		return err
 	}
-	models := map[string]agentruntime.ModelEffort{}
-	for _, name := range []string{"HOME_AGENT_PI_MODEL", "HOME_AGENT_PI_TASK_MODEL", "HOME_AGENT_PI_HEADSUP_MODEL"} {
-		if value := setting(name); value != "" {
-			if models[name], err = agentruntime.ParseModelEffort(value); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
-		}
+	piOptions, err := piSettings(setting)
+	if err != nil {
+		return err
 	}
 	typeSafeKey, err := typeSafeKey(setting)
 	if err != nil {
@@ -239,23 +233,13 @@ func runSuite(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "home-agent-eval: web search extension not found; running without web search")
 		webSearch = ""
 	}
-	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
-	if err != nil {
-		return err
-	}
-	nodeBinary, err := executablePath(setting("HOME_AGENT_PI_NODE_BINARY"))
-	if err != nil {
-		return err
-	}
+	piOptions.WebSearchExtension = webSearch
 	result, err := eval.Run(ctx, eval.RunOptions{
 		Profiles: profiles, CasesDir: *casesDir, CaseIDs: caseIDs, Tags: tags, Trials: *trials,
 		Budget: *budget, MaxUsedPercent: *maxUsed, ResultsDir: *results,
 		ScanEnvPaths: []string{*envPath, filepath.Join(filepath.Dir(*envPath), "deploy", ".env.nas")},
 		ScanDirs:     []string{*casesDir, *variantsDir}, Variant: variant,
-		Pi: eval.PiOptions{
-			Binary: piBinary, NodeBinary: nodeBinary,
-			Provider: setting("HOME_AGENT_PI_PROVIDER"), WebSearchExtension: webSearch,
-		},
+		Pi:        piOptions,
 		ChatModel: models["HOME_AGENT_PI_MODEL"], TaskModel: models["HOME_AGENT_PI_TASK_MODEL"], HeadsUpModel: models["HOME_AGENT_PI_HEADSUP_MODEL"],
 		TypeSafe: judgment.Config{APIKey: typeSafeKey}, Commit: gitDescribe(), Out: os.Stdout,
 	})
@@ -273,6 +257,59 @@ func runSuite(ctx context.Context, args []string) error {
 		return fmt.Errorf("run stopped early (%s): %s", result.Stopped, result.StoppedDetail)
 	}
 	return nil
+}
+
+// readSettings reads a setting from the environment first and the env file second.
+func readSettings(envPath string) (func(string) string, error) {
+	env, err := eval.ReadEnvFile(envPath)
+	if err != nil {
+		return nil, err
+	}
+	return func(name string) string {
+		if value := os.Getenv(name); value != "" {
+			return value
+		}
+		return env[name]
+	}, nil
+}
+
+func modelSettings(setting func(string) string) (map[string]agentruntime.ModelEffort, error) {
+	models := map[string]agentruntime.ModelEffort{}
+	for _, name := range []string{"HOME_AGENT_PI_MODEL", "HOME_AGENT_PI_TASK_MODEL", "HOME_AGENT_PI_HEADSUP_MODEL"} {
+		if value := setting(name); value != "" {
+			model, err := agentruntime.ParseModelEffort(value)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			models[name] = model
+		}
+	}
+	return models, nil
+}
+
+// piSettings reads how production starts Pi, checking the prompt cache trial settings by
+// production's rules; web search is left to the caller.
+func piSettings(setting func(string) string) (eval.PiOptions, error) {
+	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
+	if err != nil {
+		return eval.PiOptions{}, err
+	}
+	nodeBinary, err := executablePath(setting("HOME_AGENT_PI_NODE_BINARY"))
+	if err != nil {
+		return eval.PiOptions{}, err
+	}
+	retention := setting("HOME_AGENT_PI_CACHE_RETENTION")
+	if err := config.CheckPiCacheRetention(retention); err != nil {
+		return eval.PiOptions{}, err
+	}
+	stableKey, err := config.ParsePiStableCacheKey(setting("HOME_AGENT_PI_STABLE_CACHE_KEY"))
+	if err != nil {
+		return eval.PiOptions{}, err
+	}
+	return eval.PiOptions{
+		Binary: piBinary, NodeBinary: nodeBinary, Provider: setting("HOME_AGENT_PI_PROVIDER"),
+		CacheRetention: retention, StableCacheKey: stableKey,
+	}, nil
 }
 
 // executablePath makes a binary setting that names a path independent of the working directory,

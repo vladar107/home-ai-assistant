@@ -543,6 +543,8 @@ If the backend starts rejecting the retention field, every run with tools
 fails. Clearing `HOME_AGENT_PI_CACHE_RETENTION` and redeploying restores
 Pi's own request.
 
+`home-agent-eval run` passes both settings to Pi as production does.
+
 ### Personal values behind placeholders
 
 The model provider receives email addresses and phone numbers as placeholders

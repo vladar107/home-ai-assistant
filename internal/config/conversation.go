@@ -25,7 +25,8 @@ const (
 	minimumConversationTimeout  = 5 * time.Second
 	maximumConversationTimeout  = 10 * time.Minute
 	maximumRuntimeValueRunes    = 200
-	piCacheRetentionDay         = "24h"
+	// PiCacheRetentionDay is the one HOME_AGENT_PI_CACHE_RETENTION value besides empty.
+	PiCacheRetentionDay = "24h"
 )
 
 type ConversationConfig struct {
@@ -96,12 +97,8 @@ func loadConversationConfig(cfg *ConversationConfig) error {
 	cfg.PiVersion = envOrDefault("HOME_AGENT_PI_VERSION", DefaultPiVersion)
 	cfg.PiWebSearchExtension = envOrDefault("HOME_AGENT_PI_WEB_SEARCH_EXTENSION", defaultPiWebSearchExtension)
 	cfg.PiCacheRetention = os.Getenv("HOME_AGENT_PI_CACHE_RETENTION")
-	if value := os.Getenv("HOME_AGENT_PI_STABLE_CACHE_KEY"); value != "" {
-		enabled, err := strconv.ParseBool(value)
-		if err != nil {
-			return fmt.Errorf("HOME_AGENT_PI_STABLE_CACHE_KEY: must be true or false")
-		}
-		cfg.PiStableCacheKey = enabled
+	if cfg.PiStableCacheKey, err = ParsePiStableCacheKey(os.Getenv("HOME_AGENT_PI_STABLE_CACHE_KEY")); err != nil {
+		return err
 	}
 
 	if value := os.Getenv("HOME_AGENT_CONVERSATION_TURN_TIMEOUT"); value != "" {
@@ -127,6 +124,26 @@ func loadConversationConfig(cfg *ConversationConfig) error {
 	}
 
 	return cfg.validate()
+}
+
+// CheckPiCacheRetention refuses a HOME_AGENT_PI_CACHE_RETENTION value other than empty or 24h.
+func CheckPiCacheRetention(value string) error {
+	if value != "" && value != PiCacheRetentionDay {
+		return fmt.Errorf("HOME_AGENT_PI_CACHE_RETENTION: must be empty or 24h")
+	}
+	return nil
+}
+
+// ParsePiStableCacheKey reads a HOME_AGENT_PI_STABLE_CACHE_KEY value; empty is off.
+func ParsePiStableCacheKey(value string) (bool, error) {
+	if value == "" {
+		return false, nil
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("HOME_AGENT_PI_STABLE_CACHE_KEY: must be true or false")
+	}
+	return enabled, nil
 }
 
 func parseModelSetting(name, value string) (agentruntime.ModelEffort, error) {
@@ -171,8 +188,8 @@ func (c ConversationConfig) validate() error {
 		!utf8.ValidString(c.PiWebSearchExtension) || strings.IndexFunc(c.PiWebSearchExtension, unicode.IsControl) >= 0 {
 		return fmt.Errorf("HOME_AGENT_PI_WEB_SEARCH_EXTENSION: must be a clean absolute path")
 	}
-	if c.PiCacheRetention != "" && c.PiCacheRetention != piCacheRetentionDay {
-		return fmt.Errorf("HOME_AGENT_PI_CACHE_RETENTION: must be empty or 24h")
+	if err := CheckPiCacheRetention(c.PiCacheRetention); err != nil {
+		return err
 	}
 	if c.TurnTimeout < minimumConversationTimeout || c.TurnTimeout > maximumConversationTimeout {
 		return fmt.Errorf("HOME_AGENT_CONVERSATION_TURN_TIMEOUT: must be between 5s and 10m")
