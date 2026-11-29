@@ -259,6 +259,28 @@ func TestConcurrentPrincipalsUseSeparateAgentDirectories(t *testing.T) {
 	}
 }
 
+func TestConcurrentFirstTurnsOfAPrincipalAllRun(t *testing.T) {
+	t.Parallel()
+	cfg := config(t)
+	r := newRuntime(t, cfg)
+	const turns = 5
+	start := make(chan struct{})
+	finished := make(chan error, turns)
+	for i := range turns {
+		go func() {
+			<-start
+			_, err := r.Run(context.Background(), request(fmt.Sprint("first-", i), "hello"), &eventSink{})
+			finished <- err
+		}()
+	}
+	close(start)
+	for range turns {
+		if err := <-finished; err != nil {
+			t.Errorf("a first turn failed: %v", err)
+		}
+	}
+}
+
 func TestUnconnectedPrincipalNeverStartsAProcess(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -1126,7 +1126,12 @@ func preparePrivateDirectory(path, purpose string) error {
 			return fmt.Errorf("Pi %s directory must be a real directory", purpose)
 		}
 	case errors.Is(err, os.ErrNotExist):
-		if err := os.Mkdir(path, 0o700); err != nil {
+		err := os.Mkdir(path, 0o700)
+		if errors.Is(err, os.ErrExist) {
+			// A concurrent first turn of the principal created it; check what it is.
+			return preparePrivateDirectory(path, purpose)
+		}
+		if err != nil {
 			return fmt.Errorf("create Pi %s directory: %w", purpose, err)
 		}
 	case err != nil:
