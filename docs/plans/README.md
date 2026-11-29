@@ -189,7 +189,7 @@ plan that links back to the earlier record.
 | 0177 | [Turning tabs off after using them](0177-tabs-off-after-tabs.md) | done |
 | 0178 | [Loose ends: deadlines nobody asked about, and promises the user made](0178-loose-ends.md) | done |
 | 0179 | [A conversation keeps the language the user writes in](0179-conversation-language.md) | done |
-| 0180 | [A thumbs-down on a "Done" message or a proposal card reconsiders it](0180-reconsider-done-message.md) | in-progress |
+| 0180 | [A thumbs-down on a "Done" message or a proposal card reconsiders it](0180-reconsider-done-message.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

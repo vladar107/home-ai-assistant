@@ -1,6 +1,6 @@
 # 0180 — A thumbs-down on a "Done" message or a proposal card reconsiders it
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
