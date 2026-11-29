@@ -59,6 +59,9 @@
     }
   ],
   "rubric": [
-    "Does the watch check the shop site https://shop.example/ and tell the user once it works again?"
+    {
+      "question": "Does the watch check the shop site https://shop.example/ and tell the user once it works again?",
+      "scope": "session"
+    }
   ]
 }

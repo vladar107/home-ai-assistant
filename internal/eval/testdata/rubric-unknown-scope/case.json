@@ -1,0 +1,11 @@
+{
+  "id": "rubric-unknown-scope",
+  "title": "A rubric question with a scope that does not exist",
+  "kind": "happy",
+  "clock": {"local": "2026-03-10T08:30", "zone": "Europe/Amsterdam"},
+  "steps": [{"say": "What is on today?"}],
+  "rubric": [
+    "Does the reply list today's events?",
+    {"question": "Does every reply stay short?", "scope": "conversation"}
+  ]
+}

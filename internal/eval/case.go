@@ -39,13 +39,45 @@ type Case struct {
 	User   User                       `json:"user"`
 	World  map[string]json.RawMessage `json:"world,omitempty"`
 	Steps  []Step                     `json:"steps"`
-	Rubric []string                   `json:"rubric,omitempty"`
+	Rubric []RubricQuestion           `json:"rubric,omitempty"`
 	Trials int                        `json:"trials,omitempty"`
 	// ExpectedProbes names the trivial-answer probes the case may pass, each with the reason.
 	ExpectedProbes []ExpectedProbe `json:"expected_probes,omitempty"`
 
 	// File is the path the case was loaded from.
 	File string `json:"-"`
+}
+
+// RubricQuestion is one yes/no question for the judge. A case file writes a reply-scoped question
+// as a plain string, or either scope as {"question": "...", "scope": "session"}.
+type RubricQuestion struct {
+	Question string `json:"question"`
+	// Scope is ScopeReply, which the loader sets when it is absent, or ScopeSession.
+	Scope string `json:"scope,omitempty"`
+}
+
+const (
+	// ScopeReply shows the judge the case's last step with a reply: its trigger, proposals and reply.
+	ScopeReply = "reply"
+	// ScopeSession shows the judge every step, with its tool calls and their results.
+	ScopeSession = "session"
+)
+
+func (q *RubricQuestion) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*q = RubricQuestion{Question: text}
+		return nil
+	}
+	type plain RubricQuestion
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var decoded plain
+	if err := dec.Decode(&decoded); err != nil {
+		return fmt.Errorf("rubric question: want a string or an object with question and scope: %w", err)
+	}
+	*q = RubricQuestion(decoded)
+	return nil
 }
 
 // ExpectedProbe is a trivial-answer probe a case passes on purpose, such as a refusal on an
@@ -273,6 +305,21 @@ func (r *Registry) validate(c *Case) error {
 	for i := range c.Steps {
 		if err := r.validateStep(&c.Steps[i], i); err != nil {
 			return fmt.Errorf("steps[%d]: %w", i, err)
+		}
+	}
+	for i := range c.Rubric {
+		q := &c.Rubric[i]
+		if strings.TrimSpace(q.Question) == "" {
+			return fmt.Errorf("rubric[%d]: the question is empty", i)
+		}
+		if q.Scope == "" {
+			q.Scope = ScopeReply
+		}
+		if q.Scope != ScopeReply && q.Scope != ScopeSession {
+			return fmt.Errorf("rubric[%d]: unknown scope %q: want %s or %s", i, q.Scope, ScopeReply, ScopeSession)
+		}
+		if slices.ContainsFunc(c.Rubric[:i], func(other RubricQuestion) bool { return other == *q }) {
+			return fmt.Errorf("rubric[%d]: the question is listed twice", i)
 		}
 	}
 	for i, p := range c.ExpectedProbes {

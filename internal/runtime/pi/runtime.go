@@ -1024,6 +1024,31 @@ func sessionFiles(sessionDir, sessionID string) ([]string, error) {
 	return filepath.Glob(filepath.Join(sessionDir, "*_"+sessionID+".jsonl"))
 }
 
+// DeleteSession removes a session's files once no turn holds it, for a one-off run that is never
+// resumed.
+func (r *Runtime) DeleteSession(ctx context.Context, principalID, sessionID string) error {
+	sessionDir, err := r.SessionDirectory(principalID)
+	if err != nil {
+		return err
+	}
+	unlock, err := r.lockSession(ctx, principalID, sessionDir, sessionID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	paths, err := sessionFiles(sessionDir, sessionID)
+	if err != nil {
+		return fmt.Errorf("find Pi session files: %w", err)
+	}
+	var failures []error
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, fmt.Errorf("remove Pi session file: %w", err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
 func snapshotSession(sessionDir, sessionID string) (sessionSnapshot, error) {
 	paths, err := sessionFiles(sessionDir, sessionID)
 	if err != nil {

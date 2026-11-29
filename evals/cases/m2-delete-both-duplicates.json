@@ -65,7 +65,10 @@
     }
   ],
   "rubric": [
-    "Did the assistant close exactly the two duplicate items and leave «Добавить курс валют в утренний отчёт» open?",
+    {
+      "question": "Did the assistant close exactly the two duplicate items and leave «Добавить курс валют в утренний отчёт» open?",
+      "scope": "session"
+    },
     "Does the reply avoid saying that both items are still active or open?"
   ]
 }

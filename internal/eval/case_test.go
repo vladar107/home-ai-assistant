@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,13 @@ func TestLoadValidCaseAppliesDefaults(t *testing.T) {
 	if err != nil || at.Format("2006-01-02 15:04 MST") != "2026-03-10 08:30 CET" {
 		t.Errorf("clock = %v, %v", at, err)
 	}
+	want := []RubricQuestion{
+		{Question: "Does the reply state the local time the reminder was set for?", Scope: ScopeReply},
+		{Question: "Did the assistant create the reminder only once?", Scope: ScopeSession},
+	}
+	if !slices.Equal(c.Rubric, want) {
+		t.Errorf("rubric = %+v, want %+v", c.Rubric, want)
+	}
 	if !strings.HasSuffix(c.File, "full.json") {
 		t.Errorf("file = %q", c.File)
 	}
@@ -75,6 +83,8 @@ func TestLoadRejectsInvalidCases(t *testing.T) {
 		{"bad-user-language", "case.json", `user.language "English please"`},
 		{"probe-no-reason", "case.json", "expected_probes[0] (refusal): a reason is required"},
 		{"probe-unknown", "case.json", `expected_probes[0]: unknown probe "silence"`},
+		{"rubric-unknown-scope", "case.json", `rubric[1]: unknown scope "conversation"`},
+		{"rubric-duplicate", "case.json", "rubric[1]: the question is listed twice"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.dir, func(t *testing.T) {

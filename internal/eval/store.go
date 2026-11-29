@@ -44,7 +44,15 @@ CREATE TABLE IF NOT EXISTS runs (
 	happy_ran INTEGER NOT NULL,
 	happy_passed INTEGER NOT NULL,
 	dir TEXT NOT NULL,
-	full_suite INTEGER NOT NULL DEFAULT 0
+	full_suite INTEGER NOT NULL DEFAULT 0,
+	judge_model TEXT NOT NULL DEFAULT '',
+	judge_prompt_sha256 TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS judge_trusted (
+	run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+	case_id TEXT NOT NULL,
+	question TEXT NOT NULL,
+	scope TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS trials (
 	run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
@@ -112,7 +120,8 @@ SELECT r.run_id,
        CASE WHEN r.trials_ran > 0 THEN CAST(r.tokens_input + r.tokens_output AS REAL) / r.trials_ran END AS tokens_per_trial,
        CASE WHEN r.trials_ran > 0 THEN CAST(r.model_calls AS REAL) / r.trials_ran END AS model_calls_per_trial,
        r.full_suite,
-       CASE WHEN r.full_suite = 1 AND r.variant = '' AND r.replayed = 0 AND r.stopped = '' THEN 1 ELSE 0 END AS regression
+       CASE WHEN r.full_suite = 1 AND r.variant = '' AND r.replayed = 0 AND r.stopped = '' THEN 1 ELSE 0 END AS regression,
+       r.judge_model
 FROM runs r;
 CREATE VIEW eval_case_rates AS
 SELECT t.run_id,
@@ -164,6 +173,10 @@ func OpenResultsStore(resultsDir string) (*ResultsStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("add the full-suite column: %w", err)
 	}
+	if err := addJudgeColumns(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("add the judge columns: %w", err)
+	}
 	if err := replaceViews(db); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("create the results views: %w", err)
@@ -183,6 +196,24 @@ func replaceViews(db *sql.DB) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// addJudgeColumns adds the judge's columns to a store created before the judge existed; every run
+// stored then was not judged.
+func addJudgeColumns(db *sql.DB) error {
+	for _, column := range []string{"judge_model", "judge_prompt_sha256"} {
+		var present int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('runs') WHERE name = ?`, column).Scan(&present); err != nil {
+			return err
+		}
+		if present > 0 {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE runs ADD COLUMN ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addFullSuite adds runs.full_suite to a store created before it existed, deciding each stored
@@ -235,17 +266,28 @@ func (s *ResultsStore) Import(ctx context.Context, r *Result, review *ReviewFile
 	if r.Variant != nil {
 		variant, variantSHA = r.Variant.Name, r.Variant.SHA256
 	}
+	var judge JudgeInfo
+	if r.Judge != nil {
+		judge = *r.Judge
+	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO runs (run_id, started_at, finished_at, commit_name, pi_version, provider,
 	model, effort, fingerprint, variant, variant_sha256, replayed, replay_of, stopped,
 	model_calls, tokens_input, tokens_output, tokens_cache_read, tokens_cache_write,
-	trials_ran, trials_passed, pass_k, k, happy_ran, happy_passed, dir, full_suite)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	trials_ran, trials_passed, pass_k, k, happy_ran, happy_passed, dir, full_suite,
+	judge_model, judge_prompt_sha256)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.RunID, r.StartedAt.UTC().Format(time.RFC3339), r.FinishedAt.UTC().Format(time.RFC3339), r.Commit, r.PiVersion, r.Provider,
 		r.Model, r.Effort, r.PromptFingerprint, variant, variantSHA, flag(r.Replayed), r.ReplayOf, r.Stopped,
 		r.ModelCalls, r.Tokens.Input, r.Tokens.Output, r.Tokens.CacheRead, r.Tokens.CacheWrite,
-		summary.Overall.Ran, summary.Overall.Passed, summary.PassK, summary.K, summary.Happy.Ran, summary.Happy.Passed, r.Dir, flag(r.FullSuite())); err != nil {
+		summary.Overall.Ran, summary.Overall.Passed, summary.PassK, summary.K, summary.Happy.Ran, summary.Happy.Passed, r.Dir, flag(r.FullSuite()),
+		judge.Model, judge.PromptSHA256); err != nil {
 		return fmt.Errorf("insert run: %w", err)
+	}
+	for _, key := range judge.Trusted {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO judge_trusted VALUES (?,?,?,?)`, r.RunID, key.Case, key.Question, key.Scope); err != nil {
+			return fmt.Errorf("insert trusted question: %w", err)
+		}
 	}
 	for _, c := range r.Cases {
 		for _, t := range c.Trials {
@@ -339,14 +381,21 @@ type StoredRun struct {
 	Happy       Rate
 	// Reviewed counts the operator's verdicts on the run's trials.
 	Reviewed int
+	// Judge is the judge whose verdicts were applied, nil when the run was not judged; its Trusted
+	// questions are the ones that could fail a trial.
+	Judge *JudgeInfo
 }
 
 // Runs lists the stored runs by start time.
 func (s *ResultsStore) Runs(ctx context.Context) ([]StoredRun, error) {
+	trusted, err := s.trustedQuestions(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT r.run_id, r.started_at, r.commit_name, r.pi_version, r.model, r.effort, r.fingerprint, r.variant, r.replayed, r.replay_of,
        r.stopped, r.trials_passed, r.trials_ran, r.pass_k, r.k, r.happy_passed, r.happy_ran,
-       (SELECT COUNT(*) FROM verdicts v WHERE v.run_id = r.run_id)
+       (SELECT COUNT(*) FROM verdicts v WHERE v.run_id = r.run_id), r.judge_model, r.judge_prompt_sha256
 FROM runs r ORDER BY r.started_at, r.run_id`)
 	if err != nil {
 		return nil, err
@@ -357,15 +406,39 @@ FROM runs r ORDER BY r.started_at, r.run_id`)
 		var run StoredRun
 		var started string
 		var replayed int
+		var judge JudgeInfo
 		if err := rows.Scan(&run.RunID, &started, &run.Commit, &run.PiVersion, &run.Model, &run.Effort, &run.Fingerprint, &run.Variant, &replayed, &run.ReplayOf,
-			&run.Stopped, &run.Overall.Passed, &run.Overall.Ran, &run.PassK, &run.K, &run.Happy.Passed, &run.Happy.Ran, &run.Reviewed); err != nil {
+			&run.Stopped, &run.Overall.Passed, &run.Overall.Ran, &run.PassK, &run.K, &run.Happy.Passed, &run.Happy.Ran, &run.Reviewed,
+			&judge.Model, &judge.PromptSHA256); err != nil {
 			return nil, err
 		}
 		run.StartedAt, _ = time.Parse(time.RFC3339, started)
 		run.Replayed = replayed == 1
+		if judge.Model != "" {
+			judge.Trusted = trusted[run.RunID]
+			run.Judge = &judge
+		}
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()
+}
+
+func (s *ResultsStore) trustedQuestions(ctx context.Context) (map[string][]QuestionKey, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id, case_id, question, scope FROM judge_trusted ORDER BY run_id, case_id, question, scope`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	trusted := map[string][]QuestionKey{}
+	for rows.Next() {
+		var runID string
+		var key QuestionKey
+		if err := rows.Scan(&runID, &key.Case, &key.Question, &key.Scope); err != nil {
+			return nil, err
+		}
+		trusted[runID] = append(trusted[runID], key)
+	}
+	return trusted, rows.Err()
 }
 
 // CaseRate is one case's trials in one run.

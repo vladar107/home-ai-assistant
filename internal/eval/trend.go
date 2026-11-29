@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -8,14 +9,14 @@ import (
 
 type trendKey struct{ fingerprint, model, effort, piVersion string }
 
-func shortPrint(fingerprint string) string {
-	switch {
-	case fingerprint == "":
-		return "none"
-	case len(fingerprint) > 12:
-		return fingerprint[:12]
+func shortPrint(fingerprint string) string { return cmp.Or(shortHash(fingerprint), "none") }
+
+// shortHash is the first 12 characters of a hash, as reports print one.
+func shortHash(hash string) string {
+	if len(hash) > 12 {
+		return hash[:12]
 	}
-	return fingerprint
+	return hash
 }
 
 // WriteTrend prints each run's pass rate, pass^k and happy-path rate, split into groups by prompt

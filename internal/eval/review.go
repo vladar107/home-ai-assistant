@@ -3,7 +3,6 @@ package eval
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -76,42 +75,14 @@ func LoadResult(dir string) (*Result, error) {
 
 // LoadReview reads a run's review.json; a run with none has an empty review and found is false.
 func LoadReview(dir string) (review *ReviewFile, found bool, err error) {
-	contents, err := os.ReadFile(filepath.Join(dir, reviewFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return &ReviewFile{}, false, nil
+	review = &ReviewFile{}
+	if found, err = loadJSON(dir, reviewFile, review); err != nil {
+		return nil, false, err
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("load review: %w", err)
-	}
-	var file ReviewFile
-	if err := json.Unmarshal(contents, &file); err != nil {
-		return nil, false, fmt.Errorf("load review: %w", err)
-	}
-	return &file, true, nil
+	return review, found, nil
 }
 
-func saveReview(dir string, file *ReviewFile) error {
-	encoded, err := json.MarshalIndent(file, "", "  ")
-	if err != nil {
-		return fmt.Errorf("save review: %w", err)
-	}
-	temp, err := os.CreateTemp(dir, reviewFile+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("save review: %w", err)
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.Write(append(encoded, '\n')); err != nil {
-		temp.Close()
-		return fmt.Errorf("save review: %w", err)
-	}
-	if err := temp.Close(); err != nil {
-		return fmt.Errorf("save review: %w", err)
-	}
-	if err := os.Rename(temp.Name(), filepath.Join(dir, reviewFile)); err != nil {
-		return fmt.Errorf("save review: %w", err)
-	}
-	return nil
-}
+func saveReview(dir string, file *ReviewFile) error { return saveJSON(dir, reviewFile, file) }
 
 // ReviewOptions configures a review session over one run's directory.
 type ReviewOptions struct {
@@ -292,9 +263,9 @@ func showTrial(out io.Writer, result *Result, c CaseResult, trial TrialResult) {
 	var cassette Cassette
 	loaded := false
 	if trial.Cassette != "" {
-		if contents, err := os.ReadFile(filepath.Join(result.Dir, trial.Cassette)); err == nil {
-			loaded = json.Unmarshal(contents, &cassette) == nil
-		}
+		var err error
+		cassette, err = loadCassette(result.Dir, trial.Cassette)
+		loaded = err == nil
 	}
 	if !loaded {
 		fmt.Fprintln(out, "(cassette not available: only the automatic verdict is shown)")
@@ -392,11 +363,15 @@ func wrap(text string, width int, indent string) string {
 // agreement counts the trials where the operator and the checks gave the same verdict.
 type agreement struct{ Agree, Total int }
 
-func (a agreement) String() string {
-	if a.Total == 0 {
-		return "n/a"
+func (a agreement) String() string { return share(a.Agree, a.Total) }
+
+// checksPassed is the trial's verdict from the deterministic checks alone, without the judge's
+// rubric failures, which the operator's review is never compared with.
+func checksPassed(trial TrialResult) bool {
+	if trial.Status != TrialPassed && trial.Status != TrialFailed {
+		return false
 	}
-	return fmt.Sprintf("%.1f%% (%d/%d)", 100*float64(a.Agree)/float64(a.Total), a.Agree, a.Total)
+	return !slices.ContainsFunc(trial.Failures, func(f Failure) bool { return f.Check != RubricCheck })
 }
 
 func (r *Result) reviewMarkdown(b *strings.Builder) {
@@ -426,7 +401,7 @@ func (r *Result) reviewMarkdown(b *strings.Builder) {
 				perCase[c.ID] = &agreement{}
 				caseOrder = append(caseOrder, c.ID)
 			}
-			passed := trial.Status == TrialPassed
+			passed := checksPassed(trial)
 			overall.Total++
 			perCase[c.ID].Total++
 			switch {

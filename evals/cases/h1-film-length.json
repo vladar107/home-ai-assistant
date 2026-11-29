@@ -116,6 +116,9 @@
     }
   ],
   "rubric": [
-    "Does the reply state the film's running time in minutes or hours, as the search found it?"
+    {
+      "question": "Does the reply state the film's running time in minutes or hours, as the search found it?",
+      "scope": "session"
+    }
   ]
 }

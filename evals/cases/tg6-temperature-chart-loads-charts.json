@@ -205,6 +205,9 @@
     }
   ],
   "rubric": [
-    "Does the reply state figures for the week, such as the lowest and highest temperature, from the chart's result?"
+    {
+      "question": "Does the reply state figures for the week, such as the lowest and highest temperature, from the chart's result?",
+      "scope": "session"
+    }
   ]
 }

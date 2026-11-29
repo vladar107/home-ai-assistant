@@ -298,6 +298,10 @@ func TestAStoreOfThePreviousSchemaGainsFullSuiteAndKeepsItsRowsAndVerdicts(t *te
 		if err := store.db.QueryRow(`SELECT COUNT(*) FROM verdicts WHERE verdict = ? AND note = 'fine'`, VerdictGood).Scan(&verdicts); err != nil || verdicts != 2 {
 			t.Fatalf("%s: verdicts = %d, %v", when, verdicts, err)
 		}
+		var unjudged int
+		if err := store.db.QueryRow(`SELECT COUNT(*) FROM eval_runs WHERE judge_model = ''`).Scan(&unjudged); err != nil || unjudged != 2 {
+			t.Fatalf("%s: runs without a judge = %d, %v", when, unjudged, err)
+		}
 	}
 	check("opened")
 

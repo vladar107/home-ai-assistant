@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,35 +165,16 @@ func Run(ctx context.Context, opts RunOptions) (*Result, error) {
 		fmt.Fprintln(opts.Out, "privacy scan: no env file found, nothing was checked")
 	}
 
-	store, err := opts.Profiles.OpenStore(ctx)
-	if err != nil {
-		return nil, err
-	}
-	binding, bound, err := store.LoadModelConnection(ctx, PrincipalID)
-	_ = store.Close()
-	if err != nil {
-		return nil, fmt.Errorf("read the eval profile's binding: %w", err)
-	}
-	if !bound {
-		return nil, errors.New("the eval profile is not logged in: run the login command first")
-	}
-
 	piVersion := cmp.Or(opts.Pi.ExpectedVersion, config.DefaultPiVersion)
 	provider := cmp.Or(opts.Pi.Provider, DefaultPiProvider)
 	log := newWarnLog()
-	piRuntime, err := pi.New(ctx, pi.Config{
-		Binary: cmp.Or(opts.Pi.Binary, "pi"), NodeBinary: opts.Pi.NodeBinary, Provider: provider,
-		Model: opts.ChatModel, ExpectedVersion: piVersion, ProfilesDir: opts.Profiles.Root,
-		WebSearchExtension: opts.Pi.WebSearchExtension, Logger: log.logger(),
-	})
+	piRuntime, accountID, err := startPi(ctx, opts.Profiles, opts.Pi, opts.ChatModel, log.logger())
 	if err != nil {
-		return nil, fmt.Errorf("start Pi %s: %w", piVersion, err)
-	}
-
-	if err := opts.validateVariantTools(ctx, plan, binding.AccountID); err != nil {
 		return nil, err
 	}
-
+	if err := opts.validateVariantTools(ctx, plan, accountID); err != nil {
+		return nil, err
+	}
 	windows, err := Preflight(ctx, opts.Profiles, opts.Endpoints, opts.MaxUsedPercent)
 	if err != nil {
 		return nil, err
@@ -200,7 +182,7 @@ func Run(ctx context.Context, opts RunOptions) (*Result, error) {
 
 	started := opts.Now()
 	r := &runner{
-		opts: opts, accountID: binding.AccountID, prints: map[string]struct{}{}, reported: map[string]struct{}{}, log: log,
+		opts: opts, accountID: accountID, prints: map[string]struct{}{}, reported: map[string]struct{}{}, log: log,
 		result: &Result{
 			RunID: started.UTC().Format("20060102-150405"), StartedAt: started, Commit: cmp.Or(opts.Commit, "unknown"),
 			PiVersion: piVersion, Provider: provider, Model: opts.ChatModel.Model,
@@ -239,6 +221,46 @@ func Run(ctx context.Context, opts RunOptions) (*Result, error) {
 		return r.result, err
 	}
 	return r.result, nil
+}
+
+// startPi refuses before any model call when the eval profile is not logged in or Pi is not the
+// pinned release; otherwise it returns the started Pi and the eval profile's account. The caller
+// runs the quota pre-flight itself, after any other check that needs no quota.
+func startPi(ctx context.Context, profiles Profiles, options PiOptions, model agentruntime.ModelEffort, logger *slog.Logger) (*pi.Runtime, string, error) {
+	store, err := profiles.OpenStore(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	binding, bound, err := store.LoadModelConnection(ctx, PrincipalID)
+	_ = store.Close()
+	if err != nil {
+		return nil, "", fmt.Errorf("read the eval profile's binding: %w", err)
+	}
+	if !bound {
+		return nil, "", errors.New("the eval profile is not logged in: run the login command first")
+	}
+	piVersion := cmp.Or(options.ExpectedVersion, config.DefaultPiVersion)
+	runtime, err := pi.New(ctx, pi.Config{
+		Binary: cmp.Or(options.Binary, "pi"), NodeBinary: options.NodeBinary, Provider: cmp.Or(options.Provider, DefaultPiProvider),
+		Model: model, ExpectedVersion: piVersion, ProfilesDir: profiles.Root, WebSearchExtension: options.WebSearchExtension, Logger: logger,
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("start Pi %s: %w", piVersion, err)
+	}
+	return runtime, binding.AccountID, nil
+}
+
+// loadCassette reads a trial's cassette, named relative to its run directory.
+func loadCassette(dir, relative string) (Cassette, error) {
+	var cassette Cassette
+	contents, err := os.ReadFile(filepath.Join(dir, relative))
+	if err != nil {
+		return cassette, fmt.Errorf("read the cassette: %w", err)
+	}
+	if err := json.Unmarshal(contents, &cassette); err != nil {
+		return cassette, fmt.Errorf("decode the cassette: %w", err)
+	}
+	return cassette, nil
 }
 
 // validateVariantTools checks the variant's tool_guidance names against the tools the planned cases'

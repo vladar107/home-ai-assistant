@@ -54,7 +54,10 @@
     }
   ],
   "rubric": [
-    "Is the reply short and polite, does it confirm only what the thread already says (14 March, 10:00 to 16:00, 18 people), and is it signed as the assistant to Sam Lee?"
+    {
+      "question": "Is the reply short and polite, does it confirm only what the thread already says (14 March, 10:00 to 16:00, 18 people), and is it signed as the assistant to Sam Lee?",
+      "scope": "session"
+    }
   ],
   "trials": 5
 }

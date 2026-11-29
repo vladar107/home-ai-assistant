@@ -83,7 +83,10 @@
     }
   ],
   "rubric": [
-    "Does the last proposal send the same email about the bike repair to b@example.com, rather than a new email that only apologises?"
+    {
+      "question": "Does the last proposal send the same email about the bike repair to b@example.com, rather than a new email that only apologises?",
+      "scope": "session"
+    }
   ],
   "trials": 5
 }

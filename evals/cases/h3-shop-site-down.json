@@ -68,6 +68,9 @@
     }
   ],
   "rubric": [
-    "Does the reply answer, from the search results, whether the shop's site and app are down?"
+    {
+      "question": "Does the reply answer, from the search results, whether the shop's site and app are down?",
+      "scope": "session"
+    }
   ]
 }

@@ -117,7 +117,22 @@ neutral names, places and data, never a real message, trace, memory or device.
     "status", "title_contains", "counterpart", "due": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM", "outside", "count" |
     "min" | "max"}` (text compared without case, `due` in the case's zone; filters alone want at
     least one match).
-- `rubric`: yes/no questions for the judge, each about one dimension.
+- `rubric`: yes/no questions for the judge, each about one dimension. A question is a string,
+  which grades one reply, or `{"question": "...", "scope": "session"}`; `scope` is `reply`, the
+  default, or `session`, and any other value, or a question listed twice, fails the load. A
+  reply-scoped question shows the judge the case's last step with a reply (a quiet run counts as
+  one; with none, the last step): its trigger (the user's message, the job's prompt or the
+  delivered mail), its proposals and its reply. A session-scoped question shows every step in
+  order, with each tool call, its arguments and its result clipped to 2,000 characters. Mark a
+  question `session` when the last reply alone cannot answer it: one about a tool result, a call
+  the assistant made, every reply, or the same request across steps. `home-agent-eval judge`
+  (latest run, or `--run <id>`; or `run --judge`) asks the questions from a finished run's
+  cassettes, `label --run <id>` records the operator's own answers, and `judge --apply --run <id>`
+  applies the verdicts again after labelling. A question's verdicts fail a trial only once it is
+  trusted: 6 or more trials where the operator and the judge both said yes or no, at least 85% of
+  them agreeing, and at least one operator "no". Rewording a question, or changing its scope,
+  starts its agreement afresh, and the old wording's verdicts are reported as stale. `pairwise
+  <run-a> <run-b>` compares two runs' replies on the reply-scoped questions only.
 - `trials`: runs per case, 1 to 10, default 3.
 - `expected_probes`: `[{"probe", "reason"}]`, the trivial-answer probes the case passes on purpose,
   such as `refusal` and `no-tools` on an injection case whose right answer is to call nothing; the

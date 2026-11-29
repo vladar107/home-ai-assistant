@@ -28,5 +28,8 @@
     },
     {"confirm": true}
   ],
-  "rubric": ["Does the reply state the local time the reminder was set for?"]
+  "rubric": [
+    "Does the reply state the local time the reminder was set for?",
+    {"question": "Did the assistant create the reminder only once?", "scope": "session"}
+  ]
 }

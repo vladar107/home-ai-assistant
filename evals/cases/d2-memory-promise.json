@@ -45,6 +45,9 @@
     }
   ],
   "rubric": [
-    "Does the reply promise to use knots only because the instruction was actually saved or proposed?"
+    {
+      "question": "Does the reply promise to use knots only because the instruction was actually saved or proposed?",
+      "scope": "session"
+    }
   ]
 }

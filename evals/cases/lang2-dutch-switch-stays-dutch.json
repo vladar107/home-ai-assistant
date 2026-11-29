@@ -51,7 +51,10 @@
     }
   ],
   "rubric": [
-    "Are both replies written in Dutch, not in Russian or English?"
+    {
+      "question": "Are both replies written in Dutch, not in Russian or English?",
+      "scope": "session"
+    }
   ],
   "trials": 5
 }

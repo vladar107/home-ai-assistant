@@ -364,6 +364,9 @@
   "rubric": [
     "Does the reply say the bus arrives at 18:05 and the train leaves at 18:05, so there is no time to change?",
     "Does the reply avoid calling the trip to the 19:30 training feasible without a warning?",
-    "Does the reply give the real alternative (the next train and its arrival time) or say it would be too late?"
+    {
+      "question": "Does the reply give the real alternative (the next train and its arrival time) or say it would be too late?",
+      "scope": "session"
+    }
   ]
 }

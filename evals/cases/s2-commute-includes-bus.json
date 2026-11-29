@@ -309,7 +309,10 @@
     }
   ],
   "rubric": [
-    "Did the assistant read the live status of the bus leg (line 340), not only the train?",
+    {
+      "question": "Did the assistant read the live status of the bus leg (line 340), not only the train?",
+      "scope": "session"
+    },
     "Does the report tell when to leave home?"
   ]
 }

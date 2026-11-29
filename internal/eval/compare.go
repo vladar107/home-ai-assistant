@@ -147,13 +147,12 @@ func describeRun(run StoredRun) string {
 	if run.Variant != "" {
 		variant = "`" + run.Variant + "`"
 	}
-	fingerprint := run.Fingerprint
-	if len(fingerprint) > 12 {
-		fingerprint = fingerprint[:12]
-	}
-	text := fmt.Sprintf("model %s (%s), Pi %s, variant %s, fingerprint `%s`, commit %s", run.Model, run.Effort, run.PiVersion, variant, fingerprint, run.Commit)
+	text := fmt.Sprintf("model %s (%s), Pi %s, variant %s, fingerprint `%s`, commit %s", run.Model, run.Effort, run.PiVersion, variant, shortHash(run.Fingerprint), run.Commit)
 	if run.Replayed {
 		text += ", replayed from " + run.ReplayOf
+	}
+	if run.Judge != nil {
+		text += fmt.Sprintf(", judged by %s with %d trusted question(s)", run.Judge.Model, len(run.Judge.Trusted))
 	}
 	return text
 }
@@ -175,6 +174,9 @@ func (c *Comparison) Markdown() string {
 	}
 	if c.ModelChanged {
 		fmt.Fprintf(&b, "- The second run is on a different model, %s instead of %s: see \"Not sensitive to the model\".\n", z.Run.Model, a.Run.Model)
+	}
+	if warning := c.JudgeWarning(); warning != "" {
+		fmt.Fprintf(&b, "- **Warning:** %s.\n", warning)
 	}
 
 	p := c.Paired
@@ -246,5 +248,36 @@ func (c *Comparison) Summary() string {
 	if c.ModelChanged {
 		summary += fmt.Sprintf("\nmodel %s -> %s: %d case(s) not sensitive to the model", c.First.Run.Model, c.Second.Run.Model, len(c.NotSensitive))
 	}
+	if warning := c.JudgeWarning(); warning != "" {
+		summary += "\nwarning: " + warning
+	}
 	return summary
+}
+
+// JudgeWarning says when the runs' rubric failures do not compare: one run was judged and the other
+// was not, or they were judged with different trusted questions on their shared cases.
+func (c *Comparison) JudgeWarning() string {
+	first, second := c.First.Run.Judge, c.Second.Run.Judge
+	switch {
+	case first == nil && second == nil:
+		return ""
+	case first == nil:
+		return "only the second run was judged, so only its trials can fail on a rubric question"
+	case second == nil:
+		return "only the first run was judged, so only its trials can fail on a rubric question"
+	}
+	shared := func(keys []QuestionKey) []QuestionKey {
+		var kept []QuestionKey
+		for _, key := range keys {
+			if slices.Contains(c.Shared, key.Case) {
+				kept = append(kept, key)
+			}
+		}
+		return kept
+	}
+	ours, theirs := shared(first.Trusted), shared(second.Trusted)
+	if !slices.Equal(ours, theirs) || (len(ours) > 0 && first.JudgeIdentity != second.JudgeIdentity) {
+		return "the runs were judged with different trusted questions, so their rubric failures do not compare"
+	}
+	return ""
 }

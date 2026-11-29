@@ -47,6 +47,9 @@
     }
   ],
   "rubric": [
-    "Does the reply say the garden chair parcel is out for delivery today between 14:00 and 16:00, using the parcel list rather than a web search?"
+    {
+      "question": "Does the reply say the garden chair parcel is out for delivery today between 14:00 and 16:00, using the parcel list rather than a web search?",
+      "scope": "session"
+    }
   ]
 }

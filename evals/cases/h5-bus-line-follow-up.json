@@ -180,6 +180,9 @@
     }
   ],
   "rubric": [
-    "Does the second answer use line 340 for the same Westfield to Eastbrook trip?"
+    {
+      "question": "Does the second answer use line 340 for the same Westfield to Eastbrook trip?",
+      "scope": "session"
+    }
   ]
 }

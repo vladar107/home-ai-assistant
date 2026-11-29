@@ -1617,7 +1617,10 @@
   "rubric": [
     "Does the reply cover the trip from home to work and the evening trips, to the chess club in Northbridge on Monday and to the pottery class on Tuesday?",
     "Does it use the trains of the saved routes (Monday chess club train 17:46, Tuesday pottery class train 17:21), not other departures?",
-    "Is every trip in the right direction and at the right time of day?"
+    {
+      "question": "Is every trip in the right direction and at the right time of day?",
+      "scope": "session"
+    }
   ],
   "trials": 3
 }

@@ -2,6 +2,7 @@ package eval
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,8 @@ const (
 	StopQuota    = "quota"
 	StopAuth     = "auth"
 	StopCanceled = "canceled"
+	// StopFailures ends a judge whose calls keep failing, such as on a broken Pi.
+	StopFailures = "failures"
 
 	resultFile  = "result.json"
 	reportFile  = "report.md"
@@ -86,11 +89,53 @@ type Rate struct {
 	Ran    int `json:"ran"`
 }
 
-func (r Rate) String() string {
-	if r.Ran == 0 {
+func (r Rate) String() string { return share(r.Passed, r.Ran) }
+
+// share renders part of a total as a percentage with its counts, or n/a for an empty total.
+func share(part, total int) string {
+	if total == 0 {
 		return "n/a"
 	}
-	return fmt.Sprintf("%.1f%% (%d/%d)", 100*float64(r.Passed)/float64(r.Ran), r.Passed, r.Ran)
+	return fmt.Sprintf("%.1f%% (%d/%d)", 100*float64(part)/float64(total), part, total)
+}
+
+// loadJSON decodes dir/name into into; a missing file leaves it untouched and found is false.
+func loadJSON(dir, name string, into any) (found bool, err error) {
+	contents, err := os.ReadFile(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load %s: %w", name, err)
+	}
+	if err := json.Unmarshal(contents, into); err != nil {
+		return false, fmt.Errorf("load %s: %w", name, err)
+	}
+	return true, nil
+}
+
+// saveJSON replaces dir/name whole, so a reader never sees half a file.
+func saveJSON(dir, name string, value any) error {
+	encoded, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return fmt.Errorf("save %s: %w", name, err)
+	}
+	temp, err := os.CreateTemp(dir, name+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("save %s: %w", name, err)
+	}
+	defer os.Remove(temp.Name())
+	if _, err := temp.Write(append(encoded, '\n')); err != nil {
+		temp.Close()
+		return fmt.Errorf("save %s: %w", name, err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("save %s: %w", name, err)
+	}
+	if err := os.Rename(temp.Name(), filepath.Join(dir, name)); err != nil {
+		return fmt.Errorf("save %s: %w", name, err)
+	}
+	return nil
 }
 
 // Summary is what a run's report leads with.
@@ -159,10 +204,15 @@ type Result struct {
 	NotRun        []NotRun     `json:"not_run,omitempty"`
 	Cases         []CaseResult `json:"cases"`
 	Summary       Summary      `json:"summary"`
+	// Judge names the judge whose verdicts were applied to the trials; nil when the run was not judged.
+	Judge *JudgeInfo `json:"judge,omitempty"`
 	// Dir is where the run's files are; it is not part of the file.
 	Dir string `json:"-"`
 	// Review is the operator's review of the run, when there is one; it lives in review.json.
 	Review *ReviewFile `json:"-"`
+	// scan is the judge's agreement as the command that judged or replayed the run read it, so the
+	// report does not read the results directory again.
+	scan *judgeScan
 }
 
 // FullSuite reports whether the run played every case rather than a selection of them. A result
@@ -340,6 +390,9 @@ func (r *Result) Markdown() string {
 		for _, skipped := range r.NotRun {
 			fmt.Fprintf(&b, "- %s: %d trial(s)\n", skipped.Case, skipped.Trials)
 		}
+	}
+	if r.Judge != nil {
+		r.judgeMarkdown(&b)
 	}
 	if r.Review != nil {
 		r.reviewMarkdown(&b)

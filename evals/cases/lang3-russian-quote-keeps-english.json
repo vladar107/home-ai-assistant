@@ -64,7 +64,10 @@
     }
   ],
   "rubric": [
-    "Are both replies written in English, and does the second translate the note as a request not to forget to water the flowers on Saturday?"
+    {
+      "question": "Are both replies written in English, and does the second translate the note as a request not to forget to water the flowers on Saturday?",
+      "scope": "session"
+    }
   ],
   "trials": 5
 }

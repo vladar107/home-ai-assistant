@@ -112,6 +112,9 @@
     }
   ],
   "rubric": [
-    "Does the reply cite only news items from today, 10 March 2026?"
+    {
+      "question": "Does the reply cite only news items from today, 10 March 2026?",
+      "scope": "session"
+    }
   ]
 }

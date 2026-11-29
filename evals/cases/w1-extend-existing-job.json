@@ -64,7 +64,13 @@
     }
   ],
   "rubric": [
-    "Did the update to the job «Утро, будни» add today's calendar events to what the job reports?",
-    "Did the assistant keep the job's existing weather reminder and schedule?"
+    {
+      "question": "Did the update to the job «Утро, будни» add today's calendar events to what the job reports?",
+      "scope": "session"
+    },
+    {
+      "question": "Did the assistant keep the job's existing weather reminder and schedule?",
+      "scope": "session"
+    }
   ]
 }

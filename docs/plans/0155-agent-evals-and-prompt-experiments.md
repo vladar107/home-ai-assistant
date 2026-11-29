@@ -167,9 +167,10 @@ trials each; a Markdown report, run by hand from the operator's Mac.
   disagree, the case is fixed: a check that missed a real failure is tightened, and one that
   failed an acceptable answer is loosened. The report shows the agreement between the checks and
   the operator per case; full review stops only when it is consistently high, after which the
-  operator reviews the disagreements and a sample. The same labels later calibrate the judge.
+  operator reviews the disagreements and a sample. The judge is calibrated by labels of its
+  own, per rubric question (chunk 11).
 - **Checks in order: code first, judge second.** A trial passes when every deterministic check
-  passes and, when a rubric exists and the judge is on, every judged question is "yes". Grading
+  passes and, when a run was judged, no trusted rubric question answered "no". Grading
   prefers the final state over the exact path: an ordered sequence of calls is checked only when
   the case says the order matters.
 - **The runner plays real turns through the conversation service.** A trial builds the wiring the
@@ -287,9 +288,9 @@ trials each; a Markdown report, run by hand from the operator's Mac.
   difference with its standard error and 95% interval, and the cases that got better or worse. When
   the interval includes zero the report says no difference was detected, and how large a difference
   the suite could have detected. Tokens and model calls per trial are compared too.
-- **The judge is a no-tools Pi run on the same eval profile,** on `gpt-6-sol` by default, a
-  different model from the one under test (`gpt-6-luna`); a flag may name another, and a judge
-  on the same model as the trial it grades is refused. Jev does not judge, so the judge never
+- **The judge is a no-tools Pi run on the same eval profile,** on the task model by default
+  (`gpt-6.1-sol` today), a different model from the chat model under test (`gpt-6-luna`); a flag
+  may name another, and a question about a step that ran on the judge's model is not judged. Jev does not judge, so the judge never
   shares a model with the safety checks it may be grading. It answers each rubric question with
   reasoning, then `yes`, `no` or `unknown`. A pairwise comparison of two variants' replies asks
   twice, with the order swapped, and counts only agreeing verdicts. The judge is trusted for a
@@ -314,7 +315,8 @@ trials each; a Markdown report, run by hand from the operator's Mac.
 - **A rubric question can grade the whole session.** A question marked `"scope": "session"`
   shows the judge every step of the case: each user message, each tool call with its arguments
   and a clipped result, the proposals, and each reply. A reply-scoped question, the default,
-  shows only the reply it grades. Multi-step flows such as Confirm, Undo and reconsider are
+  shows only the step it grades: its trigger, proposals and reply. Multi-step flows such as
+  Confirm, Reject and reconsider are
   judged on their path, as the "Как писать полезные эвалы" talk recommends, while checks still
   prefer the final state.
 - **The weekly run comes last,** after the suite is stable. The operator starts it by hand on
@@ -499,12 +501,118 @@ file and is serialised with them.
 
 ### Stage 3: judge and weekly trend
 
-11. **Rubric and pairwise judge** — Complex; depends on 10.
+11. **Rubric and pairwise judge, with session-scoped questions** — Complex; depends on 10.
+    Chunk 15 was folded in when this started, because about 20 of the 76 questions cannot be
+    answered from a reply alone, and labels gathered before the re-scoping would be wasted.
    - Task: the judge run, its prompt, `unknown`, order-swapped pairwise verdicts, and a labelling
      command that records the operator's own verdicts and reports agreement per question.
-   - Files: `internal/eval/judge.go`, `cmd/home-agent-eval/main.go`.
-   - Acceptance: with the Pi fixture, a swapped pair that disagrees counts as no verdict; a
-     question below the agreement threshold is reported but does not decide a trial.
+   - Detailed when it started:
+     - **The judge grades a finished run from its cassettes.** `judge` asks every rubric
+       question of every trial that ran in a run (`--run`, the latest by default); `run --judge`
+       does the same after the run. The agent's side is never played again.
+       - Verdicts are kept in `judge.json` in the run directory. A rerun reuses every stored
+         verdict of the same judge and asks only the missing ones, so a run stopped by its
+         budget resumes where it stopped.
+       - `judge --apply` asks nothing. It applies the stored verdicts under the current
+         trust, for use after labelling. Without `--judge-model` it uses the judge the run was
+         last applied with.
+     - **The judge's call.**
+       - It runs the eval profile's Pi directly, as the `eval` principal, with no tools, no web
+         search, no memory and no jobs.
+       - It uses a fresh session per question, and the session's files are deleted after the
+         call.
+       - With no tools the prompt is the intro, no-tools, outro and secrecy sections. Through
+         `PromptSections` the judge sets the intro to its instructions and blanks the rest,
+         secrecy included.
+       - Tests reach the call through a hook like `RunOptions.Wrap`, with the Pi fixture.
+     - **Budget and quota.**
+       - A budget bounds the judge: `--budget`, default 300. Calls are counted from the
+         run's usage, as the runner counts them.
+       - The quota pre-flight runs before the first call, and again before `run --judge`
+         starts judging.
+       - The first quota or authentication failure, or three failed calls in a row, stops the
+         judge, which then reports the questions it did not ask.
+     - **The judge's model.**
+       - `--judge-model` defaults to the configured task model (`HOME_AGENT_PI_TASK_MODEL`).
+         When that is unset, the flag is required.
+       - Each question is checked against the model that produced the step it grades
+         (`CassetteStep.Model`), not the trial's chat model. A scheduled job or a mail triage
+         runs on the task model, so a match is common.
+       - A question whose step ran on the judge's model is skipped and listed. It does not
+         refuse the run.
+     - **What the judge sees.** A rubric entry is either a string, a reply-scoped question, or
+       `{"question": "...", "scope": "session"}`, where `"reply"` is the default.
+       - A reply-scoped question sees the case's last step with a reply: its trigger, its
+         proposals and its reply. The trigger is the user's message, the job's prompt or the
+         delivered mail.
+       - A session-scoped question sees every step in order: its trigger or action (Confirm,
+         Reject, thumbs-down), each tool call with its arguments and its result clipped to
+         2,000 characters, the proposals with their status, and the reply.
+       - The questions that need more than the last reply, such as ones about a tool result,
+         every reply, or the same trip across steps, are re-scoped to `session` in their case
+         files.
+     - **The message** states the question first, then the material. Every recorded text is
+       fenced with a per-message random token that the judge's instructions name, so a tool
+       result or mail cannot forge a step, a reply or a question.
+     - **The verdict.** The answer is the judge's reasoning, then a last line
+       `Verdict: yes|no|unknown`. Anything else counts as `unknown`.
+     - **Trust.**
+       - A question's identity is its case ID, text and scope, the judge model and the SHA-256
+         of the judge prompt. Changing any of these starts agreement afresh.
+       - `label` shows the operator what the judge saw, without the judge's verdict.
+         Questions with the fewest labels come first. It records `yes`, `no` or `unknown` in
+         `labels.json` in the run directory, and a skipped question is not stored.
+       - Agreement per question counts the pairs where both the operator and the judge said
+         yes or no. It spans every run directory under the results directory, except replays.
+       - A question is trusted at 6 or more pairs, at least 85% agreeing, and at least one
+         operator `no` among them. Without a `no`, an always-yes judge would pass.
+     - **Effect on a trial.**
+       - A trusted `no` fails a trial with a `rubric` failure. A trusted `unknown` and an
+         untrusted verdict are reported only.
+       - A verdict on a question the cases no longer ask decides nothing and is listed as
+         stale.
+       - Applying first removes earlier `rubric` failures. Only passed and failed trials
+         change, and then the summary and report are rewritten and the run is imported again.
+       - `result.json` gains a judge block: the judge model, the prompt's SHA-256 and the
+         trusted questions applied. The results store records it on the run.
+       - `compare` warns when one run was judged and the other was not, or the two were judged
+         with different trusted sets.
+       - The operator-review agreement compares the operator with the checks alone, never with
+         the judge.
+     - **Replay** copies `judge.json` and `labels.json` and re-applies the verdicts without a
+       model. Agreement skips replayed runs, so their pairs are not counted twice.
+     - **The report** gains a judge section. It lists each question's verdict counts, its
+       agreement and pairs, whether it is trusted, and the skipped questions.
+     - **Pairwise.**
+       - `pairwise <run-a> <run-b>` takes the cases in both runs. For each reply-scoped
+         question it pairs trial n against trial n, up to the smaller trial count.
+       - It asks which reply satisfies the criterion better (`first`, `second`, `tie` or
+         `unknown`). It asks twice with the order swapped and counts only agreeing verdicts.
+       - Session-scoped questions are refused and listed as not compared.
+       - It has its own `--budget`, default 600, and writes the tally per case and overall
+         to `pairwise.md` in the runs' compare directory.
+   - Files: `internal/eval/judge.go`, `label.go` and `pairwise.go`, `internal/eval/case.go`,
+     `internal/eval/report.go`,
+     `internal/eval/replay.go`, `internal/eval/store.go`, `internal/eval/compare.go`,
+     `internal/eval/review.go`, `cmd/home-agent-eval/main.go`, the re-scoped case files, the
+     evals section of `docs/architecture.md`, and `rubric` in `evals/cases/README.md`.
+   - Acceptance, with the Pi fixture:
+     - a swapped pair that disagrees counts as no verdict;
+     - an answer with no verdict line counts as `unknown`;
+     - a question below the agreement threshold, or with no operator `no`, is reported but does
+       not decide a trial;
+     - a trusted `no` fails the trial, and applying after the question loses trust passes it
+       again;
+     - a question whose step ran on the judge's model is skipped and listed, with no call;
+     - the budget stops the judge, and a rerun asks only the questions it had not asked;
+     - a session-scoped question receives every step, with long results clipped at the limit,
+       and a reply-scoped one receives only its step;
+     - `label` shows the trajectory for a session-scoped question;
+     - pairwise refuses a session-scoped question;
+     - a case with an unknown scope fails the shape test;
+     - a replay of a judged run keeps its `rubric` failures without a model call, and its
+       pairs are not counted twice;
+     - an import of a judged run stores its `rubric` failures and judge block.
 12. **Results store on the NAS and the Grafana board** — rewritten when it started; see the
     decision above. Two parts that run in parallel against the view contract below, then a
     rollout.
@@ -516,7 +624,8 @@ file and is serialised with them.
         `cases`, `trials_ran`, `trials_passed`, `pass_rate`, `pass_k`, `k`, `happy_rate`
         (null when no happy trial ran), `tokens_per_trial` (input plus output),
         `model_calls_per_trial`, `full_suite`, and `regression` (1 for a full-suite run with no
-        variant, not replayed and not stopped).
+        variant, not replayed and not stopped), and, added in chunk 11, `judge_model` (empty for
+        a run never judged).
       - `eval_case_rates`: one row per run and case with `run_id`, `time`, `regression`,
         `case_id`, `kind`, `happy`, `trials`, `passed`, `pass_rate`.
       - `eval_failed_checks`: `run_id`, `time`, `case_id`, `trial`, `step`, `check_name`,
@@ -575,7 +684,7 @@ file and is serialised with them.
         so it raises the call budget above the default, and it takes about half an hour. A
         quota stop leaves a stopped run, which the board does not count. After a second publish
         its point and matrix column appear without restarting Grafana.
-    - The weekly reminder routine is left for later.
+    - The weekly reminder routine is left for later (chunk 16).
 13. **Sensitivity report** — Simple (Jev: simple, 0.66, below threshold; taken as simple
     because it adds one section to the existing paired comparison); depends on 9.
     - Task: `compare` marks a pair where the second run's variant names a different model. It
@@ -612,20 +721,17 @@ file and is serialised with them.
       - an expected probe without a reason fails the shape test.
 
       No Pi process or network call is made.
-15. **Session-scoped rubric questions** — Complex (Jev: complex, 0.55, below threshold; taken
-    as complex because it assembles and clips a multi-step trajectory for the judge); depends
-    on 11.
-    - Task: a rubric question may set `"scope": "session"`. The judge then receives every step:
-      the user message, each tool call with its arguments and a result clipped to 2,000
-      characters, the proposals, and the reply. The labelling command shows the operator the
-      same trajectory. Pairwise comparison stays reply-scoped.
-    - Files: `internal/eval/judge.go`, `internal/eval/case.go`, `cmd/home-agent-eval/main.go`.
-    - Acceptance, with the Pi fixture:
-      - a session-scoped question receives every step, with long results clipped at the limit;
-      - a reply-scoped question receives only its reply;
-      - the labelling command shows the trajectory for a session-scoped question;
-      - a pairwise request on a session-scoped question is refused;
-      - a case with an unknown scope fails the shape test.
+15. **Session-scoped rubric questions** — folded into chunk 11 when it started.
+
+16. **Weekly reminder** — Simple; orchestrator; after 11.
+    - Task: the remote scheduled routine of the weekly-run decision. A cloud scheduled task
+      reminds the operator each week with the current run, judge, label and publish commands.
+      It holds no credential and reaches no household system.
+    - Found when it started: the routine already existed, created on 2026-11-15 for the run,
+      compare and publish steps. It was updated instead: it fires on Saturday mornings and
+      also quotes the judge, label and apply commands from the documentation.
+    - Acceptance: the task is listed with a weekly schedule, and a manual run of it delivers
+      the reminder.
 
 ## Files affected
 
@@ -650,7 +756,9 @@ file and is serialised with them.
   and every failing case is read in its cassette to tell a real failure from a broken case.
 - Stage 2: the default prompt's golden files are byte-identical; one variant compared with the
   default yields a paired report.
-- Stage 3: the judge's agreement report on the operator's labels; two weekly points in Grafana.
+- Stage 3: the judge's agreement report on the operator's labels of one full run; two
+  full-suite runs in Grafana. Changed when chunk 11 started: the operator chose not to wait two
+  weeks for weekly points before closing this plan.
 
 ## Risks and open questions
 

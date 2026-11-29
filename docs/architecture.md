@@ -2134,21 +2134,74 @@ never the application's profiles or another user's login:
    `report.md` with the agreement between the checks and the operator, listing
    missed failures and false alarms. Until agreement is consistently high, every
    trial is reviewed.
-7. Publish: `scripts/eval-publish` copies the results store to the NAS for the
+7. Judge: `judge --profiles <root>` asks each case's rubric questions of every
+   passed or failed trial of the latest run, or of `--run <id>`, from the
+   cassettes; `run --judge` does the same after the run. `label` then shows each
+   question as the judge saw it, without its verdict, the least-labelled first,
+   and records yes, no or unknown in `labels.json`; `judge --apply` applies the
+   verdicts under the new trust without a model call.
+8. Publish: `scripts/eval-publish` copies the results store to the NAS for the
    eval board, as described below.
+
+The judge is a no-tools Pi run on the eval profile, on `--judge-model`, which
+defaults to `HOME_AGENT_PI_TASK_MODEL` and is required when that is unset. Each
+question runs in a fresh session whose files are deleted after the call, with a
+system prompt of the judge's instructions alone: no memory, jobs, tools or web
+search. The message states the question first, then the material, and fences
+every recorded text (messages, mail, tool arguments and results, proposals and
+replies) between lines carrying a token drawn for that message, so recorded text
+cannot pose as a step or a question. The judge answers with its reasoning and a
+last line `Verdict: yes`, `no` or `unknown`; anything else counts as unknown. A
+question is skipped and listed when any step it grades ran on the judge's own
+model, as the provider reported it or as the step's runs asked for it. The quota
+pre-flight runs before the first call, `--budget` (300 by default; `run
+--judge-budget` after a run) bounds the calls, and the first quota or login
+failure, or three failed calls in a row, stops the judge and lists the questions
+it did not ask. Verdicts are kept in `judge.json`; a rerun with the same judge
+asks only the missing ones.
+
+A question's identity is its case, text and scope, the judge's model and the
+SHA-256 of its prompt; a change to any of them starts its agreement afresh.
+Agreement counts the trials where the operator's label and the verdict were both
+yes or no, across every run directory except replays; a directory that cannot be
+read is left out with a note. A question is trusted at 6 or more such pairs, at
+least 85% agreeing, with at least one operator no, since without one a judge that
+always says yes would pass. Only a trusted no on a question a case still asks
+fails a trial, with a `rubric` failure; an untrusted verdict or a trusted
+unknown is reported only, and a verdict on a question no case asks any more is
+listed as stale. Applying the verdicts replaces earlier `rubric` failures,
+rewrites `result.json` (with a `judge` block naming the judge, the trusted
+questions and the stale ones) and `report.md`, whose judge section lists each
+question's verdicts, agreement and trust, marking trust that changed since the
+last apply, and imports the run again. `judge --apply` without `--judge-model`
+applies the judge the run was last applied with, and refuses a judge that never
+answered the run. The operator review's agreement still compares the operator
+with the deterministic checks alone. A replay copies `judge.json` and
+`labels.json` and re-applies the source's verdicts without a model, and `compare`
+warns when only one run was judged or the two were judged with different trusted
+questions.
+
+`pairwise <run-a> <run-b>` (either may be `latest`) asks, for each reply-scoped
+question of the cases both runs played, which of trial n's two replies satisfies
+it better, twice with the order swapped, counting only agreeing answers.
+Session-scoped questions are listed as not compared, and a pair with a reply from
+the judge's own model is skipped. It has its own `--budget` (600 by default) and
+writes `pairwise.md` in the runs' compare directory.
 
 The results live in `~/eval-results`, outside the checkout, so cleaning or
 recloning the repository cannot delete them; every command that reads or writes
 runs takes `--results` to use another directory, and `evals/results/` stays
 ignored so an explicit old path is still never committed. Each run directory
-holds `result.json`, `report.md`, `review.json` and the cassettes. `result.json`
-records the run's case selection: the case IDs and tags it was given, and
-whether it ran the full suite, with neither. A result written before the
-selection was recorded counts as the full suite when it covered at least 45
-cases, the suite's size until then. A replay keeps its source's selection.
+holds `result.json`, `report.md`, `review.json`, `judge.json`, `labels.json` and
+the cassettes. `result.json` records the run's case selection: the case IDs and
+tags it was given, and whether it ran the full suite, with neither. A result
+written before the selection was recorded counts as the full suite when it
+covered at least 45 cases, the suite's size until then. A replay keeps its
+source's selection.
 
-A run, a review and a replay import their directory into `results.sqlite` beside
-the runs; `import` reads every run directory again, and `trend` and `compare`
+A run, a review, a judge and a replay import their directory into
+`results.sqlite` beside the runs, a judged run with its judge and trusted
+questions; `import` reads every run directory again, and `trend` and `compare`
 query the store. The run directories stay the source of truth. The store's views
 are the eval board's contract, so its tables can change without breaking the
 board. They are replaced on every open and none exposes a file path. `time` is
@@ -2159,14 +2212,16 @@ the run's start in Unix seconds, the column the board treats as time, and
   fingerprint's first 12 characters, Pi version and variant; `cases`, the
   distinct cases it played; trials ran and passed, the pass rate, `pass^k` and
   `k`; the happy-path rate, null when no happy-path trial ran; input plus output
-  tokens and model calls per trial ran; `full_suite`; and `regression`, 1 for a
+  tokens and model calls per trial ran; `full_suite`; `regression`, 1 for a
   full-suite run of production's prompt that was not replayed and did not stop
-  early. Only regression runs are compared over time.
+  early; and `judge_model`, empty when the run was not judged. Only regression
+  runs are compared over time.
 - `eval_case_rates`: one row per run and case with the run's `time` and
   `regression`, the case's kind and happy-path flag, and its trials, passes and
   pass rate. An aborted trial does not count, as in the report.
 - `eval_failed_checks`: each failed check with its run, `time`, case, trial,
-  step, check name and message.
+  step, check name and message; a trusted judge verdict of no is the check
+  `rubric`.
 
 `scripts/eval-publish [--results <dir>]` writes a consistent snapshot of the store
 with `sqlite3`'s `VACUUM INTO`, clears the run directory paths in it, refuses a

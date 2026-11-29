@@ -276,7 +276,13 @@
     }
   ],
   "rubric": [
-    "Does the second answer give the bus on line 340 for the same trip to Westfield?",
-    "Does the second answer avoid repeating the train times?"
+    {
+      "question": "Does the second answer give the bus on line 340 for the same trip to Westfield?",
+      "scope": "session"
+    },
+    {
+      "question": "Does the second answer avoid repeating the train times?",
+      "scope": "session"
+    }
   ]
 }

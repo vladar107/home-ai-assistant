@@ -20,7 +20,7 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-const usageText = "usage: home-agent-eval <login|usage|scan|probe|run|review|report|import|trend|compare|replay> [flags]"
+const usageText = "usage: home-agent-eval <login|usage|scan|probe|run|review|judge|label|pairwise|report|import|trend|compare|replay> [flags]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -48,6 +48,12 @@ func run(ctx context.Context, args []string) error {
 		return runSuite(ctx, args[1:])
 	case "review":
 		return runReview(args[1:])
+	case "judge":
+		return runJudge(ctx, args[1:])
+	case "label":
+		return runLabel(args[1:])
+	case "pairwise":
+		return runPairwise(ctx, args[1:])
 	case "report":
 		return runReport(args[1:])
 	case "replay":
@@ -193,6 +199,9 @@ func runSuite(ctx context.Context, args []string) error {
 	trials := flags.Int("trials", 0, "trials per case, replacing each case's own count")
 	variantName := flags.String("variant", "", "run under this prompt variant, evals/variants/<name>.json (default: production's prompt)")
 	variantsDir := flags.String("variants", "", "directory of variant files (default: variants/ beside the cases directory)")
+	judge := flags.Bool("judge", false, "judge the run's rubric questions after it finishes")
+	judgeModelName := flags.String("judge-model", "", "the judge's model[:effort] (default: HOME_AGENT_PI_TASK_MODEL)")
+	judgeBudget := flags.Int("judge-budget", eval.DefaultJudgeBudget, "most model calls the judge may spend")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -209,15 +218,15 @@ func runSuite(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	env, err := eval.ReadEnvFile(*envPath)
+	setting, err := envSettings(*envPath)
 	if err != nil {
 		return err
 	}
-	setting := func(name string) string {
-		if value := os.Getenv(name); value != "" {
-			return value
+	var judgeModel agentruntime.ModelEffort
+	if *judge {
+		if judgeModel, err = resolveJudgeModel(*judgeModelName, setting); err != nil {
+			return err
 		}
-		return env[name]
 	}
 	models := map[string]agentruntime.ModelEffort{}
 	for _, name := range []string{"HOME_AGENT_PI_MODEL", "HOME_AGENT_PI_TASK_MODEL", "HOME_AGENT_PI_HEADSUP_MODEL"} {
@@ -239,23 +248,17 @@ func runSuite(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "home-agent-eval: web search extension not found; running without web search")
 		webSearch = ""
 	}
-	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
+	piOptions, err := piBinaries(setting)
 	if err != nil {
 		return err
 	}
-	nodeBinary, err := executablePath(setting("HOME_AGENT_PI_NODE_BINARY"))
-	if err != nil {
-		return err
-	}
+	runPi := piOptions
+	runPi.WebSearchExtension = webSearch
 	result, err := eval.Run(ctx, eval.RunOptions{
 		Profiles: profiles, CasesDir: *casesDir, CaseIDs: caseIDs, Tags: tags, Trials: *trials,
 		Budget: *budget, MaxUsedPercent: *maxUsed, ResultsDir: *results,
 		ScanEnvPaths: []string{*envPath, filepath.Join(filepath.Dir(*envPath), "deploy", ".env.nas")},
-		ScanDirs:     []string{*casesDir, *variantsDir}, Variant: variant,
-		Pi: eval.PiOptions{
-			Binary: piBinary, NodeBinary: nodeBinary,
-			Provider: setting("HOME_AGENT_PI_PROVIDER"), WebSearchExtension: webSearch,
-		},
+		ScanDirs:     []string{*casesDir, *variantsDir}, Variant: variant, Pi: runPi,
 		ChatModel: models["HOME_AGENT_PI_MODEL"], TaskModel: models["HOME_AGENT_PI_TASK_MODEL"], HeadsUpModel: models["HOME_AGENT_PI_HEADSUP_MODEL"],
 		TypeSafe: judgment.Config{APIKey: typeSafeKey}, Commit: gitDescribe(), Out: os.Stdout,
 	})
@@ -271,6 +274,195 @@ func runSuite(ctx context.Context, args []string) error {
 	}
 	if result.Stopped != "" {
 		return fmt.Errorf("run stopped early (%s): %s", result.Stopped, result.StoppedDetail)
+	}
+	if !*judge {
+		return nil
+	}
+	return judgeAndImport(ctx, eval.JudgeOptions{
+		Profiles: profiles, ResultsDir: *results, RunID: result.RunID, CasesDir: *casesDir, Model: judgeModel,
+		Budget: *judgeBudget, MaxUsedPercent: *maxUsed, Pi: piOptions, Out: os.Stdout,
+	})
+}
+
+// envSettings reads a setting from the environment, or else from the env file.
+func envSettings(envPath string) (func(string) string, error) {
+	env, err := eval.ReadEnvFile(envPath)
+	if err != nil {
+		return nil, err
+	}
+	return func(name string) string {
+		if value := os.Getenv(name); value != "" {
+			return value
+		}
+		return env[name]
+	}, nil
+}
+
+// piBinaries is how production's settings start Pi, without web search.
+func piBinaries(setting func(string) string) (eval.PiOptions, error) {
+	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
+	if err != nil {
+		return eval.PiOptions{}, err
+	}
+	nodeBinary, err := executablePath(setting("HOME_AGENT_PI_NODE_BINARY"))
+	if err != nil {
+		return eval.PiOptions{}, err
+	}
+	return eval.PiOptions{Binary: piBinary, NodeBinary: nodeBinary, Provider: setting("HOME_AGENT_PI_PROVIDER")}, nil
+}
+
+// resolveJudgeModel is --judge-model, or else the configured task model; with neither the flag is
+// required.
+func resolveJudgeModel(flagValue string, setting func(string) string) (agentruntime.ModelEffort, error) {
+	value := cmp.Or(flagValue, setting("HOME_AGENT_PI_TASK_MODEL"))
+	if value == "" {
+		return agentruntime.ModelEffort{}, errors.New("--judge-model is required when HOME_AGENT_PI_TASK_MODEL is unset")
+	}
+	model, err := agentruntime.ParseModelEffort(value)
+	if err != nil {
+		return agentruntime.ModelEffort{}, fmt.Errorf("judge model: %w", err)
+	}
+	return model, nil
+}
+
+func runJudge(ctx context.Context, args []string) error {
+	flags, root, envPath := profilesFlags("judge")
+	casesDir := flags.String("cases", "evals/cases", "directory of case files holding the rubric questions")
+	judgeModelName := flags.String("judge-model", "", "the judge's model[:effort] (default: HOME_AGENT_PI_TASK_MODEL; with --apply, the run's own judge first)")
+	budget := flags.Int("budget", eval.DefaultJudgeBudget, "most model calls the judge may spend")
+	maxUsed := flags.Float64("max-used", eval.DefaultMaxUsedPercent, "refuse when any quota window is above this percent used")
+	apply := flags.Bool("apply", false, "ask nothing: apply the stored verdicts under the current trust, such as after labelling")
+	dir, err := runDir(flags, args)
+	if err != nil {
+		return err
+	}
+	setting, err := envSettings(*envPath)
+	if err != nil {
+		return err
+	}
+	recorded := *apply && *judgeModelName == ""
+	model, err := resolveJudgeModel(*judgeModelName, setting)
+	if err != nil && !recorded {
+		return err
+	}
+	options := eval.JudgeOptions{
+		ResultsDir: filepath.Dir(dir), RunID: filepath.Base(dir), CasesDir: *casesDir, Model: model, Budget: *budget,
+		MaxUsedPercent: *maxUsed, ApplyOnly: *apply, ApplyRecorded: recorded, Out: os.Stdout,
+	}
+	if !*apply {
+		if options.Profiles, err = prepareProfiles(*root, *envPath); err != nil {
+			return err
+		}
+		if options.Pi, err = piBinaries(setting); err != nil {
+			return err
+		}
+	}
+	return judgeAndImport(ctx, options)
+}
+
+// judgeAndImport judges a run, prints what it did, and imports the rewritten run.
+func judgeAndImport(ctx context.Context, options eval.JudgeOptions) error {
+	outcome, err := eval.Judge(ctx, options)
+	if outcome != nil {
+		for _, skipped := range outcome.Skipped {
+			fmt.Printf("skipped, its step ran on the judge's model: %s\n", skipped)
+		}
+		for _, failed := range outcome.Failed {
+			fmt.Printf("failed: %s\n", failed)
+		}
+		for _, notAsked := range outcome.NotAsked {
+			fmt.Printf("not asked: %s\n", notAsked)
+		}
+		for _, warning := range outcome.Warnings {
+			fmt.Fprintln(os.Stderr, "home-agent-eval: warning:", warning)
+		}
+		fmt.Printf("%d asked, %d reused, %d skipped, %d not asked, %d failed; %d model call(s)\n",
+			outcome.Asked, outcome.Reused, len(outcome.Skipped), len(outcome.NotAsked), len(outcome.Failed), outcome.ModelCalls)
+		if result := outcome.Result; result != nil && result.Judge != nil {
+			fmt.Printf("judge %s: pass rate %s, pass^k %.1f%% (k=%d) with %d trusted question(s) applied\nreport: %s\n", result.Judge.Model,
+				result.Summary.Overall, 100*result.Summary.PassK, result.Summary.K, len(result.Judge.Trusted), filepath.Join(result.Dir, "report.md"))
+			if importErr := importRun(context.WithoutCancel(ctx), result.Dir); importErr != nil {
+				err = errors.Join(err, importErr)
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if outcome.Stopped != "" {
+		return fmt.Errorf("judge stopped early (%s): %s", outcome.Stopped, outcome.StoppedDetail)
+	}
+	return nil
+}
+
+func runLabel(args []string) error {
+	flags := flag.NewFlagSet("label", flag.ContinueOnError)
+	casesDir := flags.String("cases", "evals/cases", "directory of case files holding the rubric questions")
+	all := flags.Bool("all", false, "show questions that already have a label in this run too")
+	dir, err := runDir(flags, args)
+	if err != nil {
+		return err
+	}
+	return eval.Label(eval.LabelOptions{Dir: dir, CasesDir: *casesDir, All: *all, In: os.Stdin, Out: os.Stdout})
+}
+
+func runPairwise(ctx context.Context, args []string) error {
+	flags, root, envPath := profilesFlags("pairwise")
+	results := flags.String("results", eval.DefaultResultsDir(), "directory the runs are written under")
+	casesDir := flags.String("cases", "evals/cases", "directory of case files holding the rubric questions")
+	judgeModelName := flags.String("judge-model", "", "the judge's model[:effort] (default: HOME_AGENT_PI_TASK_MODEL)")
+	budget := flags.Int("budget", eval.DefaultPairwiseBudget, "most model calls the comparison may spend")
+	maxUsed := flags.Float64("max-used", eval.DefaultMaxUsedPercent, "refuse when any quota window is above this percent used")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 2 {
+		return errors.New("usage: home-agent-eval pairwise [flags] <first-run-id> <second-run-id>  (an ID may be \"latest\")")
+	}
+	var ids [2]string
+	for i := range ids {
+		ids[i] = flags.Arg(i)
+		if ids[i] == "latest" {
+			latest, err := eval.LatestRun(*results)
+			if err != nil {
+				return err
+			}
+			ids[i] = latest
+		}
+	}
+	setting, err := envSettings(*envPath)
+	if err != nil {
+		return err
+	}
+	model, err := resolveJudgeModel(*judgeModelName, setting)
+	if err != nil {
+		return err
+	}
+	profiles, err := prepareProfiles(*root, *envPath)
+	if err != nil {
+		return err
+	}
+	piOptions, err := piBinaries(setting)
+	if err != nil {
+		return err
+	}
+	result, err := eval.Pairwise(ctx, eval.PairwiseOptions{
+		Profiles: profiles, ResultsDir: *results, First: ids[0], Second: ids[1], CasesDir: *casesDir, Model: model,
+		Budget: *budget, MaxUsedPercent: *maxUsed, Pi: piOptions, Out: os.Stdout,
+	})
+	if result != nil && result.Path != "" {
+		for _, warning := range result.Warnings {
+			fmt.Fprintln(os.Stderr, "home-agent-eval: warning:", warning)
+		}
+		o := result.Overall
+		fmt.Printf("first run better %d, second run better %d, tie %d, no verdict %d; %d not compared (session scope); %d model call(s)\npairwise: %s\n",
+			o.First, o.Second, o.Tie, o.NoVerdict, len(result.NotCompared), result.ModelCalls, result.Path)
+	}
+	if err != nil {
+		return err
+	}
+	if result.Stopped != "" {
+		return fmt.Errorf("pairwise stopped early (%s): %s", result.Stopped, result.StoppedDetail)
 	}
 	return nil
 }
