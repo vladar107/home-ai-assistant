@@ -1,6 +1,6 @@
 # 0175 — CI reruns only the tests a change can affect, through Go's test cache
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 

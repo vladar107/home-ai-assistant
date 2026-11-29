@@ -1,6 +1,6 @@
 # 0165 — The assistant's own mailbox
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
