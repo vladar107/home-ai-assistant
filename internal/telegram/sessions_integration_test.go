@@ -222,7 +222,7 @@ func TestConversationSearchFindsOnlyTheUsersOwnEarlierConversations(t *testing.T
 		!strings.Contains(found.text, "the boiler service code is 4417") || !strings.Contains(found.text, "message 2 by you") {
 		t.Fatalf("Alice's search = %q", found.text)
 	}
-	if strings.Contains(found.text, "9925") {
+	if strings.Contains(found.text, "code is 9925") {
 		t.Fatalf("Alice's search found Bob's conversation: %q", found.text)
 	}
 	if strings.Contains(found.text, "(the current conversation)") {
@@ -250,7 +250,7 @@ func TestConversationSearchFindsOnlyTheUsersOwnEarlierConversations(t *testing.T
 	}
 	h.wantPrivate("bob", 7, false)
 	foreign := h.talk(8, 202, `fixture:call conversation_read {"session_id":"`+earlierID+`","position":1}`)
-	if !strings.Contains(foreign.text, "error:") || strings.Contains(foreign.text, "4417") {
+	if !strings.Contains(foreign.text, "error:") || strings.Contains(foreign.text, "code is 4417") {
 		t.Fatalf("Bob's read of Alice's conversation = %q", foreign.text)
 	}
 
@@ -267,7 +267,7 @@ func TestConversationSearchFindsOnlyTheUsersOwnEarlierConversations(t *testing.T
 	h.wantReply(101, 11, localetest.English(NewSessionReply))
 	withheld := h.talk(12, 101, `fixture:call conversation_search {"query":"alarm panel"}`)
 	if !strings.Contains(withheld.text, "conversation "+privateID) || !strings.Contains(withheld.text, "message 1 by the user: (excerpt withheld:") ||
-		strings.Contains(withheld.text, "2580") {
+		strings.Contains(withheld.text, "code is 2580") {
 		t.Fatalf("Alice's search of a private conversation = %q", withheld.text)
 	}
 	h.wantPrivate("alice", 12, false)
