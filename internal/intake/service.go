@@ -106,7 +106,7 @@ var writeDefinitions = []tools.Definition{
 	},
 	{
 		Name:        toolDelete,
-		Description: "Delete one of the user's intake records. Done at once and told, or proposed for Confirm after outside content.",
+		Description: "Delete one of the user's intake records. Done at once, or proposed for Confirm after outside content.",
 		Risk:        tools.RiskWrite,
 		DeferGroup:  toolGroup,
 		SourceLabel: tools.ArgumentLabel("id"),

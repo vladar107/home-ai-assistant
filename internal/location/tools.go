@@ -43,7 +43,7 @@ func placeWriteGuidance() string {
 	return "place_save saves the user's latest shared location, a pin, a venue, or their live location, as a named place, such as when the user says save this as Gym or this is Office; it never takes coordinates, so ask the user to share a location in this chat first when they have none. " +
 		fmt.Sprintf("radius_m is optional, %d by default, between %d and %d. ", DefaultRadius, MinimumRadius, MaximumRadius) +
 		"place_update renames a place or changes its radius, and place_delete deletes one; a place that a watch or an anchored job uses cannot be deleted until those are removed or changed, and the tool names them. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once and the user can undo it; tell the user it is done. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
+		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
 		"Arrivals and leavings are noticed only while the user shares their live location in this chat, and may be noticed late when the phone pauses its updates; say so when you set up something that waits for one. " +
 		fmt.Sprintf("Each user may have %d places.", MaximumPlacesPerPrincipal)
 }

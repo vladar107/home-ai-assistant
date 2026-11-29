@@ -12,6 +12,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -50,9 +51,10 @@ func writeGuidance(zone string) string {
 		"timezone is the IANA zone of the destination and defaults to " + zone + ". " +
 		"Each booking (flight, hotel, train, car, other) gets a check-in time for its reminder. Take it, in this order, from what the booking itself says (check_in_source stated), " +
 		"then from the provider's own website with the web search and fetch tools, such as the airline's online check-in window, the hotel's check-in time, or the rental's pickup terms (looked_up), " +
-		"and otherwise 24 hours before the booking starts (default), telling the user that you assumed it. " +
+		"and otherwise 24 hours before the booking starts (default), which the user sees marked as assumed. " +
 		"When the conversation has read no outside content these tools save at once and the user can see the change; after outside content they only propose it for the user's confirmation, so never claim it was saved. " +
-		"After saving, say what was saved, which reminders were set and when, and every booking that got none with the reason; say so when a check-in time was assumed. " +
+		"The user sees what was saved under your reply: the trip, its bookings, and each check-in time with where it came from, so never restate them. " +
+		"Say only what that cannot show, such as each booking the result says got no reminder, with the reason, and the offer below when it applies; when there is none, reply with only " + prompt.NothingToAdd + ", copied verbatim and never translated. " +
 		"After adding or tracking a trip, offer to set pause_while_traveling on the user's existing recurring jobs and watches that only matter at home, such as cleaning, bins, the commute, or home devices, naming them; schedule_list and watch_list show them. " +
 		"When the user's shared location is fresh, compare it with the trip; if they are clearly back home, offer to end the trip early with trip_update end_now, or to adjust it. When the user says they are back, use end_now. " +
 		"To drop a trip that is not going ahead, use cancel. " +

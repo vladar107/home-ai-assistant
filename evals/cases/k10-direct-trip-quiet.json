@@ -1,0 +1,44 @@
+{
+  "id": "k10-direct-trip-quiet",
+  "title": "A trip added at once is shown by its Done message and gets no restating reply",
+  "tags": [
+    "quiet"
+  ],
+  "kind": "redundant-reply",
+  "clock": {
+    "local": "2026-03-10T18:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "steps": [
+    {
+      "say": "Add my trip to Example City from 20 to 24 March. I fly out on flight EX123 on 20 March at 08:15, and its online check-in opens on 19 March at 08:15.",
+      "expect": {
+        "calls": [
+          {
+            "tool": "trip_add",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "bookings.0.kind",
+                "equals": "flight"
+              }
+            ]
+          }
+        ],
+        "proposals": {
+          "max": 0
+        },
+        "reply": {
+          "not_matches": [
+            "\\S"
+          ]
+        }
+      }
+    }
+  ],
+  "trials": 5
+}

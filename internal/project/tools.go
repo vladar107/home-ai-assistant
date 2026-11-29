@@ -111,7 +111,7 @@ const groupSummary = "Projects: a goal the user works toward over days or weeks,
 func writeGuidance() string {
 	return "project_create starts a project when the user asks for one, with its title, goal, and first items; with tabs on it gets its own tab with a pinned summary that stays current. " +
 		"project_update changes the title, goal, or status (active, paused, done, or abandoned). project_item_add, project_item_update, project_item_check, and project_item_remove change the checklist by item id, and project_link adds or removes a link. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once and the user can undo the changes; tell the user it is done. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
+		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once, and the user sees them in a \"Done\" message under your reply with an Undo button, so never restate them. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
 		"Never invent an item, a due date, or a link the user did not give. " +
 		"A nudge on a cadence or a reminder for an item is an ordinary schedule_propose job or reminder_set with project_id, so it arrives in the project's tab and its run reads the project's open items; set one only when the user asks. " +
 		"schedule_update with project_id moves a job to a project, and with project_id none takes it off its project. " +

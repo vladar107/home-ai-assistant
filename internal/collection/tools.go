@@ -59,7 +59,7 @@ func writeGuidance() string {
 	return "collection_create proposes a new collection with its fields; it always waits for the user's Confirm, so never claim it exists before. Keep fields few and typed: text, number, money, date, datetime, bool, choice (with options), or person; mark a field required only when every record needs it. " +
 		"collection_alter adds, renames, or removes fields; removing one deletes its values and always waits for Confirm. " +
 		"collection_add adds records, collection_update changes one by its id from collection_query, and collection_remove deletes one; use a bool field to check items off. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once and the user can undo it; tell the user it is done. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
+		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
 		"Never invent a value the user did not give; leave the field empty or ask. Keep records in collections and not in memory. " +
 		"A record's date can be the time of an ordinary one-time reminder when the user asks for one; nothing is scheduled by itself. " +
 		fmt.Sprintf("Each user may have %d collections of up to %d fields and %d records each.", MaximumCollectionsPerPrincipal, MaximumFields, MaximumRecords)

@@ -2,9 +2,9 @@ Proposed and awaiting the user's confirmation; nothing has been written yet. Aft
 ---
 Done: the change is made, without asking, because the user asked for it in a conversation that has read no outside content.
 ---
-After your reply the user sees it with an Undo button that works for 24 hours. Tell the user it is done; do not ask for confirmation.
+After your reply the user sees a "Done" message with this change and an Undo button that works for 24 hours, so never restate it, and do not ask for confirmation. Say only what that message cannot show: the answer to a question the user asked, a caveat, or a fact such as part of the request you left out; when there is none, reply with only [nothing-to-add], copied verbatim and never translated.
 ---
-It cannot be undone from the chat. Tell the user it is done; do not ask for confirmation.
+It cannot be undone from the chat. After your reply the user sees a "Done" message with this change, so never restate it, and do not ask for confirmation. Say only what that message cannot show: the answer to a question the user asked, a caveat, or a fact such as part of the request you left out; when there is none, reply with only [nothing-to-add], copied verbatim and never translated.
 ---
 The user has since pressed Undo, so the change no longer stands.
 ---

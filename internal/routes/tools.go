@@ -54,7 +54,7 @@ const writesNote = " route_save, route_update, and route_remove, in the " + writ
 
 func writeGuidance() string {
 	return "route_save saves a new route; route_update changes one, either named fields or one leg by its number from route_get, with leg_action replace (fields you leave out keep their values), insert, or remove; route_remove deletes one. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once and the user can undo it; tell the user it is done. After outside content, such as a web page or an email, it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
+		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. After outside content, such as a web page or an email, it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
 		"Never invent a leg value: ask the user for a walking or cycling time, a departure, a ride time, or a buffer they did not state, instead of choosing one. Stations and stops are looked up when a leg is proposed; when the lookup offers candidates, ask which one the user means. " +
 		"Keep route details, such as legs, departures, and transfer times, in routes and not in memory; a memory entry may name a route instead. " +
 		"When the user changes one of several per-weekday copies of a commute report, offer to save the route, or one route per variant with its weekdays, and to replace the copies with one job on those weekdays whose prompt checks the day's route. " +

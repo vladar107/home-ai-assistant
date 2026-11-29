@@ -38,17 +38,19 @@ func ToolIntegrationOff(name string) string {
 }
 
 // What a write tool's call answers once approvals have taken it: proposed for the user to confirm,
-// or made at once and told.
+// or made at once and shown to the user in a "Done" message.
 const (
 	Proposed = "Proposed and awaiting the user's confirmation; nothing has been written yet. After your reply the user sees this turn's proposals together with one Confirm and one Reject button. Do not claim it was done."
 
 	ActDone        = "Done: the change is made, without asking, because the user asked for it in a conversation that has read no outside content."
-	ActUndoable    = "After your reply the user sees it with an Undo button that works for 24 hours. Tell the user it is done; do not ask for confirmation."
-	ActNotUndoable = "It cannot be undone from the chat. Tell the user it is done; do not ask for confirmation."
+	ActUndoable    = "After your reply the user sees a \"Done\" message with this change and an Undo button that works for 24 hours, so never restate it, and do not ask for confirmation. " + actQuiet
+	ActNotUndoable = "It cannot be undone from the chat. After your reply the user sees a \"Done\" message with this change, so never restate it, and do not ask for confirmation. " + actQuiet
 	ActUndone      = "The user has since pressed Undo, so the change no longer stands."
 	ActRepeated    = "This exact action was already made in this turn, so it was not repeated."
 	ActRetried     = "This exact action was already tried in this turn and failed, so it was not repeated."
 	ActExecuting   = "This exact action is already being made in this turn, so it was not repeated."
+
+	actQuiet = "Say only what that message cannot show: the answer to a question the user asked, a caveat, or a fact such as part of the request you left out; when there is none, reply with only " + NothingToAdd + ", copied verbatim and never translated."
 )
 
 // What load_tools, the tool that loads a deferred tool group, says to the model.

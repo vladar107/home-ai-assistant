@@ -131,7 +131,7 @@ const listGuidance = "Scheduled jobs: schedule_list shows the user's pending rem
 
 func proposeGuidance(zone string) string {
 	return "The user can ask for something to happen on a schedule, such as every Monday at 9 checking their Notion tasks and reporting what is overdue, or once, such as tomorrow at 7:30 checking whether their train is delayed. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, schedule_propose, schedule_update, and schedule_remove make the change at once and the user can undo it; tell the user it is done. " +
+		"When the user asked for it in this conversation and the conversation has read no outside content, schedule_propose, schedule_update, and schedule_remove make the change at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. " +
 		"After outside content, such as a web page or an email, they only propose it: the user sees it with Confirm and Reject buttons, and new or changed instructions also get a Preview button that runs them once without saving, so never claim it was made. " +
 		"A recurring job takes cron, a standard five-field cron expression (minute hour day-of-month month day-of-week) in the user's time zone, " + zone + " unless they name another; " +
 		"for example 0 9 * * 1 is Mondays at 09:00 and 30 7 * * 1-5 is weekdays at 07:30. A recurring job may run at most once an hour. " +
