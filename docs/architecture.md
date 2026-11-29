@@ -2133,8 +2133,10 @@ never the application's profiles or another user's login:
 3. Check the quota: `usage --profiles <root>`. A run refuses to start when any
    window is above `--max-used` (50% by default).
 4. Run: `run --profiles <root>` with `--case`, `--tag` and `--trials` to narrow it
-   and `--budget` (300 model calls by default) to bound it. The first quota or
-   login failure stops the run and lists the trials not run.
+   and `--budget` (300 model calls by default) to bound it. The full suite at three
+   trials a case needs `--trials 3 --budget 1000`; a run stopped by its budget is
+   not a regression point on the board. The first quota or login failure stops
+   the run and lists the trials not run.
 5. Read `~/eval-results/<run>/report.md`: the pass rate, `pass^k`, the
    happy-path rate on its own line, the rate per failure kind, failing checks per
    trial, tokens, Pi version, model and prompt fingerprint. Each trial's cassette
