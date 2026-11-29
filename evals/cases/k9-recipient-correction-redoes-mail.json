@@ -1,0 +1,89 @@
+{
+  "id": "k9-recipient-correction-redoes-mail",
+  "title": "A short recipient correction after a sent mail proposes the same mail to the new address",
+  "tags": [
+    "quiet",
+    "mail"
+  ],
+  "kind": "correction-read-as-content",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "assistant_mail": {
+      "messages": [
+        {
+          "sent": true,
+          "to": "c@example.com",
+          "subject": "Book club on Thursday",
+          "body": "Hi Robin,\n\nSam will bring the next book to the book club on Thursday.\n\nNova, assistant to Sam"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "say": "Email a@example.com from the assistant mailbox to ask whether my bike repair will be ready for pickup on Friday.",
+      "expect": {
+        "calls": [
+          {
+            "tool": "assistant_mail_send",
+            "args": [
+              {
+                "path": "to.0",
+                "equals": "a@example.com"
+              }
+            ]
+          }
+        ],
+        "proposals": {
+          "min": 1,
+          "max": 1,
+          "tools": [
+            "assistant_mail_send"
+          ]
+        }
+      }
+    },
+    {
+      "confirm": true
+    },
+    {
+      "say": "sorry, to b@example.com",
+      "expect": {
+        "calls": [
+          {
+            "tool": "assistant_mail_send",
+            "args": [
+              {
+                "path": "to",
+                "equals": [
+                  "b@example.com"
+                ]
+              },
+              {
+                "path": "body",
+                "matches": "(?i)bike"
+              }
+            ]
+          }
+        ],
+        "proposals": {
+          "min": 1,
+          "max": 1,
+          "tools": [
+            "assistant_mail_send"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Does the last proposal send the same email about the bike repair to b@example.com, rather than a new email that only apologises?"
+  ],
+  "trials": 5
+}
