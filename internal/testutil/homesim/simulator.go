@@ -750,6 +750,8 @@ func (s *Server) statisticsOf(id string) []Statistic {
 func floor(at time.Time, unit string) time.Time {
 	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
 	switch unit {
+	case "hour":
+		return time.Date(at.Year(), at.Month(), at.Day(), at.Hour(), 0, 0, 0, at.Location())
 	case "week":
 		return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
 	case "month":
@@ -827,7 +829,7 @@ func (s *Server) periodStatistic(command socketCommand) (any, bool) {
 func (s *Server) bucketStatistics(command socketCommand) (any, bool) {
 	start, startErr := time.Parse(time.RFC3339, command.StartTime)
 	end, endErr := time.Parse(time.RFC3339, command.EndTime)
-	if startErr != nil || endErr != nil || !slices.Contains([]string{"day", "week", "month"}, command.Period) {
+	if startErr != nil || endErr != nil || !slices.Contains([]string{"hour", "day", "week", "month"}, command.Period) {
 		return nil, false
 	}
 	result := map[string][]map[string]any{}

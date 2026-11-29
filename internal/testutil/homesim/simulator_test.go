@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/chart"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/homeassistant"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/homesim"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/simkit"
@@ -105,6 +106,17 @@ func TestHistoryAndTrendFromSeededStatistics(t *testing.T) {
 	}
 	if text := call(t, service, "ha_history", `{"name":"Hall temperature","period":"last_7_days","points":"day"}`).Text; !strings.Contains(text, "2026-03-10: 21.5 °C") {
 		t.Errorf("trend lacks the seeded day:\n%s", text)
+	}
+}
+
+func TestChartReadsSeededStatisticsByTheHour(t *testing.T) {
+	service, _ := fixture(t)
+	fetched, err := service.ChartSeries(t.Context(), chart.HomeQuery{Sensor: "Hall temperature", Period: "this_week", Resolution: "hour"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fetched.Points) != 2 || fetched.Points[1].Value != 21.5 {
+		t.Errorf("points = %+v", fetched.Points)
 	}
 }
 
