@@ -1,6 +1,6 @@
 # 0153 — Flight status: delays, gates, and cancellations for a trip's flights
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
