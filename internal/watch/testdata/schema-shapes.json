@@ -1,0 +1,363 @@
+{
+  "watch_propose": {
+    "additionalProperties": false,
+    "properties": {
+      "check": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "instruction": {
+            "maxLength": 600,
+            "type": "string"
+          },
+          "interval_minutes": {
+            "maximum": 1440,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "condition": {
+        "additionalProperties": false,
+        "properties": {
+          "above": {
+            "type": "number"
+          },
+          "below": {
+            "type": "number"
+          },
+          "for_minutes": {
+            "maximum": 240,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "current_location": {
+        "type": "boolean"
+      },
+      "date": {
+        "type": "string"
+      },
+      "days": {
+        "items": {
+          "enum": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "delay_minutes": {
+        "maximum": 120,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "departure": {
+        "type": "string"
+      },
+      "entity": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "departure",
+          "disruptions",
+          "route",
+          "home",
+          "agent",
+          "weather",
+          "place"
+        ],
+        "type": "string"
+      },
+      "language": {
+        "type": "string"
+      },
+      "line": {
+        "type": "string"
+      },
+      "minutes_before": {
+        "maximum": 240,
+        "minimum": 10,
+        "type": "integer"
+      },
+      "mode": {
+        "enum": [
+          "train",
+          "bus"
+        ],
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "pause_while_traveling": {
+        "type": "boolean"
+      },
+      "route": {
+        "type": "string"
+      },
+      "stations": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+      },
+      "stop": {
+        "type": "string"
+      },
+      "threshold_mm": {
+        "exclusiveMinimum": 0,
+        "maximum": 50,
+        "type": "number"
+      },
+      "timezone": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "triggers": {
+        "items": {
+          "enum": [
+            "cancelled",
+            "partly_cancelled",
+            "delay",
+            "platform",
+            "leg",
+            "arrival",
+            "new",
+            "changed",
+            "enter",
+            "change",
+            "clear",
+            "arrive",
+            "leave"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "via": {
+        "type": "string"
+      },
+      "window_from": {
+        "type": "string"
+      },
+      "window_until": {
+        "type": "string"
+      },
+      "within_minutes": {
+        "maximum": 360,
+        "minimum": 15,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "kind"
+    ],
+    "type": "object"
+  },
+  "watch_update": {
+    "additionalProperties": false,
+    "properties": {
+      "check": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "instruction": {
+            "maxLength": 600,
+            "type": "string"
+          },
+          "interval_minutes": {
+            "maximum": 1440,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "condition": {
+        "additionalProperties": false,
+        "properties": {
+          "above": {
+            "type": "number"
+          },
+          "below": {
+            "type": "number"
+          },
+          "for_minutes": {
+            "maximum": 240,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "current_location": {
+        "type": "boolean"
+      },
+      "date": {
+        "type": "string"
+      },
+      "days": {
+        "items": {
+          "enum": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "delay_minutes": {
+        "maximum": 120,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "departure": {
+        "type": "string"
+      },
+      "entity": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "language": {
+        "type": "string"
+      },
+      "line": {
+        "type": "string"
+      },
+      "minutes_before": {
+        "maximum": 240,
+        "minimum": 10,
+        "type": "integer"
+      },
+      "mode": {
+        "enum": [
+          "train",
+          "bus"
+        ],
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "pause_while_traveling": {
+        "type": "boolean"
+      },
+      "route": {
+        "type": "string"
+      },
+      "stations": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+      },
+      "stop": {
+        "type": "string"
+      },
+      "threshold_mm": {
+        "exclusiveMinimum": 0,
+        "maximum": 50,
+        "type": "number"
+      },
+      "timezone": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "triggers": {
+        "items": {
+          "enum": [
+            "cancelled",
+            "partly_cancelled",
+            "delay",
+            "platform",
+            "leg",
+            "arrival",
+            "new",
+            "changed",
+            "enter",
+            "change",
+            "clear",
+            "arrive",
+            "leave"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "via": {
+        "type": "string"
+      },
+      "watch_id": {
+        "type": "string"
+      },
+      "window_from": {
+        "type": "string"
+      },
+      "window_until": {
+        "type": "string"
+      },
+      "within_minutes": {
+        "maximum": 360,
+        "minimum": 15,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "watch_id"
+    ],
+    "type": "object"
+  }
+}

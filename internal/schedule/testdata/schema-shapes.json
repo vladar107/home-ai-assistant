@@ -1,0 +1,301 @@
+{
+  "reminder_set": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "calendar_id": {
+            "type": "string"
+          },
+          "edge": {
+            "enum": [
+              "start",
+              "end",
+              "arrive",
+              "leave"
+            ],
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "calendar_event",
+              "calendar_match",
+              "trip",
+              "place"
+            ],
+            "type": "string"
+          },
+          "offset_minutes": {
+            "maximum": 1440,
+            "minimum": -2880,
+            "type": "integer"
+          },
+          "once": {
+            "type": "boolean"
+          },
+          "place_id": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "trip_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "offset_minutes"
+        ],
+        "type": "object"
+      },
+      "at": {
+        "type": "string"
+      },
+      "condition": {
+        "type": "object"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "text": {
+        "maxLength": 500,
+        "type": "string"
+      },
+      "timezone": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "type": "object"
+  },
+  "schedule_propose": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "calendar_id": {
+            "type": "string"
+          },
+          "edge": {
+            "enum": [
+              "start",
+              "end",
+              "arrive",
+              "leave"
+            ],
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "calendar_event",
+              "calendar_match",
+              "trip",
+              "place"
+            ],
+            "type": "string"
+          },
+          "offset_minutes": {
+            "maximum": 1440,
+            "minimum": -2880,
+            "type": "integer"
+          },
+          "once": {
+            "type": "boolean"
+          },
+          "place_id": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "trip_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "offset_minutes"
+        ],
+        "type": "object"
+      },
+      "at": {
+        "type": "string"
+      },
+      "condition": {
+        "type": "object"
+      },
+      "cron": {
+        "type": "string"
+      },
+      "model": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "name": {
+        "maxLength": 60,
+        "type": "string"
+      },
+      "pause_while_traveling": {
+        "type": "boolean"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "prompt": {
+        "maxLength": 2000,
+        "type": "string"
+      },
+      "timezone": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "prompt"
+    ],
+    "type": "object"
+  },
+  "schedule_update": {
+    "additionalProperties": false,
+    "properties": {
+      "anchor": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "calendar_id": {
+            "type": "string"
+          },
+          "edge": {
+            "enum": [
+              "start",
+              "end",
+              "arrive",
+              "leave"
+            ],
+            "type": "string"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "calendar_event",
+              "calendar_match",
+              "trip",
+              "place"
+            ],
+            "type": "string"
+          },
+          "offset_minutes": {
+            "maximum": 1440,
+            "minimum": -2880,
+            "type": "integer"
+          },
+          "once": {
+            "type": "boolean"
+          },
+          "place_id": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "trip_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "offset_minutes"
+        ],
+        "type": "object"
+      },
+      "at": {
+        "type": "string"
+      },
+      "condition": {
+        "type": "object"
+      },
+      "cron": {
+        "type": "string"
+      },
+      "job_id": {
+        "type": "string"
+      },
+      "model": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "name": {
+        "maxLength": 60,
+        "type": "string"
+      },
+      "pause_while_traveling": {
+        "type": "boolean"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "prompt": {
+        "maxLength": 2000,
+        "type": "string"
+      },
+      "prompt_edits": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "find": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "replace": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          "required": [
+            "find",
+            "replace"
+          ],
+          "type": "object"
+        },
+        "maxItems": 10,
+        "minItems": 1,
+        "type": "array"
+      },
+      "remove_condition": {
+        "type": "boolean"
+      },
+      "timezone": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "job_id"
+    ],
+    "type": "object"
+  }
+}
