@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
 const (
@@ -132,6 +134,8 @@ type Simulator struct {
 	requests      []Request
 	replies       map[string]chan Request
 	serverCalls   int
+	oauth         *OAuth
+	toolScopes    map[string][]string
 }
 
 // New starts a stateless simulator that answers the revision the client asks for when it knows
@@ -143,9 +147,26 @@ func New(t testing.TB) *Simulator {
 	return s
 }
 
+// NewTLS is New serving HTTPS with a certificate from oauthsim's test root; see Client.
+func NewTLS(t testing.TB) *Simulator {
+	t.Helper()
+	s := newSimulator()
+	s.server = httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
+	s.server.TLS = oauthsim.ServerTLSConfig()
+	s.server.StartTLS()
+	t.Cleanup(s.Close)
+	return s
+}
+
 // start runs a simulator that its caller closes.
 func start() *Simulator {
-	s := &Simulator{
+	s := newSimulator()
+	s.server = httptest.NewServer(http.HandlerFunc(s.serve))
+	return s
+}
+
+func newSimulator() *Simulator {
+	return &Simulator{
 		release:    make(chan struct{}),
 		results:    map[string]Result{},
 		responders: map[string]func(json.RawMessage) Result{},
@@ -153,9 +174,8 @@ func start() *Simulator {
 		held:       map[string]*heldMethod{},
 		sessions:   map[string]string{},
 		replies:    map[string]chan Request{},
+		toolScopes: map[string][]string{},
 	}
-	s.server = httptest.NewServer(http.HandlerFunc(s.serve))
-	return s
 }
 
 // Close stops the server and releases requests it holds open.
@@ -168,6 +188,9 @@ func (s *Simulator) Close() {
 
 // URL is the MCP endpoint.
 func (s *Simulator) URL() string { return s.server.URL + Path }
+
+// Client is an HTTP client that trusts the simulator's certificate.
+func (s *Simulator) Client() *http.Client { return s.server.Client() }
 
 // SetStateful makes initialize issue a session ID and every later request require it.
 func (s *Simulator) SetStateful(stateful bool) {
@@ -395,8 +418,16 @@ func (s *Simulator) serve(w http.ResponseWriter, r *http.Request) {
 	if len(s.failures) > 0 {
 		failure, s.failures = s.failures[0], s.failures[1:]
 	}
-	redirect, headerName, headerValues, down := s.redirect, s.headerName, s.headerValues, s.down
+	redirect, headerName, headerValues, down, oauth := s.redirect, s.headerName, s.headerValues, s.down, s.oauth
 	s.mu.Unlock()
+
+	if oauth != nil && s.serveResourceMetadata(w, r, oauth) {
+		return
+	}
+	var denial bearerDenial
+	if oauth != nil {
+		denial = s.checkBearer(r, oauth, record)
+	}
 
 	switch {
 	case r.URL.Path != Path:
@@ -405,6 +436,8 @@ func (s *Simulator) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable)
 	case redirect != "":
 		http.Redirect(w, r, redirect, http.StatusTemporaryRedirect)
+	case denial.status != 0:
+		s.deny(w, oauth, denial)
 	case headerName != "" && !slices.Contains(headerValues, r.Header.Get(headerName)):
 		writeError(w, http.StatusUnauthorized)
 	case failure != 0:
