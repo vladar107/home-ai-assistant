@@ -28,6 +28,7 @@ var ExcludedFromExport = map[string]string{
 	"model_connections":           "a model subscription's credentials",
 	"google_accounts":             "a Google account's credentials",
 	"integration_connections":     "a Notion workspace's or an MCP server's credentials",
+	"mcp_oauth_grants":            "an MCP server's OAuth grant, which is not portable: the user connects again",
 	"capability_grants":           "access the operator grants",
 	"telegram_allowlist":          "identity the operator configures",
 	"conversation_sessions":       "conversation history",

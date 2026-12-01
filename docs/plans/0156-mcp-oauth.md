@@ -1,6 +1,8 @@
 # 0156 — OAuth for MCP servers
 
-Status: `proposed`
+Status: `in-progress`
+
+Approved by the operator on 2026-12-01.
 
 Operator decisions on 2026-12-01: connect by paste only, with the browser callback left to a
 follow-up; build dynamic client registration; encrypt the credential store at rest in a
@@ -293,8 +295,9 @@ Success means the following:
     - A row with no file asks for a reconnect.
   - Migration numbers are assigned when the chunk is rebased before landing, because parallel
     plans hold the next ones.
-  - Both new tables are listed in `ExcludedFromExport`, because a grant is not portable: an
-    export restores the switch, and the user connects again.
+  - `mcp_oauth_grants` is listed in `ExcludedFromExport`, because a grant is not portable: an
+    export restores the switch, and the user connects again. `mcp_oauth_clients` holds no
+    principal's rows, so no principal export includes it.
   - A grant whose resource or issuer differs from the catalog's is stale. Its token is not
     sent, and the row asks for a reconnect, as a key with a changed origin does today. A
     stale grant is revoked only at its own recorded revocation endpoint, never at the new
@@ -442,7 +445,7 @@ files. Tiers come from Jev's `plan-tier` preset: Simple goes to Sonnet and Compl
 3. **Grant and client storage** (Complex; Jev complex 0.97; no dependencies). This chunk
    adds the following:
    - the `mcp_oauth_grants` and `mcp_oauth_clients` migrations and their repository methods;
-   - both tables listed in `ExcludedFromExport`;
+   - `mcp_oauth_grants` listed in `ExcludedFromExport`;
    - a typed credential record in `integration.Credentials` that carries its kind, keeps the
      existing file conventions, and leaves the plain token record readable as a key.
    - Files: `internal/store/sqlite/migrations/`, `internal/store/sqlite/` (repository and
@@ -640,7 +643,7 @@ files. Tiers come from Jev's `plan-tier` preset: Simple goes to Sonnet and Compl
       - how to choose scopes;
       - what orphan rows mean.
     - Mirror the new settings into the local env files. Set this plan `done` in its own
-      Status and in `docs/plans/README.md`. Chunk 1's commit sets both to `in-progress`.
+      Status and in `docs/plans/README.md`. Wave 1's last commit sets both to `in-progress`.
     - Files: `internal/wiring/`, `internal/telegram/` integration tests, `docs/`, the env
       files, `docs/plans/README.md`.
     - Acceptance: the Validation list below.
