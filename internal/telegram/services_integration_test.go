@@ -248,6 +248,53 @@ func TestServicesSwitchDecidesWhatTheNextTurnIsOffered(t *testing.T) {
 	}
 }
 
+// An oauth catalog entry is held back until OAuth is wired in: its server is never reached, its
+// tools are offered to no turn, and a user it alone is for has no Services group.
+func TestServicesOAuthEntryIsNotOfferedYet(t *testing.T) {
+	t.Parallel()
+	shop, notes := newListingsServer(t), newListingsServer(t)
+	oauth := sharedServer("notes", notes)
+	oauth.Auth = config.MCPAuthOAuth
+	oauth.OAuth = &config.MCPOAuth{Issuer: "https://auth.example.org", Scopes: []string{"notes.read"}, Client: config.MCPOAuthClientDynamic}
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{mcp: []config.MCPServer{sharedServer("shop", shop, "alice"), oauth}})
+	h.provision("alice", "account-alice")
+	h.provision("bob", "account-bob")
+	h.start()
+	h.setMCP("alice", "shop", true)
+	if _, err := h.mcp.SetEnabled(h.ctx, "alice", "notes", true); err == nil {
+		t.Fatal("the oauth entry was turned on")
+	}
+
+	call := h.mcpTurn(runtime, 1, 101, "find me a bicycle")
+	if names := mcpTools(call); !slices.Equal(names, []string{"mcp_shop_search"}) {
+		t.Fatalf("offered MCP tools = %v", names)
+	}
+	h.endTurn(call, 1, 101, "found one")
+
+	overview := h.requestSettings(2, 101)
+	if !strings.Contains(overview.text, "Services: 1 of 1 on") {
+		t.Fatalf("alice's overview = %+v", overview)
+	}
+	page := h.openSettingsPage(3, 101, settingsMessageID(2), "services")
+	if want := servicesPage("", "Listings shop: On", "Search classified listings."); page.text != want {
+		t.Fatalf("services page =\n%s\nwant\n%s", page.text, want)
+	}
+
+	bob := h.requestSettings(4, 202)
+	if strings.Contains(bob.text, "Services") || !slices.Equal(buttonData(bob.keyboard), []string{"nav:model", "nav:tools", "nav:memory", "nav:widgets"}) {
+		t.Fatalf("bob's overview = %+v", bob)
+	}
+	call = h.mcpTurn(runtime, 5, 202, "any notes?")
+	if names := mcpTools(call); len(names) != 0 {
+		t.Fatalf("bob's MCP tools = %v", names)
+	}
+	h.endTurn(call, 5, 202, "none")
+	if requests := notes.Requests(); len(requests) != 0 {
+		t.Fatalf("the oauth server was reached %d times", len(requests))
+	}
+}
+
 // Connect asks for the key; the pasted key is deleted, stored, verified, and used on the next
 // turn, and it reaches no log line, reply, or model. Disconnect removes it again.
 func TestServicesConnectByPastingAKeyAndDisconnect(t *testing.T) {

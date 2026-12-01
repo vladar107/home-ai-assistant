@@ -741,8 +741,9 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 	}
 	deps.Sections = append(deps.Sections, NewHeadsUpSection(asm.Scheduler, asm.Switches.Toggle(dutchphrase.Switch), h.store, logger, nil))
 	if asm.MCP != nil {
+		servers := wiring.OfferedMCPServers(h.mcpCatalog)
 		allowed := func(principalID string) bool {
-			return slices.ContainsFunc(h.mcpCatalog, func(server config.MCPServer) bool { return server.Allows(principalID) })
+			return slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.Allows(principalID) })
 		}
 		deps.Sections = append(deps.Sections, NewServicesSection(asm.MCP, allowed, time.UTC, logger, nil))
 	}

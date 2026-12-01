@@ -20,6 +20,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/chart"
 	"github.com/vladar107/home-ai-assistant/internal/chatgpt"
 	"github.com/vladar107/home-ai-assistant/internal/collection"
+	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connection"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/assistantmail"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/bus"
@@ -1227,6 +1228,7 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 			return fmt.Errorf("initialize MCP credentials: %w", err)
 		}
 		mcpConfig := *in.MCP
+		mcpConfig.Servers = OfferedMCPServers(mcpConfig.Servers)
 		mcpConfig.Credentials, mcpConfig.Repository, mcpConfig.Switches, mcpConfig.Logger = credentials, in.Store, a.Switches, in.Logger
 		mcpService, err := mcp.NewService(mcpConfig)
 		if err != nil {
@@ -1317,4 +1319,16 @@ func (h hintRoutes) RouteNames(ctx context.Context, principalID string) ([]strin
 		names = append(names, route.Name+" ("+route.DescribeDays()+")")
 	}
 	return names, nil
+}
+
+// OfferedMCPServers are the catalog entries the connector and the Services page offer: oauth
+// entries stay out until OAuth is wired in.
+func OfferedMCPServers(servers []config.MCPServer) []config.MCPServer {
+	kept := make([]config.MCPServer, 0, len(servers))
+	for _, server := range servers {
+		if server.Auth != config.MCPAuthOAuth {
+			kept = append(kept, server)
+		}
+	}
+	return kept
 }

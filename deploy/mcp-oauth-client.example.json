@@ -1,0 +1,9 @@
+{
+  "client_id": "https://assistant.example.com/mcp-oauth-client.json",
+  "client_name": "Home assistant",
+  "application_type": "native",
+  "token_endpoint_auth_method": "none",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "redirect_uris": ["http://localhost:8081/mcp-oauth/callback"]
+}

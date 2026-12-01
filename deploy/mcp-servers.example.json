@@ -26,6 +26,22 @@
         { "name": "price_history" }
       ],
       "principals": ["person-one", "person-two"]
+    },
+    {
+      "name": "notes",
+      "title": "Team notes",
+      "description": "Search and read notes kept in a hosted workspace.",
+      "url": "https://mcp.example.org/mcp",
+      "auth": "oauth",
+      "oauth": {
+        "issuer": "https://auth.example.org",
+        "scopes": ["notes.read"],
+        "client": "metadata_document"
+      },
+      "tools": [
+        { "name": "search_notes" },
+        { "name": "read_note" }
+      ]
     }
   ]
 }

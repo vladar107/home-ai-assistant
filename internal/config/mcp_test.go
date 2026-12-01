@@ -1,12 +1,20 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func validMCPServer(name string) map[string]any {
@@ -127,7 +135,7 @@ func TestMCPExampleCatalogLoads(t *testing.T) {
 	if err := loadMCPConfig(&cfg); err != nil {
 		t.Fatalf("example catalog: %v", err)
 	}
-	if !cfg.Enabled() || len(cfg.Servers) != 2 {
+	if !cfg.Enabled() || len(cfg.Servers) != 3 {
 		t.Fatalf("servers = %+v", cfg.Servers)
 	}
 	shared, keyed := cfg.Servers[0], cfg.Servers[1]
@@ -139,6 +147,10 @@ func TestMCPExampleCatalogLoads(t *testing.T) {
 	}
 	if keyed.Auth != MCPAuthKey || keyed.Origin() != "https://mcp.example.com" || keyed.KeyHeader != "Authorization" || keyed.KeyPrefix != "Bearer " {
 		t.Fatalf("keyed server = %+v", keyed)
+	}
+	oauth := cfg.Servers[2]
+	if oauth.Auth != MCPAuthOAuth || oauth.OAuth == nil || oauth.OAuth.Client != MCPOAuthClientMetadataDocument || len(oauth.OAuth.Scopes) != 1 {
+		t.Fatalf("oauth server = %+v", oauth)
 	}
 	if !keyed.Allows("person-one") || keyed.Allows("person-three") || !shared.Allows("person-three") {
 		t.Fatal("principal list not applied")
@@ -266,9 +278,12 @@ func TestMCPAuthKind(t *testing.T) {
 	runMCPCases(t, []mcpCase{
 		{"none", map[string]any{"auth": "none"}, ""},
 		{"key", map[string]any{"auth": "key"}, ""},
-		{"missing", map[string]any{"auth": nil}, "auth must be none or key"},
-		{"upper case", map[string]any{"auth": "Key"}, "auth must be none or key"},
-		{"oauth", map[string]any{"auth": "oauth"}, "auth must be none or key"},
+		{"missing", map[string]any{"auth": nil}, "auth must be none, key, or oauth"},
+		{"upper case", map[string]any{"auth": "Key"}, "auth must be none, key, or oauth"},
+		{"oauth without object", map[string]any{"auth": "oauth"}, "needs an oauth object"},
+		{"unknown", map[string]any{"auth": "basic"}, "auth must be none, key, or oauth"},
+		{"oauth object on none", map[string]any{"oauth": map[string]any{}}, "oauth without auth oauth"},
+		{"oauth object on key", map[string]any{"auth": "key", "oauth": map[string]any{}}, "oauth without auth oauth"},
 		{"key_header on none", map[string]any{"key_header": "X-Api-Key"}, "without auth key"},
 		{"key_prefix on none", map[string]any{"key_prefix": ""}, "without auth key"},
 		{"key_pattern on none", map[string]any{"key_pattern": "[a-z]+"}, "without auth key"},
@@ -393,5 +408,194 @@ func TestMCPCatalogRequiresConversation(t *testing.T) {
 	cfg.Conversation.Enabled = true
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("catalog with conversation: %v", err)
+	}
+}
+
+func oauthMCPServer(oauth map[string]any) map[string]any {
+	base := map[string]any{"issuer": "https://auth.example.org", "scopes": []any{"notes.read"}}
+	for key, value := range oauth {
+		if value == nil {
+			delete(base, key)
+			continue
+		}
+		base[key] = value
+	}
+	return map[string]any{"auth": "oauth", "oauth": base}
+}
+
+func writeMCPFile(t *testing.T, name string, contents []byte) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(file, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func certificatePEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Example CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func TestMCPOAuthEntry(t *testing.T) {
+	secretFile := writeMCPFile(t, "secret", []byte("secret-value\n"))
+	caFile := writeMCPFile(t, "ca.pem", certificatePEM(t))
+	notPEM := writeMCPFile(t, "ca.txt", []byte("not a certificate"))
+	emptySecret := writeMCPFile(t, "empty", []byte(" \n"))
+	largeSecret := writeMCPFile(t, "large", []byte(strings.Repeat("s", maxMCPOAuthSecretFileSize+1)))
+	registered := func(extra map[string]any) map[string]any {
+		extra["client"] = "registered"
+		return oauthMCPServer(extra)
+	}
+	runMCPCases(t, []mcpCase{
+		{"default client", oauthMCPServer(nil), ""},
+		{"empty scopes", oauthMCPServer(map[string]any{"scopes": []any{}}), ""},
+		{"resource", oauthMCPServer(map[string]any{"resource": "https://mcp.example.com/mcp"}), ""},
+		{"dynamic", oauthMCPServer(map[string]any{"client": "dynamic"}), ""},
+		{"loopback issuer", oauthMCPServer(map[string]any{"issuer": "http://localhost:9000"}), "issuer must use https"},
+		{"registered", registered(map[string]any{"client_id": "client-one"}), ""},
+		{"registered with secret", registered(map[string]any{"client_id": "client-one", "client_secret_file": secretFile}), ""},
+		{"private network with ca", oauthMCPServer(map[string]any{"private_network": true, "ca_file": caFile}), ""},
+		{"private network alone", oauthMCPServer(map[string]any{"private_network": true}), ""},
+		{"registered without client_id", registered(map[string]any{}), "needs a client_id"},
+		{"client_id on default client", oauthMCPServer(map[string]any{"client_id": "client-one"}), "without client registered"},
+		{"secret on dynamic", oauthMCPServer(map[string]any{"client": "dynamic", "client_secret_file": secretFile}), "without client registered"},
+		{"unknown client kind", oauthMCPServer(map[string]any{"client": "static"}), "client must be"},
+		{"missing secret file", registered(map[string]any{"client_id": "c", "client_secret_file": filepath.Join(t.TempDir(), "absent")}), "small regular file"},
+		{"empty secret file", registered(map[string]any{"client_id": "c", "client_secret_file": emptySecret}), "does not contain a secret"},
+		{"missing issuer", oauthMCPServer(map[string]any{"issuer": nil}), "needs an issuer"},
+		{"http issuer", oauthMCPServer(map[string]any{"issuer": "http://auth.example.org"}), "issuer must use https"},
+		{"issuer with query", oauthMCPServer(map[string]any{"issuer": "https://auth.example.org/?token=abc"}), "oauth issuer must not carry a query"},
+		{"http resource", oauthMCPServer(map[string]any{"resource": "http://mcp.example.com/mcp"}), "resource must use https"},
+		{"loopback resource", oauthMCPServer(map[string]any{"resource": "http://localhost:8000/mcp"}), "resource must use https"},
+		{"resource naming the origin", oauthMCPServer(map[string]any{"resource": "https://MCP.example.com:443"}), ""},
+		{"resource on another host", oauthMCPServer(map[string]any{"resource": "https://moved.example.com/mcp"}), "resource must have the url's scheme, host, and port"},
+		{"resource on another port", oauthMCPServer(map[string]any{"resource": "https://mcp.example.com:8443/mcp"}), "resource must have the url's scheme, host, and port"},
+		{"missing scopes", oauthMCPServer(map[string]any{"scopes": nil}), "needs scopes"},
+		{"empty scope", oauthMCPServer(map[string]any{"scopes": []any{""}}), "scope that is empty"},
+		{"scope with space", oauthMCPServer(map[string]any{"scopes": []any{"a b"}}), "scope that is empty"},
+		{"scope with quote", oauthMCPServer(map[string]any{"scopes": []any{`notes"read`}}), "not a valid scope token"},
+		{"scope with backslash", oauthMCPServer(map[string]any{"scopes": []any{`notes\read`}}), "not a valid scope token"},
+		{"scope beyond ASCII", oauthMCPServer(map[string]any{"scopes": []any{"notes.réad"}}), "not a valid scope token"},
+		{"scope with punctuation", oauthMCPServer(map[string]any{"scopes": []any{"https://example.org/notes:read!~"}}), ""},
+		{"long issuer", oauthMCPServer(map[string]any{"issuer": "https://auth.example.org/" + strings.Repeat("a", 2024)}), "issuer is longer than 2048"},
+		{"long resource", oauthMCPServer(map[string]any{"resource": "https://mcp.example.com/" + strings.Repeat("a", 2025)}), "resource, or the url it defaults to, is longer than 2048"},
+		{"long url as resource", withMCP(oauthMCPServer(nil), map[string]any{"url": "https://mcp.example.com/" + strings.Repeat("a", 2025)}), "resource, or the url it defaults to, is longer than 2048"},
+		{"longest issuer", oauthMCPServer(map[string]any{"issuer": "https://auth.example.org/" + strings.Repeat("a", 2023)}), ""},
+		{"ca_file without private_network", oauthMCPServer(map[string]any{"ca_file": caFile}), "ca_file without private_network"},
+		{"ca_file not PEM", oauthMCPServer(map[string]any{"private_network": true, "ca_file": notPEM}), "at least one PEM certificate"},
+		{"key_header on oauth", withMCP(oauthMCPServer(nil), map[string]any{"key_header": "X-Api-Key"}), "with auth oauth"},
+		{"key_prefix on oauth", withMCP(oauthMCPServer(nil), map[string]any{"key_prefix": ""}), "with auth oauth"},
+		{"key_pattern on oauth", withMCP(oauthMCPServer(nil), map[string]any{"key_pattern": "[a-z]+"}), "with auth oauth"},
+		{"http server", withMCP(oauthMCPServer(nil), map[string]any{"url": "http://example-sidecar:8000/mcp"}), "must use https"},
+		{"loopback server", withMCP(oauthMCPServer(nil), map[string]any{"url": "http://127.0.0.1:8000/mcp"}), "must use https"},
+		{"large secret file", registered(map[string]any{"client_id": "c", "client_secret_file": largeSecret}), "small regular file"},
+	})
+}
+
+func TestMCPOAuthErrorsEchoNoURL(t *testing.T) {
+	_, err := loadMCPServersFrom(t, withMCP(validMCPServer("notes"), oauthMCPServer(map[string]any{"issuer": "http://secret.example.net/path"})))
+	if err == nil || strings.Contains(err.Error(), "secret.example.net") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestMCPOAuthSettings(t *testing.T) {
+	oauthServer := func(client MCPOAuthClientKind) MCPServer {
+		return MCPServer{Name: "notes", Auth: MCPAuthOAuth, OAuth: &MCPOAuth{Client: client}}
+	}
+	const clientID = "https://assistant.example.com/mcp-oauth-client.json"
+	dynamic := []MCPServer{oauthServer(MCPOAuthClientDynamic)}
+	tests := []struct {
+		name   string
+		config MCPConfig
+		want   string
+	}{
+		{"no oauth entry needs nothing", MCPConfig{Servers: []MCPServer{{Name: "a", Auth: MCPAuthNone}}}, ""},
+		{"valid", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: clientID, OAuthRedirectURL: "http://localhost:8081/mcp-oauth/callback"}, ""},
+		{"dynamic needs no client ID", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://127.0.0.1:8081/mcp-oauth/callback"}, ""},
+		{"metadata_document needs client ID", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthRedirectURL: "http://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_CLIENT_ID"},
+		{"client ID must be https", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: "http://assistant.example.com/c.json", OAuthRedirectURL: "http://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_CLIENT_ID"},
+		{"client ID with empty fragment", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: clientID + "#", OAuthRedirectURL: "http://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_CLIENT_ID"},
+		{"client ID with dot segment", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: "https://assistant.example.com/./c.json", OAuthRedirectURL: "http://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_CLIENT_ID"},
+		{"client ID with dot-dot segment", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: "https://assistant.example.com/a/../c.json", OAuthRedirectURL: "http://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_CLIENT_ID"},
+		{"client ID with encoded dot-dot segment", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: "https://assistant.example.com/a/%2e%2e/c.json", OAuthRedirectURL: "http://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_CLIENT_ID"},
+		{"client ID with dots in a name", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: "https://assistant.example.com/.well-known/c..json", OAuthRedirectURL: "http://localhost:8081/cb"}, ""},
+		{"long client ID", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: clientID + strings.Repeat("a", 2049-len(clientID)), OAuthRedirectURL: "http://localhost:8081/cb"}, "longer than 2048"},
+		{"longest client ID", MCPConfig{Servers: []MCPServer{oauthServer(MCPOAuthClientMetadataDocument)}, OAuthClientID: clientID + strings.Repeat("a", 2048-len(clientID)), OAuthRedirectURL: "http://localhost:8081/cb"}, ""},
+		{"long redirect", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8081/" + strings.Repeat("a", 2027)}, "longer than 2048"},
+		{"redirect required", MCPConfig{Servers: dynamic}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect must be http", MCPConfig{Servers: dynamic, OAuthRedirectURL: "https://localhost:8081/cb"}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect must be loopback", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://192.0.2.10:8081/cb"}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect with query", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8081/cb?x=1"}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect with fragment", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8081/cb#x"}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect without path", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8081"}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect without port", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost/cb"}, "HOME_AGENT_MCP_OAUTH_REDIRECT_URL"},
+		{"redirect equals Google", MCPConfig{Servers: dynamic, OAuthRedirectURL: defaultGoogleRedirectURL}, "must differ"},
+		{"redirect prefixes Google", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8080/call"}, "must differ"},
+		{"Google prefixes redirect", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8080/callback/mcp"}, "must differ"},
+		{"same path on another port", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://localhost:8081/callback"}, ""},
+		{"same path on another host", MCPConfig{Servers: dynamic, OAuthRedirectURL: "http://127.0.0.1:8080/callback"}, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := test.config.validate(defaultGoogleRedirectURL)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want %q", err, test.want)
+			}
+			if strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "8081") {
+				t.Fatalf("error echoes a URL: %v", err)
+			}
+		})
+	}
+}
+
+func TestMCPOAuthSettingsReachConfigValidation(t *testing.T) {
+	servers, err := loadMCPServersFrom(t, withMCP(validMCPServer("notes"), oauthMCPServer(map[string]any{"client": "dynamic"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{
+		ListenAddress:   defaultListenAddress,
+		ShutdownTimeout: defaultShutdownTimeout,
+		DataDir:         t.TempDir(),
+		Timezone:        defaultTimezone,
+		Telegram:        defaultTelegramConfig(),
+		Conversation:    defaultConversationConfig(),
+		Observability:   defaultObservabilityConfig(),
+		Google:          defaultGoogleConfig(),
+		MCP:             MCPConfig{ServersFile: "mcp-servers.json", Servers: servers, OAuthRedirectURL: defaultGoogleRedirectURL},
+	}
+	cfg.Telegram.Enabled, cfg.Telegram.BotToken = true, "123:token"
+	cfg.Telegram.Users = TelegramUsers{{TelegramUserID: 101, PrincipalID: "person-one", DisplayName: "Person One"}}
+	cfg.Conversation.Enabled = true
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "HOME_AGENT_MCP_OAUTH_REDIRECT_URL") {
+		t.Fatalf("redirect equal to Google's: %v", err)
+	}
+	cfg.MCP.OAuthRedirectURL = "http://localhost:8081/mcp-oauth/callback"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("distinct redirect: %v", err)
 	}
 }

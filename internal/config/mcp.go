@@ -1,7 +1,10 @@
 package config
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -31,6 +34,15 @@ const (
 
 	defaultMCPKeyHeader = "Authorization"
 	defaultMCPKeyPrefix = "Bearer "
+
+	maxMCPOAuthScopes      = 32
+	maxMCPOAuthScopeLength = 128
+	maxMCPClientIDLength   = 256
+	maxMCPCAFileSize       = 64 << 10
+	// maxMCPOAuthURLLength matches the mcp_oauth_grants and mcp_oauth_clients columns the
+	// issuer, resource, client ID, and redirect are recorded in.
+	maxMCPOAuthURLLength      = 2048
+	maxMCPOAuthSecretFileSize = 4 << 10
 )
 
 var mcpServerNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
@@ -56,14 +68,124 @@ var mcpReservedHeaders = map[string]struct{}{
 type MCPAuth string
 
 const (
-	MCPAuthNone MCPAuth = "none"
-	MCPAuthKey  MCPAuth = "key"
+	MCPAuthNone  MCPAuth = "none"
+	MCPAuthKey   MCPAuth = "key"
+	MCPAuthOAuth MCPAuth = "oauth"
 )
+
+// MCPOAuthClientKind says how the application identifies itself to an OAuth server's issuer.
+type MCPOAuthClientKind string
+
+const (
+	MCPOAuthClientMetadataDocument MCPOAuthClientKind = "metadata_document"
+	MCPOAuthClientRegistered       MCPOAuthClientKind = "registered"
+	MCPOAuthClientDynamic          MCPOAuthClientKind = "dynamic"
+)
+
+// MCPOAuth is the OAuth part of an `oauth` catalog entry. Resource is empty when the entry names
+// none. ClientID and ClientSecretFile apply only to a registered client; ClientSecretFile is empty
+// for a public one. CAFile applies only with PrivateNetwork.
+type MCPOAuth struct {
+	Issuer           string
+	Scopes           []string
+	Resource         string
+	Client           MCPOAuthClientKind
+	ClientID         string
+	ClientSecretFile string
+	PrivateNetwork   bool
+	CAFile           string
+}
 
 // MCPConfig is the operator's catalog of MCP servers. An empty catalog means the feature is off.
 type MCPConfig struct {
 	ServersFile string
 	Servers     []MCPServer
+	// OAuthClientID is the URL of the client metadata document the application publishes;
+	// OAuthRedirectURL is the loopback address the browser is sent back to after consent.
+	OAuthClientID    string
+	OAuthRedirectURL string
+}
+
+func (c MCPConfig) usesOAuth() (oauth, metadataDocument bool) {
+	for _, server := range c.Servers {
+		if server.OAuth == nil {
+			continue
+		}
+		oauth = true
+		if server.OAuth.Client == MCPOAuthClientMetadataDocument {
+			metadataDocument = true
+		}
+	}
+	return oauth, metadataDocument
+}
+
+func (c MCPConfig) validate(googleRedirectURL string) error {
+	oauth, metadataDocument := c.usesOAuth()
+	if metadataDocument {
+		if err := validateMCPClientIDURL(c.OAuthClientID); err != nil {
+			return err
+		}
+	}
+	if !oauth {
+		return nil
+	}
+	return validateMCPRedirectURL(c.OAuthRedirectURL, googleRedirectURL)
+}
+
+func validateMCPClientIDURL(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" ||
+		strings.Contains(raw, "#") || parsed.Path == "" || parsed.Path == "/" || hasDotSegment(parsed.Path) {
+		return fmt.Errorf("HOME_AGENT_MCP_OAUTH_CLIENT_ID: must be an https URL with a path, required by a metadata_document entry")
+	}
+	if utf8.RuneCountInString(raw) > maxMCPOAuthURLLength {
+		return fmt.Errorf("HOME_AGENT_MCP_OAUTH_CLIENT_ID: is longer than %d characters", maxMCPOAuthURLLength)
+	}
+	return nil
+}
+
+func hasDotSegment(urlPath string) bool {
+	for _, segment := range strings.Split(urlPath, "/") {
+		if segment == "." || segment == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func validateMCPRedirectURL(raw, googleRedirectURL string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "http" || !isLoopbackHost(parsed.Hostname()) || parsed.User != nil ||
+		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(raw, "#") ||
+		parsed.Port() == "" || parsed.Path == "" || parsed.Path == "/" {
+		return fmt.Errorf("HOME_AGENT_MCP_OAUTH_REDIRECT_URL: must be a plain http loopback address with a port and a path, required by an oauth entry")
+	}
+	if utf8.RuneCountInString(raw) > maxMCPOAuthURLLength {
+		return fmt.Errorf("HOME_AGENT_MCP_OAUTH_REDIRECT_URL: is longer than %d characters", maxMCPOAuthURLLength)
+	}
+	other, err := url.Parse(googleRedirectURL)
+	if err != nil {
+		return nil
+	}
+	if sameOrigin(parsed, other) && (strings.HasPrefix(other.Path, parsed.Path) || strings.HasPrefix(parsed.Path, other.Path)) {
+		return fmt.Errorf("HOME_AGENT_MCP_OAUTH_REDIRECT_URL: must differ from HOME_AGENT_GOOGLE_REDIRECT_URL and neither may be a prefix of the other")
+	}
+	return nil
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && EffectivePort(a) == EffectivePort(b)
+}
+
+// EffectivePort is the URL's port, or its scheme's default when it names none.
+func EffectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
 }
 
 func (c MCPConfig) Enabled() bool {
@@ -71,8 +193,8 @@ func (c MCPConfig) Enabled() bool {
 }
 
 // MCPServer is one catalog entry. KeyHeader, KeyPrefix, and KeyPattern apply only to a key
-// server; KeyPattern is nil when the entry names none. Principals is nil when everyone may use
-// the server.
+// server and OAuth only to an oauth server; KeyPattern is nil when the entry names none.
+// Principals is nil when everyone may use the server.
 type MCPServer struct {
 	Name        string
 	Title       string
@@ -82,6 +204,7 @@ type MCPServer struct {
 	KeyHeader   string
 	KeyPrefix   string
 	KeyPattern  *regexp.Regexp
+	OAuth       *MCPOAuth
 	Tools       []MCPTool
 	Guidance    string
 	Principals  []string
@@ -130,9 +253,21 @@ type mcpServerEntry struct {
 	KeyHeader   *string        `json:"key_header"`
 	KeyPrefix   *string        `json:"key_prefix"`
 	KeyPattern  *string        `json:"key_pattern"`
+	OAuth       *mcpOAuthEntry `json:"oauth"`
 	Tools       []mcpToolEntry `json:"tools"`
 	Guidance    string         `json:"guidance"`
 	Principals  []string       `json:"principals"`
+}
+
+type mcpOAuthEntry struct {
+	Issuer           string             `json:"issuer"`
+	Scopes           *[]string          `json:"scopes"`
+	Resource         string             `json:"resource"`
+	Client           MCPOAuthClientKind `json:"client"`
+	ClientID         string             `json:"client_id"`
+	ClientSecretFile string             `json:"client_secret_file"`
+	PrivateNetwork   bool               `json:"private_network"`
+	CAFile           string             `json:"ca_file"`
 }
 
 type mcpToolEntry struct {
@@ -150,6 +285,8 @@ func loadMCPConfig(cfg *MCPConfig) error {
 		return err
 	}
 	cfg.Servers = servers
+	cfg.OAuthClientID = strings.TrimSpace(os.Getenv("HOME_AGENT_MCP_OAUTH_CLIENT_ID"))
+	cfg.OAuthRedirectURL = strings.TrimSpace(os.Getenv("HOME_AGENT_MCP_OAUTH_REDIRECT_URL"))
 	return nil
 }
 
@@ -260,27 +397,31 @@ func singleLine(value string) bool {
 // validateMCPURL reports whether the URL may carry a user's key: over HTTPS, or to a loopback host.
 // It never echoes the URL, since a mistyped one may hold credentials.
 func validateMCPURL(server, raw string) (carriesKeys bool, err error) {
+	return validateMCPURLField(server, "url", raw)
+}
+
+func validateMCPURLField(server, field, raw string) (carriesKeys bool, err error) {
 	parsed, parseErr := url.Parse(raw)
 	if parseErr != nil || !parsed.IsAbs() || parsed.Opaque != "" {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url must be an absolute http or https URL", server)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s must be an absolute http or https URL", server, field)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url must be an absolute http or https URL", server)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s must be an absolute http or https URL", server, field)
 	}
 	if parsed.Hostname() == "" {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url has no host", server)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s has no host", server, field)
 	}
 	if parsed.User != nil {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url must not carry user info", server)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s must not carry user info", server, field)
 	}
 	if parsed.RawQuery != "" || parsed.ForceQuery || strings.Contains(raw, "?") {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url must not carry a query", server)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s must not carry a query", server, field)
 	}
 	if parsed.Fragment != "" || strings.Contains(raw, "#") {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url must not carry a fragment", server)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s must not carry a fragment", server, field)
 	}
 	if len(parsed.Scheme+"://"+parsed.Host) > maxMCPOriginLength {
-		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q url origin is longer than %d characters", server, maxMCPOriginLength)
+		return false, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q %s origin is longer than %d characters", server, field, maxMCPOriginLength)
 	}
 	host := parsed.Hostname()
 	ip := net.ParseIP(host)
@@ -291,13 +432,21 @@ func validateMCPURL(server, raw string) (carriesKeys bool, err error) {
 func (e mcpServerEntry) applyAuth(server *MCPServer, carriesKeys bool) error {
 	switch e.Auth {
 	case MCPAuthNone:
+		if e.OAuth != nil {
+			return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q sets oauth without auth oauth", server.Name)
+		}
 		if e.KeyHeader != nil || e.KeyPrefix != nil || e.KeyPattern != nil {
 			return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q sets key_header, key_prefix, or key_pattern without auth key", server.Name)
 		}
 		return nil
+	case MCPAuthOAuth:
+		return e.applyOAuth(server)
 	case MCPAuthKey:
 	default:
-		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q auth must be none or key", server.Name)
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q auth must be none, key, or oauth", server.Name)
+	}
+	if e.OAuth != nil {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q sets oauth without auth oauth", server.Name)
 	}
 	if !carriesKeys {
 		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q uses auth key and must use https unless its host is loopback", server.Name)
@@ -328,6 +477,202 @@ func (e mcpServerEntry) applyAuth(server *MCPServer, carriesKeys bool) error {
 		server.KeyPattern = pattern
 	}
 	return nil
+}
+
+// applyOAuth requires https for the entry's url, issuer and resource, loopback included: the oauth
+// client reaches every one of them over https alone.
+func (e mcpServerEntry) applyOAuth(server *MCPServer) error {
+	if e.KeyHeader != nil || e.KeyPrefix != nil || e.KeyPattern != nil {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q sets key_header, key_prefix, or key_pattern with auth oauth", server.Name)
+	}
+	if !isHTTPS(server.URL) {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q uses auth oauth and must use https", server.Name)
+	}
+	if e.OAuth == nil {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q uses auth oauth and needs an oauth object", server.Name)
+	}
+	oauth, err := e.OAuth.validate(server.Name, server.URL)
+	if err != nil {
+		return err
+	}
+	server.OAuth = &oauth
+	return nil
+}
+
+func (o mcpOAuthEntry) validate(server, serverURL string) (MCPOAuth, error) {
+	issuer := strings.TrimSpace(o.Issuer)
+	if issuer == "" {
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth needs an issuer", server)
+	}
+	if _, err := validateMCPURLField(server, "oauth issuer", issuer); err != nil {
+		return MCPOAuth{}, err
+	}
+	if !isHTTPS(issuer) {
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth issuer must use https", server)
+	}
+	if utf8.RuneCountInString(issuer) > maxMCPOAuthURLLength {
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth issuer is longer than %d characters", server, maxMCPOAuthURLLength)
+	}
+	oauth := MCPOAuth{Issuer: issuer, Client: o.Client, PrivateNetwork: o.PrivateNetwork}
+	if oauth.Client == "" {
+		oauth.Client = MCPOAuthClientMetadataDocument
+	}
+	switch oauth.Client {
+	case MCPOAuthClientMetadataDocument, MCPOAuthClientRegistered, MCPOAuthClientDynamic:
+	default:
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth client must be metadata_document, registered, or dynamic", server)
+	}
+	if o.Scopes == nil {
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth needs scopes, which may be empty", server)
+	}
+	if len(*o.Scopes) > maxMCPOAuthScopes {
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth lists more than %d scopes", server, maxMCPOAuthScopes)
+	}
+	oauth.Scopes = make([]string, 0, len(*o.Scopes))
+	for _, scope := range *o.Scopes {
+		if scope == "" || len(scope) > maxMCPOAuthScopeLength || !validScopeToken(scope) {
+			return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth has a scope that is empty, longer than %d characters, or not a valid scope token", server, maxMCPOAuthScopeLength)
+		}
+		oauth.Scopes = append(oauth.Scopes, scope)
+	}
+	if resource := strings.TrimSpace(o.Resource); resource != "" {
+		if _, err := validateMCPURLField(server, "oauth resource", resource); err != nil {
+			return MCPOAuth{}, err
+		}
+		if !isHTTPS(resource) {
+			return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth resource must use https", server)
+		}
+		// An explicit resource does not follow the url, so a url moved to another origin would
+		// otherwise keep matching the grants made for the old one.
+		parsedResource, _ := url.Parse(resource)
+		parsedURL, _ := url.Parse(serverURL)
+		if !sameOrigin(parsedResource, parsedURL) {
+			return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth resource must have the url's scheme, host, and port", server)
+		}
+		oauth.Resource = resource
+	}
+	resource := oauth.Resource
+	if resource == "" {
+		resource = serverURL
+	}
+	if utf8.RuneCountInString(resource) > maxMCPOAuthURLLength {
+		return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth resource, or the url it defaults to, is longer than %d characters", server, maxMCPOAuthURLLength)
+	}
+	if err := o.applyClient(&oauth, server); err != nil {
+		return MCPOAuth{}, err
+	}
+	if o.CAFile != "" {
+		if !o.PrivateNetwork {
+			return MCPOAuth{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth sets ca_file without private_network", server)
+		}
+		if err := validateMCPCAFile(server, o.CAFile); err != nil {
+			return MCPOAuth{}, err
+		}
+		oauth.CAFile = o.CAFile
+	}
+	return oauth, nil
+}
+
+func isHTTPS(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed.Scheme == "https"
+}
+
+// validScopeToken reports whether the scope is an RFC 6749 section 3.3 scope-token.
+func validScopeToken(scope string) bool {
+	for i := 0; i < len(scope); i++ {
+		c := scope[i]
+		if c < 0x21 || c > 0x7e || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasSpaceOrControl(value string) bool {
+	return strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0
+}
+
+func (o mcpOAuthEntry) applyClient(oauth *MCPOAuth, server string) error {
+	if oauth.Client != MCPOAuthClientRegistered {
+		if o.ClientID != "" || o.ClientSecretFile != "" {
+			return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth sets client_id or client_secret_file without client registered", server)
+		}
+		return nil
+	}
+	clientID := strings.TrimSpace(o.ClientID)
+	if clientID == "" || utf8.RuneCountInString(clientID) > maxMCPClientIDLength || hasSpaceOrControl(clientID) {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth with client registered needs a client_id of at most %d characters without whitespace", server, maxMCPClientIDLength)
+	}
+	oauth.ClientID = clientID
+	if o.ClientSecretFile != "" {
+		if err := validateMCPSecretFile(server, o.ClientSecretFile); err != nil {
+			return err
+		}
+		oauth.ClientSecretFile = o.ClientSecretFile
+	}
+	return nil
+}
+
+func validateMCPSecretFile(server, file string) error {
+	switch _, err := ReadMCPOAuthSecretFile(file); {
+	case errors.Is(err, errMCPSecretFileUnusable):
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth client_secret_file must be a small regular file", server)
+	case err != nil:
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth client_secret_file does not contain a secret", server)
+	}
+	return nil
+}
+
+var (
+	errMCPSecretFileUnusable = errors.New("the client secret file is missing, not a regular file, or larger than 4 KiB")
+	errMCPSecretFileEmpty    = errors.New("the client secret file holds no secret without whitespace")
+)
+
+// ReadMCPOAuthSecretFile reads an oauth entry's client_secret_file: a regular file of at most
+// 4 KiB holding one secret without whitespace, trimmed. Its errors never carry the contents.
+func ReadMCPOAuthSecretFile(file string) (string, error) {
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxMCPOAuthSecretFileSize {
+		return "", errMCPSecretFileUnusable
+	}
+	contents, err := os.ReadFile(file)
+	if err != nil {
+		return "", errMCPSecretFileUnusable
+	}
+	secret := strings.TrimSpace(string(contents))
+	if secret == "" || !utf8.ValidString(secret) || strings.ContainsAny(secret, " \t\r\n") {
+		return "", errMCPSecretFileEmpty
+	}
+	return secret, nil
+}
+
+func validateMCPCAFile(server, file string) error {
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxMCPCAFileSize {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth ca_file must be a small regular file", server)
+	}
+	contents, err := os.ReadFile(file)
+	if err != nil || !hasPEMCertificate(contents) {
+		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q oauth ca_file must hold at least one PEM certificate", server)
+	}
+	return nil
+}
+
+func hasPEMCertificate(data []byte) bool {
+	for {
+		var block *pem.Block
+		block, data = pem.Decode(data)
+		if block == nil {
+			return false
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err == nil {
+			return true
+		}
+	}
 }
 
 func validateMCPKeyHeader(server, header string) error {

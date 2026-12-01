@@ -548,7 +548,7 @@ func (a *App) settingsSections(asm *wiring.Assembly, location *time.Location) ([
 	}
 	sections = append(sections, telegram.NewHeadsUpSection(asm.Scheduler, asm.Switches.Toggle(dutchphrase.Switch), a.store, a.logger, a.telemetry))
 	if asm.MCP != nil {
-		servers := a.cfg.MCP.Servers
+		servers := wiring.OfferedMCPServers(a.cfg.MCP.Servers)
 		allowed := func(principalID string) bool {
 			return slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.Allows(principalID) })
 		}

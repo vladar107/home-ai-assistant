@@ -226,6 +226,9 @@ func (c Config) Validate() error {
 	if err := c.Google.validate(); err != nil {
 		return err
 	}
+	if err := c.MCP.validate(c.Google.RedirectURL); err != nil {
+		return err
+	}
 	if c.Google.Enabled && !c.Conversation.Enabled {
 		return fmt.Errorf("HOME_AGENT_GOOGLE_ENABLED: requires HOME_AGENT_CONVERSATION_ENABLED=true")
 	}

@@ -12,6 +12,8 @@ services:
   home-agent:
     environment:
       HOME_AGENT_MCP_SERVERS_FILE: /etc/home-agent/mcp-servers.json
+      HOME_AGENT_MCP_OAUTH_CLIENT_ID: ${HOME_AGENT_MCP_OAUTH_CLIENT_ID:-}
+      HOME_AGENT_MCP_OAUTH_REDIRECT_URL: ${HOME_AGENT_MCP_OAUTH_REDIRECT_URL:-}
     volumes:
       - type: bind
         source: ${HOME_AGENT_MCP_SERVERS_FILE_PATH:?set HOME_AGENT_MCP_SERVERS_FILE_PATH}
