@@ -18,6 +18,17 @@ const (
 	ClassCIMDMismatch       = "cimd_mismatch"
 	ClassDynamicUnsupported = "dynamic_unsupported"
 	ClassSSRFRefused        = "ssrf_refused"
+	ClassPasteRefused       = "paste_refused"
+	ClassStateUnmatched     = "state_unmatched"
+	ClassIssMismatch        = "iss_mismatch"
+	ClassDenied             = "denied"
+	ClassAuthorization      = "authorization_failed"
+	ClassInvalidGrant       = "invalid_grant"
+	ClassInvalidClient      = "invalid_client"
+	ClassTokenRefused       = "token_refused"
+	ClassTokenMalformed     = "token_malformed"
+	ClassScopeExceeded      = "scope_exceeded"
+	ClassRevocation         = "revocation_refused"
 	ClassUnavailable        = "unavailable"
 	ClassCancelled          = "cancelled"
 )
@@ -50,7 +61,32 @@ var (
 	// ErrAddressRefused is an address that is not https or that the outbound guard does not allow.
 	ErrAddressRefused = &Error{ClassSSRFRefused, "an address named during sign-in is not allowed"}
 	// ErrRedirect is an answer during sign-in that redirected, which is never followed.
-	ErrRedirect    = &Error{ClassSSRFRefused, "an address named during sign-in answered with a redirect, which is not followed"}
+	ErrRedirect = &Error{ClassSSRFRefused, "an address named during sign-in answered with a redirect, which is not followed"}
+	// ErrNotRedirect is text that is not the configured redirect address; ErrMalformedPaste is text
+	// that is not an address at all.
+	ErrNotRedirect    = &Error{ClassPasteRefused, "the text is not the sign-in redirect address"}
+	ErrMalformedPaste = &Error{ClassPasteRefused, "the pasted address is malformed"}
+	// ErrStateUnmatched is a pasted address of another authorization; it leaves the pending one in
+	// place.
+	ErrStateUnmatched = &Error{ClassStateUnmatched, "the pasted address belongs to no pending sign-in"}
+	// ErrIssMismatch is an authorization response that fails RFC 9207's iss check.
+	ErrIssMismatch = &Error{ClassIssMismatch, "the pasted address came from another authorization server"}
+	// ErrDenied is consent the user declined.
+	ErrDenied = &Error{ClassDenied, "access was not granted"}
+	// ErrAuthorizationFailed is any other error response, or a response without a code.
+	ErrAuthorizationFailed = &Error{ClassAuthorization, "the authorization server did not grant access"}
+	ErrInvalidGrant        = &Error{ClassInvalidGrant, "the authorization server no longer accepts this grant"}
+	ErrInvalidClient       = &Error{ClassInvalidClient, "the authorization server does not accept this client"}
+	// ErrTokenRefused is an OAuth error from the token endpoint other than invalid_grant and
+	// invalid_client.
+	ErrTokenRefused = &Error{ClassTokenRefused, "the authorization server refused the token request"}
+	// ErrTokenMalformed is a token response that is not a valid Bearer token response, an
+	// oversized one included.
+	ErrTokenMalformed = &Error{ClassTokenMalformed, "the authorization server's token response is not a valid bearer token"}
+	ErrScopeExceeded  = &Error{ClassScopeExceeded, "this service asks for more access than the household allows"}
+	// ErrRevocation is a revocation answered with anything but success, invalid_client or
+	// unavailability, an oversized answer included.
+	ErrRevocation  = &Error{ClassRevocation, "the authorization server refused to revoke the token"}
 	ErrUnavailable = &Error{ClassUnavailable, "the MCP server's sign-in is unavailable"}
 	// ErrCancelled is the caller giving up, which says nothing about the server.
 	ErrCancelled = &Error{ClassCancelled, "the request was cancelled"}
