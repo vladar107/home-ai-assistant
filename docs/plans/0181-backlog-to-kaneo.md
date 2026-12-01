@@ -2,6 +2,8 @@
 
 Status: `proposed`
 
+Approved by the operator on 2026-12-01. Work starts once plan 0156 is `done`.
+
 ## Context
 
 Plan 0073 gave each principal a backlog of ideas for developing the assistant: the
@@ -24,7 +26,8 @@ Kaneo needs.
 
 - A user who connected their own Kaneo account in `/settings` can say "add to the board: …"
   or "idea for later: …", and the assistant creates a task in that user's Kaneo, with the
-  context that explains it. The assistant can also find and read that user's tasks.
+  context that explains it. The assistant can also find and read that user's tasks, and
+  comment on them.
 - The built-in backlog is gone: no backlog tools, no `/backlog`, no `/api/backlog`, no
   `backlog_items` table.
 - Every row of the table, done ones included, is exported to an ignored local file before the
@@ -50,9 +53,8 @@ dropped silently.
   (`mcp-kaneo`). Each user connects their own Kaneo account through OAuth. There is no
   household or fallback account, and the principal list may restrict it.
 - **A narrow tool set.** The entry allowlists reads (search, list projects, list tasks, get
-  task) and one write, create task. Comments, deletes, moves, labels, relations, time
-  entries and project changes are not offered. A comment write is one catalog line to add if
-  the operator wants it.
+  task) and two writes, create task and comment on a task. Deletes, moves, labels,
+  relations, time entries and project changes are not offered.
 - **Writes are catalog tools the operator marks, and every call is confirmed.**
   - A catalog tool entry may carry `"write": true`. That tool is `RiskWrite`, `ThirdParty`
     and `Screen`. It counts against the 16-tool cap.
@@ -66,20 +68,39 @@ dropped silently.
   - The catalog refuses `write` on a tool whose remote name starts with `delete` or
     `remove`, or whose annotations say `destructiveHint: true`. This is a floor, not the
     policy: annotations are untrusted hints and the allowlist stays the operator's choice.
-  - Zero-tap capture goes away. Today an idea is added at once unless the conversation read
-    outside content. With Kaneo every create is one Confirm tap. Any Kaneo read exposes the
-    conversation anyway, so an immediate path would rarely fire.
+  - Zero-tap capture goes away, as the operator agreed. Today an idea is added at once
+    unless the conversation read outside content. With Kaneo every create is one Confirm
+    tap. Any Kaneo read exposes the conversation anyway, so an immediate path would rarely
+    fire.
 - **Writes never reach unattended turns.** Scheduled runs, background tasks and agent watches
   keep reads only through `ReadOnlyToolsFor`, which filters on the risk class.
 - **A server the user may use but has not connected is named.** The catalog provider adds
   one guidance line listing such servers by title and what they are for, with "say it can be
   connected in /settings". This is how a user without Kaneo is told to connect it.
-- **The weekly review stops suggesting backlog items.** Its prompt, reply shape and cards
-  lose the `backlog` part, and it keeps proposing memory changes as before. Routing its
-  suggestions to Kaneo would need a write in an unattended run and a default project to put
-  them in, which this plan does not have. Bringing them back as Kaneo proposals is a possible
-  later plan. A stored review reply that still carries a `backlog` part decodes, and the part
-  is ignored.
+- **The weekly review suggests tasks for the user's board.** The operator wants the review's
+  development suggestions kept, as Kaneo task proposals.
+  - A catalog entry may declare `suggestions`. It names one tool already marked `write` on
+    that server, the arguments that take the title, the details and the project, and constant
+    arguments for the rest the tool requires (Kaneo's create task also requires a priority and
+    a status).
+  - The mapping is checked against the live schema when the tool list loads: the named
+    arguments exist and are strings, and every other required argument has a constant. A
+    mapping that fails disables suggestions for that server, with an operator log line.
+  - Each user keeps a target project per server, stored with their connection to it. The user
+    sets it in chat ("put the assistant's ideas in project X"): the model finds the project
+    with the server's read tools and calls a built-in tool that stores it. That tool is
+    offered only when the server declares `suggestions` and the user connected it. The
+    server's `/settings` row shows the project and can clear it.
+  - The review turn stays tool-less. Its reply keeps the title-and-details shape, renamed
+    from `backlog` to `tasks`, and code fills the arguments from the mapping, the constants
+    and the stored project. The result is the same catalog write proposal a chat write makes:
+    readable argument lines, the schema hash, and a replay with the user's own token on
+    Confirm. The card shows the full title and details.
+  - Without a connection, or without a target project, the review proposes no tasks and logs
+    why. When the project no longer exists, Confirm fails cleanly and tells the user to pick
+    the project again.
+  - At most two task suggestions a week, as for backlog items today. A stored review reply
+    that still has a `backlog` part decodes, and the part is ignored.
 - **Kaneo results stay outside content.** Catalog results keep `ThirdParty` and `Screen`,
   with no catalog `household` flag. Cards are also written by coding agents and can quote
   outside text, and with every write confirmed such a flag would buy nothing.
@@ -103,6 +124,12 @@ generic catalog writes, always confirmed, because a typed connector over MCP bin
 tool names without a stable contract, and the per-tool allowlist plus Confirm stays least
 privilege.
 
+Consult (advisor): where weekly-review suggestions go. Options were a catalog `suggestions`
+mapping with a per-user project, a card that hands off to a chat turn, and a Kaneo-specific
+setting in core. Decided: the catalog mapping, with the project captured from chat. It keeps
+the review tool-less and needs one tap, core names no product, and the model does not guess
+the project every week.
+
 ## Approach
 
 Landing 1, catalog writes (after plan 0156):
@@ -116,8 +143,12 @@ Landing 1, catalog writes (after plan 0156):
    guidance tells the model to put what the user said and why into the task description, as
    backlog details did. Add the guidance line for servers the user may use but has not
    connected.
-4. Update the example catalog, README and `docs/architecture.md` for write tools.
-5. Operator: add the Kaneo entry to the production catalog, deploy, connect Kaneo, and create
+4. The `suggestions` mapping in the catalog with its schema check, the per-user target
+   project with its built-in tool and its `/settings` line, and code that turns a title and
+   details into a write proposal. Nothing calls this until landing 2.
+5. Update the example catalog, README and `docs/architecture.md` for write tools and
+   suggestions.
+6. Operator: add the Kaneo entry to the production catalog, deploy, connect Kaneo, and create
    one task from the chat.
 
 Landing 2, removal (after landing 1 is checked live):
@@ -128,9 +159,11 @@ Landing 2, removal (after landing 1 is checked live):
    listener keeps health and events. Drop `/backlog` from the command list, help and
    `app_help`, and `backlog_items` from `internal/wiring/export.go`. Add a migration that
    drops the table.
-2. Weekly review: remove the `backlog` part of the reply, `BacklogProposer`,
-   `MaximumReviewBacklog`, the prompt lines in `internal/prompt/unattended.go`, the golden
-   file, and the `/memory` review lines that name backlog items.
+2. Weekly review: rename the reply's `backlog` part to `tasks`. Point the review's proposer at
+   landing 1's suggestion code instead of the backlog service. Reword the prompt in
+   `internal/prompt/unattended.go`, its golden file and the `/memory` review lines from
+   backlog items to tasks for the user's board, and offer tasks only when the user has a
+   server with suggestions and a target project.
 3. Evals, in the same commit so the suite stays green. Retarget `d1-backlog-claim` to
    `reminder_set` with the `jobs` store check. Retarget `m2-delete-both-duplicates` to
    duplicate memory entries removed with `memory_remove` and the `memory` store check.
@@ -149,6 +182,7 @@ Landing 2, removal (after landing 1 is checked live):
 - `internal/wiring/wiring.go`, `internal/wiring/export.go`, `internal/app/app.go`,
   `internal/app/http.go`
 - `internal/memory/review.go`, `internal/prompt/unattended.go` and its golden file
+- the store for the per-user target project (a column or table, with its migration)
 - `internal/eval` (sections, world, store checks), `evals/cases`, eval probes
 - `deploy/mcp-servers.example.json`, README, `docs/architecture.md`, `docs/operations.md`
 
@@ -162,14 +196,21 @@ Landing 2, removal (after landing 1 is checked live):
     was disconnected;
   - no write tool reaches a scheduled run, background task or agent watch;
   - the guidance line names a server the user may use but has not connected, and drops it
-    once connected.
+    once connected;
+  - the target-project tool stores a project per principal and server, and `/settings`
+    clears it;
+  - a review suggestion becomes a write proposal with the mapped arguments, the constants
+    and the user's project; none is made without a connection or project; Confirm on a
+    project that no longer exists fails cleanly.
+- Catalog validation tests for the `suggestions` mapping: an unknown or non-string argument,
+  or a required argument without a constant, disables suggestions.
 - Catalog validation tests: the destructive floor, and the cap with write tools counted.
 - Landing 2: a migration test that the table is gone. An approval test that a pending
   proposal for a removed tool fails cleanly on Confirm. A review test that a stored reply
   with a `backlog` part still decodes.
 - The full suite, vet, build and `scripts/check-plans` for each landing.
-- Live after landing 1: add an idea in the operator's chat, confirm it, and find it on the
-  board.
+- Live after landing 1: add an idea in the operator's chat, confirm it, find it on the
+  board, and comment on it.
 
 ## Risks and open questions
 
@@ -178,6 +219,8 @@ Landing 2, removal (after landing 1 is checked live):
   proposals closed.
 - Kaneo's OAuth may not publish what plan 0156 requires (CIMD, PKCE `S256`). If it does not,
   the entry uses `registered` or `dynamic`. That is checked when plan 0156 lands.
-- Kaneo's create-task call may need IDs (project, column) the model must first look up. If
-  the model cannot supply them reliably, a narrow typed "add an idea" tool with a per-user
-  project is the fallback.
+- Kaneo's create task requires a project ID and a status. In chat the model looks the
+  project up first. If it cannot do that reliably, the stored target project can become the
+  default for chat creates too.
+- The status constant names a column slug. A project without that column refuses the call,
+  so the operator chooses a slug every project has.
