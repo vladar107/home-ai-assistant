@@ -1,0 +1,183 @@
+# 0181 — The backlog moves to the household's task board
+
+Status: `proposed`
+
+## Context
+
+Plan 0073 gave each principal a backlog of ideas for developing the assistant: the
+`backlog_add`, `backlog_list` and `backlog_update` tools, `/backlog` and `/backlog export`,
+and the `backlog_items` table. Plan 0076 added `/api/backlog` so development sessions could
+read the list and close items. The weekly review proposes up to two backlog items a week
+(plan 0101's review in `internal/memory/review.go`).
+
+The household now tracks the assistant's development on its self-hosted Kaneo board, and
+development sessions read their work from it. The two open in-app items are already copied
+there. Keeping a second list inside the bot splits the work in two places.
+
+Kaneo publishes a Streamable HTTP MCP server that accepts OAuth only: an unauthenticated call
+gets a 401 whose `WWW-Authenticate` names its Protected Resource Metadata. Catalog MCP servers
+(plan 0136) support `none` and `key`. Plan 0156 adds `oauth` but keeps reads only and leaves
+"writes over OAuth … and confirmed tools" to a later plan. This is that plan, for the writes
+Kaneo needs.
+
+## Goal
+
+- A user who connected their own Kaneo account in `/settings` can say "add to the board: …"
+  or "idea for later: …", and the assistant creates a task in that user's Kaneo, with the
+  context that explains it. The assistant can also find and read that user's tasks.
+- The built-in backlog is gone: no backlog tools, no `/backlog`, no `/api/backlog`, no
+  `backlog_items` table.
+- Every row of the table, done ones included, is exported to an ignored local file before the
+  drop. The open in-app items are marked done first, because they already live on the board.
+
+Success: two users each connect their own Kaneo account and each creates and reads only their
+own tasks. Every task the assistant creates waits for that user's Confirm. A user who may use
+Kaneo but has not connected it is told to connect it in `/settings` instead of the idea being
+dropped silently.
+
+## Decisions
+
+- **Order: plan 0156 first.** This plan starts only after plan 0156 is `done`. Kaneo is then
+  declared as an `oauth` catalog entry in the operator's ignored catalog file. The
+  repository's example catalog shows a generic `oauth` entry with a write tool, never a
+  household host name.
+- **Two landings, two deploys.** Landing 1 adds catalog write tools and the Kaneo entry, and
+  is deployed and checked live: a task created from the chat appears on the board. Only then
+  does landing 2 remove the backlog and drop its table. A rollback after landing 1 is a plain
+  image rollback. The drop in landing 2 is the only irreversible step, and the export comes
+  right before it.
+- **Per-user, through the catalog's switch.** Kaneo is an ordinary catalog integration
+  (`mcp-kaneo`). Each user connects their own Kaneo account through OAuth. There is no
+  household or fallback account, and the principal list may restrict it.
+- **A narrow tool set.** The entry allowlists reads (search, list projects, list tasks, get
+  task) and one write, create task. Comments, deletes, moves, labels, relations, time
+  entries and project changes are not offered. A comment write is one catalog line to add if
+  the operator wants it.
+- **Writes are catalog tools the operator marks, and every call is confirmed.**
+  - A catalog tool entry may carry `"write": true`. That tool is `RiskWrite`, `ThirdParty`
+    and `Screen`. It counts against the 16-tool cap.
+  - A write call never runs at once. It becomes an approval proposal that names the server
+    and the tool, and renders the arguments as readable lines rather than raw JSON.
+  - Only the principal who made the proposal can confirm it, as with every proposal. Confirm
+    replays the stored arguments against the server with that principal's own token.
+  - The proposal stores a hash of the tool's input schema. If the schema changed before
+    Confirm, the call fails closed and tells the user to ask again. It also fails with a
+    clear line when the user's connection expired or was disconnected in between.
+  - The catalog refuses `write` on a tool whose remote name starts with `delete` or
+    `remove`, or whose annotations say `destructiveHint: true`. This is a floor, not the
+    policy: annotations are untrusted hints and the allowlist stays the operator's choice.
+  - Zero-tap capture goes away. Today an idea is added at once unless the conversation read
+    outside content. With Kaneo every create is one Confirm tap. Any Kaneo read exposes the
+    conversation anyway, so an immediate path would rarely fire.
+- **Writes never reach unattended turns.** Scheduled runs, background tasks and agent watches
+  keep reads only through `ReadOnlyToolsFor`, which filters on the risk class.
+- **A server the user may use but has not connected is named.** The catalog provider adds
+  one guidance line listing such servers by title and what they are for, with "say it can be
+  connected in /settings". This is how a user without Kaneo is told to connect it.
+- **The weekly review stops suggesting backlog items.** Its prompt, reply shape and cards
+  lose the `backlog` part, and it keeps proposing memory changes as before. Routing its
+  suggestions to Kaneo would need a write in an unattended run and a default project to put
+  them in, which this plan does not have. Bringing them back as Kaneo proposals is a possible
+  later plan. A stored review reply that still carries a `backlog` part decodes, and the part
+  is ignored.
+- **Kaneo results stay outside content.** Catalog results keep `ThirdParty` and `Screen`,
+  with no catalog `household` flag. Cards are also written by coding agents and can quote
+  outside text, and with every write confirmed such a flag would buy nothing.
+- **Removal leaves no dangling proposals.** A `backlog_add` or `backlog_update` approval
+  still pending at deploy fails on Confirm through the approval service's existing
+  no-executor path, so the migration only drops the table.
+- **Export right before the drop, outside the repository.** Right before landing 2 is
+  deployed, the operator's session checks through `/api/backlog` that no principal has an
+  open item left. It then copies every `backlog_items` row from the production database,
+  read-only over SSH as other session reads are, into an ignored local file under
+  `~/Backups/`, and checks the file's row count against the table's. Nothing of it is
+  committed.
+- **The operator's notes and route.** The ignored `CLAUDE.local.md` note on `/api/backlog` is
+  replaced by one that points development sessions at the Kaneo board. The operator removes
+  the external route to `/api/backlog` outside this repository.
+- **Migration numbers are assigned when the code is written,** after plan 0156's own
+  migrations, if it has any.
+
+Consult (advisor): generic catalog write tools vs a typed Kaneo connector vs a hybrid. Decided:
+generic catalog writes, always confirmed, because a typed connector over MCP binds to upstream
+tool names without a stable contract, and the per-tool allowlist plus Confirm stays least
+privilege.
+
+## Approach
+
+Landing 1, catalog writes (after plan 0156):
+
+1. Add `write` to the catalog tool entry, with validation for the destructive floor and the
+   cap.
+2. Map write tools as `RiskWrite`. Register the MCP service as the approval executor for them:
+   Propose on the call, replay on Confirm. Add the readable argument rendering and the
+   schema-hash check.
+3. `/settings` lists a server's write tools apart from its reads. The provider's write
+   guidance tells the model to put what the user said and why into the task description, as
+   backlog details did. Add the guidance line for servers the user may use but has not
+   connected.
+4. Update the example catalog, README and `docs/architecture.md` for write tools.
+5. Operator: add the Kaneo entry to the production catalog, deploy, connect Kaneo, and create
+   one task from the chat.
+
+Landing 2, removal (after landing 1 is checked live):
+
+1. Delete `internal/backlog`, `internal/telegram/backlog.go`,
+   `internal/store/sqlite/backlog.go` and their tests. Unwire it in
+   `internal/wiring/wiring.go`, `internal/app/app.go` and `internal/app/http.go`; the HTTP
+   listener keeps health and events. Drop `/backlog` from the command list, help and
+   `app_help`, and `backlog_items` from `internal/wiring/export.go`. Add a migration that
+   drops the table.
+2. Weekly review: remove the `backlog` part of the reply, `BacklogProposer`,
+   `MaximumReviewBacklog`, the prompt lines in `internal/prompt/unattended.go`, the golden
+   file, and the `/memory` review lines that name backlog items.
+3. Evals, in the same commit so the suite stays green. Retarget `d1-backlog-claim` to
+   `reminder_set` with the `jobs` store check. Retarget `m2-delete-both-duplicates` to
+   duplicate memory entries removed with `memory_remove` and the `memory` store check.
+   Retarget the `confirm` probe to a confirmed write with a store check. Remove the `backlog`
+   world section and store check.
+4. Docs: README, `docs/architecture.md`, `docs/operations.md`.
+5. Operator, in order: check no open items remain, export and count, deploy, update
+   `CLAUDE.local.md`, remove the external route.
+
+## Files affected
+
+- `internal/connectors/mcp`, `internal/config`, the `/settings` services section
+  (catalog write tools)
+- `internal/backlog`, `internal/telegram/backlog.go`, `internal/telegram/service.go`,
+  `internal/store/sqlite/backlog.go`, a new migration
+- `internal/wiring/wiring.go`, `internal/wiring/export.go`, `internal/app/app.go`,
+  `internal/app/http.go`
+- `internal/memory/review.go`, `internal/prompt/unattended.go` and its golden file
+- `internal/eval` (sections, world, store checks), `evals/cases`, eval probes
+- `deploy/mcp-servers.example.json`, README, `docs/architecture.md`, `docs/operations.md`
+
+## Validation
+
+- Integration tests against a fake MCP server at its HTTP boundary:
+  - a write tool is offered only to a principal who may use the server and connected it;
+  - a write call becomes a proposal, and Confirm replays it with that principal's own token;
+  - two principals each write with their own token only;
+  - Confirm fails cleanly when the schema hash changed, and when the connection expired or
+    was disconnected;
+  - no write tool reaches a scheduled run, background task or agent watch;
+  - the guidance line names a server the user may use but has not connected, and drops it
+    once connected.
+- Catalog validation tests: the destructive floor, and the cap with write tools counted.
+- Landing 2: a migration test that the table is gone. An approval test that a pending
+  proposal for a removed tool fails cleanly on Confirm. A review test that a stored reply
+  with a `backlog` part still decodes.
+- The full suite, vet, build and `scripts/check-plans` for each landing.
+- Live after landing 1: add an idea in the operator's chat, confirm it, and find it on the
+  board.
+
+## Risks and open questions
+
+- Kaneo's MCP tool names and schemas are upstream's and may change. An allowlisted tool that
+  disappears is dropped as today and shows in `/settings`. A changed schema fails pending
+  proposals closed.
+- Kaneo's OAuth may not publish what plan 0156 requires (CIMD, PKCE `S256`). If it does not,
+  the entry uses `registered` or `dynamic`. That is checked when plan 0156 lands.
+- Kaneo's create-task call may need IDs (project, column) the model must first look up. If
+  the model cannot supply them reliably, a narrow typed "add an idea" tool with a per-user
+  project is the fallback.
