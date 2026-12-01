@@ -119,8 +119,20 @@ func (h *harness) pending(principal string) int {
 	return len(routes)
 }
 
+// setSwitch changes the switch no sooner than the millisecond after its last change, as a person's
+// next press always is. The change time is stored to the millisecond and the poller tells a new
+// change from the one it saw by that time, so an off and on within the same millisecond would go
+// unseen.
 func (h *harness) setSwitch(principal string, on bool) {
 	h.t.Helper()
+	changedAt, _, err := h.store.IntegrationSwitchChangedAt(h.ctx, principal, assistantmail.Integration)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	next := changedAt.Add(time.Millisecond)
+	for wait := time.Until(next); wait > 0; wait = time.Until(next) {
+		time.Sleep(wait)
+	}
 	if err := h.switches.SetEnabled(h.ctx, principal, assistantmail.Switch, on); err != nil {
 		h.t.Fatal(err)
 	}
