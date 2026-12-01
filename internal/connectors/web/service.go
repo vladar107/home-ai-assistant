@@ -136,6 +136,10 @@ func NewService(cfg Config, switches integration.SwitchReader, logger *slog.Logg
 	if err != nil {
 		return nil, fmt.Errorf("weather forecast URL: %w", err)
 	}
+	guard, err := newGuard(cfg.Resolver, cfg.Dial)
+	if err != nil {
+		return nil, fmt.Errorf("web guard: %w", err)
+	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -149,7 +153,7 @@ func NewService(cfg Config, switches integration.SwitchReader, logger *slog.Logg
 		location:     location,
 		cards:        cfg.Cards,
 		trains:       cfg.Trains,
-		guard:        newGuard(cfg.Resolver, cfg.Dial),
+		guard:        guard,
 		switches:     switches,
 		weatherHome:  home,
 		geocodingURL: geocoding,
