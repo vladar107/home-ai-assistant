@@ -88,20 +88,9 @@ func NewClient(opts Options) (*http.Client, error) {
 // NewTransport returns the guarded round tripper alone, without retries, for a client that adds
 // its own; with MaxRedirects zero it fails every 3xx response with ErrRedirect.
 func NewTransport(opts Options) (http.RoundTripper, error) {
-	g := &guard{resolver: opts.Resolver, dial: opts.Dial, ports: opts.Ports, check: opts.CheckURL}
-	if g.resolver == nil {
-		g.resolver = net.DefaultResolver
-	}
-	if g.dial == nil {
-		dialer := &net.Dialer{Timeout: 10 * time.Second}
-		g.dial = dialer.DialContext
-	}
-	for _, raw := range opts.PrivateOrigins {
-		origin, err := parseOrigin(raw)
-		if err != nil {
-			return nil, err
-		}
-		g.privateOrigins = append(g.privateOrigins, origin)
+	g, err := newGuard(opts)
+	if err != nil {
+		return nil, err
 	}
 	base := &http.Transport{
 		Proxy:                 nil,
@@ -125,6 +114,51 @@ func NewTransport(opts Options) (http.RoundTripper, error) {
 	g.base = base
 	if opts.MaxRedirects <= 0 {
 		return noRedirects{g}, nil
+	}
+	return g, nil
+}
+
+// Check vets target as a transport built with opts would vet a request to it, resolving its host
+// without connecting, so a caller can refuse an address before anything is sent to it. The answer
+// holds only for now: the transport vets every connection again when it is made.
+func Check(ctx context.Context, opts Options, target *url.URL) error {
+	g, err := newGuard(opts)
+	if err != nil {
+		return err
+	}
+	if err := g.checkURL(target); err != nil {
+		return err
+	}
+	origin, err := originOf(target)
+	if err != nil {
+		return err
+	}
+	port := target.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(target.Scheme)]
+	}
+	if !g.portAllowed(port) {
+		return ErrUnsupportedURL
+	}
+	_, err = g.resolve(ctx, target.Hostname(), slices.Contains(g.privateOrigins, origin))
+	return err
+}
+
+func newGuard(opts Options) (*guard, error) {
+	g := &guard{resolver: opts.Resolver, dial: opts.Dial, ports: opts.Ports, check: opts.CheckURL}
+	if g.resolver == nil {
+		g.resolver = net.DefaultResolver
+	}
+	if g.dial == nil {
+		dialer := &net.Dialer{Timeout: 10 * time.Second}
+		g.dial = dialer.DialContext
+	}
+	for _, raw := range opts.PrivateOrigins {
+		origin, err := parseOrigin(raw)
+		if err != nil {
+			return nil, err
+		}
+		g.privateOrigins = append(g.privateOrigins, origin)
 	}
 	return g, nil
 }

@@ -371,10 +371,12 @@ Success means the following:
   - A local sidecar that needs an upstream OAuth API is its own OAuth client. The application
     never passes it a user's token.
 - **Failures are classified and observable without secrets.**
-  - Logs carry the principal, the server, the step, and a class such as `discovery`,
-    `issuer_mismatch`, `pkce_unsupported`, `cimd_unsupported`, `cimd_mismatch`,
-    `dynamic_unsupported`, `ssrf_refused`, `state_unmatched`, `iss_mismatch`,
-    `invalid_grant`, `invalid_client`, `scope_exceeded`, or `unavailable`.
+  - Logs carry the principal, the server, the step, and a class such as `invalid_entry`,
+    `discovery`, `resource_mismatch`, `issuer_mismatch`, `pkce_unsupported`,
+    `cimd_unsupported`, `cimd_mismatch`, `dynamic_unsupported`, `ssrf_refused`,
+    `state_unmatched`, `iss_mismatch`, `invalid_grant`, `invalid_client`, `scope_exceeded`,
+    `unavailable`, or `cancelled`. A resource mismatch reads to the user as "this service's
+    sign-in changed", as an issuer mismatch does.
   - Logs never carry a token, code, verifier, `state`, or a URL with its query.
   - Counters for connects, refreshes and step-ups by server and outcome follow the
     connector's existing ones.

@@ -93,6 +93,14 @@ func New(base http.RoundTripper, opts Options) http.RoundTripper {
 	return &transport{base: base, opts: opts}
 }
 
+// CloseIdleConnections passes the call on to the base transport when it has one, so that
+// http.Client.CloseIdleConnections reaches the pooled connections.
+func (t *transport) CloseIdleConnections() {
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
 func sleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 || skipWaits.Load() {
 		return ctx.Err()

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -374,5 +375,42 @@ func TestRefusesInvalidOptions(t *testing.T) {
 		if _, err := netguard.NewClient(opts); err == nil {
 			t.Fatalf("options %+v were accepted", opts)
 		}
+	}
+}
+
+func TestCheckVetsWithoutConnecting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, false)
+	opts := f.options()
+	opts.Ports = []string{"443", "8443"}
+	opts.PrivateOrigins = []string{"https://service.example.com"}
+	cases := []struct {
+		target string
+		want   error
+	}{
+		{"https://public.example.com/token", nil},
+		{"https://service.example.com/token", nil},
+		{"https://SERVICE.example.com:443/token", nil},
+		{"https://other.example.com/token", netguard.ErrPrivateAddress},
+		{"https://service.example.com:8443/token", netguard.ErrPrivateAddress},
+		{"https://loopback.example.com/token", netguard.ErrPrivateAddress},
+		{"https://127.0.0.1:8443/token", netguard.ErrPrivateAddress},
+		{"https://unknown.example.com/token", netguard.ErrUnresolvable},
+		{"http://public.example.com/token", netguard.ErrUnsupportedURL},
+		{"https://public.example.com:9443/token", netguard.ErrUnsupportedURL},
+		{"https://user@public.example.com/token", netguard.ErrUnsupportedURL},
+		{"javascript:alert(1)", netguard.ErrUnsupportedURL},
+	}
+	for _, c := range cases {
+		target, err := url.Parse(c.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := netguard.Check(t.Context(), opts, target); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.target, err, c.want)
+		}
+	}
+	if hosts := f.dialedHosts(); len(hosts) != 0 {
+		t.Fatalf("Check dialed %v", hosts)
 	}
 }

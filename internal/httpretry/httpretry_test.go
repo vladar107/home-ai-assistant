@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -409,5 +410,32 @@ func TestNoWaitBeyondTheContextDeadline(t *testing.T) {
 	readBody(t, response)
 	if response.StatusCode != http.StatusServiceUnavailable || waits.Load() != 0 {
 		t.Fatalf("status %d, %d waits", response.StatusCode, waits.Load())
+	}
+}
+
+func TestCloseIdleConnectionsReachesTheBase(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	server.Start()
+	defer server.Close()
+	client := &http.Client{Transport: httpretry.New(&http.Transport{}, httpretry.Options{Service: "fake"})}
+
+	response, err := do(t, client, http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readBody(t, response)
+	client.CloseIdleConnections()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the idle connection stayed open")
 	}
 }
