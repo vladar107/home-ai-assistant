@@ -624,6 +624,8 @@ files. Tiers come from Jev's `plan-tier` preset: Simple goes to Sonnet and Compl
     - Files: a new `internal/telegram/services_oauth.go`, the Services section's
       `intercept` and `guard` in `internal/telegram/services.go`, the section order if
       Services does not already precede Google, tests.
+    - The replies to every paste outcome, including the denied-consent text, live here
+      beside the routing.
     - Acceptance:
       - A pasted address completes and is deleted, also with surrounding whitespace.
       - Text around the address is deleted, kept from the model, and answered with "paste
@@ -637,7 +639,7 @@ files. Tiers come from Jev's `plan-tier` preset: Simple goes to Sonnet and Compl
     `internal/telegram/services.go` and its help and privacy text:
     - the `oauth` rows in the Services section: Connect with the link button, Reconnect for
       stale and needs-more-access grants, Disconnect, and orphan rows;
-    - the replies, including the denied-consent text and the no-revocation note;
+    - the Connect and Disconnect replies, including the no-revocation note;
     - the `/privacy` lines;
     - the `services` help topic.
     - Files: `internal/telegram/services.go`, the help and privacy text, tests.

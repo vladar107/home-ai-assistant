@@ -182,6 +182,17 @@ func (s *Service) BeginAuthorization(ctx context.Context, principalID, server st
 	return pending.URL, nil
 }
 
+// OAuthRedirectURL is the loopback address a consent ends on, which the user pastes back, or ""
+// when no entry signs in with OAuth.
+func (s *Service) OAuthRedirectURL() string {
+	for _, p := range s.providers {
+		if p.server.Auth == config.MCPAuthOAuth {
+			return s.redirectURL
+		}
+	}
+	return ""
+}
+
 // authorize discovers the server's sign-in, picks the entry's client and the scopes, and builds the
 // pending authorization; step names what failed.
 func (s *Service) authorize(ctx context.Context, principalID string, server config.MCPServer) (*oauth.Pending, string, error) {

@@ -118,6 +118,8 @@ type ServicesController interface {
 	CancelIntake(principalID string) bool
 	OfferMessage(ctx context.Context, principalID, text string) (mcp.IntakeResult, error)
 	MatchingKeyServers(principalID, text string) []string
+	OAuthRedirectURL() string
+	CompletePaste(ctx context.Context, principalID, text string) (mcp.PasteResult, error)
 }
 
 var _ ServicesController = (*mcp.Service)(nil)
@@ -278,13 +280,20 @@ func serviceActionError(err error) error {
 	return err
 }
 
-// intercept offers every message to the principal's pending key intake, and keeps a message shaped
-// like one of the principal's keys out of the model whether or not an intake is pending. Whatever
-// the intake consumes is deleted and goes nowhere else; the text is never logged.
+// intercept completes a sign-in with a pasted redirect address, and otherwise offers every message
+// to the principal's pending key intake. A message carrying the redirect address, or shaped like
+// one of the principal's keys, is kept out of the model whether or not anything is pending.
+// Whatever is consumed is deleted and goes nowhere else; the text is never logged.
 func (s servicesSection) intercept(ctx context.Context, principalID string, text string) (interception, error) {
+	switch kind, address := s.classifyPaste(text); kind {
+	case signInAddress:
+		return s.completeSignIn(ctx, principalID, address), nil
+	case signInAmidText:
+		return signInGuard(ctx), nil
+	}
 	result, err := s.services.OfferMessage(ctx, principalID, text)
 	if result.Outcome == mcp.IntakeNone {
-		return s.guard(ctx, principalID, text), nil
+		return s.keyGuard(ctx, principalID, text), nil
 	}
 	title := result.Status.Title
 	if result.Outcome != mcp.IntakeConnected {
@@ -321,9 +330,17 @@ func (s servicesSection) titleOf(ctx context.Context, principalID, server string
 	return status.Title
 }
 
-// guard recognises a key by the key pattern of a server the principal may use; a server without
-// one has keys of no recognisable shape.
+// guard recognises the sign-in redirect address anywhere in text, and a key as keyGuard does.
 func (s servicesSection) guard(ctx context.Context, principalID, text string) interception {
+	if kind, _ := s.classifyPaste(text); kind != notSignInPaste {
+		return signInGuard(ctx)
+	}
+	return s.keyGuard(ctx, principalID, text)
+}
+
+// keyGuard recognises a key by the key pattern of a server the principal may use; a server without
+// one has keys of no recognisable shape.
+func (s servicesSection) keyGuard(ctx context.Context, principalID, text string) interception {
 	if len(s.services.MatchingKeyServers(principalID, text)) == 0 {
 		return interception{}
 	}

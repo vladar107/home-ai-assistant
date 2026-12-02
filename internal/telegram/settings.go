@@ -159,7 +159,8 @@ type settingsGroup struct {
 // sectionOrder is the order of the sections whatever order they were passed in: app_help lists
 // their topics in it, and the message interceptors run in it. The services intake comes before
 // every token guard, so a key the user was asked for is taken even when it looks like another
-// service's token.
+// service's token, and before Google's, so a pasted MCP sign-in address never uses up a pending
+// Google sign-in.
 var sectionOrder = []string{
 	languageSectionPrefix,
 	modelSectionPrefix,
