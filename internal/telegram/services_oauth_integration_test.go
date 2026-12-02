@@ -116,7 +116,7 @@ func newSignInWorld(t *testing.T, options harnessOptions, servers ...config.MCPS
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = w.service.Shutdown(context.Background()) })
-		allowed := func(principalID string) bool { return principalID == "alice" }
+		allowed := func(principalID string) bool { return principalID == "alice" || principalID == "bob" }
 		deps.Sections = append(deps.Sections, NewServicesSection(w.service, allowed, nil, signInLogger(h), nil))
 	}
 	return w, options

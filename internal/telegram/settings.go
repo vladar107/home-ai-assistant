@@ -102,6 +102,8 @@ type settingsOutcome struct {
 	note string
 	// message is sent on its own because the user acts on it, such as sign-in instructions.
 	message string
+	// link, when its URL is set, is sent with message as the one button under it.
+	link InlineButton
 }
 
 type settingsView struct {

@@ -18,14 +18,15 @@ const (
 	mcpOffAction        = "off"
 	mcpConnectAction    = "connect"
 	mcpDisconnectAction = "disconnect"
+	mcpForgetAction     = "forget"
 
-	// serviceDescriptionUnits bounds a description on the page, so a full catalog of services with
-	// the longest titles stays within Telegram's message limit.
+	// serviceDescriptionUnits bounds a description, and an oauth row's explanation, on the page, so
+	// a full catalog of services with the longest titles stays within Telegram's message limit.
 	serviceDescriptionUnits = 160
 )
 
 var (
-	ServicesLine          = locale.T("Services outside the household that I can use for you. Each is off until you turn it on, and what you ask a service that is on goes to it. A service that needs a key uses your own: press Connect to send it.", "Сервисы вне дома, которыми я могу пользоваться для тебя. Каждый выключен, пока ты его не включишь, и всё, что ты спрашиваешь у включённого сервиса, уходит ему. Сервису, которому нужен ключ, подходит только твой собственный: нажми «Подключить», чтобы отправить его.")
+	ServicesLine          = locale.T("Services outside the household that I can use for you. Each is off until you turn it on, and what you ask a service that is on goes to it. A service that needs a key or a sign-in uses your own: press Connect to send the key or to sign in.", "Сервисы вне дома, которыми я могу пользоваться для тебя. Каждый выключен, пока ты его не включишь, и всё, что ты спрашиваешь у включённого сервиса, уходит ему. Сервису, которому нужен ключ или вход, подходит только твой собственный: нажми «Подключить», чтобы отправить ключ или войти.")
 	ServicesKeyGuardReply = locale.T("That looked like a key for one of your services, so I deleted it and did not send it to the model. To connect a service, press its Connect button in /settings.", "Это было похоже на ключ одного из твоих сервисов, поэтому сообщение удалено и модели не отправлено. Чтобы подключить сервис, нажми его кнопку «Подключить» в /settings.")
 )
 
@@ -35,12 +36,19 @@ const ServicesHelp = "Each service is off until the user presses its Turn on but
 	"A service that needs a key works only with the user's own key: pressing its Connect button sends instructions, the user sends the key as the next message, " +
 	"the assistant deletes that message at once and never shows the key again, and connecting turns the service on. Disconnect removes the key and turns the service off. " +
 	"Needs a key means the service is on but has no key yet; Needs reconnection means the service moved, so the key must be connected again; " +
-	"Problem means the service refused the key, so connect a new one or disconnect."
+	"Problem means the service refused the key, so connect a new one or disconnect. " +
+	"A service that signs the user in has no key: pressing its Connect button sends a button that opens the service's own sign-in page in the browser, and the link expires in ten minutes. " +
+	"After the user allows access, the browser ends on an address that normally shows an error page; the user copies that address from the browser's address bar and pastes it into this chat as a message on its own, " +
+	"and the assistant deletes it at once and never shows it again. Connecting turns the service on and shows the access granted. " +
+	"Needs connecting means the user has not signed in; Needs reconnection means the service changed how it signs in or asks for more access, or the connection stopped working, so the user presses its Reconnect button; " +
+	"Problem means the service asked for more access too often, so the user presses Reconnect to review it or Disconnect. " +
+	"Disconnect removes the sign-in and turns the service off, and asks the service to revoke the access where it allows."
 
 var serviceStateLabels = map[mcp.State]locale.Text{
 	mcp.StateOff:            locale.T("Off", "Выключен"),
 	mcp.StateOn:             locale.T("On", "Включён"),
 	mcp.StateNeedsKey:       locale.T("Needs a key", "Нужен ключ"),
+	mcp.StateNeedsConnect:   locale.T("Needs connecting", "Нужно подключить"),
 	mcp.StateNeedsReconnect: locale.T("Needs reconnection", "Нужно подключить заново"),
 	mcp.StateProblem:        locale.T("Problem", "Проблема"),
 }
@@ -67,6 +75,7 @@ var (
 	servicesName          = locale.T("Services", "Сервисы")
 	servicesOnCount       = locale.T("%d of %d on", "включено %d из %d")
 	servicesStaleNote     = locale.T("Connect your key again for %s in Services.", "Подключи ключ заново для %s в разделе «Сервисы».")
+	servicesReconnectNote = locale.T("Reconnect %s in Services.", "Подключи %s заново в разделе «Сервисы».")
 	servicesTurnOnButton  = locale.T("Turn on %s", "Включить %s")
 	servicesTurnOffButton = locale.T("Turn off %s", "Выключить %s")
 	servicesConnectButton = locale.T("Connect %s", "Подключить %s")
@@ -119,6 +128,9 @@ type ServicesController interface {
 	OfferMessage(ctx context.Context, principalID, text string) (mcp.IntakeResult, error)
 	MatchingKeyServers(principalID, text string) []string
 	OAuthRedirectURL() string
+	BeginAuthorization(ctx context.Context, principalID, server string) (string, error)
+	DisconnectOAuth(ctx context.Context, principalID, server string) (mcp.OAuthDisconnect, error)
+	OrphanGrants(ctx context.Context, principalID string) ([]mcp.OrphanGrant, error)
 	CompletePaste(ctx context.Context, principalID, text string) (mcp.PasteResult, error)
 }
 
@@ -161,10 +173,22 @@ func (s servicesSection) privacy(ctx context.Context, principalID string) ([]str
 		return nil, err
 	}
 	var lines []string
+	signsIn := false
 	for _, status := range statuses {
 		if status.Enabled {
 			lines = append(lines, servicePrivacyLine.Format(ctx, status.Title))
 		}
+		signsIn = signsIn || status.OAuth
+	}
+	if !signsIn {
+		orphans, err := s.services.OrphanGrants(ctx, principalID)
+		if err != nil {
+			return nil, err
+		}
+		signsIn = len(orphans) > 0
+	}
+	if signsIn {
+		lines = append(lines, ServicesOAuthPrivacyLine.Format(ctx))
 	}
 	return lines, nil
 }
@@ -175,19 +199,28 @@ func (s servicesSection) summary(ctx context.Context, principalID string) (setti
 		return settingsSummary{}, err
 	}
 	on := 0
-	var stale []string
+	var stale, reconnect []string
 	for _, status := range statuses {
 		switch status.State {
 		case mcp.StateOn:
 			on++
 		case mcp.StateNeedsReconnect, mcp.StateProblem:
-			stale = append(stale, status.Title)
+			if status.OAuth {
+				reconnect = append(reconnect, status.Title)
+			} else {
+				stale = append(stale, status.Title)
+			}
 		}
 	}
 	summary := settingsSummary{name: servicesName.Format(ctx), state: servicesOnCount.Format(ctx, on, len(statuses))}
+	var notes []string
 	if len(stale) > 0 {
-		summary.attention = servicesStaleNote.Format(ctx, strings.Join(stale, ", "))
+		notes = append(notes, servicesStaleNote.Format(ctx, strings.Join(stale, ", ")))
 	}
+	if len(reconnect) > 0 {
+		notes = append(notes, servicesReconnectNote.Format(ctx, strings.Join(reconnect, ", ")))
+	}
+	summary.attention = strings.Join(notes, " ")
 	return summary, nil
 }
 
@@ -209,6 +242,12 @@ func (s servicesSection) render(ctx context.Context, principalID string) (settin
 		connect := InlineButton{Text: servicesConnectButton.Format(ctx, status.Title), CallbackData: servicesCallback(mcpConnectAction, status.Name)}
 		disconnect := InlineButton{Text: servicesDisconnectBtn.Format(ctx, status.Title), CallbackData: servicesCallback(mcpDisconnectAction, status.Name)}
 		switch {
+		case status.OAuth:
+			var detail string
+			row, detail = oauthRow(ctx, status, toggle, connect, disconnect)
+			if detail != "" {
+				view.lines = append(view.lines, clipUTF16(detail, serviceDescriptionUnits))
+			}
 		case !status.Keyed:
 			row = []InlineButton{toggle}
 		case status.Key == mcp.KeyMissing:
@@ -220,6 +259,15 @@ func (s servicesSection) render(ctx context.Context, principalID string) (settin
 			row = []InlineButton{connect, disconnect}
 		}
 		view.rows = append(view.rows, row)
+	}
+	orphans, err := s.services.OrphanGrants(ctx, principalID)
+	if err != nil {
+		return settingsView{}, err
+	}
+	for _, orphan := range orphans {
+		title := s.titleOf(ctx, principalID, orphan.Server)
+		view.lines = append(view.lines, "", servicesOrphanLine.Format(ctx, title), clipUTF16(servicesOrphanDetail.Format(ctx, title), serviceDescriptionUnits))
+		view.rows = append(view.rows, []InlineButton{{Text: servicesDisconnectBtn.Format(ctx, title), CallbackData: servicesCallback(mcpForgetAction, orphan.Server)}})
 	}
 	return view, nil
 }
@@ -247,6 +295,9 @@ func (s servicesSection) act(ctx context.Context, principalID string, _ int64, a
 		if err != nil {
 			return settingsOutcome{}, serviceActionError(err)
 		}
+		if status.OAuth {
+			return s.beginSignIn(ctx, principalID, status)
+		}
 		expires, err := s.services.BeginIntake(principalID, server)
 		if err != nil {
 			return settingsOutcome{}, serviceActionError(err)
@@ -258,6 +309,9 @@ func (s servicesSection) act(ctx context.Context, principalID string, _ int64, a
 		if err != nil {
 			return settingsOutcome{}, serviceActionError(err)
 		}
+		if status.OAuth {
+			return s.disconnectSignIn(ctx, principalID, status)
+		}
 		removed, err := s.services.Disconnect(ctx, principalID, server)
 		if err != nil {
 			return settingsOutcome{}, serviceActionError(err)
@@ -266,6 +320,8 @@ func (s servicesSection) act(ctx context.Context, principalID string, _ int64, a
 			return settingsOutcome{}, nil
 		}
 		return settingsOutcome{note: servicesDisconnectedNote.Format(ctx, status.Title)}, nil
+	case mcpForgetAction:
+		return s.disconnectOrphan(ctx, principalID, server)
 	default:
 		return settingsOutcome{}, errUnknownSettingsAction
 	}

@@ -1256,7 +1256,11 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 		err = s.client.SendKeyboard(ctx, chatID, 0, text, keyboard)
 	}
 	if err == nil && outcome.message != "" {
-		err = s.client.SendReply(ctx, chatID, 0, outcome.message)
+		if outcome.link.URL != "" {
+			err = s.client.SendKeyboard(ctx, chatID, 0, outcome.message, InlineKeyboard{{outcome.link}})
+		} else {
+			err = s.client.SendReply(ctx, chatID, 0, outcome.message)
+		}
 	}
 	if err != nil {
 		if isPermanentAPIError(err) {
