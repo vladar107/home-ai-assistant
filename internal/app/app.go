@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -376,7 +375,7 @@ func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, config
 		in.NAS = &nas.Config{Roots: nasRoots(cfg.NAS.Roots)}
 	}
 	if cfg.MCP.Enabled() {
-		in.MCP = &mcp.Config{Servers: cfg.MCP.Servers}
+		in.MCP = &mcp.Config{Servers: cfg.MCP.Servers, OAuthClientID: cfg.MCP.OAuthClientID, OAuthRedirectURL: cfg.MCP.OAuthRedirectURL}
 	}
 	if cfg.Google.Enabled {
 		secret := cfg.Google.ClientSecret
@@ -548,10 +547,7 @@ func (a *App) settingsSections(asm *wiring.Assembly, location *time.Location) ([
 	}
 	sections = append(sections, telegram.NewHeadsUpSection(asm.Scheduler, asm.Switches.Toggle(dutchphrase.Switch), a.store, a.logger, a.telemetry))
 	if asm.MCP != nil {
-		servers := wiring.OfferedMCPServers(a.cfg.MCP.Servers)
-		allowed := func(principalID string) bool {
-			return slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.Allows(principalID) })
-		}
+		allowed := wiring.MCPServicesAvailable(asm.MCP, a.cfg.MCP.Servers, a.logger)
 		sections = append(sections, telegram.NewServicesSection(asm.MCP, allowed, location, a.logger, a.telemetry))
 	}
 	if asm.Locations != nil {

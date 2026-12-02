@@ -1,6 +1,6 @@
 # 0156 — OAuth for MCP servers
 
-Status: `in-progress`
+Status: `done`
 
 Approved by the operator on 2026-12-01.
 
@@ -146,7 +146,9 @@ Success means the following:
     this entry's requests alone, such as the household's own CA. The container's system
     roots stay unchanged for every other request.
 
-  An `oauth` server must use HTTPS. Loopback is allowed for tests only, as for `key`.
+  An `oauth` entry's `url`, `issuer` and `resource` must use HTTPS, and `resource` must share
+  the `url`'s origin. Tests reach loopback simulators over HTTPS through the guard's injected
+  resolver and dialer.
 - **Connecting is by paste only.** There is one redirect URI,
   `HOME_AGENT_MCP_OAUTH_REDIRECT_URL`: a plain HTTP loopback address with a fixed port and
   path that no server answers, like Google's. The browser fails to load it, and the user
@@ -612,7 +614,7 @@ files. Tiers come from Jev's `plan-tier` preset: Simple goes to Sonnet and Compl
       - Disconnect removes the record and the row, turns the switch off, and calls
         revocation.
       - No marker-tagged code, token, verifier or `state` appears in any captured log line
-        or trace attribute.
+        or counter label. The OAuth code opens no trace spans.
       - The connect, refresh and step-up counters move by outcome.
 11. **Telegram redirect routing** (Complex; Jev complex 0.37, below the threshold, kept
     Complex: it guards secrets from the model and from Google's interceptor; needs 10). In `internal/telegram`,
@@ -723,7 +725,7 @@ entry with `private_network` and `ca_file` set, with reads only, and expect thes
   - A `key`/`oauth` switch never sends the old secret.
   - The grant file is 0600 inside 0700 directories.
   - No marker-tagged token, code, verifier or `state` appears in any captured log line or
-    trace attribute.
+    counter label. The OAuth code opens no trace spans.
 - Scopes:
   - A challenge not within the maximum is refused.
   - Without a challenge, the request is capped by the maximum, and `offline_access` is exempt.
@@ -765,6 +767,15 @@ entry with `private_network` and `ca_file` set, with reads only, and expect thes
   plan meets that only with file modes, private deployment, and revocation. The operator
   chose a follow-up plan that encrypts the whole credential store with a key from a Docker
   secret, covering every integration.
+- **Removing the last catalog server.** With no catalog entry the MCP connector is not
+  built, so remaining grants get no Disconnect row and are not revoked. The operator has
+  users disconnect first; `docs/operations.md` says so.
+- **A refresh superseded by a reconnect** revokes its rotated tokens at the same issuer and
+  client. On an authorization server that revokes the client's whole authorization on any
+  revocation, that race could end the new grant too; it needs a refresh and a reconnect of
+  the same grant within one token request.
+- **The Services page length.** OAuth row details are clipped like service descriptions,
+  but a catalog of many OAuth rows can still approach Telegram's message limit.
 - **Specification drift.** The 2026-07-28 revision added `iss` validation and deprecated DCR,
   and the CIMD draft is not yet an RFC. The simulators pin the behaviour this plan relies on.
 - **Home Assistant (plan 0152).** Home Assistant's IndieAuth client IDs are URLs whose

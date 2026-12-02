@@ -2,19 +2,16 @@ package telegram
 
 import (
 	"context"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp"
-	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/netguard"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/mcpsim"
@@ -60,8 +57,8 @@ func rehostURL(t *testing.T, raw, host string) string {
 const signInTitle = "Board"
 
 // signInWorld is an oauth catalog entry, Board, whose MCP server and authorization server are
-// simulators reached by public-looking names, and the MCP connector that connects it by paste. The
-// harness's Services page is built on that connector.
+// simulators reached by public-looking names, and the MCP connector the assembly builds for it,
+// which connects it by paste. The harness's Services page is built on that connector.
 type signInWorld struct {
 	t       *testing.T
 	as      *oauthsim.Simulator
@@ -73,8 +70,9 @@ type signInWorld struct {
 	addresses []string
 }
 
-// newSignInWorld builds the simulators and returns the harness options that put Board, and the
-// servers given, on alice's Services page.
+// newSignInWorld builds the simulators and returns the harness options whose catalog lists Board,
+// or the servers given, and reaches the simulators. The service is the assembly's once the
+// harness is built, and again for each harness built on the options.
 func newSignInWorld(t *testing.T, options harnessOptions, servers ...config.MCPServer) (*signInWorld, harnessOptions) {
 	t.Helper()
 	w := &signInWorld{t: t, as: oauthsim.New(t, oauthsim.WithTLS()), sim: mcpsim.NewTLS(t), clock: &testClock{now: time.Now()}}
@@ -98,33 +96,16 @@ func newSignInWorld(t *testing.T, options harnessOptions, servers ...config.MCPS
 			Tools: []config.MCPTool{{Name: "search"}},
 		}}
 	}
-	options.deps = func(h *conversationHarness, deps *Dependencies) {
-		credentials, err := integration.NewCredentials(filepath.Join(t.TempDir(), "integrations"))
-		if err != nil {
-			t.Fatal(err)
+	options.mcp, options.mcpRedirect, options.mcpNow, options.debugLogs = servers, oauthsim.RedirectURL, w.clock.Now, true
+	options.mcpNetwork = netguard.Options{Resolver: signInResolver{}, Dial: dialSimulator, ExtraRoots: oauthsim.CertificateAuthorityPEM()}
+	deps := options.deps
+	options.deps = func(h *conversationHarness, d *Dependencies) {
+		w.service = h.mcp
+		if deps != nil {
+			deps(h, d)
 		}
-		w.service, err = mcp.NewService(mcp.Config{
-			Servers: servers, Credentials: credentials, Repository: h.store, Switches: h.switches,
-			Logger: signInLogger(h), Now: w.clock.Now, Grants: h.store, Clients: h.store, ClientName: "Test assistant",
-			OAuthRedirectURL: oauthsim.RedirectURL,
-			Network:          netguard.Options{Resolver: signInResolver{}, Dial: dialSimulator, ExtraRoots: oauthsim.CertificateAuthorityPEM()},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := w.service.Start(h.ctx); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = w.service.Shutdown(context.Background()) })
-		allowed := func(principalID string) bool { return principalID == "alice" || principalID == "bob" }
-		deps.Sections = append(deps.Sections, NewServicesSection(w.service, allowed, nil, signInLogger(h), nil))
 	}
 	return w, options
-}
-
-// signInLogger writes to the harness's captured logs at every level.
-func signInLogger(h *conversationHarness) *slog.Logger {
-	return slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
 // begin starts alice's sign-in to Board, as its Connect button does, and returns the consent link.

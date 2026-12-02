@@ -1,0 +1,14 @@
+# Files that MCP OAuth catalog entries name: a ca_file of extra roots for a private_network entry,
+# and the client_secret_file of a registered client. Applied on top of compose.app.yaml and
+# compose.app.mcp.yaml only while HOME_AGENT_MCP_OAUTH_FILES_PATH is set, so a deployment whose
+# oauth entries need no such file mounts nothing. Catalog entries name the files by their path
+# under /etc/home-agent/mcp-oauth.
+services:
+  home-agent:
+    volumes:
+      - type: bind
+        source: ${HOME_AGENT_MCP_OAUTH_FILES_PATH:?set HOME_AGENT_MCP_OAUTH_FILES_PATH}
+        target: /etc/home-agent/mcp-oauth
+        read_only: true
+        bind:
+          create_host_path: false

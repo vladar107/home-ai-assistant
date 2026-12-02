@@ -52,6 +52,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/looseend"
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/module"
+	"github.com/vladar107/home-ai-assistant/internal/netguard"
 	"github.com/vladar107/home-ai-assistant/internal/observability"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
@@ -259,6 +260,16 @@ type harnessOptions struct {
 	// mcp is the operator's MCP catalog, as HOME_AGENT_MCP_SERVERS_FILE lists it; its servers point
 	// at simulators.
 	mcp []config.MCPServer
+	// mcpNetwork is the base of every MCP OAuth guard, reaching the simulators; mcpRedirect is
+	// HOME_AGENT_MCP_OAUTH_REDIRECT_URL; and mcpNow replaces the connector's clock.
+	mcpNetwork  netguard.Options
+	mcpRedirect string
+	mcpNow      func() time.Time
+	// debugLogs captures the logs at every level.
+	debugLogs bool
+	// stateDir holds the SQLite database and the data directory, so a second harness on the same
+	// directory plays the application after a restart; empty uses fresh temporary directories.
+	stateDir string
 	// languages adds the Language page to /settings and gives each chat a slash menu in its user's
 	// language, as the application does.
 	languages bool
@@ -449,7 +460,8 @@ func newConversationHarnessWithOptions(t *testing.T, runtime agentruntime.AgentR
 	}
 	server := httptest.NewServer(http.HandlerFunc(h.serveHTTP))
 	t.Cleanup(server.Close)
-	path := filepath.Join(t.TempDir(), "state", "assistant.sqlite")
+	stateDir := cmp.Or(options.stateDir, t.TempDir())
+	path := filepath.Join(stateDir, "state", "assistant.sqlite")
 	h.store = testutil.OpenStore(t, path)
 	var err error
 	t.Cleanup(func() {
@@ -476,11 +488,18 @@ func newConversationHarnessWithOptions(t *testing.T, runtime agentruntime.AgentR
 	if err != nil {
 		t.Fatal(err)
 	}
-	logger := slog.New(slog.NewTextHandler(h.logs, nil))
+	logOptions := &slog.HandlerOptions{}
+	if options.debugLogs {
+		logOptions.Level = slog.LevelDebug
+	}
+	logger := slog.New(slog.NewTextHandler(h.logs, logOptions))
 	h.profilesDir = cmp.Or(options.profilesDir, filepath.Join(t.TempDir(), "profiles"))
 	h.auth = codexauth.New(t)
 	h.auth.SetInterval(0)
-	dataDir := t.TempDir()
+	dataDir := filepath.Join(stateDir, "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	h.attachmentsDir = filepath.Join(dataDir, "attachments")
 	h.credentialsDir = filepath.Join(dataDir, "integrations")
 	h.outboxDir = filepath.Join(dataDir, "outbox")
@@ -648,7 +667,10 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 		in.Bus = &bus.Config{HomeStop: "50420100", Contact: options.busContact, OVapiURL: options.bus, GTFSURL: options.bus, TransitousURL: options.bus}
 	}
 	if len(options.mcp) > 0 {
-		in.MCP = &mcp.Config{Servers: options.mcp, Now: now}
+		in.MCP = &mcp.Config{Servers: options.mcp, Now: now, Network: options.mcpNetwork, OAuthRedirectURL: options.mcpRedirect}
+		if options.mcpNow != nil {
+			in.MCP.Now = options.mcpNow
+		}
 	}
 	if sim := options.assistantMail; sim != nil {
 		in.AssistantMail = &wiring.AssistantMailConfig{
@@ -741,11 +763,7 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 	}
 	deps.Sections = append(deps.Sections, NewHeadsUpSection(asm.Scheduler, asm.Switches.Toggle(dutchphrase.Switch), h.store, logger, nil))
 	if asm.MCP != nil {
-		servers := wiring.OfferedMCPServers(h.mcpCatalog)
-		allowed := func(principalID string) bool {
-			return slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.Allows(principalID) })
-		}
-		deps.Sections = append(deps.Sections, NewServicesSection(asm.MCP, allowed, time.UTC, logger, nil))
+		deps.Sections = append(deps.Sections, NewServicesSection(asm.MCP, wiring.MCPServicesAvailable(asm.MCP, h.mcpCatalog, logger), time.UTC, logger, nil))
 	}
 	if asm.Locations != nil {
 		deps.Sections = append(deps.Sections, NewLocationSection(asm.Locations, logger, nil))

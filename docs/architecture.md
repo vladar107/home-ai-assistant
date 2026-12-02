@@ -46,7 +46,7 @@ flowchart TB
     agent -->|nearby places| overpass
     agent -->|judgments| typesafe
     agent -->|mounted roots| nasfiles
-    agent -->|allowlisted reads, per-user keys| mcp
+    agent -->|allowlisted reads, per-user keys or tokens| mcp
     systems -->|events, per-source bearer token| agent
     operator -->|push| ghcr
     operator -->|tag-pinned deploy over SSH| agent
@@ -1996,8 +1996,8 @@ own service goes out through an egress proxy that allows only the hosts it needs
 The server gets no mounts, secrets, or Docker socket, and no network path to the
 application. Operations describes the layout.
 
-There are two auth kinds. A `none` server is shared: one endpoint and no
-credential. A `key` server takes each user's own key in the header and with the
+There are three auth kinds, told apart by who mints the credential. A `none`
+server is shared: one endpoint and no credential. A `key` server takes each user's own key in the header and with the
 prefix the entry names, `Authorization` and `Bearer ` by default; the header
 cannot be a hop-by-hop header, `Host`, `Content-*`, `Accept`, or one of the MCP
 transport headers, and the prefix holds no line breaks. A `key` server must use
@@ -2030,6 +2030,76 @@ instead of becoming a turn. A message another connector recognises as its own
 secret ends the intake and goes to that connector's guard unless the server's
 `key_pattern` claims it, and without an intake a message matching the
 `key_pattern` of a server the user may use is deleted and kept from the model.
+
+An `oauth` server takes a token each user grants through the service's consent
+screen (plan 0156). The entry's `oauth` object pins the `issuer`, the maximum
+`scopes`, an optional `resource` (the catalog URL by default), the `client`
+(`metadata_document`, `registered`, or `dynamic`), and `private_network` with
+an optional `ca_file`; it has no key fields, the URL must be HTTPS, and the
+token is always sent as `Authorization: Bearer`. The flow lives in
+`internal/connectors/mcp/oauth`, hand-written over the shared guard in
+`internal/netguard`: every discovery, token, revocation, registration and
+client metadata request, and every MCP request of an `oauth` server, follows no
+redirect, has ten seconds, reads at most 64 KiB, and dials only public
+addresses. `private_network: true` lets the catalog URL's origin and the
+issuer's origin alone resolve to RFC 1918 or unique local addresses, never
+loopback or link-local, and `ca_file` adds roots for that entry's requests
+alone.
+
+Connect is by paste only. Connect sends the consent link as a URL button; the
+consent ends on `HOME_AGENT_MCP_OAUTH_REDIRECT_URL`, a plain HTTP loopback
+address that no server answers, and the user pastes the address from the
+browser's address bar into the chat. Before any link is built, the client runs
+discovery afresh: an unauthenticated `initialize` whose 401 names the Protected
+Resource Metadata (or the well-known URIs), whose `resource` must equal the
+entry's and whose `authorization_servers` must contain the pinned issuer
+(compared as exact strings), then the issuer's metadata in RFC 8414-then-OIDC
+order, which must name the same issuer, HTTPS endpoints, and PKCE `S256`. A
+`metadata_document` client uses the published client metadata document named by
+`HOME_AGENT_MCP_OAUTH_CLIENT_ID`, only where the issuer advertises it, after a
+once-per-process self-check of the document; a `registered` client uses the
+operator's client ID and optional secret file; a `dynamic` client registers a
+public client once per issuer and redirect, kept in `mcp_oauth_clients`, and
+registers again after the issuer or redirect changes or the token endpoint
+calls the client invalid during a Connect. One authorization is pending per
+principal, in memory, for ten minutes; the paste is routed ahead of the Google
+section's interceptor, deleted, kept from the model, and completes only the
+pasting principal's own authorization when its `state` matches and its `iss`
+passes RFC 9207. The code is exchanged with the PKCE verifier and `resource`.
+
+Scopes come from the challenge's `scope`, which must lie within the entry's
+maximum, or else the PRM's `scopes_supported` capped by it, or else the maximum
+itself; `offline_access` is added when the issuer lists it and is exempt from
+the cap. A token response that grants more than the maximum, on the exchange or
+on any refresh, is revoked and refused, so an empty maximum refuses any granted
+scope. A grant is the refresh token, the access token and its expiry in the
+principal's `mcp-<server>` credential file, typed so a key record and a grant
+record never read as each other, and a non-secret row in `mcp_oauth_grants`
+(resource, issuer, client ID, scopes, the token and revocation endpoints that
+discovery found, the guard allowance and CA file path, state, step-up count,
+and times), which
+is authoritative; the `integration_connections` row stays the switch's record.
+A refresh starts within a minute of expiry or once after a 401, one at a time
+per grant under a process lock, writes the rotated refresh token before using
+the new access token, and backs off from one minute to fifteen on an
+unavailable token endpoint while a still-valid access token keeps working;
+`invalid_grant` and other refusals ask for a reconnect. Refresh and revocation
+use the recorded endpoints, so they need no discovery after a restart. A `403
+insufficient_scope` within the maximum marks the grant as needing more access
+and fails the call with a result the model can explain; Reconnect asks for the
+union, and a third challenge in 24 hours refuses the grant until the user
+reconnects. A grant whose resource, issuer, or client ID differs from the
+catalog's is stale: it is never sent and is revoked only at its own recorded
+endpoint. A grant of a server the catalog no longer offers the user is an
+orphan, never used; `/settings` keeps Services available to its holder with a
+Disconnect alone. Disconnect removes the file and the row, turns the switch
+off, and revokes the refresh token at the recorded revocation endpoint as best
+effort; without one the token lapses at its expiry. A grant is never logged,
+traced, exported (`mcp_oauth_grants` is excluded from exports, which restore
+the switch alone), or shown to the model, and it is sent only to the catalog
+URL it was issued for. The store is not encrypted at rest, so backups and
+snapshots keep a token after a disconnect, and revocation at the service is
+the only real removal.
 
 Each catalog server is a tool provider with its own integration switch,
 `mcp-<server>`, named by its title and off by default, because turning one on
@@ -2366,7 +2436,10 @@ and no network.
   allowlisted tools are offered, and every one is a read whose result is outside
   content. Each server is off for a user until they turn it on, a `key` server
   sends only that user's own key and only to the origin it was connected for,
-  and the principal list is enforced when tools are offered and when they run.
+  an `oauth` server sends only that user's own token and only to the resource,
+  issuer, and client it was granted for, capped by the catalog's maximum
+  scopes, and the principal list is enforced when tools are offered and when
+  they run.
   Known risks remain. Tool descriptions are written by the server and reach the
   prompt as tool definitions; the catalog limits which servers and tools exist,
   descriptions are clipped, and an entry can pin its own, but a changed

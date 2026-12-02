@@ -96,6 +96,7 @@ if [[ ${HOME_AGENT_TYPESAFE_ENABLED:-false} == true ]]; then
 fi
 mcp_catalog=${HOME_AGENT_MCP_SERVERS_FILE_PATH:-}
 mcp_network_check=
+mcp_oauth_check=
 if [[ -n $mcp_catalog ]]; then
   compose_files+=(-f compose.app.mcp.yaml)
   compose_inputs+=(deploy/compose.app.mcp.yaml)
@@ -107,6 +108,18 @@ if [[ -n $mcp_catalog ]]; then
     echo "HOME_AGENT_MCP_NETWORK must name the Docker network the sidecar project creates" >&2; exit 2;
   }
   mcp_network_check="sudo docker network inspect '$HOME_AGENT_MCP_NETWORK' >/dev/null"
+  mcp_oauth_files=${HOME_AGENT_MCP_OAUTH_FILES_PATH:-}
+  if [[ -n $mcp_oauth_files ]]; then
+    compose_files+=(-f compose.app.mcp-oauth.yaml)
+    compose_inputs+=(deploy/compose.app.mcp-oauth.yaml)
+    validate_path HOME_AGENT_MCP_OAUTH_FILES_PATH "$mcp_oauth_files"
+    [[ $mcp_oauth_files = "$HOME_AGENT_NAS_ROOT"/* ]] || {
+      echo "HOME_AGENT_MCP_OAUTH_FILES_PATH must be below HOME_AGENT_NAS_ROOT" >&2; exit 2;
+    }
+    mcp_oauth_check="test -d '$mcp_oauth_files' && test ! -L '$mcp_oauth_files'"
+  fi
+elif [[ -n ${HOME_AGENT_MCP_OAUTH_FILES_PATH:-} ]]; then
+  echo "HOME_AGENT_MCP_OAUTH_FILES_PATH needs HOME_AGENT_MCP_SERVERS_FILE_PATH" >&2; exit 2
 fi
 
 users_source=${HOME_AGENT_TELEGRAM_USERS_SOURCE:-deploy/telegram-users.json}
@@ -224,6 +237,7 @@ test -f '$HOME_AGENT_CONFIG_PATH/telegram-users.json' && test ! -L '$HOME_AGENT_
 cd '$deploy_dir'
 sudo docker network inspect home-observability >/dev/null
 $mcp_network_check
+$mcp_oauth_check
 if ! sudo docker pull '$image_ref'; then
   echo 'could not pull $image_ref' >&2
   echo 'if the registry login expired, run on the NAS: sudo docker login ghcr.io' >&2

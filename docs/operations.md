@@ -191,7 +191,7 @@ that user turns it on or off for themselves. Optional Compose overlays
 | Placeholders | on with conversation; `HOME_AGENT_PLACEHOLDERS=false` stops hiding | none | Email addresses and phone numbers reach the model as tokens such as `⟦email-k3f7qa example.com⟧`, kept per user in the `placeholder_values` table and pruned 120 days after last use; street addresses, calendar ones included, reach it as written (plan 0170; see "Personal values behind placeholders" in `docs/architecture.md`). `false` hides nothing for every user but still resolves tokens already in conversations; there is no per-user switch. A run whose vault cannot be read or written fails with the ordinary reply and logs `placeholder.vault.failed` with its `stage`. |
 | Voice and pictures | on with conversation | none | Each user's own ChatGPT login, read from their Pi profile and refreshed under Pi's `auth.json` lock, reaches two undocumented ChatGPT backend endpoints: `/backend-api/transcribe` for voice notes and audio files (up to 20 MB; the transcript becomes the turn), and `/backend-api/codex/responses` with the hosted `image_generation` tool for `generate_image`, carried by `HOME_AGENT_PI_MODEL` without its thinking level. Pictures arrive as photos in the user's chat and spend that user's ChatGPT limits. There is no fallback: when OpenAI changes either endpoint, `telegram.voice.failed` or `imagegen.failed` logs show the status and the feature stops until the client in `internal/chatgpt` is updated. |
 | TypeSafe checks | `HOME_AGENT_TYPESAFE_ENABLED=true` | `scripts/keychain-set-secret typesafe.api-key` | Each user opts in. Nothing is sent for users who have not. A failed check leaves the turn unchanged. |
-| MCP servers | On the NAS `HOME_AGENT_MCP_SERVERS_FILE_PATH`, `HOME_AGENT_MCP_NETWORK`, optional `HOME_AGENT_MCP_SERVERS_SOURCE` (default `deploy/mcp-servers.json`); locally `HOME_AGENT_MCP_SERVERS_FILE` | none for the deployment; a `key` server takes each user's own key, connected in `/settings` | The servers the operator lists in a catalog, each with a per-user switch that is off by default; only allowlisted read tools are offered, and their results count as outside content. The overlay `deploy/compose.app.mcp.yaml` mounts the catalog and joins the sidecar project's client network, which may hold only the application and the operator's relays. See MCP servers below. |
+| MCP servers | On the NAS `HOME_AGENT_MCP_SERVERS_FILE_PATH`, `HOME_AGENT_MCP_NETWORK`, optional `HOME_AGENT_MCP_SERVERS_SOURCE` (default `deploy/mcp-servers.json`); locally `HOME_AGENT_MCP_SERVERS_FILE`. With `oauth` entries also `HOME_AGENT_MCP_OAUTH_REDIRECT_URL`, `HOME_AGENT_MCP_OAUTH_CLIENT_ID` for a `metadata_document` entry, and on the NAS optionally `HOME_AGENT_MCP_OAUTH_FILES_PATH` | none for the deployment; a `key` server takes each user's own key and an `oauth` server each user's own sign-in, connected in `/settings` | The servers the operator lists in a catalog, each with a per-user switch that is off by default; only allowlisted read tools are offered, and their results count as outside content. The overlay `deploy/compose.app.mcp.yaml` mounts the catalog and joins the sidecar project's client network, which may hold only the application and the operator's relays; `deploy/compose.app.mcp-oauth.yaml` mounts the OAuth files directory. See MCP servers below. |
 
 After changing a secret, run `scripts/nas-sync-secrets` and redeploy.
 
@@ -498,7 +498,7 @@ cp deploy/mcp-servers.example.json deploy/mcp-servers.json
 | `name` | Required, unique, `^[a-z][a-z0-9]{0,15}$`. Names the tools (`mcp_<name>_<tool>`), the per-user switch, and the key files (`mcp-<name>`); never rename a server in use |
 | `title`, `description` | Required single lines, at most 48 and 160 characters; shown in `/settings`, and the title prefixes each tool's description |
 | `url` | Required absolute `http` or `https` URL without user info, query, or fragment; its origin (scheme, host, port) at most 128 characters |
-| `auth` | `none` (shared, no credential) or `key` (each user's own key). A `key` server must use `https` unless its host is `localhost` or a loopback address |
+| `auth` | `none` (shared, no credential), `key` (each user's own key), or `oauth` (each user's own sign-in, with an `oauth` object; see OAuth servers below). A `key` server must use `https` unless its host is `localhost` or a loopback address; an `oauth` server must always use `https` |
 | `key_header`, `key_prefix` | Only with `key`; default `Authorization` and `Bearer `. An explicit `""` prefix sends the bare key. The header cannot be hop-by-hop, `Host`, `Content-*`, `Accept`, `Mcp-Session-Id`, or `Mcp-Protocol-Version`; the prefix is at most 32 characters without control characters |
 | `key_pattern` | Only with `key`, optional; a Go regular expression of 1 to 256 characters that the whole key must match |
 | `tools` | 1 to 16 remote tool names, unique, at most 128 characters without whitespace. An optional `description` (at most 1024 characters) pins the text the model reads instead of the server's |
@@ -532,7 +532,10 @@ exist. The overlay mounts the catalog read-only at
 operator controls, never a server's own code (see the hardened sidecar below).
 Deploy the sidecar project first. The overlay needs the
 network even when every server is hosted; then create an empty internal network
-for it (`sudo docker network create --internal <name>`).
+for it (`sudo docker network create --internal <name>`). The overlay also
+forwards `HOME_AGENT_MCP_OAUTH_CLIENT_ID` and `HOME_AGENT_MCP_OAUTH_REDIRECT_URL`
+for `oauth` entries, and `HOME_AGENT_MCP_OAUTH_FILES_PATH` adds
+`deploy/compose.app.mcp-oauth.yaml` (see OAuth servers below).
 
 **Turning a server on.** Each user sees the servers they may use in `/settings`
 under Services. Every server is off until the user turns it on, because its tools
@@ -549,6 +552,150 @@ refuses it, another failure leaves it unverified, and in both cases nothing is
 stored and the user can paste it again. Connecting a key turns the server on;
 disconnecting removes the key and turns the server off. There is no household
 key and no fallback to another user's.
+
+**OAuth servers.** A hosted server that accepts only OAuth is declared with
+`"auth": "oauth"` and an `oauth` object (plan 0156). Each user then signs in with
+their own account at the service; there is no household or fallback grant. An
+`oauth` entry has no `key_header`, `key_prefix`, or `key_pattern`, its `url` must
+be `https`, and its token is always sent as `Authorization: Bearer`. A service
+that offers both keys and OAuth is declared as one of them; prefer OAuth.
+
+```json
+{
+  "name": "notes",
+  "title": "Team notes",
+  "description": "Search and read notes kept in a hosted workspace.",
+  "url": "https://mcp.example.org/mcp",
+  "auth": "oauth",
+  "oauth": {
+    "issuer": "https://auth.example.org",
+    "scopes": ["notes.read"],
+    "client": "dynamic"
+  },
+  "tools": [{ "name": "search_notes" }, { "name": "read_note" }]
+}
+```
+
+| `oauth` field | Rule |
+| --- | --- |
+| `issuer` | Required `https` URL. The authorization server you expect, compared as an exact string with what the server's metadata names |
+| `scopes` | Required, possibly empty: the most access any user may grant. At most 32 scope tokens |
+| `resource` | Optional `https` URL on the `url`'s origin (scheme, host and port). The resource URI the server's Protected Resource Metadata must name; defaults to `url`. Set it only for a server that names its origin instead |
+| `client` | `metadata_document` (default), `registered`, or `dynamic`: how the application identifies itself to the issuer |
+| `client_id`, `client_secret_file` | Only with `registered`: the client you created at the service, and an optional file holding its secret. Without a secret file the client is public |
+| `private_network` | Default `false`. Only when `true` may the `url`'s origin and the issuer's origin resolve to a private (RFC 1918 or unique local) address; loopback and link-local stay refused |
+| `ca_file` | Only with `private_network`: a PEM file of extra roots trusted for this entry's requests alone |
+
+*Pinning the issuer.* Read the server's Protected Resource Metadata, at
+`/.well-known/oauth-protected-resource` followed by the MCP URL's path (or at
+the root well-known URI), and copy the entry of `authorization_servers` you
+expect, exactly, into `issuer`. Every Connect discovers afresh: when the server
+names another issuer or a different `resource`, or the issuer's metadata lacks
+PKCE `S256` or HTTPS endpoints, Connect is refused as "this service's sign-in
+changed" and nobody is sent anywhere. A server that publishes no metadata is
+used with the pinned issuer.
+
+*Choosing the client.* `metadata_document` needs an issuer that advertises
+`client_id_metadata_document_supported`; otherwise Connect fails with the class
+`cimd_unsupported` and you switch the entry to `registered` or `dynamic`. Use
+`registered` when the service lets you create an OAuth client yourself, with the
+loopback redirect as its redirect URI. Use `dynamic` for an issuer that offers
+only dynamic client registration: the application registers one public client
+per issuer and redirect, kept in `mcp_oauth_clients` and shared by every user,
+and registers again when the issuer or redirect changes or the issuer stops
+knowing the client. A registration that assigns a secret or another
+authentication method is refused as `dynamic_unsupported`.
+
+*Publishing the client metadata document.* Only a `metadata_document` entry
+needs it. The issuer fetches the client ID, which is a URL, so the document must
+be at a public HTTPS address you control; the application does not serve it.
+Copy `deploy/mcp-oauth-client.example.json`, set `client_id` to the exact URL it
+will be served at and `redirect_uris` to the value of
+`HOME_AGENT_MCP_OAUTH_REDIRECT_URL`, publish it as `application/json`, and set
+`HOME_AGENT_MCP_OAUTH_CLIENT_ID` to the same URL. It holds no secret and must
+name no household host. The first Connect after each start fetches it and
+checks both fields; a mismatch fails Connect with the class `cimd_mismatch` and
+logs `mcp.oauth.client_metadata.mismatch`.
+
+*The redirect.* `HOME_AGENT_MCP_OAUTH_REDIRECT_URL` is required by any `oauth`
+entry: a plain `http` loopback address with a port and a path, such as
+`http://localhost:8081/mcp-oauth/callback`, with no query or fragment, that no
+server answers. It must differ from `HOME_AGENT_GOOGLE_REDIRECT_URL`, and
+neither may be a prefix of the other.
+
+*Choosing scopes.* `scopes` is a ceiling, not a request. Connect asks for the
+scope the server's challenge names, which must lie within the ceiling (otherwise
+Connect is refused as asking for more than the household allows), or else the
+server's `scopes_supported` cut down to the ceiling, or else the ceiling itself;
+`offline_access` is added whenever the issuer lists it and needs no place in
+`scopes`. A token response that grants anything beyond the ceiling, on the
+first exchange or on a later refresh, is revoked and refused, so an empty
+ceiling refuses any server that grants a scope at all. Set it to what the
+service grants for reads. When it is too narrow, Connect fails with the class
+`scope_exceeded`, and its `mcp.oauth.connect.refused` or
+`mcp.oauth.connect.failed` line names the scopes beyond the ceiling in
+`excess`; scopes are not secret. Scopes are a second fence: only the
+allowlisted read tools are ever offered.
+
+*A server at home.* An entry whose server or issuer runs on the household
+network needs `private_network: true`; without it a public name that resolves to
+a home address is refused, so nobody can re-point a hosted service at the home
+network. When such a server presents a certificate from the household's own CA,
+which the container does not trust, set `ca_file` to that CA's certificate; it
+is trusted for that entry's requests alone. In the container the file is read
+from the OAuth files directory: in `deploy/.env.nas` set
+`HOME_AGENT_MCP_OAUTH_FILES_PATH` to a directory below `HOME_AGENT_NAS_ROOT`,
+such as `<config>/mcp-oauth`, owned by the runtime user with mode 0700 and its
+files 0600. The deploy script then applies `deploy/compose.app.mcp-oauth.yaml`,
+which mounts it read-only at `/etc/home-agent/mcp-oauth`, and stops before
+pulling the image when the directory is missing. The deploy does not copy these
+files; place them there yourself, and name them in the catalog by their
+container path, such as `/etc/home-agent/mcp-oauth/home-ca.pem`. A `registered`
+client's `client_secret_file` goes in the same directory. Locally, name files on
+the Mac directly.
+
+*Connecting.* In `/settings` under Services, Connect on an `oauth` row sends the
+sign-in link as a button; it expires in ten minutes. The browser ends on the
+redirect address, which fails to load. The user copies it from the address bar
+and pastes it into the chat as a message on its own: it is deleted at once,
+never reaches the model, and completes only that user's own pending sign-in. The
+reply names the service and the access granted, and the service turns on. An
+address amid other text is deleted and answered with "paste only the address".
+Connecting works the same from inside and outside the home.
+
+*Stale grants and reconnecting.* A grant is bound to the resource, issuer and
+client it was issued for. When the catalog's resource (the `url` unless
+`resource` is set), `issuer`, or registered `client_id` changes, the grant is
+stale: it is never sent, the row
+asks for a reconnect, and the old grant is revoked only at its own recorded
+endpoint. A grant whose refresh the issuer refused, or whose access token
+expired without a refresh token, also asks for a reconnect. When a tool needs
+more access than the grant holds, within the ceiling, the row asks for a
+reconnect that requests both; a service that asks a third time within 24 hours
+is refused until the user reconnects.
+
+*Orphan rows.* A grant of a server that is no longer in the catalog, no longer
+`oauth`, or no longer for that user is never used. `/settings` lists it as
+"connected, no longer offered" with a Disconnect alone, which removes it and
+revokes it at its recorded endpoint; Services stays available to that user while
+they hold one, even when no catalog server is for them. With an empty catalog the
+feature is off and the rows are not shown, so a grant left behind has no
+Disconnect row: have users disconnect before removing the last server.
+
+*Revoking stale and orphan grants.* A grant records the entry's `ca_file` path at
+Connect, and revoking it after the entry changed or left the catalog trusts the
+roots in that recorded file, not the current entry's. Keep the file in place
+until such grants are disconnected: when it is gone, the revocation fails and
+the grant is only removed here.
+
+*Disconnecting.* Disconnect removes the credential file and the grant row, turns
+the service off, and revokes the refresh token at the revocation endpoint the
+issuer named at Connect. An issuer without one cannot be asked: the token lapses
+at its expiry, and the reply tells the user that access may need removing in the
+service itself. The credential store is not encrypted at rest. Backups and
+filesystem snapshots keep a token after a disconnect, so revocation at the
+service is the only real removal. An export never carries a grant: a restore
+brings back the switch alone, and the user connects again.
 
 **A hardened sidecar.** Third-party server code never joins the network named by
 `HOME_AGENT_MCP_NETWORK`. `home-agent` listens on all its interfaces, and
@@ -691,6 +838,11 @@ DELETE FROM integration_switches WHERE integration = 'mcp-<name>';
 Until then a user's `/export` still carries the server's switch; restoring it
 grants nothing while the server is not in the catalog.
 
+For an `oauth` server, ask each user to disconnect its orphan row first, which
+also revokes their grant at the service. A grant left behind is never used; to
+remove it by hand, delete the same files and rows and also
+`DELETE FROM mcp_oauth_grants WHERE server = '<name>';`, which revokes nothing.
+
 **Troubleshooting.** `/settings` shows each server in one of these states for the
 user:
 
@@ -701,6 +853,9 @@ user:
 | Needs a key | A `key` server is on without a key file and connection record | Connect a key |
 | Needs reconnection | The catalog's URL moved to another origin since the key was connected, so the key is never sent there | Connect the key again, which binds it to the new origin |
 | Problem | The server refused the connected key (401 or 403) on a call or a list refresh; its tools stay offered | Usually a revoked or expired key: connect a new one. It clears after a call succeeds, on reconnecting, or on restart |
+| Needs connecting | An `oauth` server without a grant | Connect and sign in |
+| Needs reconnection (`oauth`) | The grant is stale, its refresh was refused, its access token expired without a refresh token, or the server asks for more access than the grant holds | Reconnect, which runs discovery again and asks for any added access |
+| Problem (`oauth`) | The server asked for more access a third time within 24 hours, so the grant is not used | Reconnect to review the access, or Disconnect |
 
 A server that is down shows no state of its own. A list it served in the last
 hour keeps being offered, so its tools stay in turns and calls to it fail with
@@ -741,6 +896,23 @@ rejected, `malformed` an answer the client could not read, and `too_large` an
 answer over 4 MiB or a list over 20 pages or 1000 tools. Calls appear in the
 usual tool metrics and `home_agent.tool.call` spans under their `mcp_` names, and
 retried requests in `home_agent.http.retries` under service `mcp`.
+
+`oauth` servers log under `mcp.oauth.*` with the principal, the server, the
+`step`, and a `class`, never a token, code, verifier, `state`, or a URL with its
+query. The ones to look for first are `mcp.oauth.connect.refused` (Connect
+refused before any link), `mcp.oauth.connect.failed` (a pasted address that
+completed nothing), `mcp.oauth.connect.succeeded`, `mcp.oauth.refresh.backoff`,
+`mcp.oauth.grant.reconnect`, `mcp.oauth.step_up`, `mcp.oauth.disconnected`, and
+`mcp.oauth.revocation.failed`. The classes include `invalid_entry`, `discovery`,
+`resource_mismatch` and `issuer_mismatch` (the server's sign-in changed: check
+the pinned `issuer` and `resource`), `pkce_unsupported`, `cimd_unsupported`,
+`cimd_mismatch`, `dynamic_unsupported`, `ssrf_refused` (an address the entry may
+not reach: a home address without `private_network`, or a URL at another
+origin), `state_unmatched`, `iss_mismatch`, `invalid_grant`, `invalid_client`,
+`scope_exceeded`, `unavailable`, and `cancelled`. The counters
+`home_agent.mcp.oauth.connects`, `home_agent.mcp.oauth.refreshes`, and
+`home_agent.mcp.oauth.step_ups` count each step by `home_agent.server` and
+`home_agent.outcome`.
 
 ## 6. Grafana and alerts
 

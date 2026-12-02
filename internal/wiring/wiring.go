@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -90,6 +91,7 @@ type Telemetry interface {
 	assistantmail.Telemetry
 	chart.Telemetry
 	history.Telemetry
+	mcp.Telemetry
 	judgment.Recorder
 	// ZeroRareOutcomes and ZeroWatchOutcomes create the series of outcomes that may not happen for
 	// a long time, so they read zero rather than nothing.
@@ -1228,12 +1230,14 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 			return fmt.Errorf("initialize MCP credentials: %w", err)
 		}
 		mcpConfig := *in.MCP
-		mcpConfig.Servers = OfferedMCPServers(mcpConfig.Servers)
 		mcpConfig.Credentials, mcpConfig.Repository, mcpConfig.Switches, mcpConfig.Logger = credentials, in.Store, a.Switches, in.Logger
+		mcpConfig.Grants, mcpConfig.Clients = in.Store, in.Store
+		mcpConfig.ClientName = mcpClientName
 		mcpService, err := mcp.NewService(mcpConfig)
 		if err != nil {
 			return fmt.Errorf("initialize MCP connector: %w", err)
 		}
+		mcpService.SetTelemetry(in.Telemetry)
 		if err := a.register(ctx, Connector{Module: mcpService, Tools: mcpService.Providers()}); err != nil {
 			return err
 		}
@@ -1263,6 +1267,28 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 		return err
 	}
 	return a.buildParcels()
+}
+
+// mcpClientName is the name an MCP OAuth client registers under, as the published client metadata
+// document names it.
+const mcpClientName = "Home assistant"
+
+// MCPServicesAvailable reports whether a principal sees the Services page: they may use a catalog
+// server, or they hold an orphan grant that only the page can disconnect. Orphan grants that cannot
+// be read are logged and count as none.
+func MCPServicesAvailable(service *mcp.Service, servers []config.MCPServer, logger *slog.Logger) func(principalID string) bool {
+	return func(principalID string) bool {
+		if slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.Allows(principalID) }) {
+			return true
+		}
+		ctx := context.Background()
+		orphans, err := service.OrphanGrants(ctx, principalID)
+		if err != nil {
+			logger.WarnContext(ctx, "mcp.oauth.orphans.unreadable", "principal_id", principalID, "error", err)
+			return false
+		}
+		return len(orphans) > 0
+	}
 }
 
 // transitWatches are the kinds of watch the configured transit connectors can check; each check
@@ -1319,16 +1345,4 @@ func (h hintRoutes) RouteNames(ctx context.Context, principalID string) ([]strin
 		names = append(names, route.Name+" ("+route.DescribeDays()+")")
 	}
 	return names, nil
-}
-
-// OfferedMCPServers are the catalog entries the connector and the Services page offer: oauth
-// entries stay out until OAuth is wired in.
-func OfferedMCPServers(servers []config.MCPServer) []config.MCPServer {
-	kept := make([]config.MCPServer, 0, len(servers))
-	for _, server := range servers {
-		if server.Auth != config.MCPAuthOAuth {
-			kept = append(kept, server)
-		}
-	}
-	return kept
 }

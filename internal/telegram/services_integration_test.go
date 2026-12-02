@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/mcpsim"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/notionsim"
+	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
 // keyedServer is a catalog entry for a server that takes each user's own key as a bearer token.
@@ -248,23 +249,22 @@ func TestServicesSwitchDecidesWhatTheNextTurnIsOffered(t *testing.T) {
 	}
 }
 
-// An oauth catalog entry is held back until OAuth is wired in: its server is never reached, its
-// tools are offered to no turn, and a user it alone is for has no Services group.
-func TestServicesOAuthEntryIsNotOfferedYet(t *testing.T) {
+// An oauth catalog entry is offered once OAuth is wired in: a user it alone is for has a Services
+// group with its row, but its tools wait for a sign-in, so its server is not reached and no turn is
+// offered them.
+func TestServicesOAuthEntryIsOfferedAndWaitsForASignIn(t *testing.T) {
 	t.Parallel()
 	shop, notes := newListingsServer(t), newListingsServer(t)
 	oauth := sharedServer("notes", notes)
 	oauth.Auth = config.MCPAuthOAuth
 	oauth.OAuth = &config.MCPOAuth{Issuer: "https://auth.example.org", Scopes: []string{"notes.read"}, Client: config.MCPOAuthClientDynamic}
 	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{mcp: []config.MCPServer{sharedServer("shop", shop, "alice"), oauth}})
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{mcp: []config.MCPServer{sharedServer("shop", shop, "alice"), oauth}, mcpRedirect: oauthsim.RedirectURL})
 	h.provision("alice", "account-alice")
 	h.provision("bob", "account-bob")
 	h.start()
 	h.setMCP("alice", "shop", true)
-	if _, err := h.mcp.SetEnabled(h.ctx, "alice", "notes", true); err == nil {
-		t.Fatal("the oauth entry was turned on")
-	}
+	h.setMCP("alice", "notes", true)
 
 	call := h.mcpTurn(runtime, 1, 101, "find me a bicycle")
 	if names := mcpTools(call); !slices.Equal(names, []string{"mcp_shop_search"}) {
@@ -272,17 +272,14 @@ func TestServicesOAuthEntryIsNotOfferedYet(t *testing.T) {
 	}
 	h.endTurn(call, 1, 101, "found one")
 
-	overview := h.requestSettings(2, 101)
-	if !strings.Contains(overview.text, "Services: 1 of 1 on") {
-		t.Fatalf("alice's overview = %+v", overview)
-	}
+	h.requestSettings(2, 101)
 	page := h.openSettingsPage(3, 101, settingsMessageID(2), "services")
-	if want := servicesPage("", "Listings shop: On", "Search classified listings."); page.text != want {
-		t.Fatalf("services page =\n%s\nwant\n%s", page.text, want)
+	if !strings.Contains(page.text, "Listings shop: On") || !strings.Contains(page.text, "Listings notes: Needs connecting") {
+		t.Fatalf("alice's services page =\n%s", page.text)
 	}
 
 	bob := h.requestSettings(4, 202)
-	if strings.Contains(bob.text, "Services") || !slices.Equal(buttonData(bob.keyboard), []string{"nav:model", "nav:tools", "nav:memory", "nav:widgets"}) {
+	if !slices.Contains(buttonData(bob.keyboard), "nav:services") {
 		t.Fatalf("bob's overview = %+v", bob)
 	}
 	call = h.mcpTurn(runtime, 5, 202, "any notes?")
