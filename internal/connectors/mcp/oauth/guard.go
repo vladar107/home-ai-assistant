@@ -148,6 +148,28 @@ func requireHTTPS(target *url.URL) error {
 	return nil
 }
 
+// ServerOptions are the guard options of an entry's MCP requests, which carry its token: https
+// only, following no redirects, with the entry's CAFile roots. Only with PrivateNetwork may the
+// origin of the catalog URL resolve to a home address. base is as for NewGuard.
+func ServerOptions(serverURL string, settings config.MCPOAuth, base netguard.Options) (netguard.Options, error) {
+	endpoint, err := parseHTTPS(serverURL)
+	if err != nil {
+		return netguard.Options{}, ErrInvalidEntry
+	}
+	options := base
+	options.MaxRedirects = 0
+	options.CheckURL = requireHTTPS
+	options.PrivateOrigins = nil
+	options.ExtraRoots = slices.Clone(base.ExtraRoots)
+	if settings.PrivateNetwork {
+		options.PrivateOrigins = []string{endpoint.Scheme + "://" + endpoint.Host}
+	}
+	if err := addRoots(&options, settings.CAFile); err != nil {
+		return netguard.Options{}, err
+	}
+	return options, nil
+}
+
 // parseHTTPS accepts an absolute https URL with a host and no user info or fragment.
 func parseHTTPS(raw string) (*url.URL, error) {
 	parsed, err := url.Parse(raw)

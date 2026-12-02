@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 
+	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp/oauth"
 	"github.com/vladar107/home-ai-assistant/internal/httpretry"
 )
 
@@ -58,11 +59,35 @@ type Options struct {
 	// are empty for a server without a credential.
 	HeaderName  string
 	HeaderValue string
+	// Authorize, when set, gives the bearer token every request carries as Authorization: Bearer.
+	// It is asked on every request, so a refreshed token keeps the session. It excludes HeaderName
+	// and requires Transport, the entry's guard from GuardTransport.
+	Authorize Authorizer
 	// Timeout bounds each HTTP exchange; zero means DefaultTimeout.
 	Timeout time.Duration
-	// Transport replaces the network transport, for tests.
+	// Transport replaces the network transport: an oauth entry's guard, or a test's transport.
 	Transport http.RoundTripper
 }
+
+// Authorizer is the grant behind an oauth entry's requests; *oauth.TokenSource is one. Its errors
+// are the oauth package's, which the client reduces to its own classes.
+type Authorizer interface {
+	// Token returns the access token to send.
+	Token(ctx context.Context) (string, error)
+	// Current returns the access token held now, without refreshing, and whether there is a usable
+	// one; ending a session sends nothing without one.
+	Current(ctx context.Context) (string, bool)
+	// ForceRefresh returns an access token other than rejected, which the server answered 401 to.
+	ForceRefresh(ctx context.Context, rejected string) (string, error)
+	// Rejected is told that the server answered 401 to the token ForceRefresh returned as well; the
+	// grant then asks for a reconnect.
+	Rejected(ctx context.Context, token string) error
+	// StepUp is told of an insufficient_scope challenge naming scopes that the server answered to
+	// token; the call fails with the error it returns, and no authorization runs.
+	StepUp(ctx context.Context, token string, scopes []string) error
+}
+
+var _ Authorizer = (*oauth.TokenSource)(nil)
 
 type Tool struct {
 	Name        string
@@ -118,6 +143,7 @@ type Client struct {
 	endpoint    string
 	headerName  string
 	headerValue string
+	authorize   Authorizer
 	timeout     time.Duration
 	http        *http.Client
 	ids         atomic.Int64
@@ -136,6 +162,10 @@ func New(options Options) (*Client, error) {
 		return nil, ErrInvalidOptions
 	}
 	if (options.HeaderName == "") != (options.HeaderValue == "") {
+		return nil, ErrInvalidOptions
+	}
+	// A token is never sent through a transport other than the entry's guard.
+	if options.Authorize != nil && (options.HeaderName != "" || options.Transport == nil) {
 		return nil, ErrInvalidOptions
 	}
 	if options.HeaderName != "" && (!httpguts.ValidHeaderFieldName(options.HeaderName) || !httpguts.ValidHeaderFieldValue(options.HeaderValue)) {
@@ -161,6 +191,7 @@ func New(options Options) (*Client, error) {
 		endpoint:    endpoint.String(),
 		headerName:  options.HeaderName,
 		headerValue: options.HeaderValue,
+		authorize:   options.Authorize,
 		timeout:     timeout,
 		gate:        make(chan struct{}, 1),
 		http: &http.Client{

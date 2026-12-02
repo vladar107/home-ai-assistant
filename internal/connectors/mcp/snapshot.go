@@ -61,9 +61,9 @@ func (e *listEntry) has(name string) bool {
 
 // listKey is where a server's list and the session that refreshes it are kept: shared for a
 // server without keys, since listing tools carries nothing of the user, and per principal for a
-// keyed one.
+// keyed or oauth one.
 func listKey(principalID string, server config.MCPServer) sessionKey {
-	if server.Auth == config.MCPAuthKey {
+	if server.Auth == config.MCPAuthKey || server.Auth == config.MCPAuthOAuth {
 		return sessionKey{server: server.Name, principal: principalID}
 	}
 	return sessionKey{server: server.Name}

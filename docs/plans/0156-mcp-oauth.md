@@ -355,9 +355,16 @@ Success means the following:
   - A `403 insufficient_scope` whose scopes are within the maximum marks the grant "needs
     more access". The call fails with a result the model can explain, and the row's Reconnect
     asks for the union of the old and new scopes.
-  - A challenge beyond the maximum is a refusal.
+  - A challenge beyond the maximum fails the call as `scope_exceeded` and leaves the grant
+    usable for its other tools, because no reconnect could grant it.
+  - A challenge for scopes the grant already holds fails the call as `forbidden` without
+    marking the grant, because a reconnect cannot help either.
+  - A challenge counts only when it is drawn by the token the grant still holds.
   - A grant asks for more access at most twice in 24 hours. A third challenge in that window
-    marks the grant refused until the user reconnects, so a server cannot loop the user.
+    marks the grant refused until the user reconnects, so a server cannot loop the user. A
+    reconnect inside the window keeps the count, and the union of scopes to ask for is
+    stored on the grant row, so both survive a restart.
+  - Ending an MCP session never refreshes a token or changes a grant.
 - **Disconnect revokes as best effort.**
   - It forgets the session and the list, removes the credential record and the grant row,
     and turns the switch off.

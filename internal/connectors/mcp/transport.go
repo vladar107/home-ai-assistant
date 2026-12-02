@@ -11,7 +11,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/vladar107/home-ai-assistant/internal/config"
+	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp/oauth"
 	"github.com/vladar107/home-ai-assistant/internal/httpretry"
+	"github.com/vladar107/home-ai-assistant/internal/netguard"
 )
 
 const (
@@ -93,14 +96,24 @@ func (c *Client) notify(ctx context.Context, current session, method string) err
 }
 
 // end asks the server to drop the session; a server may refuse with 405, and any failure is
-// ignored because the session expires on its own.
+// ignored because the session expires on its own. With an authorizer it sends the token held now
+// once, and nothing without one: ending a session is not worth a refresh, a reconnect, or a
+// request for more access.
 func (c *Client) end(ctx context.Context, ended session) {
 	if ended.id == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	response, err := c.send(ctx, ended, http.MethodDelete, nil)
+	token := ""
+	if c.authorize != nil {
+		current, ok := c.authorize.Current(ctx)
+		if !ok {
+			return
+		}
+		token = current
+	}
+	response, err := c.do(ctx, ended, http.MethodDelete, nil, token)
 	if err == nil {
 		discard(response)
 	}
@@ -125,7 +138,51 @@ func (c *Client) reply(ctx context.Context, current session, id json.RawMessage,
 	}
 }
 
+// send sends one HTTP request. With an authorizer it carries the bearer token: a 401 refreshes the
+// token once and sends the request again, a second 401 asks for a reconnect, and a 403
+// insufficient_scope challenge is reported to the grant and fails the request.
 func (c *Client) send(ctx context.Context, current session, method string, body []byte) (*http.Response, error) {
+	if c.authorize == nil {
+		return c.do(ctx, current, method, body, "")
+	}
+	token, err := c.authorize.Token(ctx)
+	if err != nil {
+		return nil, grantError(err)
+	}
+	response, err := c.do(ctx, current, method, body, token)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode == http.StatusUnauthorized && tokenRejected(response.Header) {
+		discard(response)
+		if token, err = c.authorize.ForceRefresh(ctx, token); err != nil {
+			return nil, grantError(err)
+		}
+		if response, err = c.do(ctx, current, method, body, token); err != nil {
+			return nil, err
+		}
+		if response.StatusCode == http.StatusUnauthorized {
+			discard(response)
+			return nil, grantError(c.authorize.Rejected(ctx, token))
+		}
+	}
+	if response.StatusCode == http.StatusForbidden {
+		if challenge, found := oauth.BearerChallenge(response.Header); found && challenge.Error == "insufficient_scope" && len(challenge.Scopes) > 0 {
+			discard(response)
+			return nil, grantError(c.authorize.StepUp(ctx, token, challenge.Scopes))
+		}
+	}
+	return response, nil
+}
+
+// tokenRejected reports a 401 that a fresh token may cure: a Bearer challenge with invalid_token
+// or no error, or no Bearer challenge at all.
+func tokenRejected(header http.Header) bool {
+	challenge, found := oauth.BearerChallenge(header)
+	return !found || challenge.Error == "" || challenge.Error == "invalid_token"
+}
+
+func (c *Client) do(ctx context.Context, current session, method string, body []byte, token string) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -140,6 +197,9 @@ func (c *Client) send(ctx context.Context, current session, method string, body 
 	}
 	if c.headerName != "" {
 		request.Header.Set(c.headerName, c.headerValue)
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	if current.id != "" {
 		request.Header.Set(headerSession, current.id)
@@ -156,6 +216,25 @@ func (c *Client) send(ctx context.Context, current session, method string, body 
 		return nil, ErrRedirect
 	}
 	return response, nil
+}
+
+// GuardTransport is the transport of an oauth entry's requests: the outbound guard, https only and
+// following no redirects. Only with the entry's private_network may the origin of its URL resolve
+// to a home address, and its ca_file roots are trusted by this transport alone. base carries what
+// a test injects, the resolver, the dialer and extra roots; production passes the zero value.
+func GuardTransport(server config.MCPServer, base netguard.Options) (http.RoundTripper, error) {
+	if server.OAuth == nil {
+		return nil, ErrInvalidOptions
+	}
+	options, err := oauth.ServerOptions(server.URL, *server.OAuth, base)
+	if err != nil {
+		return nil, ErrInvalidOptions
+	}
+	transport, err := netguard.NewTransport(options)
+	if err != nil {
+		return nil, ErrInvalidOptions
+	}
+	return transport, nil
 }
 
 func discard(response *http.Response) {

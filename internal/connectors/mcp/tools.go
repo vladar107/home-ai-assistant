@@ -35,6 +35,10 @@ const (
 	textNeedsKey       = "This service needs the user's key; they can connect it in /settings."
 	textNeedsReconnect = "The service moved since the user connected their key; they can reconnect it in /settings."
 	textKeyRefused     = "The service refused the user's key; they can reconnect it in /settings."
+	textReconnect      = "The user's sign-in to this service has lapsed; they can reconnect it in /settings."
+	textNeedsAccess    = "This service needs more access than the user granted; they can reconnect it in /settings to grant it."
+	textAccessRefused  = "This service asked for more access too often; it stays off until the user reconnects it in /settings."
+	textScopeExceeded  = "This service asks for more access than the household allows."
 	textRefused        = "The service refused the request."
 	textTimeout        = "The service did not answer in time."
 	textRejected       = "The service rejected the request; check the arguments against the tool's schema."
@@ -172,8 +176,11 @@ func (p *provider) Execute(ctx context.Context, principalID string, call tools.C
 		return tools.Result{Text: textNeedsReconnect, IsError: true}, nil
 	}
 	client, release, err := s.clientFor(key, p.server, cred, gen)
-	if err != nil {
+	switch {
+	case errors.Is(err, errRetired):
 		return tools.Result{Text: prompt.ToolUnavailableNow, IsError: true}, nil
+	case err != nil:
+		return tools.Result{Text: p.failureText(err), IsError: true}, nil
 	}
 	defer release()
 	result, err := client.CallTool(ctx, remote, call.Arguments)
@@ -195,6 +202,14 @@ func (p *provider) Execute(ctx context.Context, principalID string, call tools.C
 
 func (p *provider) failureText(err error) string {
 	switch {
+	case errors.Is(err, ErrReconnect):
+		return textReconnect
+	case errors.Is(err, ErrNeedsMoreAccess):
+		return textNeedsAccess
+	case errors.Is(err, ErrAccessRefused):
+		return textAccessRefused
+	case errors.Is(err, ErrScopeExceeded):
+		return textScopeExceeded
 	case errors.Is(err, ErrUnauthorized) && p.server.Auth == config.MCPAuthKey:
 		return textKeyRefused
 	case errors.Is(err, ErrUnauthorized):

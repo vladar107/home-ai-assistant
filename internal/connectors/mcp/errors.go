@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+
+	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp/oauth"
+	"github.com/vladar107/home-ai-assistant/internal/netguard"
 )
 
 // Error is a failed exchange reduced to a class the caller can act on. Its text never carries the
@@ -33,6 +36,17 @@ var (
 	ErrUnsupportedVersion = &Error{"unsupported_version", "the MCP server speaks no protocol revision the client supports"}
 	ErrRedirect           = &Error{"redirect_refused", "the MCP server answered with a redirect, which is not followed"}
 	ErrClosed             = &Error{"closed", "the MCP client is closed"}
+	// ErrAddressRefused is an address the outbound guard of an oauth entry does not allow.
+	ErrAddressRefused = &Error{"ssrf_refused", "the MCP server's address is not allowed"}
+	// ErrReconnect is a grant that works again only after the user connects the server again.
+	ErrReconnect = &Error{"reconnect", "the MCP server must be connected again"}
+	// ErrNeedsMoreAccess is a grant the server asked more scopes of, within the household's
+	// maximum; a reconnect grants them.
+	ErrNeedsMoreAccess = &Error{"needs_more_access", "the MCP server needs more access than the user granted"}
+	// ErrAccessRefused is a grant refused after asking for more access too often.
+	ErrAccessRefused = &Error{"refused", "access to the MCP server is refused until it is connected again"}
+	// ErrScopeExceeded is a server that asked for more access than the household's maximum.
+	ErrScopeExceeded = &Error{"scope_exceeded", "the MCP server asks for more access than the household allows"}
 	// ErrCancelled is the caller giving up, which says nothing about the server.
 	ErrCancelled = &Error{"cancelled", "the request was cancelled"}
 )
@@ -70,6 +84,12 @@ func statusError(status int, session string) error {
 }
 
 func transportError(err error) error {
+	switch {
+	case errors.Is(err, netguard.ErrRedirect), errors.Is(err, netguard.ErrTooManyRedirects):
+		return ErrRedirect
+	case errors.Is(err, netguard.ErrPrivateAddress), errors.Is(err, netguard.ErrUnsupportedURL):
+		return ErrAddressRefused
+	}
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
 		return ErrTimeout
@@ -78,4 +98,26 @@ func transportError(err error) error {
 		return ErrCancelled
 	}
 	return ErrUnavailable
+}
+
+// grantError reduces a failure of the grant behind an authorized request to this package's
+// classes. A grant lost on refresh wraps its cause beside oauth.ErrReconnect, so reconnect is
+// looked for before the causes.
+func grantError(err error) error {
+	switch {
+	case errors.Is(err, oauth.ErrNeedsMoreAccess):
+		return ErrNeedsMoreAccess
+	case errors.Is(err, oauth.ErrGrantRefused):
+		return ErrAccessRefused
+	case errors.Is(err, oauth.ErrReconnect):
+		return ErrReconnect
+	case errors.Is(err, oauth.ErrScopeExceeded):
+		return ErrScopeExceeded
+	case errors.Is(err, oauth.ErrForbidden):
+		return ErrUnauthorized
+	case errors.Is(err, oauth.ErrCancelled):
+		return ErrCancelled
+	default:
+		return ErrUnavailable
+	}
 }

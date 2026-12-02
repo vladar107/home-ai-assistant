@@ -1,6 +1,11 @@
 package mcp
 
-import "context"
+import (
+	"context"
+	"net/http"
+
+	"github.com/vladar107/home-ai-assistant/internal/integration"
+)
 
 const (
 	ResultBytes        = resultBytes
@@ -31,4 +36,34 @@ func OpenAfterReadingKey(s *Service, principalID, server string, between func())
 		release()
 	}
 	return err
+}
+
+// FailureText is what the model reads when a call to the server fails with err.
+func FailureText(s *Service, server string, err error) string {
+	return s.byName[server].failureText(err)
+}
+
+// GrantSession returns the session the principal's oauth grant is used in, opening it when there
+// is none, as Execute does with the credential of a usable grant.
+func GrantSession(s *Service, principalID, server string, grant integration.MCPGrant, authorize Authorizer, transport http.RoundTripper) (*Client, error) {
+	p := s.byName[server]
+	key := listKey(principalID, p.server)
+	client, release, err := s.clientFor(key, p.server, oauthCredential(grant, authorize, transport), s.generation(key))
+	if err != nil {
+		return nil, err
+	}
+	release()
+	return client, nil
+}
+
+// GrantTools returns the names of the tools a turn offers from the principal's list for the oauth
+// grant, as Contribute does with the credential of a usable grant.
+func GrantTools(s *Service, principalID, server string, grant integration.MCPGrant, authorize Authorizer, transport http.RoundTripper) []string {
+	p := s.byName[server]
+	key := listKey(principalID, p.server)
+	var names []string
+	for _, tool := range s.toolList(context.Background(), principalID, key, p.server, oauthCredential(grant, authorize, transport), s.generation(key)) {
+		names = append(names, tool.definition.Name)
+	}
+	return names
 }

@@ -33,6 +33,8 @@ const (
 	ClassCancelled          = "cancelled"
 	ClassReconnect          = "reconnect"
 	ClassRefused            = "refused"
+	ClassNeedsMoreAccess    = "needs_more_access"
+	ClassForbidden          = "forbidden"
 )
 
 // Error is an OAuth failure reduced to a class the caller can act on. Its text never carries an
@@ -101,6 +103,11 @@ var (
 	ErrReconnect = &Error{ClassReconnect, "the MCP server must be connected again"}
 	// ErrGrantRefused is a grant marked refused after too many requests for more access.
 	ErrGrantRefused = &Error{ClassRefused, "access to the MCP server is refused until it is connected again"}
+	// ErrNeedsMoreAccess is a grant the server asked more scopes of; a reconnect grants them.
+	ErrNeedsMoreAccess = &Error{ClassNeedsMoreAccess, "the MCP server needs more access than the grant holds"}
+	// ErrForbidden is an insufficient_scope challenge naming only scopes the grant already holds,
+	// which no reconnect can cure.
+	ErrForbidden = &Error{ClassForbidden, "the MCP server refused the request although the grant holds the scopes it named"}
 )
 
 // ClassOf returns the class of an error from this package, or "unknown".

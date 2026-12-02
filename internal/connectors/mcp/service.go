@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -236,7 +237,7 @@ func (s *Service) Start(ctx context.Context) error {
 	s.running.Store(true)
 	s.mu.Unlock()
 	for _, server := range s.servers {
-		if server.Auth != config.MCPAuthKey {
+		if server.Auth != config.MCPAuthKey && server.Auth != config.MCPAuthOAuth {
 			s.warm(server)
 		}
 	}
@@ -350,10 +351,22 @@ func IntegrationName(server string) string {
 	return integrationPrefix + server
 }
 
-// credential is what a principal sends to a server: nothing for a server without keys.
+// credential is what a principal sends to a server: nothing for a server without keys, a key, or
+// an oauth grant's authorizer and guard. fingerprint names the session and the list it is used
+// in: the key itself, or the grant's identity, so a refreshed token keeps both and a reconnect
+// replaces them.
 type credential struct {
 	value       string
+	authorize   Authorizer
+	transport   http.RoundTripper
 	fingerprint string
+}
+
+// oauthCredential is the credential of a usable oauth grant: authorize hands out its tokens and
+// transport is the entry's GuardTransport.
+func oauthCredential(grant integration.MCPGrant, authorize Authorizer, transport http.RoundTripper) credential {
+	identity := strings.Join([]string{"oauth", grant.Resource, grant.Issuer, grant.ClientID, grant.ConnectedAt.UTC().Format(time.RFC3339Nano)}, "\x00")
+	return credential{authorize: authorize, transport: transport, fingerprint: fingerprint(identity)}
 }
 
 // KeyState is where a principal's key for a keyed server stands.
@@ -439,7 +452,7 @@ func (s *Service) clientFor(key sessionKey, server config.MCPServer, cred creden
 		current.users.Add(1)
 		return current.client, current.users.Done, nil
 	}
-	client, err := newClient(server, cred.value)
+	client, err := newClient(server, cred)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -461,11 +474,17 @@ func (s *Service) clientFor(key sessionKey, server config.MCPServer, cred creden
 	return client, fresh.users.Done, nil
 }
 
-func newClient(server config.MCPServer, key string) (*Client, error) {
+func newClient(server config.MCPServer, cred credential) (*Client, error) {
 	options := Options{URL: server.URL, Timeout: callTimeout}
-	if server.Auth == config.MCPAuthKey {
+	switch server.Auth {
+	case config.MCPAuthKey:
 		options.HeaderName = server.KeyHeader
-		options.HeaderValue = server.KeyPrefix + key
+		options.HeaderValue = server.KeyPrefix + cred.value
+	case config.MCPAuthOAuth:
+		if cred.authorize == nil {
+			return nil, ErrReconnect
+		}
+		options.Authorize, options.Transport = cred.authorize, cred.transport
 	}
 	return New(options)
 }
@@ -721,7 +740,7 @@ func (s *Service) Connect(ctx context.Context, principalID, server, key string) 
 }
 
 func (s *Service) verify(ctx context.Context, server config.MCPServer, key string) error {
-	client, err := newClient(server, key)
+	client, err := newClient(server, credential{value: key})
 	if err != nil {
 		return ErrInvalidOptions
 	}
