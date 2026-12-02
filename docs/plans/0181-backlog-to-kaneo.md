@@ -1,8 +1,9 @@
 # 0181 — The backlog moves to the household's task board
 
-Status: `proposed`
+Status: `in-progress`
 
-Approved by the operator on 2026-12-01. Work starts once plan 0156 is `done`.
+Approved by the operator on 2026-12-01. On 2026-12-02 the operator asked to work alongside plan
+0156, so landing 1 is built on plan 0156's branch and lands right after it.
 
 ## Context
 
@@ -40,8 +41,9 @@ dropped silently.
 
 ## Decisions
 
-- **Order: plan 0156 first.** This plan starts only after plan 0156 is `done`. Kaneo is then
-  declared as an `oauth` catalog entry in the operator's ignored catalog file. The
+- **Order: plan 0156 lands first.** Landing 1 is built on plan 0156's branch while that plan is
+  finished, and lands after it. Its `/settings` rows wait for plan 0156's own settings rows.
+  Kaneo is then declared as an `oauth` catalog entry in the operator's ignored catalog file. The
   repository's example catalog shows a generic `oauth` entry with a write tool, never a
   household host name.
 - **Two landings, two deploys.** Landing 1 adds catalog write tools and the Kaneo entry, and
@@ -132,7 +134,17 @@ the project every week.
 
 ## Approach
 
-Landing 1, catalog writes (after plan 0156):
+Landing 1, catalog writes (built on plan 0156's branch, landed after it). Chunks, one commit
+each, run one at a time:
+
+- **W1 Write tools** (Jev: complex 0.48, below the threshold; taken as complex because it copies
+  the connectors that propose through the approval service). Steps 1 and 2. Acceptance: the
+  write tests under Validation, the destructive floor and the cap.
+- **W2 Suggestions** (Jev: complex 0.98; after W1). Step 4. Acceptance: the suggestion tests
+  under Validation.
+- **W3 Settings, guidance and docs** (Jev: simple 0.70; after W2 and plan 0156's settings rows).
+  Steps 3 and 5.
+
 
 1. Add `write` to the catalog tool entry, with validation for the destructive floor and the
    cap.
@@ -222,5 +234,8 @@ Landing 2, removal (after landing 1 is checked live):
 - Kaneo's create task requires a project ID and a status. In chat the model looks the
   project up first. If it cannot do that reliably, the stored target project can become the
   default for chat creates too.
+- Replacing a key, or reconnecting as another account, keeps the stored target project. A
+  suggestion into a project the new account lacks fails cleanly on Confirm and asks the user to
+  pick the project again, so this is accepted.
 - The status constant names a column slug. A project without that column refuses the call,
   so the operator chooses a slug every project has.
