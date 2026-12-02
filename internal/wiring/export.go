@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 
+	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp"
 	"github.com/vladar107/home-ai-assistant/internal/dutchphrase"
 	"github.com/vladar107/home-ai-assistant/internal/events"
 	"github.com/vladar107/home-ai-assistant/internal/export"
@@ -120,6 +122,7 @@ func (a *Assembly) buildExports() error {
 		usermemory.Exporter(),
 		usermemory.SettingsExporter(),
 		switchesExporter{},
+		mcpProjectsExporter{},
 		languageExporter{restored: func(ctx context.Context, principalID string) {
 			if a.LanguageRestored != nil {
 				a.LanguageRestored(ctx, principalID)
@@ -194,6 +197,51 @@ func (switchesExporter) Plan(ctx context.Context, plan *export.Planning, _ int, 
 		}
 		plan.Adding(name + " " + state)
 		chosen[name] = true
+	}
+	return nil
+}
+
+const mcpProjectsTable = "mcp_suggestion_projects"
+
+var mcpServerName = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+
+// mcpProjectsExporter is the section of the projects on MCP servers that the assistant's task
+// suggestions go to, one per server. A server that already has a project here keeps it. A restored
+// project is used only once the user connects that server.
+type mcpProjectsExporter struct{}
+
+func (mcpProjectsExporter) Section() export.Section {
+	return export.Section{Name: "mcp_projects", Label: "Projects for task suggestions", Version: 1, Tables: []export.Table{{Name: mcpProjectsTable}}}
+}
+
+func (mcpProjectsExporter) Keep(string, export.Row) bool { return true }
+
+func (mcpProjectsExporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
+	current, err := plan.Current(ctx, mcpProjectsTable)
+	if err != nil {
+		return err
+	}
+	chosen := map[string]bool{}
+	for _, row := range current {
+		chosen[row.Text("server")] = true
+	}
+	for _, row := range tables[mcpProjectsTable] {
+		server := row.Text("server")
+		if chosen[server] {
+			plan.Present()
+			continue
+		}
+		id, name, valid := mcp.ValidProject(row.Text("project_id"), row.Text("project_name"))
+		_, timed := row.Time("changed_at")
+		if !mcpServerName.MatchString(server) || !valid || !timed || len(row) != 4 {
+			plan.Skip("a project for task suggestions", "it could not be read")
+			continue
+		}
+		row = row.Clone()
+		row["project_id"], row["project_name"] = id, name
+		plan.Add(mcpProjectsTable, row)
+		plan.Adding(server + " project for task suggestions: " + name)
+		chosen[server] = true
 	}
 	return nil
 }

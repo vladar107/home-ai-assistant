@@ -55,9 +55,10 @@ var (
 )
 
 // Proposer is the core approval service as the connector sees it. A catalog write is always
-// proposed, never acted on at once.
+// proposed, never acted on at once; only the choice of a project for suggestions may be acted on.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
+	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
 var _ approval.Executor = (*provider)(nil)
@@ -67,6 +68,8 @@ var _ approval.Executor = (*provider)(nil)
 type proposedCall struct {
 	Arguments json.RawMessage `json:"arguments"`
 	Schema    string          `json:"schema"`
+	// Suggestion marks a task the assistant suggested rather than one the user asked for in chat.
+	Suggestion bool `json:"suggestion,omitempty"`
 }
 
 // Executors are the providers that offer write tools, each the approval executor of its own,
@@ -77,7 +80,7 @@ func (s *Service) Executors() []approval.Executor {
 	}
 	var executors []approval.Executor
 	for _, p := range s.providers {
-		if len(p.writes) > 0 {
+		if len(p.ActionTools()) > 0 {
 			executors = append(executors, p)
 		}
 	}
@@ -90,6 +93,9 @@ func (p *provider) ActionTools() []string {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+	if name := p.projectTool(); name != "" {
+		names = append(names, name)
+	}
 	return names
 }
 
@@ -267,6 +273,9 @@ func verbOf(remote string) string {
 func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	s := p.service
 	principalID := record.PrincipalID
+	if name := p.projectTool(); name != "" && record.Tool == name {
+		return p.storeProject(ctx, record)
+	}
 	remote, found := p.remote[record.Tool]
 	if !p.writes[record.Tool] || !found {
 		return approval.Outcome{}, writeFailure("tool_gone", textToolGone, userWriteGone.Format(ctx, p.server.Title))
@@ -307,11 +316,15 @@ func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) 
 		return approval.Outcome{}, writeFailure("schema_changed", textSchemaChange, userSchemaChanged.Format(ctx))
 	}
 	result, err := client.CallTool(ctx, remote, stored.Arguments)
-	if err != nil {
+	rejected := stored.Suggestion && errors.Is(err, ErrProtocol) && ctx.Err() == nil
+	if err != nil && !rejected {
 		return approval.Outcome{}, p.replayFailure(ctx, principalID, err, true)
 	}
-	if result.IsError {
-		s.logger.WarnContext(ctx, "mcp.write.refused", "principal_id", principalID, "server", p.server.Name)
+	if rejected || result.IsError {
+		s.logger.WarnContext(ctx, "mcp.write.refused", "principal_id", principalID, "server", p.server.Name, "suggestion", stored.Suggestion)
+		if stored.Suggestion {
+			return approval.Outcome{}, writeFailure("refused", textWriteRefused, userSuggestionRefused.Format(ctx, p.server.Title))
+		}
 		return approval.Outcome{}, writeFailure("refused", textWriteRefused, userWriteRefused.Format(ctx, p.server.Title))
 	}
 	if p.server.Auth == config.MCPAuthKey {

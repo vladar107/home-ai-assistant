@@ -188,6 +188,7 @@ func (s *Service) refresh(lifecycle context.Context, entry *listEntry, done chan
 	case err == nil:
 		entry.mapped, entry.fetched, entry.listed = mapped, now, true
 		entry.failures, entry.retryAt = 0, time.Time{}
+		s.checkSuggestions(lifecycle, key, server, mapped)
 		if dropped > 0 {
 			s.logger.WarnContext(lifecycle, "mcp.tools.dropped", "server", server.Name, "count", dropped)
 		}

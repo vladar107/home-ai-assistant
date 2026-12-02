@@ -266,12 +266,14 @@ func TestNestedArgumentsAreShownCleanAndLongOnesRefused(t *testing.T) {
 	}
 }
 
+// Neither a catalog write nor the project tool of a server with suggestions reaches a turn nobody
+// watches, confined or not.
 func TestWritesNeverReachUnattendedTurns(t *testing.T) {
-	sim := writeSim(t)
-	f := newWriteFixture(t, writeServer(sim))
+	sim := boardSim(t, boardTask(nil))
+	f := newWriteFixture(t, boardServer(sim))
 	f.connect("alice", "market", aliceKey)
-	if got := names(f.turn("alice")); !slices.Contains(got, createTask) {
-		t.Fatalf("a watched turn was not offered the write: %v", got)
+	if got := names(f.turn("alice")); !slices.Contains(got, createTask) || !slices.Contains(got, projectTool) {
+		t.Fatalf("a watched turn was not offered the writes: %v", got)
 	}
 	readOnly, err := f.broker.ReadOnlyToolsFor(f.ctx, "alice")
 	if err != nil {
@@ -280,7 +282,7 @@ func TestWritesNeverReachUnattendedTurns(t *testing.T) {
 	if got := names(readOnly); !slices.Equal(got, []string{"mcp_market_search"}) {
 		t.Fatalf("an unattended turn was offered %v", got)
 	}
-	confined := tools.WithScope(f.ctx, tools.Scope{Tools: []string{"mcp_market_search", createTask}})
+	confined := tools.WithScope(f.ctx, tools.Scope{Tools: []string{"mcp_market_search", createTask, projectTool}})
 	readOnly, err = f.broker.ReadOnlyToolsFor(confined, "alice")
 	if err != nil {
 		t.Fatal(err)
@@ -289,13 +291,18 @@ func TestWritesNeverReachUnattendedTurns(t *testing.T) {
 		t.Fatalf("a confined unattended run was offered %v", got)
 	}
 	if readOnly.Executor != nil {
-		result, err := readOnly.Executor.Execute(f.ctx, agentruntime.ToolCall{ID: "call-1", Name: createTask, Arguments: json.RawMessage(`{"title":"x"}`)})
-		if err != nil || !result.IsError {
-			t.Fatalf("an unattended write call = %+v, %v", result, err)
+		for _, call := range []struct{ name, arguments string }{{createTask, `{"title":"x"}`}, {projectTool, `{"project_id":"p-1","project_name":"Ideas"}`}} {
+			result, err := readOnly.Executor.Execute(f.ctx, agentruntime.ToolCall{ID: "call-1", Name: call.name, Arguments: json.RawMessage(call.arguments)})
+			if err != nil || !result.IsError {
+				t.Fatalf("an unattended %s call = %+v, %v", call.name, result, err)
+			}
 		}
 	}
 	if records, err := f.store.PendingApprovals(f.ctx, "alice", 0); err != nil || len(records) != 0 {
 		t.Fatalf("an unattended turn proposed %d writes, %v", len(records), err)
+	}
+	if _, found := f.project("alice"); found {
+		t.Fatal("an unattended turn stored a project")
 	}
 }
 

@@ -135,6 +135,7 @@ func (h *conversationHarness) seedExport(principal string) {
 		{`INSERT INTO memory_settings (principal_id, enabled, learn_from_feedback, learn_procedures) VALUES (?, 1, 0, 1)`, []any{principal}},
 		{`INSERT INTO principal_languages (principal_id, language, changed_at) VALUES (?, 'ru', ?)`, []any{principal, created}},
 		{`INSERT INTO integration_switches (principal_id, integration, enabled, changed_at) VALUES (?, 'web', 0, ?)`, []any{principal, created}},
+		{`INSERT INTO mcp_suggestion_projects (principal_id, server, project_id, project_name, changed_at) VALUES (?, 'board', 'proj-7', 'Assistant ideas', ?)`, []any{principal, created}},
 		{`INSERT INTO event_sources (id, principal_id, name, mode, token_hash, enabled, created_at) VALUES (?, ?, 'Backup server', 'assess', ?, 1, ?)`,
 			[]any{exportSource, principal, exportTokenHash, created}},
 		{`INSERT INTO scheduled_jobs (id, principal_id, name, job_type, cron, zone, config, enabled, next_run_at, created_at, updated_at, destination) VALUES (?, ?, 'Morning news', 'model.turn', '0 8 * * *', 'Europe/Amsterdam', ?, 1, ?, ?, ?, ?)`,
@@ -447,7 +448,7 @@ func TestExportRestoresEverySectionIntoAnEmptyDatabase(t *testing.T) {
 	target := newExportHarness(t)
 	copyKey(t, source, target)
 	preview, outcome := target.restore(1, 101, data)
-	for _, want := range []string{exportFactText, exportInstructionText, exportSteps, exportPrompt, "Water the plants", "Pack the suitcase", exportAgentCheck, exportAgentCondition, `"Lisbon"`, `"Gym"`, `"Lent items"`, `"Find a dentist"`, `"Water bill"`, `"Send the forms"`, `"To work"`, `"Backup server"`, `"Mag ik even langs?"`} {
+	for _, want := range []string{exportFactText, exportInstructionText, exportSteps, exportPrompt, "Water the plants", "Pack the suitcase", exportAgentCheck, exportAgentCondition, `"Lisbon"`, `"Gym"`, `"Lent items"`, `"Find a dentist"`, `"Water bill"`, `"Send the forms"`, `"To work"`, `"Backup server"`, `"Mag ik even langs?"`, "Assistant ideas"} {
 		if !strings.Contains(preview, want) {
 			t.Fatalf("preview lacks %q:\n%s", want, preview)
 		}
@@ -952,5 +953,51 @@ func TestExportRoundTripsAFlightNumber(t *testing.T) {
 	want := map[string]string{"Flight": "EX123", "Spaced flight": "EX123", "Older flight": "", "Hotel": ""}
 	if !maps.Equal(numbers, want) {
 		t.Fatalf("restored flight numbers = %v, want %v", numbers, want)
+	}
+}
+
+// A project for task suggestions on a server that already has one here is left as it is, and a
+// row with an unreadable server name, project, or time is skipped; a readable one is added.
+func TestRestoreKeepsAProjectForTaskSuggestionsAndSkipsUnreadableOnes(t *testing.T) {
+	t.Parallel()
+	source := newExportHarness(t)
+	source.seedExport("alice")
+	data := source.takeExport(1, 101)
+	key, err := os.ReadFile(source.exportKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := resign(t, key, data, func(_ map[string]any, sections map[string]map[string]any) {
+		rows := sectionRows(sections["mcp_projects.json"], "mcp_suggestion_projects")
+		if len(rows) != 1 {
+			t.Fatalf("the export has %d projects, want the seeded one", len(rows))
+		}
+		like := func(edit func(row map[string]any)) any {
+			row := maps.Clone(rows[0].(map[string]any))
+			edit(row)
+			return row
+		}
+		rows = append(rows,
+			like(func(row map[string]any) { row["server"], row["project_name"] = "chores", "Chores" }),
+			like(func(row map[string]any) { row["server"] = "Not a name" }),
+			like(func(row map[string]any) { row["server"], row["project_name"] = "notes", "Two\nlines" }),
+			like(func(row map[string]any) { row["server"], row["project_id"] = "lists", "p​-1" }),
+			like(func(row map[string]any) { row["server"], row["changed_at"] = "shops", "yesterday" }),
+		)
+		setSectionRows(sections["mcp_projects.json"], "mcp_suggestion_projects", rows)
+	})
+
+	target := newExportHarness(t)
+	copyKey(t, source, target)
+	target.exec(`INSERT INTO mcp_suggestion_projects (principal_id, server, project_id, project_name, changed_at) VALUES ('alice', 'board', 'proj-1', 'Kept here', ?)`, stamp(time.Now()))
+	preview, _ := target.restore(1, 101, changed)
+	if !strings.Contains(preview, "chores project for task suggestions: Chores") || strings.Contains(preview, "Assistant ideas") ||
+		strings.Count(preview, "Skipped: a project for task suggestions: it could not be read") != 4 {
+		t.Fatalf("preview:\n%s", preview)
+	}
+	if target.count(`SELECT count(*) FROM mcp_suggestion_projects WHERE principal_id = 'alice'`) != 2 ||
+		target.count(`SELECT count(*) FROM mcp_suggestion_projects WHERE server = 'board' AND project_id = 'proj-1' AND project_name = 'Kept here'`) != 1 ||
+		target.count(`SELECT count(*) FROM mcp_suggestion_projects WHERE server = 'chores' AND project_name = 'Chores'`) != 1 {
+		t.Fatal("the projects here are not the kept one and the readable one")
 	}
 }

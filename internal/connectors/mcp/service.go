@@ -107,6 +107,9 @@ type Config struct {
 	// Proposer records write calls for the user's confirmation; without it no write tool is
 	// offered.
 	Proposer Proposer
+	// Projects holds each principal's target project for a server's suggestions; it is required
+	// when an entry declares suggestions.
+	Projects integration.MCPProjects
 }
 
 // Telemetry counts what oauth entries do, by server and outcome; *observability.Telemetry is one.
@@ -150,6 +153,7 @@ type Service struct {
 	random        io.Reader
 	telemetry     Telemetry
 	proposer      Proposer
+	projects      integration.MCPProjects
 	metadataCheck sync.Mutex
 	// metadataChecked is set once the client metadata document passed its self-check.
 	metadataChecked bool
@@ -179,6 +183,8 @@ type Service struct {
 	authorizations map[string]pendingAuthorization
 	// transports are the oauth entries' guarded transports, built on first use.
 	transports map[string]http.RoundTripper
+	// suggestionsWarned names the lists whose broken suggestions mapping was logged.
+	suggestionsWarned map[sessionKey]bool
 }
 
 type consumedMessage struct {
@@ -279,8 +285,11 @@ func NewService(cfg Config) (*Service, error) {
 		random:         cfg.Random,
 		telemetry:      noTelemetry{},
 		proposer:       cfg.Proposer,
+		projects:       cfg.Projects,
 		authorizations: make(map[string]pendingAuthorization),
 		transports:     make(map[string]http.RoundTripper),
+
+		suggestionsWarned: make(map[sessionKey]bool),
 	}
 	if cfg.Clients != nil {
 		s.registrar = oauth.NewRegistrar(cfg.Clients, cfg.ClientName, cfg.Logger)
@@ -299,6 +308,9 @@ func NewService(cfg Config) (*Service, error) {
 		}
 		if err := s.checkOAuthEntry(server); err != nil {
 			return nil, err
+		}
+		if server.Suggestions != nil && s.projects == nil {
+			return nil, fmt.Errorf("MCP server %q declares suggestions, which need a project store", server.Name)
 		}
 		s.providers = append(s.providers, p)
 		s.byName[server.Name] = p
@@ -644,6 +656,7 @@ func (s *Service) forget(principalID string, server config.MCPServer) {
 	delete(s.lists, key)
 	delete(s.problems, key)
 	delete(s.unreadable, key)
+	delete(s.suggestionsWarned, key)
 	s.mu.Unlock()
 	for _, session := range sessions {
 		session.retire()
@@ -944,6 +957,9 @@ func (s *Service) Disconnect(ctx context.Context, principalID, server string) (b
 	}
 	deleted, err := s.repository.DeleteIntegrationConnection(ctx, principalID, name)
 	if err != nil {
+		return false, err
+	}
+	if err := s.clearProject(ctx, principalID, server); err != nil {
 		return false, err
 	}
 	// A turn that read the key between the first forget and its removal may have opened a session.

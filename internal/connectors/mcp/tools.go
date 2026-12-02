@@ -111,18 +111,7 @@ func (p *provider) Switch() integration.Switch {
 // characters made one underscore. A name over the broker's length is not shortened, since a
 // shortened one could collide.
 func offeredName(server, remote string) (string, bool) {
-	var builder strings.Builder
-	separated := true
-	for _, r := range strings.ToLower(remote) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			builder.WriteRune(r)
-			separated = false
-		} else if !separated {
-			builder.WriteByte('_')
-			separated = true
-		}
-	}
-	tail := strings.TrimRight(builder.String(), "_")
+	tail := config.MCPToolNameTail(remote)
 	if tail == "" {
 		return "", false
 	}
@@ -160,6 +149,9 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 		}
 		definitions = append(definitions, tool.definition)
 	}
+	if p.suggests(mapped) {
+		definitions = append(definitions, p.projectDefinition())
+	}
 	return tools.Contribution{Guidance: p.server.Guidance, Definitions: definitions}, nil
 }
 
@@ -168,6 +160,9 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 // dropped. A write tool is not run: its call is proposed for the user's confirmation.
 func (p *provider) Execute(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	s := p.service
+	if name := p.projectTool(); name != "" && call.Name == name {
+		return p.setProject(ctx, principalID, call)
+	}
 	remote, allowlisted := p.remote[call.Name]
 	write := p.writes[call.Name]
 	if !p.server.Allows(principalID) || !allowlisted || !s.offers(listKey(principalID, p.server), call.Name) || (write && s.proposer == nil) {

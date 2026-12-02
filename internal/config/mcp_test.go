@@ -245,6 +245,64 @@ func TestMCPWriteTools(t *testing.T) {
 	}
 }
 
+func TestMCPSuggestions(t *testing.T) {
+	boardTools := []any{map[string]any{"name": "search"}, map[string]any{"name": "create_task", "write": true}}
+	mapping := func(overrides map[string]any) map[string]any {
+		suggestions := map[string]any{
+			"tool": "create_task", "title": "title", "details": "description", "project": "projectId",
+			"constants": map[string]any{"priority": "low", "status": "to-do"},
+		}
+		for key, value := range overrides {
+			suggestions[key] = value
+		}
+		return map[string]any{"tools": boardTools, "suggestions": suggestions}
+	}
+	constants := func(count, length int) map[string]any {
+		values := map[string]any{}
+		for index := range count {
+			values[fmt.Sprintf("c%02d", index)] = strings.Repeat("v", length)
+		}
+		return values
+	}
+	runMCPCases(t, []mcpCase{
+		{"valid mapping", mapping(nil), ""},
+		{"no constants", mapping(map[string]any{"constants": nil}), ""},
+		{"unknown tool", mapping(map[string]any{"tool": "create_page"}), "suggestions names a tool it does not allowlist"},
+		{"read tool", mapping(map[string]any{"tool": "search"}), `suggestions tool "search" is not a write tool`},
+		{"empty argument", mapping(map[string]any{"details": ""}), "needs title, details, and project argument names"},
+		{"argument with space", mapping(map[string]any{"project": "project id"}), "needs title, details, and project argument names"},
+		{"repeated argument", mapping(map[string]any{"details": "title"}), `names argument "title" twice`},
+		{"constant overlaps", mapping(map[string]any{"constants": map[string]any{"projectId": "home"}}), `constant "projectId" is also a named argument`},
+		{"null constant", mapping(map[string]any{"constants": map[string]any{"status": nil}}), `constant "status" must be a string, a number, or a boolean`},
+		{"object constant", mapping(map[string]any{"constants": map[string]any{"status": map[string]any{"id": 1}}}), `constant "status" must be a string`},
+		{"array constant", mapping(map[string]any{"constants": map[string]any{"labels": []any{"a"}}}), `constant "labels" must be a string`},
+		{"number and boolean constants", mapping(map[string]any{"constants": map[string]any{"points": 3, "weight": 1.5, "urgent": false}}), ""},
+		{"sixteen constants", mapping(map[string]any{"constants": constants(16, 1)}), ""},
+		{"seventeen constants", mapping(map[string]any{"constants": constants(17, 1)}), "more than 16 constants"},
+		{"constants at the size limit", mapping(map[string]any{"constants": constants(1, 4096-len("c00")-2)}), ""},
+		{"constants over the size limit", mapping(map[string]any{"constants": constants(1, 4096-len("c00")-1)}), "larger than 4096 bytes"},
+		{"unknown field", mapping(map[string]any{"labels": "x"}), "invalid JSON"},
+		{"project tool collision", map[string]any{
+			"tools":       append(boardTools, map[string]any{"name": "Set-Suggestion-Project"}),
+			"suggestions": mapping(nil)["suggestions"],
+		}, `"Set-Suggestion-Project", whose name is taken by the suggestion project tool`},
+		{"collision without suggestions", map[string]any{"tools": append(boardTools, map[string]any{"name": "set_suggestion_project"})}, ""},
+	})
+	servers, err := loadMCPServersFrom(t, withMCP(validMCPServer("board"), mapping(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := servers[0].Suggestions
+	if got == nil || got.Tool != "create_task" || got.Title != "title" || got.Details != "description" || got.Project != "projectId" ||
+		string(got.Constants["priority"]) != `"low"` || string(got.Constants["status"]) != `"to-do"` || len(got.Constants) != 2 {
+		t.Fatalf("suggestions = %+v", got)
+	}
+	servers, err = loadMCPServersFrom(t, validMCPServer("board"))
+	if err != nil || servers[0].Suggestions != nil {
+		t.Fatalf("an entry without suggestions = %+v, %v", servers, err)
+	}
+}
+
 func TestMCPTitleAndDescription(t *testing.T) {
 	runMCPCases(t, []mcpCase{
 		{"title at bound", map[string]any{"title": strings.Repeat("t", 48)}, ""},

@@ -1233,7 +1233,7 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 		mcpConfig.Credentials, mcpConfig.Repository, mcpConfig.Switches, mcpConfig.Logger = credentials, in.Store, a.Switches, in.Logger
 		mcpConfig.Grants, mcpConfig.Clients = in.Store, in.Store
 		mcpConfig.ClientName = mcpClientName
-		mcpConfig.Proposer = a.Approvals
+		mcpConfig.Proposer, mcpConfig.Projects = a.Approvals, in.Store
 		mcpService, err := mcp.NewService(mcpConfig)
 		if err != nil {
 			return fmt.Errorf("initialize MCP connector: %w", err)

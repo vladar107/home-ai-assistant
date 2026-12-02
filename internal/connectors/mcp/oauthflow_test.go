@@ -232,7 +232,7 @@ func (w *flowWorld) rebuild(servers ...config.MCPServer) {
 		Logger: w.logger, Now: w.clock.Now,
 		Grants: w.grants, Clients: w.store, ClientName: "Test assistant",
 		OAuthClientID: rehost(w.t, w.as.ClientMetadataURL(), "auth.example.org"), OAuthRedirectURL: oauthsim.RedirectURL,
-		Network: guardOptions(), Random: w.random,
+		Network: guardOptions(), Random: w.random, Projects: w.store,
 	}
 	if w.writes {
 		w.approvals = newApprovals(w.t, w.store, w.switches, w.logger)

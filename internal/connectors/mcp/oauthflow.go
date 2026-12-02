@@ -604,6 +604,9 @@ func (s *Service) DisconnectOAuth(ctx context.Context, principalID, server strin
 		if unbound, err = s.repository.DeleteIntegrationConnection(ctx, principalID, name); err != nil {
 			return OAuthDisconnect{}, err
 		}
+		if err := s.clearProject(ctx, principalID, server); err != nil {
+			return OAuthDisconnect{}, err
+		}
 		// A turn that read the grant between the first forget and its removal may have opened a session.
 		s.forget(principalID, target)
 	}

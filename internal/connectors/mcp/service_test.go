@@ -143,6 +143,8 @@ type fixture struct {
 	refresh     time.Duration
 	credentials *integration.Credentials
 	logger      *slog.Logger
+	logs        *lockedBuffer
+	projects    *hookedProjects
 	clock       *clock
 	exposure    *exposure
 	service     *mcp.Service
@@ -192,7 +194,7 @@ func newFixtureWithRefresh(t *testing.T, refresh time.Duration, servers ...confi
 		t.Fatal(err)
 	}
 	f := &fixture{
-		t: t, ctx: ctx, store: store, switches: switches, credentials: credentials, logger: logger, refresh: refresh,
+		t: t, ctx: ctx, store: store, switches: switches, credentials: credentials, logger: logger, logs: logs, refresh: refresh, projects: &hookedProjects{MCPProjects: store},
 		failing: &failingSwitches{Switches: switches}, repository: &failingStore{Repository: store},
 		clock:    &clock{now: time.Date(2026, time.November, 2, 9, 0, 0, 0, time.UTC)},
 		exposure: &exposure{},
@@ -210,7 +212,7 @@ func (f *fixture) rebuild(servers ...config.MCPServer) {
 	}
 	cfg := mcp.Config{
 		Servers: servers, Credentials: f.credentials, Repository: f.repository, Switches: f.failing,
-		Logger: f.logger, Now: f.clock.Now, RefreshTimeout: f.refresh,
+		Logger: f.logger, Now: f.clock.Now, RefreshTimeout: f.refresh, Projects: f.projects,
 	}
 	if f.writes {
 		f.approvals = newApprovals(f.t, f.store, f.switches, f.logger)

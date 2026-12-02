@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -28,6 +30,9 @@ const (
 	maxMCPToolDescriptionLength = 1024
 	maxMCPKeyPrefixLength       = 32
 	maxMCPKeyPatternLength      = 256
+	maxMCPArgumentNameLength    = 128
+	maxMCPConstants             = 16
+	maxMCPConstantsBytes        = 4 << 10
 	// maxMCPOriginLength matches the integration_connections workspace column the origin of a
 	// keyed server is recorded in.
 	maxMCPOriginLength = 128
@@ -208,6 +213,23 @@ type MCPServer struct {
 	Tools       []MCPTool
 	Guidance    string
 	Principals  []string
+	// Suggestions is nil unless the entry maps the assistant's task suggestions onto a write tool.
+	Suggestions *MCPSuggestions
+}
+
+// MCPSuggestionProjectTool ends the name of the tool that stores a principal's target project for
+// suggestions, offered as mcp_<server>_set_suggestion_project.
+const MCPSuggestionProjectTool = "set_suggestion_project"
+
+// MCPSuggestions maps a suggestion onto one of the server's write tools: Tool is its remote name,
+// Title, Details, and Project the arguments that take the suggestion's title, its details, and the
+// principal's target project, and Constants the values of the other arguments the tool requires.
+type MCPSuggestions struct {
+	Tool      string
+	Title     string
+	Details   string
+	Project   string
+	Constants map[string]json.RawMessage
 }
 
 // MCPTool is one allowlisted remote tool. Description is empty unless the entry pins one. Write
@@ -247,18 +269,27 @@ type mcpServersFile struct {
 // mcpServerEntry keeps the header and prefix as pointers so an explicit empty prefix (a bare key)
 // is told apart from an absent one, which takes the default.
 type mcpServerEntry struct {
-	Name        string         `json:"name"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	URL         string         `json:"url"`
-	Auth        MCPAuth        `json:"auth"`
-	KeyHeader   *string        `json:"key_header"`
-	KeyPrefix   *string        `json:"key_prefix"`
-	KeyPattern  *string        `json:"key_pattern"`
-	OAuth       *mcpOAuthEntry `json:"oauth"`
-	Tools       []mcpToolEntry `json:"tools"`
-	Guidance    string         `json:"guidance"`
-	Principals  []string       `json:"principals"`
+	Name        string               `json:"name"`
+	Title       string               `json:"title"`
+	Description string               `json:"description"`
+	URL         string               `json:"url"`
+	Auth        MCPAuth              `json:"auth"`
+	KeyHeader   *string              `json:"key_header"`
+	KeyPrefix   *string              `json:"key_prefix"`
+	KeyPattern  *string              `json:"key_pattern"`
+	OAuth       *mcpOAuthEntry       `json:"oauth"`
+	Tools       []mcpToolEntry       `json:"tools"`
+	Guidance    string               `json:"guidance"`
+	Principals  []string             `json:"principals"`
+	Suggestions *mcpSuggestionsEntry `json:"suggestions"`
+}
+
+type mcpSuggestionsEntry struct {
+	Tool      string                     `json:"tool"`
+	Title     string                     `json:"title"`
+	Details   string                     `json:"details"`
+	Project   string                     `json:"project"`
+	Constants map[string]json.RawMessage `json:"constants"`
 }
 
 type mcpOAuthEntry struct {
@@ -364,6 +395,13 @@ func (e mcpServerEntry) server() (MCPServer, error) {
 		return MCPServer{}, err
 	}
 	server.Tools = tools
+	if e.Suggestions != nil {
+		suggestions, err := e.Suggestions.validate(e.Name, tools)
+		if err != nil {
+			return MCPServer{}, err
+		}
+		server.Suggestions = &suggestions
+	}
 	principals, err := e.principals()
 	if err != nil {
 		return MCPServer{}, err
@@ -727,6 +765,100 @@ func (e mcpServerEntry) tools() ([]MCPTool, error) {
 func destructiveMCPTool(name string) bool {
 	lowered := strings.TrimLeftFunc(strings.ToLower(name), func(r rune) bool { return r < 'a' || r > 'z' })
 	return strings.HasPrefix(lowered, "delete") || strings.HasPrefix(lowered, "remove")
+}
+
+func (e mcpSuggestionsEntry) validate(server string, tools []MCPTool) (MCPSuggestions, error) {
+	index := slices.IndexFunc(tools, func(tool MCPTool) bool { return tool.Name == e.Tool })
+	if index < 0 {
+		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions names a tool it does not allowlist", server)
+	}
+	if !tools[index].Write {
+		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions tool %q is not a write tool", server, e.Tool)
+	}
+	for _, tool := range tools {
+		if MCPToolNameTail(tool.Name) == MCPSuggestionProjectTool {
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q allowlists %q, whose name is taken by the suggestion project tool", server, tool.Name)
+		}
+	}
+	named := map[string]struct{}{}
+	for _, argument := range []string{e.Title, e.Details, e.Project} {
+		if !validMCPArgumentName(argument) {
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions needs title, details, and project argument names of at most %d characters without whitespace", server, maxMCPArgumentNameLength)
+		}
+		if _, repeated := named[argument]; repeated {
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions names argument %q twice", server, argument)
+		}
+		named[argument] = struct{}{}
+	}
+	if len(e.Constants) > maxMCPConstants {
+		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions has more than %d constants", server, maxMCPConstants)
+	}
+	size := 0
+	constants := make(map[string]json.RawMessage, len(e.Constants))
+	for name, value := range e.Constants {
+		if !validMCPArgumentName(name) {
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions has a constant name that is empty, longer than %d characters, or contains whitespace", server, maxMCPArgumentNameLength)
+		}
+		if _, overlaps := named[name]; overlaps {
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions constant %q is also a named argument", server, name)
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, value); err != nil || MCPConstantKind(compact.Bytes()) == "" {
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions constant %q must be a string, a number, or a boolean", server, name)
+		}
+		size += len(name) + compact.Len()
+		constants[name] = json.RawMessage(compact.Bytes())
+	}
+	if size > maxMCPConstantsBytes {
+		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions constants are larger than %d bytes", server, maxMCPConstantsBytes)
+	}
+	return MCPSuggestions{Tool: e.Tool, Title: e.Title, Details: e.Details, Project: e.Project, Constants: constants}, nil
+}
+
+// MCPConstantKind is the JSON Schema type of a suggestions constant, "integer" for a whole number,
+// or "" for a value that is not a string, a number, or a boolean.
+func MCPConstantKind(value json.RawMessage) string {
+	var decoded any
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder.UseNumber()
+	if decoder.Decode(&decoded) != nil {
+		return ""
+	}
+	switch typed := decoded.(type) {
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case json.Number:
+		if _, err := typed.Int64(); err == nil {
+			return "integer"
+		}
+		return "number"
+	default:
+		return ""
+	}
+}
+
+func validMCPArgumentName(name string) bool {
+	return name != "" && utf8.RuneCountInString(name) <= maxMCPArgumentNameLength && !hasSpaceOrControl(name) && singleLine(name)
+}
+
+// MCPToolNameTail is the part of the name the MCP connector offers a remote tool under that follows
+// mcp_<server>_: the name lowered, with every run of other characters than letters and digits made
+// one underscore.
+func MCPToolNameTail(remote string) string {
+	var builder strings.Builder
+	separated := true
+	for _, r := range strings.ToLower(remote) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			builder.WriteRune(r)
+			separated = false
+		} else if !separated {
+			builder.WriteByte('_')
+			separated = true
+		}
+	}
+	return strings.TrimRight(builder.String(), "_")
 }
 
 func (e mcpServerEntry) principals() ([]string, error) {
