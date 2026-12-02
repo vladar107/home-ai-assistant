@@ -210,10 +210,12 @@ type MCPServer struct {
 	Principals  []string
 }
 
-// MCPTool is one allowlisted remote tool. Description is empty unless the entry pins one.
+// MCPTool is one allowlisted remote tool. Description is empty unless the entry pins one. Write
+// marks a tool whose every call waits for the user's confirmation.
 type MCPTool struct {
 	Name        string
 	Description string
+	Write       bool
 }
 
 // Origin returns scheme://host[:port] of the server's URL, with the host in lower case.
@@ -273,6 +275,7 @@ type mcpOAuthEntry struct {
 type mcpToolEntry struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Write       bool   `json:"write"`
 }
 
 func loadMCPConfig(cfg *MCPConfig) error {
@@ -703,7 +706,10 @@ func (e mcpServerEntry) tools() ([]MCPTool, error) {
 			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q allowlists %q twice", e.Name, entry.Name)
 		}
 		names[entry.Name] = struct{}{}
-		tool := MCPTool{Name: entry.Name, Description: strings.TrimSpace(entry.Description)}
+		tool := MCPTool{Name: entry.Name, Description: strings.TrimSpace(entry.Description), Write: entry.Write}
+		if tool.Write && destructiveMCPTool(entry.Name) {
+			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q deletes or removes, so it cannot be a write tool", e.Name, entry.Name)
+		}
 		if entry.Description != "" && tool.Description == "" {
 			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q has a blank description", e.Name, entry.Name)
 		}
@@ -713,6 +719,14 @@ func (e mcpServerEntry) tools() ([]MCPTool, error) {
 		tools = append(tools, tool)
 	}
 	return tools, nil
+}
+
+// destructiveMCPTool reports whether a remote tool name reads as a delete or a remove, which no
+// catalog write may be. Leading characters other than letters are skipped, as the offered name
+// drops them too.
+func destructiveMCPTool(name string) bool {
+	lowered := strings.TrimLeftFunc(strings.ToLower(name), func(r rune) bool { return r < 'a' || r > 'z' })
+	return strings.HasPrefix(lowered, "delete") || strings.HasPrefix(lowered, "remove")
 }
 
 func (e mcpServerEntry) principals() ([]string, error) {

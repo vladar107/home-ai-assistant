@@ -213,6 +213,38 @@ func TestMCPServerTools(t *testing.T) {
 	})
 }
 
+func TestMCPWriteTools(t *testing.T) {
+	writes := func(count int) []any {
+		list := []any{map[string]any{"name": "search"}}
+		for index := range count {
+			list = append(list, map[string]any{"name": fmt.Sprintf("create_%d", index), "write": true})
+		}
+		return list
+	}
+	runMCPCases(t, []mcpCase{
+		{"write tool", map[string]any{"tools": []any{map[string]any{"name": "create_task", "write": true}}}, ""},
+		{"fifteen writes and a read", map[string]any{"tools": writes(15)}, ""},
+		{"sixteen writes and a read", map[string]any{"tools": writes(16)}, "more than 16 tools"},
+		{"write on delete", map[string]any{"tools": []any{map[string]any{"name": "delete_task", "write": true}}}, `"delete_task" deletes or removes`},
+		{"write on remove", map[string]any{"tools": []any{map[string]any{"name": "RemoveLabel", "write": true}}}, `"RemoveLabel" deletes or removes`},
+		{"write on deleteTask", map[string]any{"tools": []any{map[string]any{"name": "DELETETASK", "write": true}}}, "deletes or removes"},
+		{"write on _delete", map[string]any{"tools": []any{map[string]any{"name": "_delete_task", "write": true}}}, `"_delete_task" deletes or removes`},
+		{"write on -remove", map[string]any{"tools": []any{map[string]any{"name": "-remove_x", "write": true}}}, `"-remove_x" deletes or removes`},
+		{"write on 2delete", map[string]any{"tools": []any{map[string]any{"name": "2.Delete", "write": true}}}, "deletes or removes"},
+		{"write that only contains delete", map[string]any{"tools": []any{map[string]any{"name": "undelete_task", "write": true}}}, ""},
+		{"read named delete", map[string]any{"tools": []any{map[string]any{"name": "delete_preview"}}}, ""},
+	})
+	servers, err := loadMCPServersFrom(t, withMCP(validMCPServer("board"), map[string]any{"tools": []any{
+		map[string]any{"name": "search"}, map[string]any{"name": "create_task", "write": true},
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := servers[0].Tools; len(got) != 2 || got[0].Write || !got[1].Write {
+		t.Fatalf("tools = %+v, want only create_task marked write", got)
+	}
+}
+
 func TestMCPTitleAndDescription(t *testing.T) {
 	runMCPCases(t, []mcpCase{
 		{"title at bound", map[string]any{"title": strings.Repeat("t", 48)}, ""},

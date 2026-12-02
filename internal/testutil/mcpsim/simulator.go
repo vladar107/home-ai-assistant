@@ -126,6 +126,7 @@ type Simulator struct {
 	down          bool
 	redirect      string
 	hang          map[string]bool
+	drop          map[string]bool
 	held          map[string]*heldMethod
 	serverRequest string
 	failures      []int
@@ -171,6 +172,7 @@ func newSimulator() *Simulator {
 		results:    map[string]Result{},
 		responders: map[string]func(json.RawMessage) Result{},
 		hang:       map[string]bool{},
+		drop:       map[string]bool{},
 		held:       map[string]*heldMethod{},
 		sessions:   map[string]string{},
 		replies:    map[string]chan Request{},
@@ -282,6 +284,14 @@ func (s *Simulator) HangOn(method string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hang[method] = true
+}
+
+// DropOn answers requests for the JSON-RPC method with a stream that ends after its priming event,
+// without the answer, as a server that acted and then lost the connection would.
+func (s *Simulator) DropOn(method string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drop[method] = true
 }
 
 type heldMethod struct {
@@ -555,10 +565,17 @@ func (s *Simulator) initialize(w http.ResponseWriter, r *http.Request, incoming 
 func (s *Simulator) handle(w http.ResponseWriter, r *http.Request, incoming message, session string) {
 	s.mu.Lock()
 	hang := s.hang[incoming.Method] || s.hang[""]
+	drop := s.drop[incoming.Method]
 	serverRequest := s.serverRequest
 	s.mu.Unlock()
 	if hang {
 		s.hold(w, r)
+		return
+	}
+	if drop {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "id: prime-1\ndata: \n\n")
 		return
 	}
 	if !s.wait(r, incoming.Method) {

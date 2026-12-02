@@ -94,6 +94,9 @@ type Tool struct {
 	Title       string
 	Description string
 	InputSchema json.RawMessage
+	// Destructive reports an explicit destructiveHint: true among the tool's annotations, which are
+	// the server's untrusted hints.
+	Destructive bool
 }
 
 // Content is one item of a tool result. Text is set only for text items; the other kinds are
@@ -233,6 +236,7 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 				Title       string          `json:"title"`
 				Description string          `json:"description"`
 				InputSchema json.RawMessage `json:"inputSchema"`
+				Annotations json.RawMessage `json:"annotations"`
 			} `json:"tools"`
 			NextCursor string `json:"nextCursor"`
 		}
@@ -243,7 +247,7 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 			return nil, ErrTooLarge
 		}
 		for _, tool := range page.Tools {
-			tools = append(tools, Tool{Name: tool.Name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema})
+			tools = append(tools, Tool{Name: tool.Name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, Destructive: destructive(tool.Annotations)})
 		}
 		if page.NextCursor == "" {
 			return tools, nil
@@ -251,6 +255,15 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 		cursor = page.NextCursor
 	}
 	return nil, ErrTooLarge
+}
+
+// destructive reads destructiveHint from a tool's annotations; annotations that do not parse say
+// nothing, so they cannot fail the list.
+func destructive(annotations json.RawMessage) bool {
+	var hints struct {
+		DestructiveHint bool `json:"destructiveHint"`
+	}
+	return json.Unmarshal(annotations, &hints) == nil && hints.DestructiveHint
 }
 
 // CallTool calls the named tool with arguments, a JSON object or nil for none. A tool that failed

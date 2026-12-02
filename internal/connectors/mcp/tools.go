@@ -68,6 +68,8 @@ type provider struct {
 	// remote maps an offered name back to the allowlisted remote name. Two allowlisted names that
 	// normalize to one offered name are both left out.
 	remote map[string]string
+	// writes are the offered names of the catalog's write tools.
+	writes map[string]bool
 }
 
 var (
@@ -83,9 +85,13 @@ func newProvider(service *Service, server config.MCPServer) *provider {
 		}
 	}
 	remote := make(map[string]string, len(server.Tools))
+	writes := make(map[string]bool)
 	for _, tool := range server.Tools {
 		if name, ok := offeredName(server.Name, tool.Name); ok && counts[name] == 1 {
 			remote[name] = tool.Name
+			if tool.Write {
+				writes[name] = true
+			}
 		}
 	}
 	return &provider{
@@ -93,6 +99,7 @@ func newProvider(service *Service, server config.MCPServer) *provider {
 		server:  server,
 		sw:      integration.Switch{Integration: IntegrationName(server.Name), Name: server.Title},
 		remote:  remote,
+		writes:  writes,
 	}
 }
 
@@ -125,7 +132,7 @@ func offeredName(server, remote string) (string, bool) {
 
 // Contribute offers the server's allowlisted tools the principal may use. It never fails: a
 // principal outside the entry's list, a keyed server without a usable key, and a server with no
-// list to serve each offer nothing.
+// list to serve each offer nothing. Write tools are offered only while there is a proposer.
 func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	s := p.service
 	if !p.server.Allows(principalID) {
@@ -148,6 +155,9 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 	}
 	definitions := make([]tools.Definition, 0, len(mapped))
 	for _, tool := range mapped {
+		if tool.definition.Risk == tools.RiskWrite && s.proposer == nil {
+			continue
+		}
 		definitions = append(definitions, tool.definition)
 	}
 	return tools.Contribution{Guidance: p.server.Guidance, Definitions: definitions}, nil
@@ -155,31 +165,25 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 
 // Execute runs an allowlisted tool in the principal's own session. It rechecks the principal list
 // and the key itself rather than trusting that Contribute ran, and refuses a tool the cached list
-// dropped.
+// dropped. A write tool is not run: its call is proposed for the user's confirmation.
 func (p *provider) Execute(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	s := p.service
 	remote, allowlisted := p.remote[call.Name]
-	if !p.server.Allows(principalID) || !allowlisted || !s.offers(listKey(principalID, p.server), call.Name) {
+	write := p.writes[call.Name]
+	if !p.server.Allows(principalID) || !allowlisted || !s.offers(listKey(principalID, p.server), call.Name) || (write && s.proposer == nil) {
 		return tools.Result{Text: prompt.ToolUnavailable, IsError: true}, nil
 	}
 	key := sessionKey{server: p.server.Name, principal: principalID}
 	gen := s.generation(key)
 	cred, state, err := s.credentialFor(ctx, principalID, p.server)
-	switch {
-	case err != nil:
+	if err != nil {
 		return tools.Result{Text: prompt.ToolUnavailableNow, IsError: true}, nil
-	case state.key == KeyMissing:
-		return tools.Result{Text: textNeedsKey, IsError: true}, nil
-	case state.key == KeyStale:
-		return tools.Result{Text: textNeedsReconnect, IsError: true}, nil
-	case state.grant == GrantNotConnected:
-		return tools.Result{Text: textNotConnected, IsError: true}, nil
-	case state.grant == GrantStale:
-		return tools.Result{Text: textSignInChanged, IsError: true}, nil
-	case state.grant == GrantReconnect:
-		return tools.Result{Text: textReconnect, IsError: true}, nil
-	case state.grant == GrantRefused:
-		return tools.Result{Text: textAccessRefused, IsError: true}, nil
+	}
+	if text, blocked := stateText(state); blocked {
+		return tools.Result{Text: text, IsError: true}, nil
+	}
+	if write {
+		return p.propose(ctx, principalID, call)
 	}
 	client, release, err := s.clientFor(key, p.server, cred, gen)
 	switch {
@@ -204,6 +208,27 @@ func (p *provider) Execute(ctx context.Context, principalID string, call tools.C
 		s.clearProblem(principalID, p.server)
 	}
 	return render(result), nil
+}
+
+// stateText is what the model reads when the principal's credential cannot be sent, and whether
+// it cannot.
+func stateText(state standing) (string, bool) {
+	switch {
+	case state.key == KeyMissing:
+		return textNeedsKey, true
+	case state.key == KeyStale:
+		return textNeedsReconnect, true
+	case state.grant == GrantNotConnected:
+		return textNotConnected, true
+	case state.grant == GrantStale:
+		return textSignInChanged, true
+	case state.grant == GrantReconnect:
+		return textReconnect, true
+	case state.grant == GrantRefused:
+		return textAccessRefused, true
+	default:
+		return "", false
+	}
 }
 
 func (p *provider) failureText(err error) string {
@@ -303,8 +328,9 @@ func mapTools(server config.MCPServer, listed []Tool) ([]mappedTool, int) {
 	return mapped, dropped
 }
 
-// define builds the definition of one allowlisted tool. The server's title and annotations are
-// ignored; its description is used, clipped, only when the catalog pins none.
+// define builds the definition of one allowlisted tool. The server's title is ignored; its
+// description is used, clipped, only when the catalog pins none. A tool the catalog marks write is
+// RiskWrite, and left out when its annotations call it destructive.
 func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.Definition, bool) {
 	name, ok := offeredName(server.Name, allowed.Name)
 	if !ok {
@@ -317,15 +343,22 @@ func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.D
 	if description == "" {
 		return tools.Definition{}, false
 	}
+	if allowed.Write && tool.Destructive {
+		return tools.Definition{Name: name}, false
+	}
 	schema, ok := cleanSchema(tool.InputSchema)
 	if !ok {
 		return tools.Definition{Name: name}, false
+	}
+	risk := tools.RiskRead
+	if allowed.Write {
+		risk = tools.RiskWrite
 	}
 	return tools.Definition{
 		Name:           name,
 		Description:    clip.Runes(server.Title+": "+description, maximumDescription),
 		InputSchema:    schema,
-		Risk:           tools.RiskRead,
+		Risk:           risk,
 		Timeout:        callTimeout,
 		MaxResultBytes: resultBytes,
 		ThirdParty:     true,

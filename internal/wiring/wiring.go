@@ -1233,6 +1233,7 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 		mcpConfig.Credentials, mcpConfig.Repository, mcpConfig.Switches, mcpConfig.Logger = credentials, in.Store, a.Switches, in.Logger
 		mcpConfig.Grants, mcpConfig.Clients = in.Store, in.Store
 		mcpConfig.ClientName = mcpClientName
+		mcpConfig.Proposer = a.Approvals
 		mcpService, err := mcp.NewService(mcpConfig)
 		if err != nil {
 			return fmt.Errorf("initialize MCP connector: %w", err)
@@ -1240,6 +1241,11 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 		mcpService.SetTelemetry(in.Telemetry)
 		if err := a.register(ctx, Connector{Module: mcpService, Tools: mcpService.Providers()}); err != nil {
 			return err
+		}
+		for _, executor := range mcpService.Executors() {
+			if err := a.Approvals.RegisterExecutor(executor); err != nil {
+				return err
+			}
 		}
 		a.MCP = mcpService
 	}

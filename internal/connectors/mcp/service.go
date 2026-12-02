@@ -104,6 +104,9 @@ type Config struct {
 	Network netguard.Options
 	// Random is the source of the PKCE verifiers and states; nil means crypto/rand.
 	Random io.Reader
+	// Proposer records write calls for the user's confirmation; without it no write tool is
+	// offered.
+	Proposer Proposer
 }
 
 // Telemetry counts what oauth entries do, by server and outcome; *observability.Telemetry is one.
@@ -146,6 +149,7 @@ type Service struct {
 	network       netguard.Options
 	random        io.Reader
 	telemetry     Telemetry
+	proposer      Proposer
 	metadataCheck sync.Mutex
 	// metadataChecked is set once the client metadata document passed its self-check.
 	metadataChecked bool
@@ -274,6 +278,7 @@ func NewService(cfg Config) (*Service, error) {
 		network:        cfg.Network,
 		random:         cfg.Random,
 		telemetry:      noTelemetry{},
+		proposer:       cfg.Proposer,
 		authorizations: make(map[string]pendingAuthorization),
 		transports:     make(map[string]http.RoundTripper),
 	}

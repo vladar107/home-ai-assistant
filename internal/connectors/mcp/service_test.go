@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp"
 	"github.com/vladar107/home-ai-assistant/internal/httpretry"
@@ -146,6 +147,9 @@ type fixture struct {
 	exposure    *exposure
 	service     *mcp.Service
 	broker      *tools.Broker
+	// writes builds an approval service with every rebuild, so write tools are offered and run.
+	writes    bool
+	approvals *approval.Service
 }
 
 func newFixture(t *testing.T, servers ...config.MCPServer) *fixture {
@@ -204,12 +208,20 @@ func (f *fixture) rebuild(servers ...config.MCPServer) {
 	if f.service != nil {
 		_ = f.service.Shutdown(context.Background())
 	}
-	service, err := mcp.NewService(mcp.Config{
+	cfg := mcp.Config{
 		Servers: servers, Credentials: f.credentials, Repository: f.repository, Switches: f.failing,
 		Logger: f.logger, Now: f.clock.Now, RefreshTimeout: f.refresh,
-	})
+	}
+	if f.writes {
+		f.approvals = newApprovals(f.t, f.store, f.switches, f.logger)
+		cfg.Proposer = f.approvals
+	}
+	service, err := mcp.NewService(cfg)
 	if err != nil {
 		f.t.Fatal(err)
+	}
+	if f.writes {
+		registerWrites(f.t, f.approvals, service)
 	}
 	if err := service.Start(f.ctx); err != nil {
 		f.t.Fatal(err)

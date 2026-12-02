@@ -228,6 +228,13 @@ func (s *Service) warm(server config.MCPServer) {
 	}
 }
 
+// dropList forgets the cached list for the key, so the next turn waits for a fresh one.
+func (s *Service) dropList(key sessionKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.lists, key)
+}
+
 // offers reports whether the cached list for the key, when there is one, still offers the name,
 // so a tool the list dropped as malformed or colliding is not run either.
 func (s *Service) offers(key sessionKey, name string) bool {

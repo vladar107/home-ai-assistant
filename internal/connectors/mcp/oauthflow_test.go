@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp/oauth"
@@ -136,6 +137,9 @@ type flowWorld struct {
 	repository      *failingRepository
 	service         *mcp.Service
 	broker          *tools.Broker
+	// writes builds an approval service with every rebuild, so write tools are offered and run.
+	writes    bool
+	approvals *approval.Service
 }
 
 // newFlowWorld builds the world with the authorization server known as issuerHost and the entry a
@@ -223,15 +227,23 @@ func (w *flowWorld) rebuild(servers ...config.MCPServer) {
 	if w.service != nil {
 		_ = w.service.Shutdown(context.Background())
 	}
-	service, err := mcp.NewService(mcp.Config{
+	cfg := mcp.Config{
 		Servers: servers, Credentials: w.credentials, Repository: w.repository, Switches: w.switches,
 		Logger: w.logger, Now: w.clock.Now,
 		Grants: w.grants, Clients: w.store, ClientName: "Test assistant",
 		OAuthClientID: rehost(w.t, w.as.ClientMetadataURL(), "auth.example.org"), OAuthRedirectURL: oauthsim.RedirectURL,
 		Network: guardOptions(), Random: w.random,
-	})
+	}
+	if w.writes {
+		w.approvals = newApprovals(w.t, w.store, w.switches, w.logger)
+		cfg.Proposer = w.approvals
+	}
+	service, err := mcp.NewService(cfg)
 	if err != nil {
 		w.t.Fatal(err)
+	}
+	if w.writes {
+		registerWrites(w.t, w.approvals, service)
 	}
 	service.SetTelemetry(w.telemetry)
 	if err := service.Start(w.ctx); err != nil {
