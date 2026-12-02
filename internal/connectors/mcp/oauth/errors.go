@@ -77,6 +77,10 @@ var (
 	ErrAuthorizationFailed = &Error{ClassAuthorization, "the authorization server did not grant access"}
 	ErrInvalidGrant        = &Error{ClassInvalidGrant, "the authorization server no longer accepts this grant"}
 	ErrInvalidClient       = &Error{ClassInvalidClient, "the authorization server does not accept this client"}
+	// ErrRegistrationDropped is a token endpoint that no longer accepts the household's dynamic
+	// registration during a Connect. The registration is forgotten, so the next Connect registers
+	// anew; this one fails and the user tries again.
+	ErrRegistrationDropped = &Error{ClassInvalidClient, "the authorization server no longer accepts this household's registration; try connecting again"}
 	// ErrTokenRefused is an OAuth error from the token endpoint other than invalid_grant and
 	// invalid_client.
 	ErrTokenRefused = &Error{ClassTokenRefused, "the authorization server refused the token request"}
