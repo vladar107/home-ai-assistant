@@ -1970,7 +1970,7 @@ delivered, so a failed delivery or a crash keeps it for the next one.
 
 ### An MCP server
 
-The `mcp` connector offers the read tools of Model Context Protocol servers the
+The `mcp` connector offers the allowlisted tools of Model Context Protocol servers the
 operator lists in a catalog, the JSON file named by `HOME_AGENT_MCP_SERVERS_FILE`
 (see `deploy/mcp-servers.example.json`); without it the feature is off.
 `internal/config` validates the whole file at startup, and an invalid catalog
@@ -2110,9 +2110,9 @@ restored from an export cannot grant a server to a user it is not for.
 
 Only the tools the catalog allowlists by their remote name are offered; anything
 else the server lists is ignored, and so are its tool titles and annotations and
-the `instructions` it sends on `initialize`. Every tool is `RiskRead`, so
-allowlisted tools reach scheduled runs, background tasks, and agent watches as
-any read does; there are no MCP write tools. A tool is
+the `instructions` it sends on `initialize`. A tool is `RiskRead`
+unless its entry carries `"write": true`, so reads reach scheduled runs,
+background tasks, and agent watches as any read does, and writes never do. A tool is
 offered as `mcp_<server>_<tool>`, the remote name lowered with every run of other
 characters made one underscore; a name over the broker's 64 characters is left
 out rather than shortened, and two allowlisted names that become the same name
@@ -2165,6 +2165,39 @@ follows no redirect and uses no proxy from the environment, so a key cannot be
 carried to another host. Calls run in one session per principal and server, so a
 stateful shared server cannot mix users; a session the server forgot is renewed
 once, and sessions end with an HTTP `DELETE` at shutdown, as best effort.
+
+A write tool is `RiskWrite`, `ThirdParty`, and `Screen`, counts against the 16-tool
+cap, and is offered only while the service has an approval proposer. A call never
+runs at once: it becomes a proposal naming the server and the tool, with the
+arguments rendered as readable lines, and only the principal who made it can
+confirm it. The proposal stores a hash of the tool's input schema, and Confirm
+replays the stored arguments with that principal's own credential; it fails
+closed, with a line telling the user to ask again, when the schema changed, the
+tool left the allowlist, or the connection lapsed or was disconnected in
+between. The catalog refuses `write` on a tool whose remote name starts with
+`delete` or `remove` and on one whose annotations say `destructiveHint: true`;
+this is a floor, since annotations are untrusted hints and the allowlist stays
+the operator's choice. A server that offers write tools adds one guidance line
+telling the model to put what the user said and why into the tool's descriptive
+fields, because the user confirms from a card. `/settings` lists a server's write
+tools apart from its reads. One more provider, which offers no tool and has no
+switch, adds a single line to chat turns naming the servers the principal may
+use but has not connected, by title and description, and tells the model to point
+the user to `/settings`; a server leaves the line once connected.
+
+An entry may declare `suggestions`: the write tool the weekly review's task
+suggestions map onto, the arguments that take the title, the details, and the
+project, and constant arguments (strings, numbers, or booleans) for the other
+required arguments. The mapping is checked against the live input schema each
+time the list loads, and one that fails disables suggestions for that server
+with a log line. Each user keeps a target project per server, stored with their
+connection: the model finds it with the server's read tools and stores it with
+the built-in `mcp_<server>_set_suggestion_project`, which is stored at once in a
+clean turn and proposed after outside content. The review turn stays tool-less;
+code builds the same write proposal from the mapping, the constants, and the
+stored project, and proposes nothing without a connection or a project. The
+project is cleared on disconnect, exported with the user's data, and removable
+from the server's `/settings` row.
 
 ### Agent evaluations
 
@@ -2559,7 +2592,7 @@ and no network.
 | Application-owned tools, policy, approvals, and scheduler | These controls cannot be delegated to a prompt or to the harness |
 | SQLite through a pure-Go driver | One instance and two users need no database server; no CGO |
 | Direct APIs rather than MCP | Fewer layers; MCP only where it adds concrete value |
-| Other services' MCP servers from an operator catalog, over streamable HTTP, reads only | A service that already publishes a server needs no connector, while which servers and tools exist stays the operator's decision and the application never starts a server process |
+| Other services' MCP servers from an operator catalog, over streamable HTTP, reads and confirmed writes the operator marks | A service that already publishes a server needs no connector, while which servers and tools exist stays the operator's decision and the application never starts a server process |
 | Native source search rather than RAG | Every source already has search; no evidence an index is needed |
 | OpenTelemetry → Alloy → Prometheus and Tempo, Grafana on top | Metrics and traces from day one within the NAS memory budget |
 | Manual deploys of a tag resolved to its digest on the Mac; CI builds the image but has no NAS access | The operator stays the only path to production, and each deploy runs and records the digest it resolved |

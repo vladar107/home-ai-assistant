@@ -479,3 +479,15 @@ func (p *provider) suggestionArguments(title, details, projectID string, details
 	object.WriteByte('}')
 	return object.Bytes(), nil
 }
+
+// ClearProject forgets the principal's target project for the server, and reports whether there
+// was one. The principal must be one the server's list allows.
+func (s *Service) ClearProject(ctx context.Context, principalID, server string) (bool, error) {
+	if _, err := s.allowed(principalID, server); err != nil {
+		return false, err
+	}
+	if s.projects == nil {
+		return false, nil
+	}
+	return s.projects.DeleteMCPProject(ctx, principalID, server)
+}

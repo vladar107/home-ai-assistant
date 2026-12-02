@@ -101,6 +101,19 @@ dropped silently.
   - Without a connection, or without a target project, the review proposes no tasks and logs
     why. When the project no longer exists, Confirm fails cleanly and tells the user to pick
     the project again.
+  - Settled while building W2:
+    - The project tool is `mcp_<server>_set_suggestion_project`. Config refuses an allowlisted
+      tool that would collide with it.
+    - It acts like `place_save`: stored at once in a clean chat turn, proposed after outside
+      content, so a project chosen from board content is confirmed once by its name.
+    - The project is cleared when the user removes their key or disconnects. It is exported
+      with the user's data and deleted with the principal.
+    - Constants are strings, numbers or booleans only, and the live check requires each to be
+      in the schema with a matching type.
+    - Suggestion cards carry no intent, as backlog proposals did, and end with the project's
+      name.
+    - `TaskProposal` builds the proposal, so the review can put it in its offer bundle.
+      `SuggestTask` records it.
   - At most two task suggestions a week, as for backlog items today. A stored review reply
     that still has a `backlog` part decodes, and the part is ignored.
 - **Kaneo results stay outside content.** Catalog results keep `ThirdParty` and `Screen`,

@@ -373,7 +373,7 @@ func (w *flowWorld) call(principalID, tool string) agentruntime.ToolResult {
 func (w *flowWorld) execute(principalID, tool string) tools.Result {
 	w.t.Helper()
 	for _, provider := range w.service.Providers() {
-		if provider.(integration.Switched).Switch().Integration != mcp.IntegrationName(oauthServer) {
+		if switched, ok := provider.(integration.Switched); !ok || switched.Switch().Integration != mcp.IntegrationName(oauthServer) {
 			continue
 		}
 		result, err := provider.Execute(w.ctx, principalID, tools.Call{Name: "mcp_board_" + tool, Arguments: []byte(`{}`)})

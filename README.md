@@ -125,12 +125,18 @@ borrowed between users.
 - **Buses.** Live departures, direct buses, and operator disruption notices from
   OVapi, trips at any time or with changes planned by Transitous, and checks of
   one planned departure of a line.
-- **MCP servers.** Read tools of Model Context Protocol servers the operator
-  lists in a catalog, such as a listings search or a price tracker. Each user
-  turns a server on in `/settings`, and connects their own key where the server
-  needs one; only the tools the catalog allowlists are offered, all of them
-  reads, so an agent watch can use them too ("tell me when this drops below
-  €100"). Their results count as outside content. Servers are reached over
+- **MCP servers.** Tools of Model Context Protocol servers the operator lists in
+  a catalog, such as a listings search, a price tracker, or a task board. Each
+  user turns a server on in `/settings`, and connects their own key or signs in
+  where the server needs one; only the tools the catalog allowlists are offered.
+  Reads also reach agent watches ("tell me when this drops below €100"), and
+  their results count as outside content. The operator can mark a tool as a
+  write: every call of it becomes a proposal the user confirms from a card, and
+  `/settings` lists such tools apart from the reads. A catalog entry can also
+  send the weekly review's task suggestions to a write tool, as proposals for
+  the project the user chose in chat; `/settings` shows that project and can
+  clear it. A server the user may use but has not connected is named to the
+  model, so it can point the user to `/settings`. Servers are reached over
   HTTP; one that only speaks stdio runs as a sidecar container set up outside
   this repository, never inside the application.
 - **Shared location.** Share a pin or a live location in the chat and ask about

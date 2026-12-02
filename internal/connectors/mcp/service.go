@@ -428,14 +428,15 @@ func (s *Service) waitIdle() {
 	}
 }
 
-// Providers are the tool providers, one per catalog server in catalog order; each is
-// integration.Switched.
+// Providers are the tool providers, one per catalog server in catalog order, each
+// integration.Switched, then the one provider that names the servers a principal may use but has
+// not connected, which is not switched.
 func (s *Service) Providers() []tools.Provider {
-	providers := make([]tools.Provider, 0, len(s.providers))
+	providers := make([]tools.Provider, 0, len(s.providers)+1)
 	for _, p := range s.providers {
 		providers = append(providers, p)
 	}
-	return providers
+	return append(providers, unconnectedNotice{service: s})
 }
 
 // Switches are the servers' integration switches in catalog order.
@@ -717,6 +718,12 @@ type ServerStatus struct {
 	Grant  GrantState
 	Scopes []string
 	State  State
+	// ReadTools and WriteTools are the remote names of the tools the catalog allowlists, apart.
+	ReadTools  []string
+	WriteTools []string
+	// SuggestionProject is the principal's target project for the server's suggestions, or empty
+	// when the server declares no suggestions or none is stored.
+	SuggestionProject string
 }
 
 // Servers lists the servers the principal may use, in catalog order.
@@ -768,6 +775,24 @@ func (s *Service) status(ctx context.Context, principalID string, p *provider) (
 		Key:         st.key,
 		Grant:       st.grant,
 		Scopes:      slices.Clone(st.scopes),
+	}
+	for _, tool := range p.server.Tools {
+		if tool.Write {
+			status.WriteTools = append(status.WriteTools, tool.Name)
+		} else {
+			status.ReadTools = append(status.ReadTools, tool.Name)
+		}
+	}
+	// The stored project shows without a listed mapping, which a restart drops until the next turn,
+	// so the user can always see and clear where the weekly review proposes into.
+	if p.server.Suggestions != nil && s.projects != nil {
+		project, found, err := s.projects.LoadMCPProject(ctx, principalID, p.server.Name)
+		if err != nil {
+			return ServerStatus{}, err
+		}
+		if found {
+			status.SuggestionProject = project.Name
+		}
 	}
 	switch {
 	case !enabled:

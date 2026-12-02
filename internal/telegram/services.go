@@ -19,11 +19,39 @@ const (
 	mcpConnectAction    = "connect"
 	mcpDisconnectAction = "disconnect"
 	mcpForgetAction     = "forget"
+	mcpUnprojectAction  = "unproject"
 
-	// serviceDescriptionUnits bounds a description, and an oauth row's explanation, on the page, so
-	// a full catalog of services with the longest titles stays within Telegram's message limit.
+	// serviceDescriptionUnits bounds a description, and an oauth row's explanation, on the page.
 	serviceDescriptionUnits = 160
+	// servicesPageReserveUnits is what a Services page keeps for its breadcrumbs, its first line,
+	// and a note, in the longest language; serviceLineUnits bounds a service's state line, a title of
+	// 48 characters of two units each and the longest state.
+	servicesPageReserveUnits = 600
+	serviceLineUnits         = 128
 )
+
+// serviceDetailUnits is what one service's description, its sign-in explanation, and its Reads,
+// Changes, and Suggestions lines take at most, with their line breaks, on a page of count
+// services: an equal share of Telegram's message limit, so a full catalog of twelve services with
+// the longest titles fits. A share always holds a whole description.
+func serviceDetailUnits(count int) int {
+	return (messageLimit-servicesPageReserveUnits)/max(count, 1) - serviceLineUnits - 2
+}
+
+// withinUnits clips each line to what the lines before it left of units, counting its line break,
+// and leaves out the lines nothing is left for.
+func withinUnits(units int, lines []string) []string {
+	var kept []string
+	for _, line := range lines {
+		line = clipUTF16(line, units-1)
+		if line == "" {
+			break
+		}
+		kept = append(kept, line)
+		units -= utf16Length(line) + 1
+	}
+	return kept
+}
 
 var (
 	ServicesLine          = locale.T("Services outside the household that I can use for you. Each is off until you turn it on, and what you ask a service that is on goes to it. A service that needs a key or a sign-in uses your own: press Connect to send the key or to sign in.", "Сервисы вне дома, которыми я могу пользоваться для тебя. Каждый выключен, пока ты его не включишь, и всё, что ты спрашиваешь у включённого сервиса, уходит ему. Сервису, которому нужен ключ или вход, подходит только твой собственный: нажми «Подключить», чтобы отправить ключ или войти.")
@@ -80,6 +108,12 @@ var (
 	servicesTurnOffButton = locale.T("Turn off %s", "Выключить %s")
 	servicesConnectButton = locale.T("Connect %s", "Подключить %s")
 	servicesDisconnectBtn = locale.T("Disconnect %s", "Отключить %s")
+
+	servicesReadToolsLine    = locale.T("Reads: %s.", "Чтение: %s.")
+	servicesWriteToolsLine   = locale.T("Changes, each one always asks for Confirm: %s.", "Изменения, каждое всегда спрашивает подтверждения: %s.")
+	servicesSuggestionsLine  = locale.T("Suggestions go to: %s.", "Предложения идут в: %s.")
+	servicesClearProjectBtn  = locale.T("Clear the project for %s", "Убрать проект для %s")
+	servicesProjectClearNote = locale.T("My suggestions for %s have no project now. Ask me to pick one when you want them again.", "У моих предложений для %s больше нет проекта. Попроси меня выбрать проект, когда они снова понадобятся.")
 )
 
 // The Services replies below are the English texts, as a test reads them.
@@ -131,6 +165,7 @@ type ServicesController interface {
 	BeginAuthorization(ctx context.Context, principalID, server string) (string, error)
 	DisconnectOAuth(ctx context.Context, principalID, server string) (mcp.OAuthDisconnect, error)
 	OrphanGrants(ctx context.Context, principalID string) ([]mcp.OrphanGrant, error)
+	ClearProject(ctx context.Context, principalID, server string) (bool, error)
 	CompletePaste(ctx context.Context, principalID, text string) (mcp.PasteResult, error)
 }
 
@@ -232,8 +267,17 @@ func (s servicesSection) render(ctx context.Context, principalID string) (settin
 		return settingsView{}, err
 	}
 	view := settingsView{lines: []string{ServicesLine.Format(ctx)}}
+	detailUnits := serviceDetailUnits(len(statuses))
 	for _, status := range statuses {
-		view.lines = append(view.lines, "", ServiceLine(ctx, status), clipUTF16(status.Description, serviceDescriptionUnits))
+		details := []string{clipUTF16(status.Description, serviceDescriptionUnits)}
+		if len(status.WriteTools) > 0 {
+			details = append(details,
+				servicesReadToolsLine.Format(ctx, strings.Join(status.ReadTools, ", ")),
+				servicesWriteToolsLine.Format(ctx, strings.Join(status.WriteTools, ", ")))
+		}
+		if status.SuggestionProject != "" {
+			details = append(details, servicesSuggestionsLine.Format(ctx, status.SuggestionProject))
+		}
 		var row []InlineButton
 		toggle := InlineButton{Text: servicesTurnOnButton.Format(ctx, status.Title), CallbackData: servicesCallback(mcpOnAction, status.Name)}
 		if status.Enabled {
@@ -246,7 +290,7 @@ func (s servicesSection) render(ctx context.Context, principalID string) (settin
 			var detail string
 			row, detail = oauthRow(ctx, status, toggle, connect, disconnect)
 			if detail != "" {
-				view.lines = append(view.lines, clipUTF16(detail, serviceDescriptionUnits))
+				details = slices.Insert(details, 1, clipUTF16(detail, serviceDescriptionUnits))
 			}
 		case !status.Keyed:
 			row = []InlineButton{toggle}
@@ -257,6 +301,11 @@ func (s servicesSection) render(ctx context.Context, principalID string) (settin
 		default:
 			// A key the server moved away from or refused is replaced or removed, not switched.
 			row = []InlineButton{connect, disconnect}
+		}
+		view.lines = append(view.lines, "", ServiceLine(ctx, status))
+		view.lines = append(view.lines, withinUnits(detailUnits, details)...)
+		if status.SuggestionProject != "" {
+			row = append(row, InlineButton{Text: servicesClearProjectBtn.Format(ctx, status.Title), CallbackData: servicesCallback(mcpUnprojectAction, status.Name)})
 		}
 		view.rows = append(view.rows, row)
 	}
@@ -322,6 +371,19 @@ func (s servicesSection) act(ctx context.Context, principalID string, _ int64, a
 		return settingsOutcome{note: servicesDisconnectedNote.Format(ctx, status.Title)}, nil
 	case mcpForgetAction:
 		return s.disconnectOrphan(ctx, principalID, server)
+	case mcpUnprojectAction:
+		status, err := s.services.Status(ctx, principalID, server)
+		if err != nil {
+			return settingsOutcome{}, serviceActionError(err)
+		}
+		cleared, err := s.services.ClearProject(ctx, principalID, server)
+		if err != nil {
+			return settingsOutcome{}, serviceActionError(err)
+		}
+		if !cleared {
+			return settingsOutcome{}, nil
+		}
+		return settingsOutcome{note: servicesProjectClearNote.Format(ctx, status.Title)}, nil
 	default:
 		return settingsOutcome{}, errUnknownSettingsAction
 	}

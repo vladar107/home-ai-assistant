@@ -143,16 +143,61 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 		return tools.Contribution{}, nil
 	}
 	definitions := make([]tools.Definition, 0, len(mapped))
+	writes := false
 	for _, tool := range mapped {
-		if tool.definition.Risk == tools.RiskWrite && s.proposer == nil {
-			continue
+		if tool.definition.Risk == tools.RiskWrite {
+			if s.proposer == nil {
+				continue
+			}
+			writes = true
 		}
 		definitions = append(definitions, tool.definition)
 	}
 	if p.suggests(mapped) {
 		definitions = append(definitions, p.projectDefinition())
 	}
-	return tools.Contribution{Guidance: p.server.Guidance, Definitions: definitions}, nil
+	contribution := tools.Contribution{Guidance: p.server.Guidance, Definitions: definitions}
+	if writes {
+		contribution.WriteGuidance = writeGuidance
+	}
+	return contribution, nil
+}
+
+// writeGuidance is for the model, which reads it in English whatever the user's language.
+const writeGuidance = "Before calling a write tool, put what the user said and why they want it into the tool's descriptive fields, such as the title, description, or comment: the user confirms the call from a card that shows only those arguments."
+
+// unconnectedNotice is the provider that names, in one guidance line, the catalog servers a
+// principal may use but has not connected. It offers no tool and has no switch of its own.
+type unconnectedNotice struct {
+	service *Service
+}
+
+var _ tools.Provider = unconnectedNotice{}
+
+func (n unconnectedNotice) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
+	var named []string
+	for _, p := range n.service.providers {
+		if !p.server.Allows(principalID) {
+			continue
+		}
+		_, state, err := n.service.credentialFor(ctx, principalID, p.server)
+		if err != nil || state.usable() {
+			continue
+		}
+		named = append(named, p.server.Title+" \u2014 "+p.server.Description)
+	}
+	if len(named) == 0 {
+		return tools.Contribution{}, nil
+	}
+	line := strings.Join(named, "; ") + " \u2014 is available but not connected; if the user asks for it, say they can connect it in /settings."
+	if len(named) > 1 {
+		line = strings.Join(named, "; ") + " \u2014 are available but not connected; if the user asks for one, say they can connect it in /settings."
+	}
+	return tools.Contribution{Notice: line}, nil
+}
+
+func (n unconnectedNotice) Execute(context.Context, string, tools.Call) (tools.Result, error) {
+	return tools.Result{Text: prompt.ToolUnavailable, IsError: true}, nil
 }
 
 // Execute runs an allowlisted tool in the principal's own session. It rechecks the principal list

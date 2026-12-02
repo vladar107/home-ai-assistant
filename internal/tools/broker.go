@@ -112,10 +112,13 @@ const (
 // Contribution is what a provider grants one principal at one moment. WriteGuidance describes the
 // write tools alone, so a read-only turn can leave it out with them. Groups describe the groups its
 // tools name in DeferGroup. A provider that defers tools moves their guidance into the group itself:
-// the broker never moves Guidance or WriteGuidance on its own.
+// the broker never moves Guidance or WriteGuidance on its own. Notice is guidance a provider gives
+// without offering a tool, such as naming what the user could connect; read-only turns and turns
+// confined to a scope leave it out.
 type Contribution struct {
 	Guidance      string
 	WriteGuidance string
+	Notice        string
 	Definitions   []Definition
 	Groups        []Group
 }
@@ -390,6 +393,11 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 				sizes[source] = size
 			}
 			continue
+		}
+		if text := strings.TrimSpace(contribution.Notice); text != "" && !readOnly && scope == nil {
+			guidance = append(guidance, text)
+			size.Guidance += len(text)
+			sizes[source] = size
 		}
 		if text := strings.TrimSpace(contribution.Guidance); text != "" && offered > 0 {
 			guidance = append(guidance, text)

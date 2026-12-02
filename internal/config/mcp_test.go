@@ -135,7 +135,7 @@ func TestMCPExampleCatalogLoads(t *testing.T) {
 	if err := loadMCPConfig(&cfg); err != nil {
 		t.Fatalf("example catalog: %v", err)
 	}
-	if !cfg.Enabled() || len(cfg.Servers) != 3 {
+	if !cfg.Enabled() || len(cfg.Servers) != 4 {
 		t.Fatalf("servers = %+v", cfg.Servers)
 	}
 	shared, keyed := cfg.Servers[0], cfg.Servers[1]
@@ -151,6 +151,10 @@ func TestMCPExampleCatalogLoads(t *testing.T) {
 	oauth := cfg.Servers[2]
 	if oauth.Auth != MCPAuthOAuth || oauth.OAuth == nil || oauth.OAuth.Client != MCPOAuthClientMetadataDocument || len(oauth.OAuth.Scopes) != 1 {
 		t.Fatalf("oauth server = %+v", oauth)
+	}
+	board := cfg.Servers[3]
+	if board.Auth != MCPAuthOAuth || !board.Tools[1].Write || board.Tools[0].Write || board.Suggestions == nil || board.Suggestions.Tool != "create_task" || string(board.Suggestions.Constants["priority"]) != `"low"` {
+		t.Fatalf("board server = %+v", board)
 	}
 	if !keyed.Allows("person-one") || keyed.Allows("person-three") || !shared.Allows("person-three") {
 		t.Fatal("principal list not applied")
