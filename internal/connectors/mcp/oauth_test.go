@@ -553,6 +553,9 @@ func TestOAuthConcurrentUnauthorizedCallsRefreshOnce(t *testing.T) {
 
 func TestOAuthExecuteWithoutAGrantAsksForAReconnect(t *testing.T) {
 	w := newOAuthWorld(t)
+	if _, err := w.credentials.Remove(oauthPrincipal, mcp.IntegrationName(oauthServer)); err != nil {
+		t.Fatal(err)
+	}
 	service := w.service()
 	result, err := service.Providers()[0].Execute(t.Context(), oauthPrincipal, tools.Call{Name: "mcp_board_forecast", Arguments: json.RawMessage(`{}`)})
 	if err != nil {
@@ -738,7 +741,8 @@ func (w *oauthWorld) service() *mcp.Service {
 	}
 	service, err := mcp.NewService(mcp.Config{
 		Servers: []config.MCPServer{w.server}, Credentials: w.credentials, Repository: w.store, Switches: switches,
-		Logger: w.logger, Now: w.clock.Now,
+		Logger: w.logger, Now: w.clock.Now, Grants: w.store, Clients: w.store, Refreshers: w.refreshers,
+		OAuthRedirectURL: oauthsim.RedirectURL, Network: guardOptions(),
 	})
 	if err != nil {
 		w.t.Fatal(err)

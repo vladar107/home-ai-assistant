@@ -36,6 +36,8 @@ const (
 	textNeedsReconnect = "The service moved since the user connected their key; they can reconnect it in /settings."
 	textKeyRefused     = "The service refused the user's key; they can reconnect it in /settings."
 	textReconnect      = "The user's sign-in to this service has lapsed; they can reconnect it in /settings."
+	textNotConnected   = "This service needs the user to sign in; they can connect it in /settings."
+	textSignInChanged  = "The service's sign-in changed since the user connected it; they can reconnect it in /settings."
 	textNeedsAccess    = "This service needs more access than the user granted; they can reconnect it in /settings to grant it."
 	textAccessRefused  = "This service asked for more access too often; it stays off until the user reconnects it in /settings."
 	textScopeExceeded  = "This service asks for more access than the household allows."
@@ -137,7 +139,7 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 		s.logger.WarnContext(ctx, "mcp.connection.unreadable", "principal_id", principalID, "server", p.server.Name)
 		return tools.Contribution{}, nil
 	}
-	if !usable(state) {
+	if !state.usable() {
 		return tools.Contribution{}, nil
 	}
 	mapped := s.toolList(ctx, principalID, key, p.server, cred, gen)
@@ -149,10 +151,6 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 		definitions = append(definitions, tool.definition)
 	}
 	return tools.Contribution{Guidance: p.server.Guidance, Definitions: definitions}, nil
-}
-
-func usable(key KeyState) bool {
-	return key == KeyNotNeeded || key == KeyConnected || key == KeyRefused
 }
 
 // Execute runs an allowlisted tool in the principal's own session. It rechecks the principal list
@@ -170,10 +168,18 @@ func (p *provider) Execute(ctx context.Context, principalID string, call tools.C
 	switch {
 	case err != nil:
 		return tools.Result{Text: prompt.ToolUnavailableNow, IsError: true}, nil
-	case state == KeyMissing:
+	case state.key == KeyMissing:
 		return tools.Result{Text: textNeedsKey, IsError: true}, nil
-	case state == KeyStale:
+	case state.key == KeyStale:
 		return tools.Result{Text: textNeedsReconnect, IsError: true}, nil
+	case state.grant == GrantNotConnected:
+		return tools.Result{Text: textNotConnected, IsError: true}, nil
+	case state.grant == GrantStale:
+		return tools.Result{Text: textSignInChanged, IsError: true}, nil
+	case state.grant == GrantReconnect:
+		return tools.Result{Text: textReconnect, IsError: true}, nil
+	case state.grant == GrantRefused:
+		return tools.Result{Text: textAccessRefused, IsError: true}, nil
 	}
 	client, release, err := s.clientFor(key, p.server, cred, gen)
 	switch {

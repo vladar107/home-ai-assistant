@@ -58,7 +58,10 @@ func (s *TokenSource) Rejected(ctx context.Context, token string) error {
 //     the next reconnect asks for (ReconnectScopes). The third request for more access within
 //     integration.MCPStepUpWindow refuses the grant until the user reconnects, ErrGrantRefused.
 //     A grant that already needs more access is not counted again.
-func (s *TokenSource) StepUp(ctx context.Context, token string, scopes []string) error {
+func (s *TokenSource) StepUp(ctx context.Context, token string, scopes []string) (err error) {
+	if s.cfg.OnStepUp != nil {
+		defer func() { s.cfg.OnStepUp(ctx, ClassOf(err)) }()
+	}
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	unlock, err := s.state.acquire(settleCtx)

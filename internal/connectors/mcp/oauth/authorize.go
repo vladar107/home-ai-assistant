@@ -120,6 +120,9 @@ func (p Paste) String() string       { return "pasted OAuth authorization respon
 func (p Paste) GoString() string     { return p.String() }
 func (p Paste) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
+// HasState reports whether the address carries a state, which a truncated copy may have lost.
+func (p Paste) HasState() bool { return p.state != "" }
+
 // ParsePaste reads text as the address the browser ended on. Trimmed text that does not parse as
 // an address is ErrMalformedPaste, as is the redirect with a malformed query or with code, state,
 // iss or error more than once. Anything else that is not the redirect, compared by scheme, host,

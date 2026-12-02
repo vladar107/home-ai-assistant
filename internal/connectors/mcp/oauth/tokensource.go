@@ -40,6 +40,10 @@ type TokenSourceConfig struct {
 	// Now is the clock; nil means time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
+	// OnRefresh and OnStepUp are told the outcome of each refresh and each insufficient_scope
+	// challenge: "succeeded" or a failure class. nil tells nothing.
+	OnRefresh func(ctx context.Context, outcome string)
+	OnStepUp  func(ctx context.Context, outcome string)
 }
 
 // TokenSource hands out a principal's access token for one MCP server, refreshing it when it is
@@ -328,6 +332,9 @@ func (s *TokenSource) join(ctx context.Context, rejected string) (*refreshFlight
 // run refreshes and settles the grant's backoff before letting the flight's callers go.
 func (s *TokenSource) run(ctx context.Context, flight *refreshFlight, grant integration.MCPGrant) {
 	token, retryAfter, backoff, err := s.refresh(ctx, grant, flight.held)
+	if s.cfg.OnRefresh != nil {
+		s.cfg.OnRefresh(ctx, refreshOutcome(err))
+	}
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
 	switch {
@@ -536,6 +543,23 @@ func (s *TokenSource) markReconnect(ctx context.Context, step string, cause erro
 
 func (s *TokenSource) log(ctx context.Context, level slog.Level, message, step, class string) {
 	s.cfg.Logger.Log(ctx, level, message, "principal_id", s.cfg.PrincipalID, "server", s.cfg.Server, "step", step, "class", class)
+}
+
+// refreshOutcome names how a refresh ended: "succeeded", "superseded", or the class of the failure,
+// the cause's for a refresh that lost the grant.
+func refreshOutcome(err error) string {
+	switch {
+	case err == nil:
+		return "succeeded"
+	case errors.Is(err, errSuperseded):
+		return "superseded"
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		if causes := joined.Unwrap(); len(causes) > 0 {
+			return ClassOf(causes[len(causes)-1])
+		}
+	}
+	return ClassOf(err)
 }
 
 // ContextError is the class of a caller that gave up: ErrCancelled when cancelled, else

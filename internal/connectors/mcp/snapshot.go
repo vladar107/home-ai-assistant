@@ -145,7 +145,7 @@ func (s *Service) refreshDue(ctx context.Context, principalID, except string) {
 		key := listKey(principalID, p.server)
 		gen := s.generation(key)
 		cred, state, err := s.credentialFor(ctx, principalID, p.server)
-		if err != nil || !usable(state) {
+		if err != nil || !state.usable() {
 			continue
 		}
 		entry := s.listEntryFor(key)

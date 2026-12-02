@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -1001,7 +1002,7 @@ func TestAConsumedMessageIsConsumedAgainWhenReplayed(t *testing.T) {
 		t.Fatalf("offer of the key = %+v, %v", first, err)
 	}
 	requests := len(sim.Requests())
-	if again, err := f.service.OfferMessage(f.ctx, "alice", aliceKey); err != nil || again != first {
+	if again, err := f.service.OfferMessage(f.ctx, "alice", aliceKey); err != nil || !reflect.DeepEqual(again, first) {
 		t.Fatalf("replayed key = %+v, %v; want %+v", again, err, first)
 	}
 	if len(sim.Requests()) != requests {

@@ -303,6 +303,12 @@ Success means the following:
     sent, and the row asks for a reconnect, as a key with a changed origin does today. A
     stale grant is revoked only at its own recorded revocation endpoint, never at the new
     issuer's.
+  - A reconnect replaces the grant. The replaced grant is revoked only when it came from
+    another issuer or another client ID, because some authorization servers revoke the
+    client's whole authorization on any revocation, which would take the new grant with it.
+  - A registered client's secret is sent only for a grant issued to that client by that
+    issuer; a grant whose client ID changed is stale.
+  - Switching an entry to `key` revokes and removes a grant it replaces.
   - A grant of a server the operator removed from the catalog is never used. `/settings`
     lists it as an orphan row with Disconnect only, which removes and revokes it.
   - With no refresh token issued, the access token is used until it expires, and the row then

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -20,8 +21,10 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/config"
+	"github.com/vladar107/home-ai-assistant/internal/connectors/mcp/oauth"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/module"
+	"github.com/vladar107/home-ai-assistant/internal/netguard"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
@@ -81,7 +84,44 @@ type Config struct {
 	RefreshTimeout time.Duration
 	// IntakeLifetime bounds how long a key intake waits for the key; zero means ten minutes.
 	IntakeLifetime time.Duration
+
+	// Grants holds the oauth grants' rows; it is required when an entry is oauth, and without it
+	// no orphan grant is listed.
+	Grants integration.MCPGrants
+	// Clients holds the household's dynamic registrations; it is required when an entry is a
+	// dynamic oauth entry. ClientName is the client_name a registration asks for.
+	Clients    integration.MCPClients
+	ClientName string
+	// Refreshers owns the grants' refreshes and locks, and Shutdown waits for its refreshes; nil,
+	// as in production, means one of the service's own.
+	Refreshers *oauth.Refreshers
+	// OAuthClientID is the URL of the published client metadata document, required by a
+	// metadata_document entry; OAuthRedirectURL is the loopback address the browser ends on,
+	// required by any oauth entry.
+	OAuthClientID    string
+	OAuthRedirectURL string
+	// Network is the base of every oauth guard: what a test injects, the zero value in production.
+	Network netguard.Options
+	// Random is the source of the PKCE verifiers and states; nil means crypto/rand.
+	Random io.Reader
 }
+
+// Telemetry counts what oauth entries do, by server and outcome; *observability.Telemetry is one.
+type Telemetry interface {
+	// RecordMCPOAuthConnect counts a step of a Connect: link_sent, connected, denied, expired,
+	// state_unmatched, or the class it failed with.
+	RecordMCPOAuthConnect(ctx context.Context, server, outcome string)
+	// RecordMCPOAuthRefresh counts a refresh: succeeded, superseded, or the class it failed with.
+	RecordMCPOAuthRefresh(ctx context.Context, server, outcome string)
+	// RecordMCPOAuthStepUp counts an insufficient_scope challenge by the class it ended in.
+	RecordMCPOAuthStepUp(ctx context.Context, server, outcome string)
+}
+
+type noTelemetry struct{}
+
+func (noTelemetry) RecordMCPOAuthConnect(context.Context, string, string) {}
+func (noTelemetry) RecordMCPOAuthRefresh(context.Context, string, string) {}
+func (noTelemetry) RecordMCPOAuthStepUp(context.Context, string, string)  {}
 
 // Service is the MCP connector: one tool provider per catalog server, the per-principal sessions
 // and cached tool lists behind them, and the key lifecycle the settings section drives.
@@ -97,6 +137,18 @@ type Service struct {
 	refreshTimeout time.Duration
 	intakeLifetime time.Duration
 	running        atomic.Bool
+
+	grants        integration.MCPGrants
+	refreshers    *oauth.Refreshers
+	registrar     *oauth.Registrar
+	clientID      string
+	redirectURL   string
+	network       netguard.Options
+	random        io.Reader
+	telemetry     Telemetry
+	metadataCheck sync.Mutex
+	// metadataChecked is set once the client metadata document passed its self-check.
+	metadataChecked bool
 
 	mu sync.Mutex
 	// idle is signalled when the last background task ends.
@@ -119,6 +171,10 @@ type Service struct {
 	// random per-process secret makes useless outside this process.
 	consumed      map[string][]consumedMessage
 	consumeSecret []byte
+	// authorizations are the pending oauth authorizations, one per principal.
+	authorizations map[string]pendingAuthorization
+	// transports are the oauth entries' guarded transports, built on first use.
+	transports map[string]http.RoundTripper
 }
 
 type consumedMessage struct {
@@ -188,6 +244,10 @@ func NewService(cfg Config) (*Service, error) {
 	if lifetime <= 0 {
 		lifetime = defaultIntakeLifetime
 	}
+	refreshers := cfg.Refreshers
+	if refreshers == nil {
+		refreshers = oauth.NewRefreshers()
+	}
 	s := &Service{
 		servers:        append([]config.MCPServer(nil), cfg.Servers...),
 		byName:         make(map[string]*provider, len(cfg.Servers)),
@@ -207,6 +267,18 @@ func NewService(cfg Config) (*Service, error) {
 		intakes:        make(map[string]pendingIntake),
 		consumed:       make(map[string][]consumedMessage),
 		consumeSecret:  make([]byte, 32),
+		grants:         cfg.Grants,
+		refreshers:     refreshers,
+		clientID:       cfg.OAuthClientID,
+		redirectURL:    cfg.OAuthRedirectURL,
+		network:        cfg.Network,
+		random:         cfg.Random,
+		telemetry:      noTelemetry{},
+		authorizations: make(map[string]pendingAuthorization),
+		transports:     make(map[string]http.RoundTripper),
+	}
+	if cfg.Clients != nil {
+		s.registrar = oauth.NewRegistrar(cfg.Clients, cfg.ClientName, cfg.Logger)
 	}
 	if _, err := rand.Read(s.consumeSecret); err != nil {
 		return nil, fmt.Errorf("MCP intake secret: %w", err)
@@ -220,10 +292,20 @@ func NewService(cfg Config) (*Service, error) {
 		if !integration.ValidName(p.sw.Integration) {
 			return nil, fmt.Errorf("MCP server %q cannot name an integration", server.Name)
 		}
+		if err := s.checkOAuthEntry(server); err != nil {
+			return nil, err
+		}
 		s.providers = append(s.providers, p)
 		s.byName[server.Name] = p
 	}
 	return s, nil
+}
+
+// SetTelemetry counts what oauth entries do from now on, at wiring time before the service starts.
+func (s *Service) SetTelemetry(telemetry Telemetry) {
+	if telemetry != nil {
+		s.telemetry = telemetry
+	}
 }
 
 func (s *Service) Descriptor() module.Descriptor {
@@ -251,8 +333,9 @@ func (s *Service) Ready(context.Context) error {
 	return nil
 }
 
-// Shutdown cancels the background refreshes, waits for them and for the calls in flight, and ends
-// every session as best effort, within ctx. No session opens afterwards.
+// Shutdown cancels the background refreshes, waits for them, for the calls in flight and for the
+// token refreshes in flight to store their rotations, and ends every session as best effort, within
+// ctx. No session opens afterwards.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.running.Store(false)
@@ -269,6 +352,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	s.lists = make(map[sessionKey]*listEntry)
 	s.intakes = make(map[string]pendingIntake)
 	s.consumed = make(map[string][]consumedMessage)
+	s.authorizations = make(map[string]pendingAuthorization)
 	s.mu.Unlock()
 	if stop != nil {
 		stop()
@@ -282,6 +366,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		}
 		wg.Wait()
 		s.waitIdle()
+		_ = s.refreshers.Wait(ctx)
 	}()
 	select {
 	case <-done:
@@ -383,19 +468,63 @@ const (
 	KeyRefused KeyState = "refused"
 )
 
-// credentialFor returns what the principal sends to the server and the state of their key. A key
-// is usable only while its file and its connection record both exist and the record's origin is
-// the catalog's.
-func (s *Service) credentialFor(ctx context.Context, principalID string, server config.MCPServer) (credential, KeyState, error) {
-	if server.Auth != config.MCPAuthKey {
-		return credential{}, KeyNotNeeded, nil
+// GrantState is where a principal's grant for an oauth server stands.
+type GrantState string
+
+const (
+	// GrantNotNeeded is a server that does not sign in with OAuth.
+	GrantNotNeeded    GrantState = "not_needed"
+	GrantNotConnected GrantState = "not_connected"
+	GrantConnected    GrantState = "connected"
+	// GrantNeedsMoreAccess is a usable grant the server asked more scopes of; a reconnect asks for
+	// them.
+	GrantNeedsMoreAccess GrantState = "needs_more_access"
+	// GrantRefused is a grant that asked for more access too often; it is not used until the user
+	// connects again.
+	GrantRefused GrantState = "refused"
+	// GrantStale is a grant for another resource or issuer than the catalog's: it is never sent.
+	GrantStale GrantState = "stale"
+	// GrantReconnect is a grant that was lost, by a refused refresh, a missing credential record,
+	// or a switch from a key, and works again only after the user connects again.
+	GrantReconnect GrantState = "reconnect"
+)
+
+// standing is where a principal's credential for a server stands: key for a shared or keyed
+// server, grant and its scopes for an oauth one.
+type standing struct {
+	key    KeyState
+	grant  GrantState
+	scopes []string
+}
+
+func (st standing) usable() bool {
+	if st.grant != GrantNotNeeded {
+		return st.grant == GrantConnected || st.grant == GrantNeedsMoreAccess
 	}
+	return st.key == KeyNotNeeded || st.key == KeyConnected || st.key == KeyRefused
+}
+
+// credentialFor returns what the principal sends to the server and where their credential stands.
+// A key is usable only while its file and its connection record both exist and the record's origin
+// is the catalog's; a grant only while its row is usable, for the catalog's resource and issuer,
+// and its credential record exists.
+func (s *Service) credentialFor(ctx context.Context, principalID string, server config.MCPServer) (credential, standing, error) {
+	switch server.Auth {
+	case config.MCPAuthKey:
+		cred, key, err := s.keyCredentialFor(ctx, principalID, server)
+		return cred, standing{key: key, grant: GrantNotNeeded}, err
+	case config.MCPAuthOAuth:
+		return s.grantCredentialFor(ctx, principalID, server)
+	default:
+		return credential{}, standing{key: KeyNotNeeded, grant: GrantNotNeeded}, nil
+	}
+}
+
+func (s *Service) keyCredentialFor(ctx context.Context, principalID string, server config.MCPServer) (credential, KeyState, error) {
 	name := IntegrationName(server.Name)
 	key, found, err := s.credentials.Read(principalID, name)
 	if err != nil {
-		if s.firstUnreadable(sessionKey{server.Name, principalID}) {
-			s.logger.WarnContext(ctx, "mcp.credentials.unreadable", "principal_id", principalID, "server", server.Name)
-		}
+		s.warnUnreadable(ctx, principalID, server.Name)
 		return credential{}, KeyMissing, nil
 	}
 	record, bound, err := s.repository.LoadIntegrationConnection(ctx, principalID, name)
@@ -413,6 +542,12 @@ func (s *Service) credentialFor(ctx context.Context, principalID string, server 
 		state = KeyRefused
 	}
 	return credential{value: key, fingerprint: fingerprint(key)}, state, nil
+}
+
+func (s *Service) warnUnreadable(ctx context.Context, principalID, server string) {
+	if s.firstUnreadable(sessionKey{server, principalID}) {
+		s.logger.WarnContext(ctx, "mcp.credentials.unreadable", "principal_id", principalID, "server", server)
+	}
 }
 
 func fingerprint(key string) string {
@@ -540,9 +675,11 @@ func (s *Service) hasProblem(key sessionKey) bool {
 type State string
 
 const (
-	StateOff            State = "off"
-	StateOn             State = "on"
-	StateNeedsKey       State = "needs_key"
+	StateOff      State = "off"
+	StateOn       State = "on"
+	StateNeedsKey State = "needs_key"
+	// StateNeedsConnect is an oauth server the principal has not connected.
+	StateNeedsConnect   State = "needs_connect"
 	StateNeedsReconnect State = "needs_reconnect"
 	StateProblem        State = "problem"
 )
@@ -552,11 +689,16 @@ type ServerStatus struct {
 	Name        string
 	Title       string
 	Description string
-	// Keyed reports that the server takes each user's own key.
+	// Keyed reports that the server takes each user's own key, OAuth that each user signs in.
 	Keyed   bool
+	OAuth   bool
 	Enabled bool
-	Key     KeyState
-	State   State
+	// Key is KeyNotNeeded for a server without keys; Grant is GrantNotNeeded for one without
+	// OAuth, and Scopes are the scopes an oauth grant holds.
+	Key    KeyState
+	Grant  GrantState
+	Scopes []string
+	State  State
 }
 
 // Servers lists the servers the principal may use, in catalog order.
@@ -589,7 +731,12 @@ func (s *Service) status(ctx context.Context, principalID string, p *provider) (
 	if err != nil {
 		return ServerStatus{}, err
 	}
-	_, key, err := s.credentialFor(ctx, principalID, p.server)
+	var st standing
+	if p.server.Auth == config.MCPAuthOAuth {
+		_, st, err = s.grantStanding(ctx, principalID, p.server)
+	} else {
+		_, st, err = s.credentialFor(ctx, principalID, p.server)
+	}
 	if err != nil {
 		return ServerStatus{}, err
 	}
@@ -598,17 +745,22 @@ func (s *Service) status(ctx context.Context, principalID string, p *provider) (
 		Title:       p.server.Title,
 		Description: p.server.Description,
 		Keyed:       p.server.Auth == config.MCPAuthKey,
+		OAuth:       p.server.Auth == config.MCPAuthOAuth,
 		Enabled:     enabled,
-		Key:         key,
+		Key:         st.key,
+		Grant:       st.grant,
+		Scopes:      slices.Clone(st.scopes),
 	}
 	switch {
 	case !enabled:
 		status.State = StateOff
-	case key == KeyMissing:
+	case st.key == KeyMissing:
 		status.State = StateNeedsKey
-	case key == KeyStale:
+	case st.grant == GrantNotConnected:
+		status.State = StateNeedsConnect
+	case st.key == KeyStale, st.grant == GrantStale, st.grant == GrantReconnect, st.grant == GrantNeedsMoreAccess:
 		status.State = StateNeedsReconnect
-	case key == KeyRefused:
+	case st.key == KeyRefused, st.grant == GrantRefused:
 		status.State = StateProblem
 	default:
 		status.State = StateOn
@@ -709,6 +861,9 @@ func (s *Service) Connect(ctx context.Context, principalID, server, key string) 
 			return ServerStatus{}, ErrKeyUnverified
 		}
 	}
+	if err := s.dropLeftoverGrant(ctx, principalID, server); err != nil {
+		return ServerStatus{}, err
+	}
 	name := IntegrationName(server)
 	previous, hadPrevious, readErr := s.credentials.Read(principalID, name)
 	if err := s.credentials.Write(principalID, name, key); err != nil {
@@ -762,13 +917,21 @@ func (s *Service) verify(ctx context.Context, server config.MCPServer, key strin
 // memory even when a later step fails, then removes the key file and the connection record, and
 // turns the server off. It waits for calls in flight on the session to end. A pending intake is
 // cancelled only when it is for this server. It reports whether there was a key or record to
-// remove.
+// remove. An oauth server, or a server no longer in the catalog, is disconnected as DisconnectOAuth
+// does.
 func (s *Service) Disconnect(ctx context.Context, principalID, server string) (bool, error) {
+	if p, known := s.byName[server]; !known || p.server.Auth == config.MCPAuthOAuth {
+		disconnected, err := s.DisconnectOAuth(ctx, principalID, server)
+		return disconnected.Removed, err
+	}
 	p, err := s.keyed(principalID, server)
 	if err != nil {
 		return false, err
 	}
 	s.forget(principalID, p.server)
+	if err := s.dropLeftoverGrant(ctx, principalID, server); err != nil {
+		return false, err
+	}
 	name := IntegrationName(server)
 	removed, err := s.credentials.Remove(principalID, name)
 	if err != nil {
