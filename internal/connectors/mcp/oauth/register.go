@@ -120,10 +120,7 @@ func (r *Registrar) acquire(ctx context.Context, key registrationKey) (func(), e
 	case gate <- struct{}{}:
 		return func() { <-gate }, nil
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, ErrCancelled
-		}
-		return nil, ErrUnavailable
+		return nil, ContextError(ctx)
 	}
 }
 

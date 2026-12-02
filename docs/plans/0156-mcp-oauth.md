@@ -235,8 +235,9 @@ Success means the following:
     - Each grant row keeps the client ID it was issued to and refreshes with it, so a new
       registration leaves other users' grants alone.
     - A `registration_access_token` in the response is discarded.
-    - It is offered only for an authorization server without CIMD, because this revision
-      deprecates DCR.
+    - The operator chooses it only for an authorization server without CIMD, because this
+      revision deprecates DCR. The client does not refuse it for a server that also offers
+      CIMD.
   - The client never chooses a registration path on its own beyond what the entry says.
 - **An authorization belongs to the principal who started it.** Connect on an `oauth` row in
   `/settings` sends the consent link as a URL button. It says the link expires in ten minutes,
@@ -316,15 +317,18 @@ Success means the following:
   - The refresh request carries `resource`.
   - The rotated refresh token is written before the new access token is used. A write that
     fails loses the grant, which is logged, and the row asks for a reconnect.
+  - The same per-grant lock is held by Connect's grant write and Disconnect's removal. A
+    refresh stores its rotation only while the row and the file still hold the grant it
+    refreshed. Otherwise it revokes the rotated tokens and stores nothing.
   - Refresh outcomes:
 
     | Outcome | Effect |
     | --- | --- |
     | Success | Rotation written, then the new access token used |
     | `invalid_grant` | Remembered; the row asks for a reconnect |
-    | `invalid_client`, any other 4xx except 429, a 200 that is not a valid token response, a token type other than Bearer | The row asks for a reconnect |
+    | `invalid_client`, any other 4xx except 408 and 429, a 200 that is not a valid token response, a token type other than Bearer | The row asks for a reconnect |
     | A grant beyond the maximum | Revoked; the row asks for a reconnect |
-    | Dial failure (request never sent), timeout after sending, 5xx, 429 | Grant kept; back off |
+    | Dial failure (request never sent), timeout after sending, 408, 5xx, 429 | Grant kept; back off |
 
   - Backing off keeps the grant and retries with the same refresh token, from one minute,
     doubling to fifteen, or after `Retry-After` when a 429 names it. While the current access

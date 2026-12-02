@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/config"
+	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/netguard"
 )
 
@@ -63,6 +64,22 @@ func PrivateOrigins(serverURL string, settings config.MCPOAuth) ([]string, error
 		origins = append(origins, parsed.Scheme+"://"+parsed.Host)
 	}
 	return origins, nil
+}
+
+// GrantGuard builds the guard for revoking a grant that may no longer match its entry, a stale,
+// orphan or replaced one, on the terms recorded at Connect: its private-network allowance, allowed
+// origins and CA file, whatever the entry says now. base is as for NewGuard.
+func GrantGuard(grant integration.MCPGrant, base netguard.Options) (*Guard, error) {
+	options := base
+	options.PrivateOrigins = nil
+	options.ExtraRoots = slices.Clone(base.ExtraRoots)
+	if grant.PrivateNetwork {
+		options.PrivateOrigins = slices.Clone(grant.AllowedOrigins)
+	}
+	if err := addRoots(&options, grant.CAFile); err != nil {
+		return nil, err
+	}
+	return newGuard(options)
 }
 
 // addRoots appends the PEM roots in caFile, when there is one, to the options' extra roots.

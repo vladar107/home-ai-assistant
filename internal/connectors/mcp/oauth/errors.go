@@ -31,6 +31,8 @@ const (
 	ClassRevocation         = "revocation_refused"
 	ClassUnavailable        = "unavailable"
 	ClassCancelled          = "cancelled"
+	ClassReconnect          = "reconnect"
+	ClassRefused            = "refused"
 )
 
 // Error is an OAuth failure reduced to a class the caller can act on. Its text never carries an
@@ -94,6 +96,11 @@ var (
 	ErrUnavailable = &Error{ClassUnavailable, "the MCP server's sign-in is unavailable"}
 	// ErrCancelled is the caller giving up, which says nothing about the server.
 	ErrCancelled = &Error{ClassCancelled, "the request was cancelled"}
+	// ErrReconnect is a grant that is gone, stale, or lost, and works again only after the user
+	// connects the server again. A refresh that lost the grant wraps its cause beside it.
+	ErrReconnect = &Error{ClassReconnect, "the MCP server must be connected again"}
+	// ErrGrantRefused is a grant marked refused after too many requests for more access.
+	ErrGrantRefused = &Error{ClassRefused, "access to the MCP server is refused until it is connected again"}
 )
 
 // ClassOf returns the class of an error from this package, or "unknown".
