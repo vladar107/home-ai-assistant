@@ -14,6 +14,13 @@ import (
 // taskServer is a shared server with a read tool and a write tool that task suggestions map onto.
 func taskServer(t *testing.T) config.MCPServer {
 	t.Helper()
+	server, _ := newTaskServer(t)
+	return server
+}
+
+// newTaskServer is taskServer with the simulator behind it.
+func newTaskServer(t *testing.T) (config.MCPServer, *mcpsim.Simulator) {
+	t.Helper()
 	sim := newListingsServer(t)
 	sim.SetTools([]mcpsim.Tool{
 		{Name: "search", Description: "Search the tasks.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}}},
@@ -25,7 +32,7 @@ func taskServer(t *testing.T) config.MCPServer {
 	server := sharedServer("tasks", sim)
 	server.Tools = append(server.Tools, config.MCPTool{Name: "create_task", Write: true})
 	server.Suggestions = &config.MCPSuggestions{Tool: "create_task", Title: "title", Details: "description", Project: "project_id"}
-	return server
+	return server, sim
 }
 
 func (h *conversationHarness) saveSuggestionProject(principal, name string) {

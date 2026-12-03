@@ -1018,7 +1018,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	reviewJob, err := memoryService.ReviewJobType(usermemory.ReviewConfig{
 		Checker: reviewChecker{engine: engine, model: a.ChatModel}, Signals: in.Store, Exchanges: exchanges,
-		Offers: approvals, Chats: in.Store, Backlog: backlogService,
+		Offers: approvals, Chats: in.Store, Tasks: reviewTasks{a: a},
 	})
 	if err != nil {
 		return fmt.Errorf("initialize the weekly review: %w", err)

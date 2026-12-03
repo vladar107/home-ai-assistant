@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
@@ -136,4 +137,15 @@ type reviewChecker struct {
 func (c reviewChecker) RunReview(ctx context.Context, principalID, message string) (string, string, error) {
 	reply, err := c.engine.RunReview(ctx, principalID, message, c.model)
 	return reply.Text, reply.ErrorKind, err
+}
+
+// reviewTasks proposes the weekly review's tasks through the MCP connector, which is built after
+// the review; without a catalog, no user has a board to take them.
+type reviewTasks struct{ a *Assembly }
+
+func (t reviewTasks) TaskProposal(ctx context.Context, principalID, title, details string) (approval.Proposal, bool, error) {
+	if t.a.MCP == nil {
+		return approval.Proposal{}, false, nil
+	}
+	return t.a.MCP.TaskProposal(ctx, principalID, title, details)
 }

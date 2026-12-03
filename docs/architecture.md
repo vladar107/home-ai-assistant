@@ -2542,12 +2542,19 @@ and no network.
   and no procedure asks no model. Otherwise one turn with no tools, memory, or
   web search runs on the chat default model and answers in JSON with up to
   three changes (add, replace, merge, or remove an instruction, save or remove
-  a procedure) and two backlog items. Code checks each change against memory as
-  the earlier ones leave it (ids exist, caps hold, no duplicates, no entry
-  touched twice) and drops the rest. The replies can quote outside content, so
+  a procedure) and two tasks for the user's task board. Code checks each change
+  against memory as the earlier ones leave it (ids exist, caps hold, no
+  duplicates, no entry touched twice) and drops the rest. Each task becomes the
+  catalog write proposal of the MCP connector's task suggestions, with the
+  mapped arguments and the user's target project; a user without a server that
+  takes suggestions, a connection to it, or a target project gets no task
+  cards, and the review logs why without the task's text. The prompt always
+  allows the tasks part, since knowing whether a user qualifies takes the
+  server's live tool list, and a reply that still has the older `backlog` part
+  decodes with that part ignored. The replies can quote outside content, so
   each change carries a fixed warning when any 👎 reply the review read came
   from a conversation that had read third-party content. The model's reasons and
-  the backlog items are screened, and a flagged one warns on its card; the
+  the tasks are screened, and a flagged one warns on its card; the
   instruction and procedure texts are not, since they address the assistant by
   design. The approval
   service offers the changes outside a chat turn as one bundle under the heading

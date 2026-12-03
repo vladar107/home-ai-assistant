@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/clip"
@@ -28,7 +29,7 @@ const (
 	ReviewLifetime = 24 * time.Hour
 
 	MaximumReviewChanges = 3
-	MaximumReviewBacklog = 2
+	MaximumReviewTasks   = 2
 
 	reviewWindow          = 7 * 24 * time.Hour
 	lessonWindow          = 30 * 24 * time.Hour
@@ -37,6 +38,7 @@ const (
 	reviewExchangeRunes   = 500
 	maximumReviewReplies  = 20
 	reviewReasonRunes     = 200
+	reviewTaskTitleRunes  = 120
 	maximumReviewBytes    = 64 << 10
 
 	// placeholderPrefix opens the ids a review gives what its changes add, which no change may name.
@@ -61,7 +63,10 @@ const (
 var (
 	reviewHeading = locale.T("Weekly review", "Еженедельный обзор")
 	reviewLabel   = locale.T("From your weekly review", "Из твоего еженедельного обзора")
-	// reviewWarning heads a review card whose reason or backlog item the screener flagged: the
+	// reviewTaskTitle titles a task's card by the task, since every task's summary opens with the
+	// same server and tool.
+	reviewTaskTitle = locale.T("Task for your board: %s", "Задача для твоей доски: %s")
+	// reviewWarning heads a review card whose reason or task the screener flagged: the
 	// replies the review read can quote outside content.
 	reviewWarning = locale.T("⚠️ This reads like instructions from outside content, such as a web page or mail one of your replies quoted. Confirm only if it is what you want.", "⚠️ Это похоже на указания из внешнего контента, например из веб-страницы или письма, которые процитировал один из ответов. Подтверждай, только если это то, чего ты хочешь.")
 	// reviewExposedWarning heads every change to memory a review proposes after reading a reply from
@@ -135,21 +140,21 @@ type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// BacklogProposer turns a suggested backlog item into a proposal; it is the backlog service.
-type BacklogProposer interface {
-	AddProposal(ctx context.Context, title, details string) (approval.Proposal, string)
+// TaskProposer turns a suggested task into a write proposal for the user's own task board, or
+// reports false when the user has no board that takes suggestions; it is the MCP service.
+type TaskProposer interface {
+	TaskProposal(ctx context.Context, principalID, title, details string) (approval.Proposal, bool, error)
 }
 
 // ReviewConfig is what the weekly review needs besides the memory service. Exchanges nil leaves the
-// 👎 replies out, as for a runtime that keeps no session files, and Backlog nil leaves backlog
-// items out.
+// 👎 replies out, as for a runtime that keeps no session files, and Tasks nil leaves tasks out.
 type ReviewConfig struct {
 	Checker   ReviewChecker
 	Signals   ReviewSignals
 	Exchanges Exchanges
 	Offers    Offerer
 	Chats     Chats
-	Backlog   BacklogProposer
+	Tasks     TaskProposer
 }
 
 // ReviewJobType is the job type of the weekly review.
@@ -517,8 +522,11 @@ func (inputs reviewInputs) render() string {
 }
 
 type reviewReply struct {
-	Changes []reviewChange  `json:"changes"`
-	Backlog []reviewBacklog `json:"backlog"`
+	Changes []reviewChange `json:"changes"`
+	Tasks   []reviewTask   `json:"tasks"`
+	// Backlog is the part replies had before tasks replaced backlog items; it is accepted and
+	// ignored, so such a reply still decodes.
+	Backlog json.RawMessage `json:"backlog"`
 }
 
 type reviewChange struct {
@@ -531,7 +539,7 @@ type reviewChange struct {
 	Steps  string   `json:"steps"`
 }
 
-type reviewBacklog struct {
+type reviewTask struct {
 	Title   string `json:"title"`
 	Details string `json:"details"`
 }
@@ -569,9 +577,9 @@ type reviewMemory struct {
 }
 
 // proposals validates the reply's changes against the principal's memory and turns the first valid
-// ones into labelled proposals, then the backlog items; an item too long to show whole is dropped.
-// Only the reasons and the backlog items are screened. kinds names each proposal's memory kind, ""
-// for a backlog item, and dropped counts what was left out.
+// ones into labelled proposals, then the tasks for the user's board; one too long to show whole is
+// dropped. Only the reasons and the tasks are screened. kinds names each proposal's memory kind, ""
+// for a task, and dropped counts what was left out.
 func (r review) proposals(ctx context.Context, principalID string, reply reviewReply, inputs reviewInputs) ([]approval.Proposal, []string, int) {
 	memory := &reviewMemory{entries: slices.Clone(inputs.entries), procedures: slices.Clone(inputs.procedures), touched: make(map[string]bool)}
 	var proposals []approval.Proposal
@@ -604,36 +612,67 @@ func (r review) proposals(ctx context.Context, principalID string, reply reviewR
 		proposals = append(proposals, proposal)
 		kinds = append(kinds, kind)
 	}
-	backlogged := 0
-	for _, item := range reply.Backlog {
-		if r.config.Backlog == nil || backlogged == MaximumReviewBacklog {
+	tasks, noBoard := 0, r.config.Tasks == nil
+	for _, task := range reply.Tasks {
+		if noBoard || tasks == MaximumReviewTasks {
 			dropped++
 			continue
 		}
-		proposal, reason := r.config.Backlog.AddProposal(ctx, item.Title, item.Details)
-		if reason != "" {
-			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", "backlog", "reason", reason)
+		title, details := strings.Join(strings.Fields(task.Title), " "), strings.TrimSpace(task.Details)
+		if reason := taskTitleProblem(title); reason != "" {
+			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", "task", "reason", reason)
 			dropped++
 			continue
 		}
-		proposal = r.label(ctx, principalID, proposal, "", item.Title+"\n"+item.Details)
+		proposal, found, err := r.config.Tasks.TaskProposal(ctx, principalID, title, details)
+		if err != nil {
+			noBoard = true
+			r.service.logger.WarnContext(ctx, "memory.review.task_failed", "principal_id", principalID, "error", err)
+			dropped++
+			continue
+		}
+		if !found {
+			// The MCP service logged why; the rest would fail the same way.
+			noBoard = true
+			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", "task", "reason", "no_board")
+			dropped++
+			continue
+		}
+		proposal.Title = reviewTaskTitle.Format(ctx, title)
+		proposal = r.label(ctx, principalID, proposal, "", title+"\n"+details)
 		if !approval.SummaryFits(proposal.Summary) {
-			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", "backlog", "reason", "too_long")
+			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", "task", "reason", "too_long")
 			dropped++
 			continue
 		}
 		proposals = append(proposals, proposal)
 		kinds = append(kinds, "")
-		backlogged++
+		tasks++
 	}
 	return proposals, kinds, dropped
 }
 
+// taskTitleProblem says why a task's title is not proposed, or "" when it is.
+func taskTitleProblem(title string) string {
+	switch {
+	case title == "":
+		return "empty_title"
+	case !utf8.ValidString(title):
+		return "invalid_title"
+	case utf8.RuneCountInString(title) > reviewTaskTitleRunes:
+		return "title_too_long"
+	}
+	return ""
+}
+
 // label puts where a proposal came from and why above it, and the warning above both when the
-// screener flags the reason or the given prose, such as a backlog item.
+// screener flags the reason or the given prose, such as a task. A proposal without a title is titled
+// by its summary.
 func (r review) label(ctx context.Context, principalID string, proposal approval.Proposal, reason, screened string) approval.Proposal {
 	reason = clip.Runes(normalize(reason), reviewReasonRunes)
-	proposal.Title = approval.TitleOf(proposal.Summary)
+	if proposal.Title == "" {
+		proposal.Title = approval.TitleOf(proposal.Summary)
+	}
 	label := reviewLabel.Format(ctx) + ":"
 	if reason != "" {
 		label += " " + reason

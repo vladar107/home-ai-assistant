@@ -237,7 +237,9 @@ borrowed between users.
   Sunday evening the assistant looks back at the replies marked 👎, the tools
   that failed, and the kept instructions and procedures, and offers at most
   three memory changes, such as merging instructions that overlap, and two
-  backlog items as one card in the Reports tab; a quiet week sends nothing.
+  tasks for the user's own task board, when they connected one that takes
+  suggestions and chose its project, as one card in the Reports tab; a quiet
+  week sends nothing.
   `/memory` lists and deletes entries and procedures, marking learned ones, and
   `/settings` turns memory, learning from 👎, learning procedures, or the
   weekly review on and off.

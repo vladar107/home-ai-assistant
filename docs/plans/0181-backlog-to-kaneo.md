@@ -54,9 +54,11 @@ dropped silently.
 - **Per-user, through the catalog's switch.** Kaneo is an ordinary catalog integration
   (`mcp-kaneo`). Each user connects their own Kaneo account through OAuth. There is no
   household or fallback account, and the principal list may restrict it.
-- **A narrow tool set.** The entry allowlists reads (search, list projects, list tasks, get
-  task) and two writes, create task and comment on a task. Deletes, moves, labels,
-  relations, time entries and project changes are not offered.
+- **A narrow tool set.** The entry allowlists reads (list workspaces, search, list projects,
+  list tasks, get task) and two writes, create task and comment on a task. Deletes, moves,
+  labels, relations, time entries and project changes are not offered. List workspaces was
+  added at the live check: Kaneo's search and project list need a workspace ID, which the
+  model has no other way to learn, and the entry's guidance says so.
 - **Writes are catalog tools the operator marks, and every call is confirmed.**
   - A catalog tool entry may carry `"write": true`. That tool is `RiskWrite`. It counts
     against the 16-tool cap. It is neither `ThirdParty` nor `Screen`, as the other
@@ -179,7 +181,14 @@ each, run one at a time:
 6. Operator: add the Kaneo entry to the production catalog, deploy, connect Kaneo, and create
    one task from the chat.
 
-Landing 2, removal (after landing 1 is checked live):
+Landing 2, removal (built on its own branch while landing 1 waits for its deploy, and landed
+only after landing 1 is checked live). Chunks, one commit each, run one at a time:
+
+- **R1 Review tasks** (Jev: complex 0.73). Step 2, with the review's proposer pointed at
+  `TaskProposal` while the backlog still exists. Acceptance: the review tests under Validation.
+- **R2 Removal** (Jev: complex 0.64, below the threshold; taken as complex because it removes a
+  feature across packages and retargets evals in the same commit; after R1). Steps 1, 3 and 4.
+  Acceptance: the landing 2 tests under Validation and the full suite.
 
 1. Delete `internal/backlog`, `internal/telegram/backlog.go`,
    `internal/store/sqlite/backlog.go` and their tests. Unwire it in
