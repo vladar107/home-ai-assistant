@@ -1,6 +1,6 @@
 # 0182 — Deploys recreate the app when its config files change
 
-Status: `in-progress`
+Status: `done`
 
 This is a retrospective record: it was written after the script change was drafted.
 
