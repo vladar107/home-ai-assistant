@@ -1,6 +1,6 @@
 # 0181 — The backlog moves to the household's task board
 
-Status: `in-progress`
+Status: `done`
 
 Approved by the operator on 2026-12-01. On 2026-12-02 the operator asked to work alongside plan
 0156, so landing 1 is built on plan 0156's branch and lands right after it.
@@ -136,6 +136,8 @@ dropped silently.
 - **The operator's notes and route.** The ignored `CLAUDE.local.md` note on `/api/backlog` is
   replaced by one that points development sessions at the Kaneo board. The operator removes
   the external route to `/api/backlog` outside this repository.
+  At landing the edge turned out to proxy all of `/api/*` for the events API, so no route was
+  removed; the application itself no longer serves `/api/backlog`.
 - **Migration numbers are assigned when the code is written,** after plan 0156's own
   migrations, if it has any.
 - Settled while building landing 2:
