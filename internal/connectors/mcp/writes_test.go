@@ -154,7 +154,7 @@ func TestWriteToolIsProposedAndRunsOnlyOnConfirm(t *testing.T) {
 		t.Fatalf("offered %v", got)
 	}
 	definition, found := definitionOf(t, f.provider("market"), f.ctx, "alice", createTask)
-	if !found || definition.Risk != tools.RiskWrite || !definition.ThirdParty || !definition.Screen {
+	if !found || definition.Risk != tools.RiskWrite || definition.ThirdParty || definition.Screen {
 		t.Fatalf("write tool definition = %+v", definition)
 	}
 	if set := f.turn("bob"); !set.Empty() {

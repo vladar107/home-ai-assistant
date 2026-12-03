@@ -370,7 +370,9 @@ func mapTools(server config.MCPServer, listed []Tool) ([]mappedTool, int) {
 
 // define builds the definition of one allowlisted tool. The server's title is ignored; its
 // description is used, clipped, only when the catalog pins none. A tool the catalog marks write is
-// RiskWrite, and left out when its annotations call it destructive.
+// RiskWrite, and left out when its annotations call it destructive. A write call returns only the
+// connector's own proposal text, never the server's, so its result is neither outside content nor
+// screened.
 func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.Definition, bool) {
 	name, ok := offeredName(server.Name, allowed.Name)
 	if !ok {
@@ -390,9 +392,9 @@ func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.D
 	if !ok {
 		return tools.Definition{Name: name}, false
 	}
-	risk := tools.RiskRead
+	risk, outside := tools.RiskRead, true
 	if allowed.Write {
-		risk = tools.RiskWrite
+		risk, outside = tools.RiskWrite, false
 	}
 	return tools.Definition{
 		Name:           name,
@@ -401,8 +403,8 @@ func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.D
 		Risk:           risk,
 		Timeout:        callTimeout,
 		MaxResultBytes: resultBytes,
-		ThirdParty:     true,
-		Screen:         true,
+		ThirdParty:     outside,
+		Screen:         outside,
 		Activity:       tools.ActivityServices,
 	}, true
 }

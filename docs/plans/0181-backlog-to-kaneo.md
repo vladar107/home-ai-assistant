@@ -58,8 +58,11 @@ dropped silently.
   task) and two writes, create task and comment on a task. Deletes, moves, labels,
   relations, time entries and project changes are not offered.
 - **Writes are catalog tools the operator marks, and every call is confirmed.**
-  - A catalog tool entry may carry `"write": true`. That tool is `RiskWrite`, `ThirdParty`
-    and `Screen`. It counts against the 16-tool cap.
+  - A catalog tool entry may carry `"write": true`. That tool is `RiskWrite`. It counts
+    against the 16-tool cap. It is neither `ThirdParty` nor `Screen`, as the other
+    connectors' write tools: its result is only the connector's own proposal text. The live
+    check found that screening that text flagged it as instructions to an AI, and every card
+    carried a false warning.
   - A write call never runs at once. It becomes an approval proposal that names the server
     and the tool, and renders the arguments as readable lines rather than raw JSON.
   - Only the principal who made the proposal can confirm it, as with every proposal. Confirm

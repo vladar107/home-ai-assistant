@@ -2125,8 +2125,8 @@ missing type becomes `object`, and the top-level `$schema` is dropped). A tool
 that fails is dropped and logged as `mcp.tools.dropped` with a count;
 contributing tools never fails a turn.
 
-Results are outside content. Every tool is `ThirdParty` and `Screen`: a call marks
-the conversation exposed, and its result is screened like a web page. Text
+Results are outside content. Every read tool is `ThirdParty` and `Screen`: a call
+marks the conversation exposed, and its result is screened like a web page. Text
 content is returned, joined and clipped to 16 KiB with a note on what was cut;
 images, audio, resources, and any other kind are dropped and named in a note,
 and structured content is ignored. A failed call returns a fixed text the model
@@ -2166,8 +2166,9 @@ carried to another host. Calls run in one session per principal and server, so a
 stateful shared server cannot mix users; a session the server forgot is renewed
 once, and sessions end with an HTTP `DELETE` at shutdown, as best effort.
 
-A write tool is `RiskWrite`, `ThirdParty`, and `Screen`, counts against the 16-tool
-cap, and is offered only while the service has an approval proposer. A call never
+A write tool is `RiskWrite`, counts against the 16-tool cap, and is offered only
+while the service has an approval proposer. It is neither `ThirdParty` nor
+`Screen`, since its result is only the connector's own proposal text. A call never
 runs at once: it becomes a proposal naming the server and the tool, with the
 arguments rendered as readable lines, and only the principal who made it can
 confirm it. The proposal stores a hash of the tool's input schema, and Confirm
