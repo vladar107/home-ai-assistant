@@ -699,10 +699,10 @@ brings back the switch alone, and the user connects again.
 
 **A hardened sidecar.** Third-party server code never joins the network named by
 `HOME_AGENT_MCP_NETWORK`. `home-agent` listens on all its interfaces, and
-anything on that network can reach its HTTP listener, including the
-unauthenticated backlog API, so the network may hold only the application and
-relays the operator controls. Each stdio-only server therefore runs as three
-containers in a Compose project of its own, outside this repository:
+anything on that network can reach its HTTP listener, so the network may hold
+only the application and relays the operator controls. Each stdio-only server
+therefore runs as three containers in a Compose project of its own, outside this
+repository:
 
 - **the server**, running the third-party code behind a stdio-to-HTTP proxy, in
   an image the operator builds from a pinned commit of the server and a pinned
@@ -1025,6 +1025,18 @@ a session file that could not be read. `tools.outcome.dropped` counts tool outco
 the background writer had no room for, `tools.outcome.unrecorded` a failed write.
 Logs carry IDs and counts, never reply texts or memory entries.
 
+The review offers tasks only to a user who connected a catalog MCP server that
+declares `suggestions` and chose its target project; otherwise
+`mcp.suggestion.skipped` gives the reason and `memory.review.dropped` logs the
+dropped tasks with reason `no_board`, without their text.
+
+Migration 077 drops `backlog_items`, the table of the built-in backlog that plan
+0181 replaced with the user's own task board, and cannot be undone. Before the
+first deploy that carries it, check that no open item is left, copy every row of
+the table from the production database into an ignored file under `~/Backups/`,
+and compare the file's row count with the table's. A backlog proposal still
+waiting at the deploy fails on Confirm, saying nothing was written.
+
 ### Inbound events
 
 Migration 045 adds `event_sources`, `inbound_events`, and `event_token_messages`;
@@ -1033,11 +1045,11 @@ it. No setting is needed: inbound events are on with conversation. Each user add
 sources in the Events page of `/settings`, which shows each token once and
 deletes that message after ten minutes, also across a restart.
 
-`POST /api/events` is served on the application's listener beside `/healthz`
-and `/api/backlog`, so the home edge proxy's site for the assistant must forward
-the path `/api/events` to the application, as it forwards `/api/backlog`. Keep it
-on the private network; the token is the boundary only if it is ever exposed
-further, which is out of scope. From a system on the home network:
+`POST /api/events` is served on the application's listener beside `/healthz`, so
+the home edge proxy's site for the assistant must forward the path `/api/events`
+to the application. Keep it on the private network; the token is the boundary
+only if it is ever exposed further, which is out of scope. From a system on the
+home network:
 
 ```sh
 curl -sS https://assistant.example/api/events \

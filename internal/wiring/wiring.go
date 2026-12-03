@@ -17,7 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/approval/withdrawal"
 	"github.com/vladar107/home-ai-assistant/internal/attachment"
-	"github.com/vladar107/home-ai-assistant/internal/backlog"
 	"github.com/vladar107/home-ai-assistant/internal/chart"
 	"github.com/vladar107/home-ai-assistant/internal/chatgpt"
 	"github.com/vladar107/home-ai-assistant/internal/collection"
@@ -307,7 +306,6 @@ type Assembly struct {
 	Collections   *collection.Service
 	Projects      *project.Service
 	Intake        *intake.Service
-	Backlog       *backlog.Service
 	LooseEnds     *looseend.Service
 	Events        *events.Service
 	Why           *provenance.Service
@@ -1001,18 +999,6 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return err
 	}
 	a.TripLoop = tripLoop
-	backlogService, err := backlog.NewService(backlog.Config{Location: a.location, Now: in.Core.Now}, in.Store, approvals, in.Logger)
-	if err != nil {
-		return fmt.Errorf("initialize backlog: %w", err)
-	}
-	backlogService.SetExposure(exposures)
-	if err := broker.Register(backlogService); err != nil {
-		return err
-	}
-	if err := approvals.RegisterExecutor(backlogService); err != nil {
-		return err
-	}
-	a.Backlog = backlogService
 	if err := a.buildLooseEndTools(ctx); err != nil {
 		return err
 	}

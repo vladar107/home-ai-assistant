@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vladar107/home-ai-assistant/internal/backlog"
 	"github.com/vladar107/home-ai-assistant/internal/chatgpt"
 	"github.com/vladar107/home-ai-assistant/internal/connection"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/calendar"
@@ -506,19 +505,6 @@ func (w *World) seedStore(ctx context.Context) error {
 	for i, entry := range entries {
 		if err := w.addMemory(ctx, cmp.Or(entry.Kind, memory.KindFact), entry.Text, now, "world", fmt.Sprint(i)); err != nil {
 			return err
-		}
-	}
-	var items []backlogSeed
-	if _, err := w.section(SectionBacklog, &items); err != nil {
-		return err
-	}
-	for i, item := range items {
-		err := w.Store.AddBacklogItem(ctx, backlog.Item{
-			ID: seedID("backlog", fmt.Sprint(i), item.Title), PrincipalID: PrincipalID, Title: item.Title, Details: item.Details,
-			Status: backlog.StatusOpen, CreatedAt: now, UpdatedAt: now,
-		})
-		if err != nil {
-			return fmt.Errorf("backlog[%d]: %w", i, err)
 		}
 	}
 	var specs []routes.Spec

@@ -23,7 +23,6 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/attachment"
-	"github.com/vladar107/home-ai-assistant/internal/backlog"
 	"github.com/vladar107/home-ai-assistant/internal/chatgpt"
 	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connection"
@@ -180,7 +179,7 @@ func (b *lockedBuffer) String() string {
 
 // harnessOptions configure the application a test runs, as the operator's settings do: each names
 // a connector or optional feature to add, against its simulator, or a timing or clock to replace.
-// Everything production always runs, such as memory, the backlog, trips, routes, and reactions,
+// Everything production always runs, such as memory, trips, routes, and reactions,
 // runs in every test, and so does the conversation history with a runtime that keeps session files.
 type harnessOptions struct {
 	// telemetry replaces the services' no-op telemetry, for tests that read their metrics; nil records nothing.
@@ -324,7 +323,6 @@ type conversationHarness struct {
 	switches       *integration.Switches
 	locations      *location.Service
 	memory         *memory.Service
-	backlog        *backlog.Service
 	events         *events.Service
 	searches       *searchcheck.Service
 	approvals      *approval.Service
@@ -516,7 +514,7 @@ func newConversationHarnessWithOptions(t *testing.T, runtime agentruntime.AgentR
 	h.switches, h.connections, h.attachments, h.outbox = asm.Switches, asm.Connections, asm.Attachments, asm.Outbox
 	h.conversation, h.engine, h.approvals, h.searches, h.scheduler, h.tasks, h.watches = asm.Conversation, asm.Turns, asm.Approvals, asm.SearchChecks, asm.Scheduler, asm.Tasks, asm.Watches
 	h.notion, h.nas, h.google, h.web, h.ns, h.homeAssistant, h.grafana, h.bus = asm.Notion, asm.NAS, asm.Google, asm.Web, asm.NS, asm.HomeAssistant, asm.Grafana, asm.Bus
-	h.routes, h.locations, h.memory, h.backlog, h.trips, h.events = asm.Routes, asm.Locations, asm.Memory, asm.Backlog, asm.Trips, asm.Events
+	h.routes, h.locations, h.memory, h.trips, h.events = asm.Routes, asm.Locations, asm.Memory, asm.Trips, asm.Events
 	h.mcp, h.mcpCatalog = asm.MCP, options.mcp
 	h.service = h.telegramService(identities, logger)
 	t.Cleanup(h.stop)
@@ -704,7 +702,7 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 	deps := Dependencies{
 		Client: h.client, Identities: identities, Cursors: h.store, Logger: logger, Tabs: h.tabSet,
 		Conversation: asm.Conversation, Attachments: asm.Attachments, Approvals: asm.Approvals, Schedules: asm.Scheduler,
-		Trips: asm.Trips, Routes: asm.Routes, Memory: asm.Memory, Collections: asm.Collections, Projects: asm.Projects, Backlog: asm.Backlog, Why: asm.Why, Exports: asm.Exports, Transcriber: asm.ChatGPT,
+		Trips: asm.Trips, Routes: asm.Routes, Memory: asm.Memory, Collections: asm.Collections, Projects: asm.Projects, Why: asm.Why, Exports: asm.Exports, Transcriber: asm.ChatGPT,
 	}
 	if asm.Locations != nil {
 		deps.Locations = asm.Locations
@@ -1814,7 +1812,7 @@ func TestBotCommandsRegisteredOnceAtStartup(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarness(t, newControlledRuntime())
 	h.start()
-	want := []string{"backlog", "cancel", "collections", "export", "jobs", "memory", "model", "new", "projects", "restore", "sessions", "settings", "usage", "why"}
+	want := []string{"cancel", "collections", "export", "jobs", "memory", "model", "new", "projects", "restore", "sessions", "settings", "usage", "why"}
 	for _, wantScope := range [][]string{nil, {`{"type":"all_private_chats"}`}} {
 		registration := receive(t, h.ctx, h.registrations)
 		if !slices.Equal(registration.scope, wantScope) {

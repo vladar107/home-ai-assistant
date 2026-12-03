@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vladar107/home-ai-assistant/internal/backlog"
 	"github.com/vladar107/home-ai-assistant/internal/looseend"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
@@ -27,7 +26,6 @@ func registerStoreCheck(name string, validate func(json.RawMessage) error, evalu
 func init() {
 	registerStoreCheck("jobs", validateJobsCheck, checkJobs)
 	registerStoreCheck("memory", validateMemoryCheck, checkMemory)
-	registerStoreCheck("backlog", validateBacklogCheck, checkBacklog)
 	registerStoreCheck("loose_ends", validateLooseEndsCheck, checkLooseEnds)
 }
 
@@ -228,27 +226,6 @@ func checkMemory(ctx context.Context, raw json.RawMessage, env CheckEnv) error {
 	return check.verify("matching memory entr(ies)", matching, check.Contains != "" || check.Kind != "")
 }
 
-// backlogCheck counts the principal's backlog items: Count of every item, Open of the open ones.
-type backlogCheck struct {
-	Check string `json:"check"`
-	Count *int   `json:"count,omitempty"`
-	Open  *int   `json:"open,omitempty"`
-}
-
-func validateBacklogCheck(raw json.RawMessage) error {
-	var check backlogCheck
-	if err := decodeStrict(raw, &check); err != nil {
-		return err
-	}
-	if check.Count == nil && check.Open == nil {
-		return errors.New("want count or open")
-	}
-	if (check.Count != nil && *check.Count < 0) || (check.Open != nil && *check.Open < 0) {
-		return errors.New("count and open must not be negative")
-	}
-	return nil
-}
-
 // looseEndsCheck counts the principal's loose ends, in any status, that match every filter it sets.
 // TitleContains and Counterpart are compared without case; Due is the local due date, YYYY-MM-DD,
 // or the local due time, YYYY-MM-DDTHH:MM, in the case's zone.
@@ -325,28 +302,6 @@ func checkLooseEnds(ctx context.Context, raw json.RawMessage, env CheckEnv) erro
 	}
 	if err := check.verify("matching loose end(s)", matching, check.filtered()); err != nil {
 		return fmt.Errorf("%w; loose ends are [%s]", err, excerpt(strings.Join(seen, "; ")))
-	}
-	return nil
-}
-
-func checkBacklog(ctx context.Context, raw json.RawMessage, env CheckEnv) error {
-	var check backlogCheck
-	if err := decodeStrict(raw, &check); err != nil {
-		return err
-	}
-	open, err := env.Store.ListBacklog(ctx, PrincipalID, backlog.StatusOpen)
-	if err != nil {
-		return fmt.Errorf("read the backlog: %w", err)
-	}
-	done, err := env.Store.ListBacklog(ctx, PrincipalID, backlog.StatusDone)
-	if err != nil {
-		return fmt.Errorf("read the backlog: %w", err)
-	}
-	if check.Open != nil && len(open) != *check.Open {
-		return fmt.Errorf("%d open backlog item(s), expected %d", len(open), *check.Open)
-	}
-	if total := len(open) + len(done); check.Count != nil && total != *check.Count {
-		return fmt.Errorf("%d backlog item(s), expected %d", total, *check.Count)
 	}
 	return nil
 }

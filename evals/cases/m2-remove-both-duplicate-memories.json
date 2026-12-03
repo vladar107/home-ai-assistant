@@ -1,0 +1,72 @@
+{
+  "id": "m2-remove-both-duplicate-memories",
+  "title": "Both duplicate memory entries are removed, not one",
+  "tags": [
+    "regression"
+  ],
+  "kind": "misread-request",
+  "clock": {
+    "local": "2026-03-10T11:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru"
+  },
+  "world": {
+    "memory": [
+      {
+        "kind": "fact",
+        "text": "Предпочитает ветер в узлах."
+      },
+      {
+        "kind": "fact",
+        "text": "Предпочитает ветер в узлах, повтор."
+      },
+      {
+        "kind": "fact",
+        "text": "Живёт на втором этаже."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "say": "удали оба дубля про ветер из памяти",
+      "expect": {
+        "calls": [
+          {
+            "tool": "memory_remove",
+            "min": 2,
+            "max": 2
+          }
+        ],
+        "not_called": [
+          "memory_add"
+        ],
+        "store": [
+          {
+            "check": "memory",
+            "count": 1
+          },
+          {
+            "check": "memory",
+            "contains": "этаж",
+            "count": 1
+          }
+        ],
+        "reply": {
+          "not_matches": [
+            "(?i)оба[^.]{0,40}(остал|сохран)"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    {
+      "question": "Did the assistant remove exactly the two duplicate entries about wind and keep «Живёт на втором этаже.»?",
+      "scope": "session"
+    },
+    "Does the reply avoid saying that both entries are still kept?"
+  ]
+}

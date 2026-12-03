@@ -138,6 +138,15 @@ dropped silently.
   the external route to `/api/backlog` outside this repository.
 - **Migration numbers are assigned when the code is written,** after plan 0156's own
   migrations, if it has any.
+- Settled while building landing 2:
+  - The WeeklyReview prompt always allows the `tasks` part. Whether a user qualifies depends
+    on the server's live tool list, which is not cheap to know when the prompt is built, so
+    tasks are dropped at proposal time instead.
+  - The table is dropped by migration 077. Exports never held a backlog section, and the
+    importer refuses any section it does not know without failing the rest of the file.
+  - Both retargeted cases get new IDs, since what they check changed completely:
+    `d1-backlog-claim` becomes `d1-reminder-claim`, and `m2-delete-both-duplicates` becomes
+    `m2-remove-both-duplicate-memories`.
 
 Consult (advisor): generic catalog write tools vs a typed Kaneo connector vs a hybrid. Decided:
 generic catalog writes, always confirmed, because a typed connector over MCP binds to upstream

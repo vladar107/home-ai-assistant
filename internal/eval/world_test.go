@@ -350,8 +350,7 @@ func TestInternalToolWritesTheTemporaryStoreOnTheCaseClock(t *testing.T) {
 func TestSeededInternalSections(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{sections: map[string]any{
-		SectionMemory:  []memorySeed{{Kind: "instruction", Text: "Answer briefly."}},
-		SectionBacklog: []backlogSeed{{Title: "Fix the porch light"}},
+		SectionMemory: []memorySeed{{Kind: "instruction", Text: "Answer briefly."}},
 		SectionRoutes: []map[string]any{{
 			"name": "work", "days": []string{"mon", "tue"}, "legs": []map[string]any{{"mode": "walk", "minutes": 5}, {"mode": "train", "from": "Alpha", "to": "Beta"}},
 		}},
@@ -363,9 +362,6 @@ func TestSeededInternalSections(t *testing.T) {
 	}})
 	ctx := t.Context()
 
-	if items, err := w.Assembly.Backlog.Items(ctx, PrincipalID); err != nil || len(items) != 1 || items[0].Title != "Fix the porch light" {
-		t.Fatalf("backlog = %+v, %v", items, err)
-	}
 	if found, err := w.Assembly.Routes.Routes(ctx, PrincipalID); err != nil || len(found) != 1 || found[0].Name != "work" || len(found[0].Legs) != 2 {
 		t.Fatalf("routes = %+v, %v", found, err)
 	}

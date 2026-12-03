@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vladar107/home-ai-assistant/internal/backlog"
 	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connection"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/bus"
@@ -155,13 +154,12 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		return abort(err)
 	}
 
-	// The backlog and event services exist only after initialization; the listener is not open yet.
-	var backlogService *backlog.Service
+	// The event service exists only after initialization; the listener is not open yet.
 	var eventsService *events.Service
 	if a.assembly != nil {
-		backlogService, eventsService = a.assembly.Backlog, a.assembly.Events
+		eventsService = a.assembly.Events
 	}
-	a.server.Handler = httpHandler(a, telemetry, backlogService, eventsService)
+	a.server.Handler = httpHandler(a, telemetry, eventsService)
 	_, endListen := telemetry.StartLifecycle(ctx, "http_listen")
 	listener, err := net.Listen("tcp", a.cfg.ListenAddress)
 	endListen(err)
@@ -456,7 +454,6 @@ func (a *App) buildTelegram(ctx context.Context, client *telegram.Client, config
 		deps.Memory = asm.Memory
 		deps.Collections = asm.Collections
 		deps.Projects = asm.Projects
-		deps.Backlog = asm.Backlog
 		deps.Why = asm.Why
 		deps.Exports = asm.Exports
 		deps.LooseEnds = asm.LooseEnds

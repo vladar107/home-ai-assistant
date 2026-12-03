@@ -55,7 +55,7 @@ flowchart TB
 
 Nothing listens on the internet. Telegram is polled outbound, every integration is
 an outbound HTTPS client, and administrative interfaces stay on the LAN. The one
-listener, for health, the backlog API, and inbound events, is reached through the
+listener, for health and inbound events, is reached through the
 home edge on the private network.
 
 ## 2. Containers
@@ -82,7 +82,6 @@ flowchart TB
         shares[("NAS shares<br/>bind-mounted per root")]
         sidecars["MCP sidecars<br/>own Compose project,<br/>reached through a relay"]
     end
-    dev["Development session<br/>home network"]
     systems["Users' own systems<br/>home network"]
 
     telegram <-->|long polling| go
@@ -96,7 +95,6 @@ flowchart TB
     go --> shares
     go -->|streamable HTTP<br/>sidecar network| sidecars
     go -->|OTLP metrics, traces| alloy
-    dev -->|HTTPS, /api/backlog| caddy
     systems -->|HTTPS, /api/events| caddy
     caddy -->|HTTP| go
     alloy --> prom
@@ -146,14 +144,13 @@ flowchart TB
     coll["<b>collection</b><br/>per-user typed lists,<br/>queried in code"]
     intake["<b>intake</b><br/>facts read from incoming content,<br/>the inbox check"]
     looseend["<b>looseend</b><br/>tracked deadlines and promises,<br/>daily scan and nudges"]
-    backlog["<b>backlog</b><br/>per-user ideas for developing<br/>the assistant"]
     trip["<b>trip</b><br/>trips, bookings, check-in reminders,<br/>start and end notices"]
     attach["<b>attachment</b><br/>inbound photos and files"]
     delivery["<b>delivery</b><br/>outbound files"]
     card["<b>daycard / outbox</b><br/>rendered day cards"]
     chart["<b>chart</b><br/>history charts and<br/>their statistics"]
     pdf["<b>pdftext</b>"]
-    api["<b>HTTP</b><br/>health, backlog API, events"]
+    api["<b>HTTP</b><br/>health, events"]
     events["<b>events</b><br/>event sources, tokens,<br/>forward or assess"]
 
     subgraph connectors["connectors"]
@@ -190,10 +187,6 @@ flowchart TB
     turn --> mem
     broker --> mem
     approval --> mem
-    tg --> backlog
-    broker --> backlog
-    approval --> backlog
-    api --> backlog
     api --> events
     tg --> events
     broker --> events
@@ -266,7 +259,7 @@ flowchart TB
     nasc --> delivery
     web --> pdf
     connectors --> integration
-    identity & conv & approval & schedule & connection & integration & loc & mem & backlog & trip --> store
+    identity & conv & approval & schedule & connection & integration & loc & mem & trip --> store
 ```
 
 `httpretry`, `transit` (the shared vocabulary of the train and bus services),
@@ -374,7 +367,7 @@ is refused as unreadable instead of exhausting the service's memory.
    All parts of one card are credited to one request, so they share one
    reconsider. A proposal of a scheduled run, or one offered without a chat
    request, is no reply of any conversation. Writes outside
-   approvals, such as `reminder_set`, the backlog, Home Assistant actions, NAS
+   approvals, such as `reminder_set`, Home Assistant actions, NAS
    sends, and new intake items, get no "Done" message and are still told in
    the reply.
    - Undo is the owner's, works once, and lasts 24 hours.
@@ -750,7 +743,7 @@ history, which `/export` carries in its own section.
 and is the only place that decides whether the principal is traveling: a planned
 trip is active while `starts_at <= now < ends_at`. A trip enters from chat tools
 (`trip_add`, `trip_update`, which act at once in a clean turn and are proposed for
-Confirm after outside content, like the backlog tools) or from the daily Trips scan.
+Confirm after outside content, as saved places are) or from the daily Trips scan.
 The scan is a built-in job of type `trip.scan`, created by a per-user switch in
 `/settings` the way Heads-up is. Its handler calls `RunCheck` with read-only
 tools and a call budget of 30, asks for strict JSON, and then code validates and
@@ -1985,16 +1978,16 @@ so a server that only speaks stdio runs as a sidecar behind a stdio-to-HTTP prox
 in a Compose project of its own, outside this repository.
 `deploy/compose.app.mcp.yaml` mounts the catalog read-only and joins `home-agent`
 to the external network that project creates, named by `HOME_AGENT_MCP_NETWORK`,
-beside `home-observability`. `home-agent` listens on all its interfaces, and the
-backlog API on that listener has no authentication, so anything on that network
-can reach it: the network may hold only the application and relays the operator
-controls. Third-party server code never joins it. Each server sits on an internal
-network of its own, with no route to the local network or the internet, and a
-relay attached to both networks forwards the one port the application uses, so
-the server never shares a network with a client; a server that must reach its
-own service goes out through an egress proxy that allows only the hosts it needs.
-The server gets no mounts, secrets, or Docker socket, and no network path to the
-application. Operations describes the layout.
+beside `home-observability`. `home-agent` listens on all its interfaces, so
+anything on that network can reach its listener: the network may hold only the
+application and relays the operator controls. Third-party server code never joins
+it. Each server sits on an internal network of its own, with no route to the
+local network or the internet, and a relay attached to both networks forwards the
+one port the application uses, so the server never shares a network with a
+client; a server that must reach its own service goes out through an egress proxy
+that allows only the hosts it needs. The server gets no mounts, secrets, or
+Docker socket, and no network path to the application. Operations describes the
+layout.
 
 There are three auth kinds, told apart by who mints the credential. A `none`
 server is shared: one endpoint and no credential. A `key` server takes each user's own key in the header and with the
@@ -2482,12 +2475,11 @@ and no network.
   can, and the destination is fixed only by the catalog, so a tool that takes an
   address or fetches on the caller's behalf must never be allowlisted. A sidecar
   is third-party code on the NAS. The network the application joins for MCP
-  exposes its listener, including the unauthenticated backlog API, to everything
-  on it, so that network holds only the application and the operator's relays,
-  and the server itself stays on an internal network of its own behind its
-  relay, with no mounts or secrets. Container networking alone does not keep a
-  server's outbound traffic off the local network; its egress proxy and the
-  operator's network configuration do.
+  exposes its listener to everything on it, so that network holds only the
+  application and the operator's relays, and the server itself stays on an
+  internal network of its own behind its relay, with no mounts or secrets.
+  Container networking alone does not keep a server's outbound traffic off the
+  local network; its egress proxy and the operator's network configuration do.
 - **Untrusted input.** Tool results, web pages, email, and model output are marked
   and treated as data. Private and loopback addresses are refused by the web tools.
 - **NAS isolation by mount.** The shared folder is mounted read-only; homes and
@@ -2563,19 +2555,8 @@ and no network.
   get source `learned`, and a merge applies only while the instructions it
   replaces are unchanged. `home_agent.memory.reviews` counts reviews by outcome
   and `home_agent.memory.review_changes` the proposals they sent.
-- **Backlog.** Each principal's ideas for developing the assistant live in
-  SQLite, apart from memory, and never reach the prompt; the model reads them
-  only through `backlog_list`. The tools are offered in chat turns alone, and a
-  write in a conversation that has read text from outside the household needs
-  Confirm, because an exported item is pasted into a development session.
-  `/api/backlog` serves every principal's open items, one item by ID, and
-  marking one done, and the API cannot add, edit, or delete items. It has no
-  authentication, by the operator's decision (plan 0076): it relies on who can
-  reach the service over the network, and it returns all principals' items, not
-  only the caller's. That is a deliberate trust boundary, unlike every other
-  per-principal interface here.
-- **Inbound events.** `/api/events` shares the private listener, but unlike the
-  backlog API it authenticates: a per-source bearer token, stored only as its
+- **Inbound events.** `/api/events` shares the private listener with health,
+  and it authenticates: a per-source bearer token, stored only as its
   SHA-256 and looked up by it, names the one principal an event can
   reach, whose allowlisting is checked on every request. Paused sources, a
   per-source rate limit, rotation, and deletion bound a leaked token, and event

@@ -71,7 +71,7 @@ func TestLanguagePageSwitchesTheInterfaceToRussian(t *testing.T) {
 	h.push(textUpdate(6, 101, "/new"), textUpdate(7, 101, "/help"))
 	h.wantReply(101, 6, "Пока нет разговора, который можно сбросить.")
 	help := h.nextMessage()
-	if !strings.HasPrefix(help.text, "Доступные команды:\n/backlog: ") || !strings.Contains(help.text, "/new: Начать новый разговор") {
+	if !strings.HasPrefix(help.text, "Доступные команды:\n/cancel: ") || !strings.Contains(help.text, "/new: Начать новый разговор") {
 		t.Fatalf("help in Russian = %q", help.text)
 	}
 

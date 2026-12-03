@@ -525,6 +525,39 @@ func TestRestoreReadsTheProposalWidgetSwitchAsWidgets(t *testing.T) {
 	}
 }
 
+// An export made while the built-in backlog existed may name a backlog section: it is refused as
+// unknown, and the rest of the file restores.
+func TestRestoreRefusesAnOldBacklogSectionAndRestoresTheRest(t *testing.T) {
+	t.Parallel()
+	source := newExportHarness(t)
+	source.seedExport("alice")
+	data := source.takeExport(1, 101)
+	key, err := os.ReadFile(source.exportKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := resign(t, key, data, func(manifest map[string]any, sections map[string]map[string]any) {
+		entries := manifest["sections"].([]any)
+		backlog := maps.Clone(entries[0].(map[string]any))
+		backlog["name"], backlog["file"], backlog["version"] = "backlog", "backlog.json", 1
+		manifest["sections"] = append(entries, backlog)
+		sections["backlog.json"] = map[string]any{"section": "backlog", "version": 1, "tables": map[string]any{"backlog_items": []any{map[string]any{
+			"id": "aaaaaaa1", "principal_id": "alice", "title": "Chart the weather", "details": "", "status": "open",
+			"created_at": "2026-10-01T00:00:00.000Z", "updated_at": "2026-10-01T00:00:00.000Z",
+		}}}}
+	})
+
+	target := newExportHarness(t)
+	copyKey(t, source, target)
+	preview, outcome := target.restore(1, 101, changed)
+	if !strings.Contains(preview, "backlog: not restored, not known to this version of the assistant.") || strings.Contains(preview, "Chart the weather") {
+		t.Fatalf("preview lacks the refused backlog section:\n%s", preview)
+	}
+	if !strings.Contains(outcome, "Restored") || target.count(`SELECT count(*) FROM memory_entries WHERE principal_id = 'alice'`) == 0 {
+		t.Fatalf("the rest was not restored: %s", outcome)
+	}
+}
+
 func equalRows(want, got []map[string]any) bool {
 	return slices.EqualFunc(want, got, func(a, b map[string]any) bool {
 		return maps.EqualFunc(a, b, func(x, y any) bool { return fmt.Sprint(x) == fmt.Sprint(y) })

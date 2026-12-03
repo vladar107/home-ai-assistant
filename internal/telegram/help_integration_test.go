@@ -14,15 +14,13 @@ import (
 
 // coreToolNames are the tools every chat turn is offered without an integration, in the order the
 // application registers them: pictures, withdrawing a proposal, reactions, the conversation's
-// language, jobs and reminders, memory, collections, projects, intake records, trips, and the
-// backlog.
+// language, jobs and reminders, memory, collections, projects, intake records, and trips.
 var coreToolNames = []string{
 	"generate_image", "proposal_withdraw", "react", "conversation_language",
 	"schedule_list", "schedule_get", "reminder_set", "reminder_cancel", "schedule_propose", "schedule_update", "schedule_remove",
 	"memory_add", "memory_replace", "memory_remove", "procedure_save", "collection_create", "project_create",
 	"intake_list", "intake_get", "intake_record", "intake_delete",
 	"trip_list", "trip_add", "trip_update",
-	"backlog_add", "backlog_list", "backlog_update",
 }
 
 // chatTools is a chat turn's tool list: a test's own tools first, then the core tools, then the
@@ -57,7 +55,7 @@ func TestHelpListsTheRegisteredCommands(t *testing.T) {
 	for _, command := range append(registration.commands, menuCommands(locale.English, typedCommands)...) {
 		want += "\n/" + command.Command + ": " + command.Description
 	}
-	want += "\n" + localetest.English(BacklogHelpLine) + "\n\n" + localetest.English(HelpConversationLine)
+	want += "\n\n" + localetest.English(HelpConversationLine)
 	if !strings.Contains(want, "\n/jobs: ") {
 		t.Fatalf("registered commands = %+v, want /jobs among them", registration.commands)
 	}

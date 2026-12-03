@@ -28,7 +28,6 @@ const (
 	SectionNotion   = "notion"
 	SectionJobs     = "jobs"
 	SectionMemory   = "memory"
-	SectionBacklog  = "backlog"
 	SectionRoutes   = "routes"
 	SectionPlaces   = "places"
 	SectionParcels  = "parcels"
@@ -54,7 +53,6 @@ func init() {
 		SectionNotion:   validateNotion,
 		SectionJobs:     validateJobs,
 		SectionMemory:   validateMemory,
-		SectionBacklog:  validateBacklog,
 		SectionRoutes:   validateRoutes,
 		SectionPlaces:   validatePlaces,
 		SectionParcels:  validateParcels,
@@ -196,11 +194,6 @@ type jobSeed struct {
 type memorySeed struct {
 	Kind string `json:"kind,omitempty"`
 	Text string `json:"text"`
-}
-
-type backlogSeed struct {
-	Title   string `json:"title"`
-	Details string `json:"details,omitempty"`
 }
 
 type placeSeed struct {
@@ -488,19 +481,6 @@ func validateMemoryText(kind, text string) error {
 	}
 	if utf8.RuneCountInString(text) > limit {
 		return fmt.Errorf("text is longer than %d characters", limit)
-	}
-	return nil
-}
-
-func validateBacklog(raw json.RawMessage) error {
-	var items []backlogSeed
-	if err := decodeStrict(raw, &items); err != nil {
-		return err
-	}
-	for i, item := range items {
-		if strings.TrimSpace(item.Title) == "" {
-			return fmt.Errorf("backlog[%d]: title is required", i)
-		}
 	}
 	return nil
 }

@@ -278,8 +278,7 @@ func TestStoreChecksReadTheWorldsStore(t *testing.T) {
 			{ID: "morning-news", Name: "Morning news", Prompt: "Summarise the news.", Cron: "0 9 * * *"},
 			{ID: "call-dentist", Reminder: "Call the dentist", At: "2026-03-10 10:00"},
 		},
-		SectionBacklog: []backlogSeed{{Title: "Fix the porch light"}},
-		SectionMemory:  []memorySeed{{Text: "Prefers tea."}},
+		SectionMemory: []memorySeed{{Text: "Prefers tea."}},
 	}})
 	w.play(Step{Say: call("memory_add", `{"kind":"fact","text":"Lives upstairs."}`)})
 	env := CheckEnv{Store: w.Store, Location: w.Location}
@@ -303,7 +302,6 @@ func TestStoreChecksReadTheWorldsStore(t *testing.T) {
 		m{"check": "memory", "contains": "upstairs"},
 		m{"check": "memory", "count": 2},
 		m{"check": "memory", "contains": "tea", "count": 1},
-		m{"check": "backlog", "count": 1, "open": 1},
 	}
 	for _, c := range passing {
 		if failures := check(c); len(failures) != 0 {
@@ -311,9 +309,8 @@ func TestStoreChecksReadTheWorldsStore(t *testing.T) {
 		}
 	}
 	failing := map[string]any{
-		"store.jobs":    m{"check": "jobs", "at": "2026-03-10T11:00"},
-		"store.memory":  m{"check": "memory", "contains": "absent"},
-		"store.backlog": m{"check": "backlog", "open": 0},
+		"store.jobs":   m{"check": "jobs", "at": "2026-03-10T11:00"},
+		"store.memory": m{"check": "memory", "contains": "absent"},
 	}
 	for name, c := range failing {
 		failures := check(c)
@@ -335,9 +332,6 @@ func TestStoreCheckShapesAreValidatedByTheLoader(t *testing.T) {
 		"jobs unknown field":    `{"check":"jobs","title":"x"}`,
 		"memory empty":          `{"check":"memory"}`,
 		"memory negative":       `{"check":"memory","count":-1}`,
-		"backlog empty":         `{"check":"backlog"}`,
-		"backlog negative":      `{"check":"backlog","open":-1}`,
-		"backlog unknown":       `{"check":"backlog","size":1}`,
 		"jobs min above max":    `{"check":"jobs","min":3,"max":2}`,
 	} {
 		name, body := name, body
@@ -352,7 +346,7 @@ func TestStoreCheckShapesAreValidatedByTheLoader(t *testing.T) {
 			}
 		})
 	}
-	for _, body := range []string{`{"check":"jobs","recurring":false,"count":0}`, `{"check":"memory","kind":"fact"}`, `{"check":"backlog","count":2}`} {
+	for _, body := range []string{`{"check":"jobs","recurring":false,"count":0}`, `{"check":"memory","kind":"fact"}`, `{"check":"memory","contains":"tea","max":1}`} {
 		var head struct{ Check string }
 		_ = json.Unmarshal([]byte(body), &head)
 		if err := DefaultRegistry.checks[head.Check](json.RawMessage(body)); err != nil {

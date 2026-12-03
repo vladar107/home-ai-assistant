@@ -68,6 +68,29 @@ func TestSettingsCallbacksAreAuthorizedAnsweredAndRefreshed(t *testing.T) {
 	}
 }
 
+// A press on a button of an old /backlog message, which no longer exists, is answered and changes
+// no message.
+func TestRemovedBacklogButtonIsAnsweredAndIgnored(t *testing.T) {
+	t.Parallel()
+	h := newConversationHarness(t, newControlledRuntime())
+	h.provision("alice", "acct-alice-1111")
+	h.start()
+	h.push(callbackUpdate(1, 101, 900, "bl:done:aaaaaaa1:1"), callbackUpdate(2, 101, 900, "bl:page:2"))
+	h.wantAnswer(1)
+	h.wantAnswer(2)
+	h.waitOffset(3)
+	select {
+	case edit := <-h.edits:
+		t.Fatalf("a removed backlog button edited a message: %+v", edit)
+	case message := <-h.messages:
+		t.Fatalf("a removed backlog button sent a message: %+v", message)
+	default:
+	}
+	if !strings.Contains(h.logs.String(), "reason=unknown_action") {
+		t.Fatalf("logs lack the ignored press: %s", h.logs.String())
+	}
+}
+
 func TestSettingsEditFallsBackWhenTelegramRejectsTheEdit(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarness(t, newControlledRuntime())

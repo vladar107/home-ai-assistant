@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
@@ -102,48 +101,6 @@ func TestCollectionsReadInRussian(t *testing.T) {
 	h.push(textUpdate(6, 202, "/collections"))
 	if list := h.nextMessage(); list.text != "Collections\n1. Tools: 2 records" {
 		t.Fatalf("bob's /collections = %q, want English", list.text)
-	}
-}
-
-// /backlog writes its title, ages, hint, and buttons in Russian, with each age in the form its
-// number needs and the page buttons and title on a second page. The export stays English.
-func TestBacklogReadsInRussian(t *testing.T) {
-	t.Parallel()
-	h, _ := newRussianListsHarness(t)
-
-	h.push(textUpdate(1, 101, "/backlog"))
-	if empty := h.nextMessage(); empty.text != NoBacklogReply.In(locale.Russian) {
-		t.Fatalf("empty /backlog = %q", empty.text)
-	}
-
-	now := h.backlog.Now()
-	for index, days := range []int{0, 1, 3, 5, 11, 21} {
-		created := now.Add(-time.Duration(days)*24*time.Hour - 2*time.Hour)
-		h.seedBacklog("alice", fmt.Sprintf("aaaaaaa%d", index+1), fmt.Sprintf("Идея %d", index+1), "", created)
-	}
-	h.push(textUpdate(2, 101, "/backlog"))
-	list := h.nextMessage()
-	want := "Бэклог\n\n1. Идея 6 (21 день назад)\n2. Идея 5 (11 дней назад)\n3. Идея 4 (5 дней назад)\n4. Идея 3 (3 дня назад)\n5. Идея 2 (1 день назад)\n6. Идея 1 (сегодня)\n\nОтправь /backlog export, чтобы получить полный текст."
-	if list.text != want {
-		t.Fatalf("/backlog = %q, want %q", list.text, want)
-	}
-	wantRussianList(t, list.text, "backlog", "export")
-	labels := buttonLabels(list.keyboard)
-	if len(labels) != 12 || labels[0] != "Готово 1" || labels[1] != "Удалить 1" {
-		t.Fatalf("/backlog buttons = %v", labels)
-	}
-	wantRussianListButtons(t, list.keyboard)
-
-	for index := 7; index <= 9; index++ {
-		h.seedBacklog("alice", fmt.Sprintf("bbbbbbb%d", index), fmt.Sprintf("Заметка %d", index), "", now.Add(-time.Hour))
-	}
-	h.push(textUpdate(3, 101, "/backlog"))
-	paged := h.nextMessage()
-	if !strings.HasPrefix(paged.text, "Бэклог (страница 1 из 2)\n\n") {
-		t.Fatalf("paged /backlog = %q", paged.text)
-	}
-	if last := buttonLabels(paged.keyboard); last[len(last)-1] != "Далее ›" {
-		t.Fatalf("paged buttons = %v", last)
 	}
 }
 

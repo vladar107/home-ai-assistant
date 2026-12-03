@@ -177,7 +177,6 @@ type Service struct {
 	memory       MemoryController
 	collections  CollectionController
 	projects     ProjectController
-	backlog      BacklogController
 	tasks        TaskController
 	watches      WatchController
 	trips        TripController
@@ -232,7 +231,6 @@ type Dependencies struct {
 	Memory       MemoryController
 	Collections  CollectionController
 	Projects     ProjectController
-	Backlog      BacklogController
 	Tasks        TaskController
 	Watches      WatchController
 	Trips        TripController
@@ -296,7 +294,6 @@ func NewService(deps Dependencies) (*Service, error) {
 		memory:       deps.Memory,
 		collections:  deps.Collections,
 		projects:     deps.Projects,
-		backlog:      deps.Backlog,
 		tasks:        deps.Tasks,
 		watches:      deps.Watches,
 		trips:        deps.Trips,
@@ -365,7 +362,6 @@ func (s *Service) botCommands(language locale.Language) []BotCommand {
 	conversationEnabled := s.conversation != nil
 	modelEnabled := conversationEnabled && s.model != nil
 	return menuCommands(language, []menuCommand{
-		{"backlog", locale.T("Show and export your ideas for developing me", "Показать и выгрузить твои идеи для моего развития"), s.backlog != nil},
 		{"cancel", locale.T("Stop the current response", "Остановить текущий ответ"), conversationEnabled},
 		{"close", locale.T("Close this tab", "Закрыть эту вкладку"), conversationEnabled && s.tabs.enabled()},
 		{"collections", locale.T("Show and delete the lists I keep for you", "Показать и удалить списки, которые я веду для тебя"), s.collections != nil},
@@ -1135,7 +1131,12 @@ func (s *Service) resolvePrincipal(ctx context.Context, from *User) (identity.Au
 	return authorization, "", "", nil
 }
 
-const undoCallbackPrefix = "undo:"
+const (
+	undoCallbackPrefix = "undo:"
+	// removedBacklogCallbackPrefix opened the buttons of /backlog, which plan 0181 removed; a press on
+	// an old /backlog message is answered and otherwise ignored.
+	removedBacklogCallbackPrefix = "bl:"
+)
 
 // processCallback handles a button press on a settings message: the press is answered first, the
 // section acts, and the message is refreshed from current state so stale buttons stay harmless.
@@ -1164,7 +1165,7 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 	if recordID, isUndo := approval.ParseUndoCallback(callback.Data); isUndo {
 		return s.processUndoPress(ctx, callback, principalID, recordID)
 	}
-	if strings.HasPrefix(callback.Data, undoCallbackPrefix) {
+	if strings.HasPrefix(callback.Data, undoCallbackPrefix) || strings.HasPrefix(callback.Data, removedBacklogCallbackPrefix) {
 		return s.ignoreUnknownPress(ctx, callback, principalID)
 	}
 	if _, _, isApproval := approval.ParseCallback(callback.Data); !isApproval && strings.HasPrefix(callback.Data, approvalCallbackPrefix) {
@@ -1188,9 +1189,6 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 	}
 	if press, isCollection := parseCollectionCallback(callback.Data); isCollection && s.collections != nil {
 		return s.processCollectionPress(ctx, callback, principalID, press)
-	}
-	if press, isBacklog := parseBacklogCallback(callback.Data); isBacklog && s.backlog != nil {
-		return s.processBacklogPress(ctx, callback, principalID, press)
 	}
 	if snooze, jobID, isSnooze := parseReminderCallback(callback.Data); isSnooze && s.schedules != nil {
 		return s.processSnoozePress(ctx, callback, principalID, snooze, jobID)
@@ -1649,11 +1647,6 @@ func (s *Service) handleCommand(ctx context.Context, principalID string, command
 			return s.helpReply(ctx), nil, nil
 		}
 		return renderProjects(ctx, principalID, s.projects)
-	case "backlog":
-		if s.backlog == nil {
-			return s.helpReply(ctx), nil, nil
-		}
-		return renderBacklog(ctx, principalID, s.backlog, 1)
 	case "tasks":
 		if s.tasks == nil {
 			return s.helpReply(ctx), nil, nil
@@ -1678,9 +1671,6 @@ func (s *Service) handleCommand(ctx context.Context, principalID string, command
 func (s *Service) helpReply(ctx context.Context) string {
 	language := locale.From(ctx)
 	reply := HelpHeading.Format(ctx) + commandList(s.botCommands(language)) + commandList(menuCommands(language, typedCommands))
-	if s.backlog != nil {
-		reply += "\n" + BacklogHelpLine.Format(ctx)
-	}
 	if s.conversation != nil {
 		reply += "\n\n" + HelpConversationLine.Format(ctx)
 	}
@@ -1697,9 +1687,6 @@ func commandList(commands []BotCommand) string {
 
 // dispatchCommand runs one command and answers it in the tab of ctx.
 func (s *Service) dispatchCommand(ctx context.Context, bot Bot, message *Message, principalID, command string) (processingResult, string, error) {
-	if command == "backlog" && s.backlog != nil && commandArgument(message.Text) == backlogExportArgument {
-		return s.sendBacklogExport(ctx, message, principalID)
-	}
 	if command == "model" && s.conversation != nil && s.model != nil {
 		return s.processModelCommand(ctx, message, principalID, command)
 	}

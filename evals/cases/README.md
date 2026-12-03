@@ -53,7 +53,6 @@ neutral names, places and data, never a real message, trace, memory or device.
     is a reply of the step, a line per item: `• <kind>: <title> (<counterpart>), by <YYYY-MM-DDTHH:MM>`,
     and for a sent promise whose thread holds a later message the user sent, `; you wrote again on <YYYY-MM-DD>`.
   - `memory`: `[{"kind": "fact" | "instruction", "text"}]`, beside `user.memory` lines (facts)
-  - `backlog`: `[{"title", "details"}]`
   - `routes`: `[{"name", "days": ["mon"], "arrive_by", "legs": [{"mode", "minutes", "from", "to",
     "via", "stop", "line", "towards", "departures"}]}]`
   - `places`: `[{"name", "lat", "lon", "radius_m"}]` (saved places)

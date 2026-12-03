@@ -64,7 +64,6 @@ var ExcludedFromExport = map[string]string{
 	"trip_update_states":          "what the trip update check has seen",
 	"trip_flights":                "what the flight tracking has seen",
 	"trip_flight_pauses":          "what the flight tracking has said",
-	"backlog_items":               "development ideas, which /backlog export gives out",
 	"parcel_notices_sent":         "which parcel notices were sent",
 	"parcel_mail_cursors":         "how far the parcel mail job has read",
 	"parcel_tracking":             "what the parcel loop has settled for the user",

@@ -18,7 +18,7 @@ borrowed between users.
   subscription. A conversation keeps the language the user writes in, any language, until
   they write in another; its buttons, cards, and command replies follow it in English or
   Russian, and otherwise the language chosen in `/settings`, which every new conversation
-  starts from. `/backlog`, `/cancel`, `/collections`, `/export`, `/jobs`, `/memory`, `/model`, `/new`,
+  starts from. `/cancel`, `/collections`, `/export`, `/jobs`, `/memory`, `/model`, `/new`,
   `/projects`, `/restore`, `/sessions`, `/settings`, `/tasks`, and `/why` are deterministic shortcuts in the slash menu, with
   `/close` there too while tabs are on, and
   `/status` and `/privacy` answer when typed. Asked how to
@@ -337,12 +337,6 @@ borrowed between users.
   Tomorrow, and Drop buttons; a day with nothing due sends nothing. "What is
   still open?" lists the open items, and an item can be marked done or dropped
   in chat. Chat works without Google; the mail and calendar scan needs it.
-- **Backlog.** Ideas for developing the assistant itself ("add to the backlog:
-  answer weather questions with a chart") are kept as a per-user backlog that
-  never changes how the assistant behaves. `/backlog` marks items done or
-  deletes them, and `/backlog export` sends them as Markdown to paste into a
-  development session. On the home network, a development session reads the
-  whole backlog and marks items done through `/api/backlog`.
 - **Export and restore.** `/export` sends the user one file with what they set
   up and keep here: memory and procedures, jobs and reminders, watches, routes,
   trips with their bookings, saved places, collections, projects, kept facts
@@ -451,7 +445,6 @@ internal/reaction/     emoji reaction tool
 internal/modelcatalog/ models a subscription offers
 internal/location/     shared positions, their expiry, and saved places
 internal/memory/       per-user memory, its tools, and prompt rendering
-internal/backlog/      per-user backlog of ideas for developing the assistant
 internal/collection/   per-user typed collections, their tools, and the query engine
 internal/project/      per-user projects with checklists, their tools, and tab summaries
 internal/intake/       intake records of incoming content and the inbox check
