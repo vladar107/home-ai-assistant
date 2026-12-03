@@ -154,6 +154,15 @@ syncs secrets from Keychain. It then pulls that digest, runs `docker compose up 
 and appends tag, digest, and commit to `deployments.log`. A tag that moves after the
 resolution does not change what runs.
 
+The application reads the users, NAS roots, and MCP catalog files only at startup,
+and `up -d` keeps a running container whose image and Compose configuration are
+unchanged. So when a copy changes one of those files, the script names it in
+`deploy/restart-pending` on the NAS, prints `config files changed: <names> -
+recreating home-agent`, and runs `up -d --force-recreate home-agent` instead. It
+fails if the container is the same one afterwards, and clears the marker only once
+the container was recreated, so a deploy that stopped earlier recreates it on the
+next run.
+
 ```sh
 ssh -tt home-nas 'cd /volume1/docker/home-ai-assistant/deploy && sudo docker compose --env-file runtime.env -f compose.app.yaml ps'
 ssh home-nas 'tail -1 /volume1/docker/home-ai-assistant/deployments.log'
@@ -508,16 +517,10 @@ cp deploy/mcp-servers.example.json deploy/mcp-servers.json
 A file may list at most 12 servers; unknown fields, a missing field, or a broken
 rule stop startup with a message that names the server and the field. The
 catalog is read at startup, so a change takes effect when `home-agent` next
-starts: a deploy of a new image restarts it, and after a deploy that only copied
-a changed catalog, restart it:
-
-```sh
-ssh -tt home-nas 'cd /volume1/docker/home-ai-assistant/deploy && sudo docker compose -p home-ai-assistant --env-file runtime.env -f compose.app.yaml -f compose.app.mcp.yaml restart home-agent'
-```
-
-Add the other overlays the deployment applies to that command, as
-`scripts/deploy-app-nas` does. Locally, set `HOME_AGENT_MCP_SERVERS_FILE` in
-`.env` to the catalog's path.
+starts. `scripts/deploy-app-nas` recreates it whenever the copied catalog
+changed, even when the image did not (see section 4). Locally, set
+`HOME_AGENT_MCP_SERVERS_FILE` in `.env` to the catalog's path and restart the
+server.
 
 **Deployment.** In `deploy/.env.nas`, set `HOME_AGENT_MCP_SERVERS_FILE_PATH` to
 a path below `HOME_AGENT_NAS_ROOT`, such as the config directory, and
@@ -820,8 +823,7 @@ titles and annotations, and its `instructions` are ignored, and every result is
 outside content: a call marks the conversation exposed, and its result is
 screened like a web page.
 
-**Removing a server.** Delete its entry from the catalog and deploy (or restart
-as above). Its tools and its row in `/settings` are gone once `home-agent`
+**Removing a server.** Delete its entry from the catalog and deploy. Its tools and its row in `/settings` are gone once `home-agent`
 restarts, but each user's key and switch stay behind, and would apply again to
 a server later added under the same name. With `home-agent` stopped and a data
 backup taken, remove them for the server's `<name>`:

@@ -201,15 +201,21 @@ trap 'rm -rf "$tmp"' EXIT
 ssh -o BatchMode=yes "$host" "test ! -L '$HOME_AGENT_NAS_ROOT' && test ! -L '$deploy_dir' && { umask 077; mkdir -p '$deploy_dir' '$HOME_AGENT_CONFIG_PATH'; }"
 git -C "$repo_root" archive --format=tar HEAD "${compose_inputs[@]}" \
   | ssh -o BatchMode=yes "$host" "tar -xf - -C '$HOME_AGENT_NAS_ROOT'"
-scp -O -q "$users_source" "$host:$HOME_AGENT_CONFIG_PATH/.telegram-users.json.deploy"
-ssh -o BatchMode=yes "$host" "chmod 600 '$HOME_AGENT_CONFIG_PATH/.telegram-users.json.deploy' && mv -f '$HOME_AGENT_CONFIG_PATH/.telegram-users.json.deploy' '$HOME_AGENT_CONFIG_PATH/telegram-users.json'"
+# The application reads these files only at startup, and Compose keeps a running container whose
+# image and configuration are unchanged, so each changed file stays in the marker until a deploy
+# has recreated home-agent.
+restart_marker=$deploy_dir/restart-pending
+copy_config() {
+  local source=$1 target=$2 name=$3
+  scp -O -q "$source" "$host:$target.deploy"
+  ssh -o BatchMode=yes "$host" "chmod 600 '$target.deploy' && { cmp -s '$target.deploy' '$target' || echo '$name' >> '$restart_marker'; } && mv -f '$target.deploy' '$target'"
+}
+copy_config "$users_source" "$HOME_AGENT_CONFIG_PATH/telegram-users.json" telegram-users
 if [[ $nas_enabled == true ]]; then
-  scp -O -q "$roots_source" "$host:$HOME_AGENT_NAS_ROOTS_FILE_PATH.deploy"
-  ssh -o BatchMode=yes "$host" "chmod 600 '$HOME_AGENT_NAS_ROOTS_FILE_PATH.deploy' && mv -f '$HOME_AGENT_NAS_ROOTS_FILE_PATH.deploy' '$HOME_AGENT_NAS_ROOTS_FILE_PATH'"
+  copy_config "$roots_source" "$HOME_AGENT_NAS_ROOTS_FILE_PATH" nas-roots
 fi
 if [[ -n $mcp_catalog ]]; then
-  scp -O -q "$mcp_source" "$host:$mcp_catalog.deploy"
-  ssh -o BatchMode=yes "$host" "chmod 600 '$mcp_catalog.deploy' && mv -f '$mcp_catalog.deploy' '$mcp_catalog'"
+  copy_config "$mcp_source" "$mcp_catalog" mcp-servers
 fi
 
 awk '
@@ -226,6 +232,8 @@ scp -O -q "$tmp/runtime.env" "$host:$deploy_dir/.runtime.env.deploy"
 ssh -o BatchMode=yes "$host" "chmod 600 '$deploy_dir/.runtime.env.deploy' && mv -f '$deploy_dir/.runtime.env.deploy' '$deploy_dir/runtime.env'"
 
 "$repo_root/scripts/nas-sync-secrets" "$host" "$env_file"
+compose="sudo docker compose -p home-ai-assistant --env-file runtime.env ${compose_files[*]}"
+app_container="sudo docker ps -a -q --filter label=com.docker.compose.project=home-ai-assistant --filter label=com.docker.compose.service=home-agent --filter label=com.docker.compose.oneoff=False"
 remote_command=$(cat <<REMOTE
 set -Eeuo pipefail
 test ! -L '$HOME_AGENT_NAS_ROOT' && test ! -L '$deploy_dir'
@@ -243,8 +251,20 @@ if ! sudo docker pull '$image_ref'; then
   echo 'if the registry login expired, run on the NAS: sudo docker login ghcr.io' >&2
   exit 1
 fi
-sudo docker compose -p home-ai-assistant --env-file runtime.env ${compose_files[*]} up -d home-agent
-sudo docker compose -p home-ai-assistant --env-file runtime.env ${compose_files[*]} ps
+if test -s '$restart_marker'; then
+  previous_container=\$($app_container)
+  echo "config files changed: \$(sort -u '$restart_marker' | tr '\\n' ' ')- recreating home-agent"
+  $compose up -d --force-recreate home-agent
+  current_container=\$($app_container)
+  if test -z "\$current_container" || test "\$current_container" = "\$previous_container"; then
+    echo 'home-agent was not recreated after its config files changed' >&2
+    exit 1
+  fi
+  rm -f '$restart_marker'
+else
+  $compose up -d home-agent
+fi
+$compose ps
 printf '%s %s %s %s\\n' "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" '$release_tag' '$image_ref' '$revision' >> '$HOME_AGENT_NAS_ROOT/deployments.log'
 chmod 600 '$HOME_AGENT_NAS_ROOT/deployments.log'
 echo 'deployed $image_ref'
