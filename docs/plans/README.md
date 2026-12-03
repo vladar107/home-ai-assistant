@@ -173,7 +173,7 @@ plan that links back to the earlier record.
 | 0161 | [Inbox intake: unread mail only, priority notifications only, and notes the user can edit](0161-inbox-priority-notifications.md) | done |
 | 0162 | [Heads-up: one morning run instead of two](0162-heads-up-morning-only.md) | done |
 | 0163 | [Heads-up: a Dutch phrase of the day](0163-heads-up-dutch-phrase.md) | done |
-| 0164 | [Deferred tool groups](0164-deferred-tool-groups.md) | in-progress |
+| 0164 | [Deferred tool groups](0164-deferred-tool-groups.md) | done |
 | 0165 | [The assistant's own mailbox](0165-assistant-mailbox.md) | done |
 | 0166 | [The assistant's own identity](0166-assistant-identity.md) | in-progress |
 | 0167 | [A quieter assistant: card-only confirmations, mail triage, routine replies](0167-quiet-assistant-and-mail-triage.md) | done |
