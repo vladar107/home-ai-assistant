@@ -74,6 +74,7 @@ var ExcludedFromExport = map[string]string{
 	"mail_routine_replies":        "the limits and reports of the assistant mailbox's routine replies",
 	"placeholder_values":          "the values behind the placeholders the model saw; exported records hold real values",
 	"loose_end_scans":             "how far the loose ends check has read",
+	"personal_details":            "the user's own contact details, which the user saves again after a restore",
 }
 
 // buildExports registers every section of a user's export, in the order they restore: each after

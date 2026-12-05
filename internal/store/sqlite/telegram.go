@@ -93,7 +93,7 @@ func (s *Store) BootstrapConfiguredPrincipals(ctx context.Context, configured []
 	); err != nil {
 		return fmt.Errorf("revoke unconfigured Telegram identities: %w", err)
 	}
-	if err := deleteRevokedPlaceholders(ctx, tx); err != nil {
+	if err := deleteRevokedPersonalValues(ctx, tx); err != nil {
 		return err
 	}
 
@@ -103,9 +103,9 @@ func (s *Store) BootstrapConfiguredPrincipals(ctx context.Context, configured []
 	return nil
 }
 
-// deleteRevokedPlaceholders empties the placeholder vault of every principal left without an
-// active Telegram identity.
-func deleteRevokedPlaceholders(ctx context.Context, tx *sql.Tx) error {
+// deleteRevokedPersonalValues empties the placeholder vault and deletes the saved personal details
+// of every principal left without an active Telegram identity.
+func deleteRevokedPersonalValues(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT DISTINCT principal_id FROM telegram_allowlist
 		 WHERE revoked_at IS NOT NULL
@@ -127,6 +127,9 @@ func deleteRevokedPlaceholders(ctx context.Context, tx *sql.Tx) error {
 	}
 	for _, principalID := range revoked {
 		if err := deletePlaceholders(ctx, tx, principalID); err != nil {
+			return err
+		}
+		if err := deletePersonalDetails(ctx, tx, principalID); err != nil {
 			return err
 		}
 	}
