@@ -225,6 +225,10 @@ const anchorProperty = `"anchor":{"type":"object","description":"Instead of cron
 	`"offset_minutes":{"type":"integer","minimum":-2880,"maximum":1440}},` +
 	`"required":["kind","offset_minutes"],"additionalProperties":false}`
 
+// anchorAccountPaths are the anchor's Google account and calendar, which the personal details
+// check leaves out: the account, and the primary calendar's id, is often the user's saved email.
+var anchorAccountPaths = []string{"anchor.account", "anchor.calendar_id"}
+
 const conditionProperty = `"condition":{"type":"object","description":"Run only if this holds when due."}`
 
 // projectProperty routes a job's runs to one of the user's projects; no other destination can be
@@ -240,10 +244,11 @@ const noProject = "none"
 
 var reminderDefinitions = []tools.Definition{
 	{
-		Name:        toolReminderSet,
-		Description: "Set a reminder: the text is sent to the user once, at a time or relative to an event.",
-		Risk:        tools.RiskWrite,
-		Timeout:     actTimeout,
+		Name:         toolReminderSet,
+		AccountPaths: anchorAccountPaths,
+		Description:  "Set a reminder: the text is sent to the user once, at a time or relative to an event.",
+		Risk:         tools.RiskWrite,
+		Timeout:      actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"text":{"type":"string","maxLength":500,"description":"The reminder as the user should read it."},` +
 			`"at":{"type":"string","description":"Local YYYY-MM-DD HH:MM."},` +
@@ -263,10 +268,11 @@ var reminderDefinitions = []tools.Definition{
 
 var writeDefinitions = []tools.Definition{
 	{
-		Name:        toolPropose,
-		Description: "Schedule a job that runs a prompt, recurring or once, and sends the user the result.",
-		Risk:        tools.RiskWrite,
-		Timeout:     actTimeout,
+		Name:         toolPropose,
+		AccountPaths: anchorAccountPaths,
+		Description:  "Schedule a job that runs a prompt, recurring or once, and sends the user the result.",
+		Risk:         tools.RiskWrite,
+		Timeout:      actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"name":{"type":"string","maxLength":60,"description":"A short name the user will recognise, such as Overdue Notion tasks."},` +
 			`"cron":{"type":"string","description":"Recurring job: five-field cron."},` +
@@ -279,10 +285,11 @@ var writeDefinitions = []tools.Definition{
 			`"required":["name","prompt"],"additionalProperties":false}`),
 	},
 	{
-		Name:        toolUpdate,
-		Description: "Change one of the user's scheduled jobs.",
-		Risk:        tools.RiskWrite,
-		Timeout:     actTimeout,
+		Name:         toolUpdate,
+		AccountPaths: anchorAccountPaths,
+		Description:  "Change one of the user's scheduled jobs.",
+		Risk:         tools.RiskWrite,
+		Timeout:      actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"job_id":{"type":"string","description":"The id from schedule_list."},` +
 			`"name":{"type":"string","maxLength":60,"description":"A new short name."},` +

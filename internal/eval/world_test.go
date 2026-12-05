@@ -142,6 +142,18 @@ func newCaseWorld(t *testing.T, c Case, typeSafe string) testWorld {
 // newVariantWorld is newCaseWorld with a prompt variant on the world's turns.
 func newVariantWorld(t *testing.T, c Case, typeSafe string, variant *Variant) testWorld {
 	t.Helper()
+	return newWorldWith(t, c, func(options *WorldOptions) {
+		options.Variant = variant
+		if typeSafe != "" {
+			options.TypeSafe = judgment.Config{APIKey: testTypeSafe, Endpoint: typeSafe}
+		}
+	})
+}
+
+// newWorldWith builds the world of a case over the scripted Pi fixture runtime, with adjust
+// changing the world's options before the build.
+func newWorldWith(t *testing.T, c Case, adjust func(*WorldOptions)) testWorld {
+	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "world")
 	seeded := filepath.Join(dir, "state", "assistant.sqlite")
@@ -169,11 +181,9 @@ func newVariantWorld(t *testing.T, c Case, typeSafe string, variant *Variant) te
 	}
 	options := WorldOptions{
 		Runtime: scripted{runtime}, ProfilesDir: profiles, AccountID: testAccount, StepTimeout: 30 * time.Second,
-		ChatModel: agentruntime.ModelEffort{Model: "gpt-test", Effort: agentruntime.DefaultEffort}, Variant: variant, Dir: dir,
+		ChatModel: agentruntime.ModelEffort{Model: "gpt-test", Effort: agentruntime.DefaultEffort}, Dir: dir,
 	}
-	if typeSafe != "" {
-		options.TypeSafe = judgment.Config{APIKey: testTypeSafe, Endpoint: typeSafe}
-	}
+	adjust(&options)
 	w, err := NewWorld(t.Context(), c, options)
 	if err != nil {
 		t.Fatal(err)

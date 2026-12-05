@@ -16,6 +16,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/conversation/history"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
@@ -148,6 +149,8 @@ type TaskProposer interface {
 
 // ReviewConfig is what the weekly review needs besides the memory service. Exchanges nil leaves the
 // 👎 replies out, as for a runtime that keeps no session files, and Tasks nil leaves tasks out.
+// Details are the user's own saved contact details: a change or task that holds one is dropped, as
+// the tool broker refuses a memory_add that carries one.
 type ReviewConfig struct {
 	Checker   ReviewChecker
 	Signals   ReviewSignals
@@ -155,6 +158,7 @@ type ReviewConfig struct {
 	Offers    Offerer
 	Chats     Chats
 	Tasks     TaskProposer
+	Details   personal.Reader
 }
 
 // ReviewJobType is the job type of the weekly review.
@@ -585,17 +589,23 @@ func (r review) proposals(ctx context.Context, principalID string, reply reviewR
 	var proposals []approval.Proposal
 	var kinds []string
 	dropped := 0
+	carriesDetails := r.detailsCheck(ctx, principalID)
 	for _, change := range reply.Changes {
 		if len(proposals) == MaximumReviewChanges {
 			dropped++
 			continue
 		}
+		action := change.Action
+		if !slices.Contains(reviewActions, action) {
+			action = "unknown"
+		}
+		if reason := carriesDetails(change.Text, change.Title, change.Steps); reason != "" {
+			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", action, "reason", reason)
+			dropped++
+			continue
+		}
 		proposal, kind, reason := memory.accept(ctx, change)
 		if reason != "" {
-			action := change.Action
-			if !slices.Contains(reviewActions, action) {
-				action = "unknown"
-			}
 			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", action, "reason", reason)
 			dropped++
 			continue
@@ -619,7 +629,11 @@ func (r review) proposals(ctx context.Context, principalID string, reply reviewR
 			continue
 		}
 		title, details := strings.Join(strings.Fields(task.Title), " "), strings.TrimSpace(task.Details)
-		if reason := taskTitleProblem(title); reason != "" {
+		reason := taskTitleProblem(title)
+		if reason == "" {
+			reason = carriesDetails(title, details)
+		}
+		if reason != "" {
 			r.service.logger.InfoContext(ctx, "memory.review.dropped", "principal_id", principalID, "action", "task", "reason", reason)
 			dropped++
 			continue
@@ -650,6 +664,31 @@ func (r review) proposals(ctx context.Context, principalID string, reply reviewR
 		tasks++
 	}
 	return proposals, kinds, dropped
+}
+
+// detailsCheck reads the principal's saved contact details once and returns a check that names why
+// texts are not proposed: personal_details when one holds a saved detail, or
+// personal_details_unchecked for any text when the details could not be read.
+func (r review) detailsCheck(ctx context.Context, principalID string) func(texts ...string) string {
+	if r.config.Details == nil {
+		return func(...string) string { return "" }
+	}
+	details, err := r.config.Details.PersonalDetails(ctx, principalID)
+	if err != nil {
+		r.service.logger.WarnContext(ctx, "memory.review.personal_details_failed", "principal_id", principalID, "error", err)
+	}
+	return func(texts ...string) string {
+		for _, text := range texts {
+			switch {
+			case strings.TrimSpace(text) == "":
+			case err != nil:
+				return "personal_details_unchecked"
+			case details.Contains(text):
+				return "personal_details"
+			}
+		}
+		return ""
+	}
 }
 
 // taskTitleProblem says why a task's title is not proposed, or "" when it is.

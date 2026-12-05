@@ -131,6 +131,8 @@ func TestToolResults(t *testing.T) {
 		ToolTimedOut,
 		ToolFailed,
 		ToolOversized,
+		ToolPersonalDetailsRefused,
+		ToolPersonalDetailsUnchecked,
 		ToolBudgetExhausted(""),
 		ToolBudgetExhausted("task_start"),
 	}, "\n---\n"))

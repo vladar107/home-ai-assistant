@@ -63,6 +63,7 @@ var sendDefinition = tools.Definition{
 		`"body":{"type":"string","description":"Plain text, signed, ` + bodyLimit + `."},` +
 		`"reply_to_id":{"type":"string","description":"The id from assistant_mail_list of the message this answers."}},` +
 		`"required":["to","subject","body"],"additionalProperties":false}`),
+	PersonalDetails: tools.Share,
 }
 
 var (

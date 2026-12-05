@@ -4,11 +4,13 @@
 package tools
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
@@ -48,7 +51,22 @@ const (
 	RiskWrite RiskClass = "write"
 )
 
-var toolNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+// PersonalDetailsUse is what a tool may do with the user's own saved email address, phone number
+// and postal address. The zero value lets no call carry them.
+type PersonalDetailsUse string
+
+const (
+	// Share lets a write tool that always proposes put the details into what the user confirms on
+	// its card.
+	Share PersonalDetailsUse = "share"
+	// Lookup lets a read tool search the user's own account, which already holds the details.
+	Lookup PersonalDetailsUse = "lookup"
+)
+
+var (
+	toolNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	accountPathPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
+)
 
 // Definition is a tool a connector contributes. InputSchema is a JSON Schema object validated by
 // the runtime before a call is executed. Timeout is optional; zero means the default callDeadline.
@@ -91,6 +109,14 @@ type Definition struct {
 	// DeferGroup names the contribution's group the tool belongs to: a chat turn declares the tool
 	// only once the model loads that group. Empty declares it always.
 	DeferGroup string
+	// PersonalDetails lets the tool's calls carry the user's own saved details; without it, a call
+	// that carries one is refused before the tool runs.
+	PersonalDetails PersonalDetailsUse
+	// AccountPaths are the arguments, as dot-separated object keys from the top such as
+	// anchor.account, that name one of the user's own accounts or calendars. The personal details
+	// check leaves them out, since a Google account address is often the user's saved email. A tool
+	// with the PersonalDetails flag is not checked, so it takes none.
+	AccountPaths []string
 }
 
 // Activity keys a connector's tools carry. A label belongs to a connector rather than to each tool.
@@ -191,6 +217,7 @@ type Broker struct {
 	telemetry Telemetry
 	outcomes  OutcomeRecorder
 	switches  integration.SwitchReader
+	details   personal.Reader
 
 	guidanceOverrides map[string]string
 	deferralOff       bool
@@ -220,6 +247,12 @@ func (b *Broker) Register(provider Provider) error {
 // providers are registered.
 func (b *Broker) SetSwitches(switches integration.SwitchReader) {
 	b.switches = switches
+}
+
+// SetPersonalDetails sets where the principals' own saved details are read, so a call that carries
+// one to a tool without the PersonalDetails flag is refused, at wiring time before turns start.
+func (b *Broker) SetPersonalDetails(reader personal.Reader) {
+	b.details = reader
 }
 
 // SetExposure sets where third-party results are recorded, at wiring time before turns start.
@@ -349,7 +382,7 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 			if _, exists := executor.bindings[definition.Name]; exists {
 				return agentruntime.ToolSet{}, fmt.Errorf("tool %q is contributed twice", definition.Name)
 			}
-			executor.bindings[definition.Name] = toolBinding{provider: provider, deadline: definition.Timeout, resultBytes: definition.MaxResultBytes, thirdParty: definition.ThirdParty, household: definition.Household, screen: definition.Screen, private: definition.Private, outsideBudget: definition.OutsideBudget, confirmed: definition.Confirmed, write: definition.Risk == RiskWrite, label: definition.SourceLabel}
+			executor.bindings[definition.Name] = toolBinding{provider: provider, deadline: definition.Timeout, resultBytes: definition.MaxResultBytes, thirdParty: definition.ThirdParty, household: definition.Household, screen: definition.Screen, private: definition.Private, outsideBudget: definition.OutsideBudget, confirmed: definition.Confirmed, write: definition.Risk == RiskWrite, label: definition.SourceLabel, personalDetails: definition.PersonalDetails, accountPaths: definition.AccountPaths}
 			if definition.OutsideBudget && executor.handoff == "" {
 				executor.handoff = definition.Name
 			}
@@ -501,6 +534,27 @@ func validateDefinition(definition Definition) error {
 	if definition.Confirmed && definition.ThirdParty {
 		return fmt.Errorf("tool %q is marked confirmed but third-party", definition.Name)
 	}
+	switch definition.PersonalDetails {
+	case "":
+	case Share:
+		if definition.Risk != RiskWrite {
+			return fmt.Errorf("tool %q shares personal details but is not a write tool", definition.Name)
+		}
+	case Lookup:
+		if definition.Risk != RiskRead {
+			return fmt.Errorf("tool %q looks up personal details but is not a read tool", definition.Name)
+		}
+	default:
+		return fmt.Errorf("tool %q has an invalid personal details use", definition.Name)
+	}
+	if len(definition.AccountPaths) > 0 && definition.PersonalDetails != "" {
+		return fmt.Errorf("tool %q names account paths but is not checked for personal details", definition.Name)
+	}
+	for _, path := range definition.AccountPaths {
+		if !accountPathPattern.MatchString(path) {
+			return fmt.Errorf("tool %q has an invalid account path", definition.Name)
+		}
+	}
 	var schema map[string]json.RawMessage
 	if err := json.Unmarshal(definition.InputSchema, &schema); err != nil || schema == nil {
 		return fmt.Errorf("tool %q input schema must be a JSON object", definition.Name)
@@ -511,17 +565,19 @@ func validateDefinition(definition Definition) error {
 // toolBinding is the provider a tool was contributed by, the call deadline it asked for, and how
 // its results are treated.
 type toolBinding struct {
-	provider      Provider
-	deadline      time.Duration
-	resultBytes   int
-	thirdParty    bool
-	household     bool
-	screen        bool
-	private       bool
-	outsideBudget bool
-	confirmed     bool
-	write         bool
-	label         SourceLabel
+	provider        Provider
+	deadline        time.Duration
+	resultBytes     int
+	thirdParty      bool
+	household       bool
+	screen          bool
+	private         bool
+	outsideBudget   bool
+	confirmed       bool
+	write           bool
+	label           SourceLabel
+	personalDetails PersonalDetailsUse
+	accountPaths    []string
 }
 
 // turnExecutor binds one turn to its principal and the grant collected when the turn started. The
@@ -633,12 +689,45 @@ func (e *turnExecutor) perform(ctx context.Context, call agentruntime.ToolCall, 
 	if !granted(contribution, call.Name) {
 		return "not_granted", "", agentruntime.ToolResult{Text: prompt.ToolUnavailableNow, IsError: true}, ""
 	}
+	if outcome, text := e.checkPersonalDetails(ctx, call, binding); outcome != "" {
+		return outcome, "", agentruntime.ToolResult{Text: text, IsError: true}, ""
+	}
 	outcome, screened, result, provided := e.call(ctx, call, binding)
 	label := ""
 	if binding.label != nil {
-		label = CleanLabel(binding.label(call.Arguments, provided))
+		label = e.withoutPersonalDetails(ctx, CleanLabel(binding.label(call.Arguments, provided)))
 	}
 	return outcome, screened, result, label
+}
+
+// withoutPersonalDetails replaces each saved detail in a call's label with its fixed placeholder,
+// since labels are stored in turn traces and a lookup tool may name the user's own email. A label
+// that cannot be checked is dropped.
+func (e *turnExecutor) withoutPersonalDetails(ctx context.Context, label string) string {
+	if label == "" || e.broker.details == nil {
+		return label
+	}
+	details, err := e.broker.details.PersonalDetails(ctx, e.principalID)
+	if err != nil {
+		return ""
+	}
+	matches := details.Find(label)
+	if len(matches) == 0 {
+		return label
+	}
+	var out strings.Builder
+	last := 0
+	for _, match := range matches {
+		if match.Start < last {
+			last = max(last, match.End)
+			continue
+		}
+		out.WriteString(label[last:match.Start])
+		out.WriteString("⟦my-" + string(match.Kind) + "⟧")
+		last = match.End
+	}
+	out.WriteString(label[last:])
+	return out.String()
 }
 
 // call runs a granted call through its provider; provided is what the provider returned, before the
@@ -744,6 +833,119 @@ func (e *turnExecutor) screen(ctx context.Context, tool, text string) string {
 	default:
 		return screenClean
 	}
+}
+
+// checkPersonalDetails refuses a call to a tool without the PersonalDetails flag whose arguments
+// carry one of the principal's saved details, and fails closed when the details cannot be read; it
+// returns the outcome and the model's text, or an empty outcome to let the call run. The arguments
+// are already resolved from placeholders, so a token for a saved value is caught as the value.
+// Neither the arguments nor the details are logged.
+func (e *turnExecutor) checkPersonalDetails(ctx context.Context, call agentruntime.ToolCall, binding toolBinding) (string, string) {
+	if binding.personalDetails != "" || e.broker.details == nil {
+		return "", ""
+	}
+	details, err := e.broker.details.PersonalDetails(ctx, e.principalID)
+	if err != nil {
+		e.broker.logger.WarnContext(ctx, "tools.personal_details.read_failed", "principal_id", e.principalID, "tool", loggableToolName(call.Name), "error", err)
+		return "personal_details_unchecked", prompt.ToolPersonalDetailsUnchecked
+	}
+	for _, text := range argumentTexts(call.Arguments, binding.accountPaths) {
+		if details.Contains(text) {
+			return "personal_details_refused", prompt.ToolPersonalDetailsRefused
+		}
+	}
+	return "", ""
+}
+
+// argumentFrame is an object or array the argument walk is inside, with the object's current key.
+type argumentFrame struct {
+	object, wantKey bool
+	key             string
+}
+
+// argumentTexts returns what the personal details check matches in a call's arguments: every
+// string, every number as written and every object key, at any depth, and then the string and
+// number values joined by line breaks in the order written, so an address split over several
+// arguments is matched too. Everything at or under an account path is left out. Arguments that do
+// not decode are returned whole as well.
+func argumentTexts(arguments json.RawMessage, accountPaths []string) []string {
+	decoder := json.NewDecoder(bytes.NewReader(arguments))
+	decoder.UseNumber()
+	var stack []argumentFrame
+	var texts, values []string
+	path := func() string {
+		segments := make([]string, 0, len(stack))
+		for _, frame := range stack {
+			if frame.object {
+				segments = append(segments, frame.key)
+			} else {
+				segments = append(segments, "*")
+			}
+		}
+		return strings.Join(segments, ".")
+	}
+	exempt := func() bool {
+		current := path()
+		for _, account := range accountPaths {
+			if current == account || strings.HasPrefix(current, account+".") {
+				return true
+			}
+		}
+		return false
+	}
+	valueRead := func() {
+		if last := len(stack) - 1; last >= 0 && stack[last].object {
+			stack[last].wantKey = true
+		}
+	}
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return append(texts, string(arguments))
+		}
+		if last := len(stack) - 1; last >= 0 && stack[last].wantKey {
+			if key, ok := token.(string); ok {
+				stack[last].key, stack[last].wantKey = key, false
+				if !exempt() {
+					texts = append(texts, key)
+				}
+				continue
+			}
+		}
+		var text string
+		switch value := token.(type) {
+		case json.Delim:
+			switch value {
+			case '{':
+				stack = append(stack, argumentFrame{object: true, wantKey: true})
+			case '[':
+				stack = append(stack, argumentFrame{})
+			default:
+				stack = stack[:len(stack)-1]
+				valueRead()
+			}
+			continue
+		case string:
+			text = value
+		case json.Number:
+			text = value.String()
+		default:
+			valueRead()
+			continue
+		}
+		if !exempt() {
+			texts = append(texts, text)
+			values = append(values, text)
+		}
+		valueRead()
+	}
+	if len(values) > 1 {
+		texts = append(texts, strings.Join(values, "\n"))
+	}
+	return texts
 }
 
 func granted(contribution Contribution, name string) bool {

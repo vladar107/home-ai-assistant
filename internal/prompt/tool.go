@@ -19,6 +19,15 @@ const (
 	ToolTimedOut       = "The tool call timed out."
 	ToolFailed         = "The tool call failed."
 	ToolOversized      = "The tool result exceeded the size limit; ask for a narrower result."
+
+	// ToolPersonalDetailsRefused refuses a call that carries the user's own saved email address,
+	// phone number or postal address to a tool that may not have them.
+	ToolPersonalDetailsRefused = "Refused: this call carries the user's own email address, phone number or postal address. " +
+		"Those can be shared only in a mail the user confirms on its card, and can't be saved or sent through this tool. " +
+		"Leave them out, or ask the user to add them by hand."
+	// ToolPersonalDetailsUnchecked refuses a call whose arguments could not be checked for the
+	// user's own saved details.
+	ToolPersonalDetailsUnchecked = "This call could not be checked for the user's own contact details right now, so it was not made; try again in a moment."
 )
 
 // ToolBudgetExhausted refuses a call over the turn's budget; handoff names the tool outside the

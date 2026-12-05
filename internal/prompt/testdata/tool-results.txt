@@ -15,6 +15,10 @@ The tool call failed.
 ---
 The tool result exceeded the size limit; ask for a narrower result.
 ---
+Refused: this call carries the user's own email address, phone number or postal address. Those can be shared only in a mail the user confirms on its card, and can't be saved or sent through this tool. Leave them out, or ask the user to add them by hand.
+---
+This call could not be checked for the user's own contact details right now, so it was not made; try again in a moment.
+---
 The tool call budget for this turn is exhausted; answer with what you have.
 ---
 The tool call budget for this turn is exhausted; answer with what you have. If the request needs more lookups than that, hand the rest to task_start instead of answering partially.

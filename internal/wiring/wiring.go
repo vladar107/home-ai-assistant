@@ -515,6 +515,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	a.outcomes = newToolOutcomeLog(in.Store, in.Logger)
 	broker.SetOutcomes(a.outcomes)
 	broker.SetSwitches(switches)
+	broker.SetPersonalDetails(in.Store)
 	a.Tools = broker
 	for _, provider := range in.ExtraProviders {
 		if err := broker.Register(provider); err != nil {
@@ -1004,7 +1005,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	reviewJob, err := memoryService.ReviewJobType(usermemory.ReviewConfig{
 		Checker: reviewChecker{engine: engine, model: a.ChatModel}, Signals: in.Store, Exchanges: exchanges,
-		Offers: approvals, Chats: in.Store, Tasks: reviewTasks{a: a},
+		Offers: approvals, Chats: in.Store, Tasks: reviewTasks{a: a}, Details: in.Store,
 	})
 	if err != nil {
 		return fmt.Errorf("initialize the weekly review: %w", err)

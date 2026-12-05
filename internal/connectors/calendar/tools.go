@@ -39,14 +39,15 @@ const guidance = "Google Calendar: this user's own calendars, read-only. calenda
 
 var definitions = []tools.Definition{
 	{
-		Name:           toolEvents,
-		ThirdParty:     true,
-		Description:    "List this user's calendar events between two moments, across their calendars and Google accounts, with account, calendar, event id, title, times, location, and their own response.",
-		Risk:           tools.RiskRead,
-		Activity:       tools.ActivityCalendar,
-		SourceLabel:    tools.ArgumentLabel("query", "start", "end"),
-		Timeout:        eventsTimeout,
-		MaxResultBytes: eventsResultBytes,
+		Name:            toolEvents,
+		ThirdParty:      true,
+		Description:     "List this user's calendar events between two moments, across their calendars and Google accounts, with account, calendar, event id, title, times, location, and their own response.",
+		Risk:            tools.RiskRead,
+		PersonalDetails: tools.Lookup,
+		Activity:        tools.ActivityCalendar,
+		SourceLabel:     tools.ArgumentLabel("query", "start", "end"),
+		Timeout:         eventsTimeout,
+		MaxResultBytes:  eventsResultBytes,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"start":{"type":"string","description":"Start of the range: an RFC 3339 date-time, or a date YYYY-MM-DD meaning the start of that day in the user's time zone."},` +
 			`"end":{"type":"string","description":"End of the range: an RFC 3339 date-time, which is exclusive, or a date YYYY-MM-DD, which is inclusive and means the end of that day in the user's time zone. A range longer than 62 days is read for its first 62 days, and the result says where to continue."},` +
@@ -55,13 +56,14 @@ var definitions = []tools.Definition{
 			`"required":["start","end"],"additionalProperties":false}`),
 	},
 	{
-		Name:        toolRead,
-		ThirdParty:  true,
-		Screen:      true,
-		Description: "Read one calendar event by its account, calendar id, and event id, with organizer, attendees and their responses, conference link, recurrence, and description text.",
-		Risk:        tools.RiskRead,
-		Activity:    tools.ActivityCalendar,
-		SourceLabel: eventTitleLabel,
+		Name:            toolRead,
+		ThirdParty:      true,
+		Screen:          true,
+		Description:     "Read one calendar event by its account, calendar id, and event id, with organizer, attendees and their responses, conference link, recurrence, and description text.",
+		Risk:            tools.RiskRead,
+		PersonalDetails: tools.Lookup,
+		Activity:        tools.ActivityCalendar,
+		SourceLabel:     eventTitleLabel,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"account":{"type":"string","description":"The Google account address, as shown by calendar_events."},` +
 			`"calendar_id":{"type":"string","description":"The calendar id from calendar_events."},` +
