@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
@@ -46,6 +48,9 @@ const (
 
 	agentMet   = "met"
 	agentUnmet = "unmet"
+	// withheldValue stands for a reported value that holds the user's own saved details, which the
+	// watch's state is stored without.
+	withheldValue = "withheld: it held the user's own saved details"
 
 	// checkTraceKind starts the trace key of an agent watch's check, and codeTraceKind that of an
 	// alert code decided on.
@@ -63,6 +68,9 @@ type AgentConfig struct {
 	// Finished is called after each check ends, so the service can collect its result at once
 	// rather than at its next tick.
 	Finished func()
+	// Details reads the user's own saved details, which a reported value is stored without.
+	Details personal.Reader
+	Logger  *slog.Logger
 }
 
 // AgentEvaluator checks agent watches with a model turn each. A turn takes far longer than a code
@@ -72,6 +80,8 @@ type AgentEvaluator struct {
 	runner   CheckRunner
 	now      func() time.Time
 	finished func()
+	details  personal.Reader
+	logger   *slog.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -108,11 +118,17 @@ func NewAgentEvaluator(runner CheckRunner, cfg AgentConfig) (*AgentEvaluator, er
 	if finished == nil {
 		finished = func() {}
 	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &AgentEvaluator{
 		runner:   runner,
 		now:      now,
 		finished: finished,
+		details:  cfg.Details,
+		logger:   logger,
 		ctx:      ctx,
 		cancel:   cancel,
 		running:  make(map[string]string),
@@ -162,9 +178,10 @@ func (e *AgentEvaluator) run(language locale.Language, principalID string, watch
 	id, err := turn.NewID()
 	if err == nil {
 		key := checkTraceKind + "/" + id
+		ctx := turn.WithTraceKey(locale.With(e.ctx, language), key)
 		var reply turn.ScheduledReply
-		if reply, err = e.runner.RunCheck(turn.WithTraceKey(locale.With(e.ctx, language), key), principalID, message); err == nil {
-			observation, err = observe(watch, previous, reply)
+		if reply, err = e.runner.RunCheck(ctx, principalID, message); err == nil {
+			observation, err = e.observe(ctx, principalID, watch, previous, reply)
 			observation.Trace = key
 		}
 	}
@@ -220,11 +237,29 @@ type verdict struct {
 	Error string          `json:"error"`
 }
 
+// observe reads the user's own saved details and turns the reply into an observation. A failed
+// read fails the check, so no value is stored unchecked.
+func (e *AgentEvaluator) observe(ctx context.Context, principalID string, watch Watch, previous string, reply turn.ScheduledReply) (Observation, error) {
+	var details personal.Details
+	if e.details != nil {
+		var err error
+		if details, err = e.details.PersonalDetails(ctx, principalID); err != nil {
+			return Observation{}, fmt.Errorf("read personal details: %w", err)
+		}
+	}
+	observation, err := observe(watch, previous, reply, details)
+	if err == nil && strings.HasSuffix(observation.State, "|"+withheldValue) {
+		e.logger.InfoContext(ctx, "watch.check.value_withheld", "principal_id", principalID, "watch_id", watch.ID,
+			"reason", "the reported value holds the user's own saved details")
+	}
+	return observation, err
+}
+
 // observe turns a check turn's reply into an observation. The state is met or unmet with the
 // normalized value, so the value is there for the next check's message. A changed value is stored
 // silently unless the condition holds and the watch alerts on a change, and a change between met
 // and unmet is never silent.
-func observe(watch Watch, previous string, reply turn.ScheduledReply) (Observation, error) {
+func observe(watch Watch, previous string, reply turn.ScheduledReply, details personal.Details) (Observation, error) {
 	if reply.ErrorKind != "" {
 		return Observation{}, &UpstreamError{Service: "model", Err: fmt.Errorf("the check turn failed: %s", reply.ErrorKind)}
 	}
@@ -241,6 +276,9 @@ func observe(watch Watch, previous string, reply turn.ScheduledReply) (Observati
 		key = agentMet
 	}
 	value := clip.Runes(strings.ToLower(strings.Join(strings.Fields(found.Value), " ")), maximumValueRunes)
+	if details.Contains(found.Value) {
+		value = withheldValue
+	}
 	state := key + "|" + value
 	previousKey, _, _ := strings.Cut(previous, "|")
 	observation := Observation{

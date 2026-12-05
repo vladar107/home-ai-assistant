@@ -1033,7 +1033,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return err
 	}
 	if a.Watches != nil {
-		agent, err := watch.NewAgentEvaluator(engine, watch.AgentConfig{Now: in.Core.Now, Finished: a.Watches.Wake})
+		agent, err := watch.NewAgentEvaluator(engine, watch.AgentConfig{Now: in.Core.Now, Finished: a.Watches.Wake, Details: in.Store, Logger: in.Logger})
 		if err != nil {
 			return fmt.Errorf("initialize agent watches: %w", err)
 		}

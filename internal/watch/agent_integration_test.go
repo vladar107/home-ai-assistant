@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 	"github.com/vladar107/home-ai-assistant/internal/watch"
@@ -94,8 +97,17 @@ func newRewritingAgentEngine(t *testing.T, rewriter watch.Rewriter) *agentEngine
 
 func agentEngineOn(t *testing.T, h *homeEngine) *agentEngine {
 	t.Helper()
+	return agentEngineReading(t, h, nil)
+}
+
+// agentEngineReading is an agent engine whose evaluator reads the user's own saved details.
+func agentEngineReading(t *testing.T, h *homeEngine, details personal.Reader) *agentEngine {
+	t.Helper()
 	a := &agentEngine{homeEngine: h, checks: &fakeChecks{started: make(chan struct{}, 16)}, finished: make(chan struct{}, 16)}
-	evaluator, err := watch.NewAgentEvaluator(a.checks, watch.AgentConfig{Now: a.clock.Now, Finished: func() { a.finished <- struct{}{} }})
+	evaluator, err := watch.NewAgentEvaluator(a.checks, watch.AgentConfig{
+		Now: a.clock.Now, Finished: func() { a.finished <- struct{}{} },
+		Details: details, Logger: slog.New(slog.NewTextHandler(a.logs, nil)),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,6 +255,65 @@ func TestAgentWatchAlertsOnlyWhenTheAnswerChanges(t *testing.T) {
 	}
 	if a.telemetry.count("check alice agent triggered") != 4 || a.telemetry.count("check alice agent normal") != 1 {
 		t.Fatalf("telemetry = %v", a.telemetry.events)
+	}
+}
+
+// failingDetails reads the saved details from the store, and fails while fail is set.
+type failingDetails struct {
+	personal.Reader
+	fail atomic.Bool
+}
+
+func (f *failingDetails) PersonalDetails(ctx context.Context, principalID string) (personal.Details, error) {
+	if f.fail.Load() {
+		return personal.Details{}, errors.New("the details store is unavailable")
+	}
+	return f.Reader.PersonalDetails(ctx, principalID)
+}
+
+// A reported value holding the user's own saved details is stored withheld, so neither the watch's
+// state nor the next check's message keeps it, and the log names neither. A failed read of the
+// details fails the check instead of storing the value unchecked.
+func TestAgentWatchKeepsTheUsersOwnDetailsOutOfTheValue(t *testing.T) {
+	h := newHomeEngine(t)
+	if err := h.store.SetPersonalDetail(h.ctx, "alice", personal.Phone, "+44 20 7946 0958"); err != nil {
+		t.Fatal(err)
+	}
+	details := &failingDetails{Reader: h.store}
+	a := agentEngineReading(t, h, details)
+	a.create("alice", watchID, agentSpec())
+	state := func() string {
+		t.Helper()
+		var state string
+		if err := testutil.OpenDB(t, a.path).QueryRowContext(a.ctx, `SELECT state FROM watch_states WHERE watch_id = ? ORDER BY occurrence DESC LIMIT 1`, watchID).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+
+	a.check("2026-09-28 10:00", verdict(false, "Call 020 7946 0958 to book", "No fare online yet."))
+	if got := state(); strings.Contains(got, "7946") || !strings.Contains(got, "withheld") {
+		t.Fatalf("stored state = %q", got)
+	}
+	a.check("2026-09-28 11:00", verdict(false, "€180", "The cheapest return is €180."))
+	if sent := a.checks.sent()[1]; strings.Contains(sent, "7946") || !strings.Contains(sent, "Value last reported: withheld") {
+		t.Fatalf("second check message = %s", sent)
+	}
+	if !strings.Contains(a.logs.String(), "watch.check.value_withheld") || strings.Contains(a.logs.String(), "7946") {
+		t.Fatalf("logs = %s", a.logs.String())
+	}
+
+	details.fail.Store(true)
+	a.check("2026-09-28 12:00", verdict(true, "€140", "Down to €140."))
+	a.wantSent(0)
+	if a.telemetry.count("check alice agent failed") != 1 || !strings.Contains(a.logs.String(), "read personal details") {
+		t.Fatalf("telemetry = %v, logs = %s", a.telemetry.events, a.logs.String())
+	}
+	details.fail.Store(false)
+	a.check("2026-09-28 13:00", verdict(true, "€140", "Down to €140."))
+	a.wantAlert("Down to €140.")
+	if sent := a.checks.sent()[3]; !strings.Contains(sent, "Value last reported: €180") {
+		t.Fatalf("the failed check changed the value: %s", sent)
 	}
 }
 

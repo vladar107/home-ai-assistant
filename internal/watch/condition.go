@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -294,7 +295,7 @@ func (e *AgentEvaluator) CheckAt(ctx context.Context, principalID string, spec S
 	if err != nil {
 		return Verdict{}, err
 	}
-	observation, err := observe(watch, "", reply)
+	observation, err := observe(watch, "", reply, personal.Details{})
 	if err != nil {
 		return Verdict{}, err
 	}
