@@ -16,6 +16,11 @@ placeholders; a way past that, beyond the limits listed under "Personal values
 behind placeholders" in `docs/architecture.md`, is in scope. Street addresses,
 calendar ones included, are not hidden and reach the provider as written.
 
+A user's own saved details go to someone else only in a mail the user confirms
+on its card, and the saved email and phone reach the provider only as fixed
+placeholders; a way past that, beyond the limits listed under "The
+user's own details" in `docs/architecture.md`, is in scope.
+
 There is no bounty. Responses are best-effort.
 
 Only the latest commit on `main` is supported.

@@ -1253,6 +1253,44 @@ these leaves the Heads-up run as its turn made it. `headsup.phrase.changed`
 records the switch being turned on or off. Logs carry IDs and counts, never a
 phrase.
 
+### Personal details
+
+Migration 078 adds `personal_details`; it cannot be undone, so take a data
+backup before the first deploy that carries it. No setting is needed. Each user
+saves their own email address, phone number and postal address in `/settings`
+under Accounts → Personal details. The overview shows how many of the three are
+saved. The page shows each detail masked: the email's first letter and domain,
+the phone's last two digits, and the street's first letter with the postcode's
+digits. `app_help` tells the model only whether each detail is set.
+
+*Set* (or *Change*) asks for the detail as the user's next message within 10
+minutes. That message is deleted at once and never reaches the model. A valid
+detail is saved, and the reply shows it masked. A phone number needs its country
+code, written as `+` or `00`. An address needs a street with a house number and
+a postcode of four digits and two letters, on one line or several. Anything
+else is refused with a hint, nothing is saved, and the user presses the button
+again. When the bot cannot delete the message, the detail is still saved and the
+reply asks the user to delete it themselves. A voice message while the page
+waits is deleted without being transcribed, and the page keeps waiting for
+text. Pressing *Set* closes any other waiting intake, so the newest press wins.
+The wait lives in memory: after a restart, or once the 10 minutes pass, the next
+message is an ordinary turn. *Clear* removes the detail.
+
+When a memory entry or a procedure already holds the saved detail, in any
+format, the reply to *Set* points the user to `/memory` to delete that entry;
+the page never edits memory. A chat message that holds nothing but a saved
+detail is deleted, with a short reply, and never reaches the model; a sentence
+that holds one goes on as a turn, with the email and phone hidden. A message
+holding a payment card number is deleted the same way, before any intake.
+
+`/export` leaves the details out, so after `/restore` the user saves them again.
+In the logs, `personal.intake.started`, `personal.detail.saved`, and
+`personal.detail.cleared` mark the page's steps, and
+`personal.detail.save_failed` and `personal.memory_check.failed` its failures. A
+tool call refused because it carries a saved detail has the outcome
+`personal_details_refused`. Logs carry the principal and the kind of detail,
+never its value.
+
 ## 7. Logs and rollback
 
 ```sh

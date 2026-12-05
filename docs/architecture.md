@@ -617,6 +617,112 @@ What the layer does not cover:
 - Eval runs before and after the layer compare only with that caveat, since it
   changes what every case sends to the model.
 
+### The user's own details
+
+Each principal can save one email address, one phone number and one postal
+address of their own on the Personal details page of `/settings`. The
+assistant shares them with someone else only in a mail the user confirms on
+its card. The model never receives the saved email or phone.
+
+- **Storage.** `personal_details` in SQLite holds the principal, the kind, the
+  value and when it was saved, in plaintext like the vault. A phone is stored
+  as `+` and digits and an email lowercased. An address is stored as typed and
+  parsed on read into street, house number, addition and postcode. Values
+  enter only through the settings page, which takes the next message after a
+  Set press before any model run and deletes it. The model has no tool to
+  read, set or clear a detail. Revoking a principal deletes its rows. The user
+  data export leaves the table out, so after a restore the user saves the
+  details again. Logs and metrics carry the kind of a detail, never its value.
+- **One matcher.** `internal/personal` finds the saved details in text, so
+  hiding, the gate, the card and the settings page agree on what counts. An
+  email matches without regard to case, also URL-encoded, so `mailto:` links
+  and `%40` count. A phone candidate is a run of digits with spaces, dots,
+  dashes or brackets, with an optional `tel:` prefix, `00` read as `+` and a
+  `(0)` after the country code dropped. It matches the saved digits, or the
+  saved number without its country code, with or without a leading `0`. An
+  address matches when its postcode appears, in any case and with or without
+  the space, with the saved house number standing alone within 60 characters
+  before it or 20 after it, across line breaks and quote marks. It also
+  matches when the saved street is followed by the saved house number. The
+  postcode alone or the street alone does not match.
+- **Hiding.** Before the placeholder layer's pattern pass, every match of the
+  saved email or phone becomes `⟦my-email⟧` or `⟦my-phone⟧`, in everything the
+  layer hides: the user's message, memory and jobs, tool guidance and every
+  tool result. A bare number in a `wa.me` link or a mail signature is hidden
+  too. This pass runs with `HOME_AGENT_PLACEHOLDERS=false` as well, since it
+  protects the user's own details. The postal address is not hidden and
+  reaches the model as written. When the model needs it, it writes
+  `⟦my-address⟧`.
+- **Fixed tokens.** `⟦my-email⟧`, `⟦my-phone⟧` and `⟦my-address⟧` resolve in a
+  tool call's arguments to the principal's own saved value, the phone as `+`
+  and digits and the address as typed. A fixed token whose detail is not
+  saved is refused with text saying so, and reads as "(your phone number, not
+  saved)" in text the user sees. Near misses such as `⟦my-phone ⟧` and a bare
+  `my-phone` are refused like other malformed tokens. Incoming brackets are
+  neutralised first, so outside text cannot forge a fixed token. A web search
+  whose query holds one is denied.
+- **Guidance.** When the user has saved any detail, the layer appends one line
+  to the tool guidance after hiding. It names the fixed tokens this user has,
+  says to use them only when the task needs the user's contact, and says they
+  can be shared only in a mail the user confirms. The line changes only when
+  the user changes their details, so the prompt stays cacheable.
+- **The gate.** The broker's executor checks every call after the placeholder
+  layer resolved its arguments, so the gate holds with hiding off. It gives
+  every string and number in the arguments, at any depth, to the matcher, one
+  by one and joined, so an address split across fields is caught. A call that
+  carries a saved value to a tool without `PersonalDetails` fails before the
+  tool runs, with `prompt.ToolPersonalDetailsRefused` and the outcome
+  `personal_details_refused`. Its log line, metrics and call log record the
+  tool and the outcome, never the arguments, and a turn trace's label shows a
+  saved detail as its fixed token. A failed read of the details
+  refuses the call as `personal_details_unchecked`. `Share` is allowed only on
+  write tools that always propose, and only `assistant_mail_send` has it.
+  `Lookup` is allowed only on read tools over the user's own account:
+  `gmail_search`, `gmail_read_message`, `calendar_events` and
+  `calendar_read_event`. Registration refuses either flag on a tool of the
+  wrong risk class. `AccountPaths` name arguments that hold an account
+  identifier, such as a calendar anchor's Google account and calendar id, and
+  the gate skips them. Every other tool is refused, memory, jobs, reminders,
+  notes, Notion, web and MCP tools included. The weekly memory review drops a
+  proposal whose text holds a saved detail.
+- **The card.** `assistant_mail_send` always proposes. When the resolved message
+  carries a saved detail, the card adds a line before the message, such as
+  "⚠️ Shares your phone number with bookings@example.com." It names the kinds
+  of detail and every To and Cc recipient other than the user's own saved
+  address. A copy to the user's own address alone adds no line. The
+  outside-content and first-contact marks stay as they are. A confirmed card
+  sends once, and a later message needs a new card. The proposal's tool result
+  goes back to the model through the hiding pass.
+- **Card numbers.** Beside the guards that keep pasted keys from the model, a
+  card guard reads ordinary and edited messages, captions and voice
+  transcripts, and runs before every intake. It takes a card number to be a
+  Luhn-valid number with a major network's prefix and length, written as one
+  run of digits or in the network's usual groups. It deletes such a message
+  before any model run. Its reply quotes the rest of the message with the
+  number, expiry and code masked, and leaves the quote out when a key guard
+  would act on the message. Nothing is stored, and the update is counted with
+  the reason `card_number_guard`. No tool can pay, and no payment card is
+  ever stored.
+
+What this does not cover:
+
+- A scheduled job, reminder or note can never hold a detail, because the gate
+  refuses those tools. A reminder that needs the number asks the user for it.
+- The postal address reaches the provider wherever it appears, such as in a
+  delivery mail. The gate misses it when it is written without a postcode and
+  with the street abbreviated.
+- The approval record of a send keeps its resolved arguments, and the assistant
+  mail records keep every sent message, both with the real values.
+- The database is not encrypted at rest. The details share it and its backups
+  with the vault and the mail records.
+- Card numbers in photos and in tool results, such as a mail, are not caught.
+- The card is the only control against an injected request to share a detail.
+  It names each detail and every recipient, and the outside-content and
+  first-contact marks flag the rest.
+- The settings intake lives in memory. After a restart, or once its ten
+  minutes pass, the next message is an ordinary turn. A detail sent then
+  reaches the model; once it is saved, hiding covers the email and phone.
+
 ### What a reply was based on
 
 Every keyed turn leaves a trace in `turn_traces`, written by the turn engine's
