@@ -266,3 +266,66 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 		t.Fatalf("logs carry mail content: %s", logs)
 	}
 }
+
+// A mail that needs the user's own details carries their fixed tokens: the model reads only tokens
+// back, while the card shows the real values with the line that names them and the recipient, and
+// the confirmed mail carries the real values.
+func TestAssistantMailSharesTheUsersOwnDetailsOnlyAsConfirmed(t *testing.T) {
+	t.Parallel()
+	mailSim := googlesim.New(t)
+	h, _, profiles := newPersonalHarness(t, harnessOptions{placeholders: true, assistantMail: mailSim})
+
+	h.push(textUpdate(4, 101, `fixture:relay assistant_mail_send {"to":["restaurant@example.com"],"subject":"Table for two",`+
+		`"body":"Hello,\n\nPlease call me on [[my-phone]] or write to [[my-email]]. The invoice goes to [[my-address]].\n\nAlice"}`))
+	var answer, card sentMessage
+	for range 2 {
+		if message := h.nextMessage(); strings.HasPrefix(message.text, "Assistant mailbox · send email") {
+			card = message
+		} else {
+			answer = message
+		}
+	}
+	report := h.lastReport(profiles)
+	assertNoOwnValues(t, "a send proposal", report)
+	if len(report.Results) != 1 || report.Results[0].IsError || !strings.Contains(report.Results[0].Text, "awaiting the user's confirmation") {
+		t.Fatalf("the fixture read %+v, want the proposal's result", report.Results)
+	}
+	_, runtimeID := h.activeSession("alice")
+	if _, session := sessionFiles(t, profiles, "alice", runtimeID); strings.Contains(session, ownDigits) || strings.Contains(session, "alice.home") || strings.Contains(session, "Examplestraat") {
+		t.Fatalf("the session file holds a saved value:\n%s", session)
+	}
+	if strings.Contains(answer.text, "⟦") {
+		t.Fatalf("answer = %q", answer.text)
+	}
+	body := "Hello,\n\nPlease call me on " + ownPhoneDial + " or write to " + ownEmail + ". The invoice goes to " + ownAddress + ".\n\nAlice"
+	for _, want := range []string{"⚠️ Shares your email, phone number and address with restaurant@example.com.\n\n<pre><code>", "Subject: Table for two\n\n" + body + "</code></pre>"} {
+		if !strings.Contains(card.text, want) {
+			t.Fatalf("card = %q\nwant %q", card.text, want)
+		}
+	}
+	if sent := mailSim.Sent(); len(sent) != 0 {
+		t.Fatalf("a proposal sent %d messages", len(sent))
+	}
+
+	confirm, _ := approvalButtons(t, card.keyboard)
+	h.push(callbackUpdate(5, 101, card.messageID, confirm))
+	h.wantAnswer(5)
+	if edit := h.nextEdit(); !strings.Contains(edit.text, "Sent from the assistant mailbox") {
+		t.Fatalf("outcome = %+v", edit)
+	}
+	sent := mailSim.Sent()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d messages", len(sent))
+	}
+	message, err := netmail.ReadMessage(bytes.NewReader(sent[0].Raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := io.ReadAll(quotedprintable.NewReader(message.Body))
+	if err != nil || strings.ReplaceAll(string(decoded), "\r\n", "\n") != body || message.Header.Get("To") != "restaurant@example.com" {
+		t.Fatalf("sent %v\n%q %v", message.Header, decoded, err)
+	}
+	if logs := h.logs.String(); strings.Contains(logs, ownDigits) || strings.Contains(logs, "alice.home") || strings.Contains(logs, "Examplestraat") {
+		t.Fatalf("logs carry a saved value: %s", logs)
+	}
+}

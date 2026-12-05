@@ -92,7 +92,7 @@ func newHarnessAt(t *testing.T, address string, configure ...func(*assistantmail
 			DailySendLimit: 10, PollInterval: 5 * time.Minute,
 		},
 		Repository: store, Gmail: client, Tokens: tokens, Switches: switches, Chats: &chatDirectory{reader: store}, Sender: &chatSender{},
-		Languages: store, Location: noticeZone, Notices: assistantmail.NewNotices(), Logger: logger,
+		Languages: store, Details: store, Location: noticeZone, Notices: assistantmail.NewNotices(), Logger: logger,
 	}
 	for _, change := range configure {
 		change(&cfg)

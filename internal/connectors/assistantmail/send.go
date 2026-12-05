@@ -21,6 +21,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
@@ -99,6 +100,14 @@ var (
 	matchesFrom      = locale.T("%s is its sender", "%s — адрес отправителя")
 	matchesNeither   = locale.T("no recipient is either", "ни один получатель не совпадает ни с одним из них")
 	unusualAddress   = locale.T("an address with unusual characters", "адрес с необычными символами")
+	markSharesOne    = locale.T("⚠️ Shares your %s with %s.", "⚠️ Передаёт твои данные (%s) получателю: %s.")
+	markSharesMany   = locale.T("⚠️ Shares your %s with %s.", "⚠️ Передаёт твои данные (%s) получателям: %s.")
+	sharedKinds      = map[personal.Kind]locale.Text{
+		personal.Email:   locale.T("email", "email"),
+		personal.Phone:   locale.T("phone number", "номер телефона"),
+		personal.Address: locale.T("address", "адрес"),
+	}
+	listAnd = locale.T("%s and %s", "%s и %s")
 
 	sendDone        = locale.T("Sent from the assistant mailbox.", "Отправлено из почты ассистента.")
 	sendUnknown     = locale.T("The email may have been sent: Gmail did not confirm it. It was not sent again; check the thread in the assistant mailbox before sending it once more.", "Письмо могло уйти: Gmail не подтвердил отправку. Повторно оно не отправлялось; проверь переписку в почте ассистента, прежде чем отправлять ещё раз.")
@@ -389,6 +398,10 @@ func baseSubject(subject string) string {
 // sendSummary is what the user confirms: the marks that apply, and the message exactly as it will
 // be sent, in a code block so nothing in it is read as formatting.
 func (s *Service) sendSummary(ctx context.Context, principalID string, arguments sendArguments, thread *replied) (string, error) {
+	details, err := s.details.PersonalDetails(ctx, principalID)
+	if err != nil {
+		return "", fmt.Errorf("read personal details: %w", err)
+	}
 	tagged, _ := s.address(principalID)
 	var builder strings.Builder
 	if thread != nil {
@@ -428,6 +441,9 @@ func (s *Service) sendSummary(ctx context.Context, principalID string, arguments
 			builder.WriteString("\n" + markFirstContact.Format(ctx, strings.Join(first, ", ")))
 		}
 	}
+	if mark := sharesMark(ctx, details, arguments); mark != "" {
+		builder.WriteString("\n" + mark)
+	}
 	var message strings.Builder
 	fmt.Fprintf(&message, "From: %s <%s>\nReply-To: %s\nTo: %s\n", s.mailbox.DisplayName, s.mailbox.Address, tagged, strings.Join(arguments.To, ", "))
 	if len(arguments.Cc) > 0 {
@@ -438,6 +454,47 @@ func (s *Service) sendSummary(ctx context.Context, principalID string, arguments
 	fence := strings.Repeat("`", max(3, longestRun(message.String(), '`')+1))
 	builder.WriteString("\n\n" + fence + "\n" + message.String() + "\n" + fence)
 	return builder.String(), nil
+}
+
+// sharesMark names the user's own saved details the message shows every recipient other than the
+// user's own saved email, and those recipients. The details are those the subject and body hold,
+// and the email when it is a recipient too, since the headers show it; a message only to that
+// address shares nothing.
+func sharesMark(ctx context.Context, details personal.Details, arguments sendArguments) string {
+	var others []string
+	copied := false
+	for _, recipient := range arguments.recipients() {
+		if details.Email != "" && strings.ToLower(recipient) == details.Email {
+			copied = true
+		} else {
+			others = append(others, recipient)
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	found := append(details.KindsIn(arguments.Subject), details.KindsIn(arguments.Body)...)
+	if copied {
+		found = append(found, personal.Email)
+	}
+	var kinds []string
+	for _, kind := range []personal.Kind{personal.Email, personal.Phone, personal.Address} {
+		if slices.Contains(found, kind) {
+			kinds = append(kinds, sharedKinds[kind].Format(ctx))
+		}
+	}
+	if len(kinds) == 0 {
+		return ""
+	}
+	shared := kinds[0]
+	if len(kinds) > 1 {
+		shared = listAnd.Format(ctx, strings.Join(kinds[:len(kinds)-1], ", "), kinds[len(kinds)-1])
+	}
+	mark := markSharesOne
+	if len(others) > 1 {
+		mark = markSharesMany
+	}
+	return mark.Format(ctx, shared, strings.Join(others, ", "))
 }
 
 // replyToMark says, when the message answered has a Reply-To other than its sender, which of the

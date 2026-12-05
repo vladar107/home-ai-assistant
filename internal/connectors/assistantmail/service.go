@@ -22,6 +22,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/module"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 )
 
 const (
@@ -93,6 +94,9 @@ type Config struct {
 	Checker Checker
 	// Proposer records sends for the user's confirmation; nil offers no send tool.
 	Proposer Proposer
+	// Details reads each principal's own saved contact details, which a send's card names when the
+	// message shares them; required with Proposer.
+	Details personal.Reader
 	// Unattended records each routine reply triage sends without asking; nil offers no routine
 	// replies.
 	Unattended Unattended
@@ -123,6 +127,7 @@ type Service struct {
 	notices    *Notices
 	checker    Checker
 	proposer   Proposer
+	details    personal.Reader
 	unattended Unattended
 	exposure   ExposureChecker
 	names      map[string]string
@@ -187,6 +192,8 @@ func NewService(cfg Config) (*Service, error) {
 		return nil, fmt.Errorf("assistant mailbox chats and sender are required")
 	case cfg.Logger == nil:
 		return nil, fmt.Errorf("assistant mailbox logger is required")
+	case cfg.Proposer != nil && cfg.Details == nil:
+		return nil, fmt.Errorf("assistant mailbox personal details are required to propose sends")
 	}
 	now := cfg.Now
 	if now == nil {
@@ -204,7 +211,7 @@ func NewService(cfg Config) (*Service, error) {
 	return &Service{
 		mailbox: cfg.Mailbox, base: gmailBase(local, domain), repository: cfg.Repository, gmail: cfg.Gmail,
 		tokens: cfg.Tokens, switches: cfg.Switches, chats: cfg.Chats, sender: cfg.Sender, languages: cfg.Languages,
-		location: location, notices: cfg.Notices, checker: cfg.Checker, proposer: cfg.Proposer, unattended: cfg.Unattended, exposure: cfg.Exposure, names: cfg.DisplayNames, logger: cfg.Logger, telemetry: noTelemetry{}, now: now,
+		location: location, notices: cfg.Notices, checker: cfg.Checker, proposer: cfg.Proposer, details: cfg.Details, unattended: cfg.Unattended, exposure: cfg.Exposure, names: cfg.DisplayNames, logger: cfg.Logger, telemetry: noTelemetry{}, now: now,
 		jitter: jitter, failures: make(map[string]int), triages: make(map[string]*triageState),
 	}, nil
 }

@@ -45,7 +45,8 @@ func newPlaceholderHarness(t *testing.T, hide bool) (*conversationHarness, *goog
 }
 
 // newPlaceholderHarnessWith is newPlaceholderHarness over the given options, whose Google
-// simulator gets the landlord's mail, with alice's account connected for the grant.
+// simulator gets the landlord's mail, with alice's account connected for the grant. The assistant
+// mailbox runs against the options' simulator, or a new one without it.
 func newPlaceholderHarnessWith(t *testing.T, options harnessOptions, grant googlesim.Grant) (*conversationHarness, *googlesim.Simulator, string) {
 	t.Helper()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -55,9 +56,11 @@ func newPlaceholderHarnessWith(t *testing.T, options harnessOptions, grant googl
 		Labels: []string{"INBOX"}, Received: time.Date(2026, 9, 28, 7, 15, 0, 0, time.UTC),
 		PlainText: "Call me on " + landlordPhone + " about the rent.",
 	})
-	assistantMail := googlesim.New(t)
+	if options.assistantMail == nil {
+		options.assistantMail = googlesim.New(t)
+	}
 	options.profilesDir = profiles
-	options.assistantMail, options.assistantMailToken = assistantMail, authorizeAssistantMail(t, assistantMail)
+	options.assistantMailToken = authorizeAssistantMail(t, options.assistantMail)
 	h := newConversationHarnessWithOptions(t, newFixtureRuntime(t, profiles), options)
 	h.provision("alice", "acct-alice")
 	h.start()

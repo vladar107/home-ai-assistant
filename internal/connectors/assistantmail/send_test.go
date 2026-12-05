@@ -19,6 +19,8 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/assistantmail"
+	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -476,5 +478,148 @@ func TestABodyIsAsLongAsItsProposalCanShow(t *testing.T) {
 	}
 	if count := h.proposals.count(); count != 1 {
 		t.Fatalf("%d proposals, want only the one that fits", count)
+	}
+}
+
+const (
+	savedEmail   = "alice.home@example.com"
+	savedPhone   = "+31 6 9876 5432"
+	savedAddress = "Examplestraat 12B\n1234 AB Westfield"
+)
+
+// saveDetails saves alice's own email, phone and address.
+func (h *sendHarness) saveDetails() {
+	h.t.Helper()
+	for kind, value := range map[personal.Kind]string{personal.Email: savedEmail, personal.Phone: savedPhone, personal.Address: savedAddress} {
+		if err := h.store.SetPersonalDetail(h.ctx, "alice", kind, value); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+// The card names the kinds of the user's own saved details a message shares and every recipient
+// but the user's own address; a message without them, or only to that address, has no such line.
+func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
+	t.Parallel()
+	h := newSendHarness(t)
+	h.saveDetails()
+	restaurant := []string{"restaurant@example.com"}
+	for name, test := range map[string]struct {
+		to, cc        []string
+		subject, body string
+		want          string
+	}{
+		"phone":            {restaurant, nil, "Table for two", "Call me on +31 6 98765432.", "⚠️ Shares your phone number with restaurant@example.com."},
+		"email":            {restaurant, nil, "Table for two", "Write to Alice.Home@example.com.", "⚠️ Shares your email with restaurant@example.com."},
+		"address":          {restaurant, nil, "Table for two", "Deliver to Examplestraat 12B, 1234AB Westfield.", "⚠️ Shares your address with restaurant@example.com."},
+		"phone in subject": {restaurant, nil, "Call +31698765432", "Hello.", "⚠️ Shares your phone number with restaurant@example.com."},
+		"several to every recipient": {
+			restaurant, []string{"host@example.net"}, "Table for two", "Call 0031 6 98765432, write to alice.home@example.com, or come by Examplestraat 12B, 1234 AB.",
+			"⚠️ Shares your email, phone number and address with restaurant@example.com, host@example.net.",
+		},
+		"not the user's own copy": {restaurant, []string{savedEmail}, "Table for two", "Call me on 06-98765432.", "⚠️ Shares your email and phone number with restaurant@example.com."},
+		"no detail":               {restaurant, nil, "Table for two", "Call me on +31 6 12345678 or at Otherstraat 3, 4321 CD.", ""},
+		// The headers show the user's own address to the other recipients, though the body holds
+		// nothing of theirs.
+		"a copy to themselves": {restaurant, []string{"Alice.Home@example.com"}, "Table for two", "Hello.", "⚠️ Shares your email with restaurant@example.com."},
+		"only to themselves":   {[]string{savedEmail}, nil, "Note", "My number is +31698765432 and I live at Examplestraat 12B, 1234 AB.", ""},
+	} {
+		arguments := map[string]any{"to": test.to, "subject": test.subject, "body": test.body}
+		if test.cc != nil {
+			arguments["cc"] = test.cc
+		}
+		summary := h.propose("alice", arguments).Summary
+		var shares []string
+		for _, line := range strings.Split(summary, "\n") {
+			if strings.Contains(line, "Shares your") {
+				shares = append(shares, line)
+			}
+		}
+		switch {
+		case test.want == "" && len(shares) != 0:
+			t.Fatalf("%s: summary has a share line:\n%s", name, summary)
+		case test.want != "" && (len(shares) != 1 || shares[0] != test.want || !strings.Contains(summary, test.want+"\n\n```\n")):
+			t.Fatalf("%s: summary =\n%s\nwant %q before the message", name, summary, test.want)
+		}
+	}
+
+	// bob has saved nothing, so alice's details in his mail are not his to name.
+	if bobs := h.propose("bob", map[string]any{"to": restaurant, "subject": "Hi", "body": "Call +31698765432."}); strings.Contains(bobs.Summary, "Shares your") {
+		t.Fatalf("bob's card names details he never saved:\n%s", bobs.Summary)
+	}
+
+	// The line is in the user's language, for one recipient and for several.
+	for _, test := range []struct {
+		cc   []string
+		want string
+	}{
+		{nil, "\n⚠️ Передаёт твои данные (номер телефона и адрес) получателю: restaurant@example.com.\n\n"},
+		{[]string{"host@example.net"}, "\n⚠️ Передаёт твои данные (номер телефона и адрес) получателям: restaurant@example.com, host@example.net.\n\n"},
+	} {
+		arguments := map[string]any{"to": restaurant, "subject": "Столик", "body": "Мой телефон +31 6 98765432, адрес Examplestraat 12B, 1234 AB."}
+		if test.cc != nil {
+			arguments["cc"] = test.cc
+		}
+		encoded, err := json.Marshal(arguments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, err := h.service.Execute(locale.With(h.ctx, locale.Russian), "alice", tools.Call{Name: "assistant_mail_send", Arguments: encoded}); err != nil || result.IsError {
+			t.Fatalf("send = %+v %v", result, err)
+		}
+		if summary := h.proposals.last(t).Summary; !strings.Contains(summary, test.want) {
+			t.Fatalf("Russian summary =\n%s\nwant %q", summary, test.want)
+		}
+	}
+
+	// A confirmed card sends the real values it showed.
+	body := "Call me on +31698765432 or write to alice.home@example.com.\n\nExamplestraat 12B\n1234 AB Westfield"
+	record := h.propose("alice", map[string]any{"to": restaurant, "subject": "Booking", "body": body})
+	if !strings.Contains(record.Summary, "⚠️ Shares your email, phone number and address with restaurant@example.com.") {
+		t.Fatalf("summary =\n%s", record.Summary)
+	}
+	if _, err := h.confirm(record); err != nil {
+		t.Fatal(err)
+	}
+	sent := h.sim.Sent()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d messages", len(sent))
+	}
+	if header, sentBody := sentMessage(t, sent[0].Raw); sentBody != body || header.Get("To") != "restaurant@example.com" {
+		t.Fatalf("sent %v\n%q", header, sentBody)
+	}
+	if logs := h.logs.String(); strings.Contains(logs, "98765432") || strings.Contains(logs, "alice.home") || strings.Contains(logs, "Examplestraat") {
+		t.Fatalf("logs carry a saved value:\n%s", logs)
+	}
+}
+
+// failingDetails is a details store that cannot be read.
+type failingDetails struct{}
+
+func (failingDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
+	return personal.Details{}, errors.New("database is locked")
+}
+
+// A send whose message cannot be checked for the user's details is not proposed, so no card
+// without the share line is shown.
+func TestASendIsNotProposedWhenTheDetailsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	h := newSendHarness(t, func(cfg *assistantmail.Config) { cfg.Details = failingDetails{} })
+	result := h.execute("alice", "assistant_mail_send", map[string]any{"to": []string{"restaurant@example.com"}, "subject": "Table for two", "body": "Call me on +31 6 98765432."})
+	if !result.IsError {
+		t.Fatalf("send = %+v", result)
+	}
+	if count := h.proposals.count(); count != 0 {
+		t.Fatalf("%d proposals without a details check", count)
+	}
+	if logs := h.logs.String(); !strings.Contains(logs, "assistant_mail.tool.failed") || strings.Contains(logs, "98765432") {
+		t.Fatalf("logs =\n%s", logs)
+	}
+
+	// Proposing sends needs the details store.
+	cfg := h.cfg
+	cfg.Details = nil
+	if _, err := assistantmail.NewService(cfg); err == nil || !strings.Contains(err.Error(), "personal details") {
+		t.Fatalf("NewService without details = %v", err)
 	}
 }

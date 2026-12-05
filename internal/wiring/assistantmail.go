@@ -63,7 +63,7 @@ func (a *Assembly) buildAssistantMail(ctx context.Context) error {
 	mailConfig := assistantmail.Config{
 		Mailbox: cfg.Mailbox, Repository: in.Store, Gmail: client, Tokens: tokens, Switches: a.Switches,
 		Chats: in.Store, Sender: cfg.Sender, Languages: in.Store, Location: a.location, Notices: a.mailNotices,
-		Proposer: a.Approvals, DisplayNames: a.displayNames, Logger: in.Logger, Now: in.Core.Now,
+		Proposer: a.Approvals, Details: in.Store, DisplayNames: a.displayNames, Logger: in.Logger, Now: in.Core.Now,
 	}
 	if a.exposures != nil {
 		mailConfig.Exposure = a.exposures
