@@ -32,6 +32,12 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      # The bridge.ts tests skip without a Node that strips types, so the runner image must not decide it.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+
       # Go's test cache compares the modification times of the files tests open.
       - name: Pin file times to their content
         run: scripts/pin-mtimes
