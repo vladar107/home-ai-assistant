@@ -36,6 +36,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # The Node tests fail in CI without a Node that strips types.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+
       - name: Validate source before publishing
         run: |
           test -z "$(gofmt -l cmd internal)"

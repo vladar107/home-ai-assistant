@@ -20,19 +20,28 @@ func (unusedExecutor) Execute(context.Context, agentruntime.ToolCall) (agentrunt
 	return agentruntime.ToolResult{Text: "unused"}, nil
 }
 
+// skipWithoutNode skips a test that needs Node, except in CI, which pins Node so the test must run.
+func skipWithoutNode(t *testing.T, reason string) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatal(reason + "; CI pins Node 24, so the test must run there")
+	}
+	t.Skip(reason)
+}
+
 // nodeWithTypeStripping returns a Node binary that imports .ts files as they are, or skips.
 func nodeWithTypeStripping(t *testing.T) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed, so bridge.ts cannot run")
+		skipWithoutNode(t, "node is not installed, so bridge.ts cannot run")
 	}
 	probe := filepath.Join(t.TempDir(), "probe.ts")
 	if err := os.WriteFile(probe, []byte("const value: number = 1;\nexport default value;\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := exec.Command(node, "-e", "import(require('node:url').pathToFileURL(process.argv[1]).href).then(m => process.exit(m.default === 1 ? 0 : 1))", probe).Run(); err != nil {
-		t.Skip("node cannot import .ts files directly (needs Node 22.6+ with type stripping on by default)")
+		skipWithoutNode(t, "node cannot import .ts files directly (needs Node 22.6+ with type stripping on by default)")
 	}
 	return node
 }

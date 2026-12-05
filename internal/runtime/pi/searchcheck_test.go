@@ -159,7 +159,7 @@ func TestVendoredExtensionRefusesUnlessTheCheckAllows(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed")
+		skipWithoutNode(t, "node is not installed")
 	}
 	source, err := filepath.Abs(filepath.Join("..", "..", "..", "third_party", "pi-web-search", "src", "search_check.ts"))
 	if err != nil {
