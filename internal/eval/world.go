@@ -554,6 +554,15 @@ func (w *World) seedStore(ctx context.Context) error {
 			return fmt.Errorf("parcels[%d]: %w", i, err)
 		}
 	}
+	var personalDetails personalDetailsSection
+	if _, err := w.section(SectionPersonalDetails, &personalDetails); err != nil {
+		return err
+	}
+	for kind, text := range personalDetails.details() {
+		if err := w.Store.SetPersonalDetail(ctx, PrincipalID, kind, text); err != nil {
+			return fmt.Errorf("personal_details.%s: %w", kind, err)
+		}
+	}
 	if err := w.connectAccounts(ctx); err != nil {
 		return err
 	}

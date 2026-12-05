@@ -17,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/looseend"
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/routes"
 	"github.com/vladar107/home-ai-assistant/internal/weekday"
 )
@@ -35,6 +36,9 @@ const (
 	SectionLooseEnds = "loose_ends"
 	// SectionAssistantMail is the assistant's own mailbox, whose mail a triage_mail step delivers.
 	SectionAssistantMail = "assistant_mail"
+	// SectionPersonalDetails is the user's own email, phone number and postal address, as saved in
+	// /settings.
+	SectionPersonalDetails = "personal_details"
 
 	// DefaultAccount is the mailbox and calendar owner of a section that names none.
 	DefaultAccount = "sam@example.test"
@@ -57,8 +61,9 @@ func init() {
 		SectionPlaces:   validatePlaces,
 		SectionParcels:  validateParcels,
 
-		SectionLooseEnds:     validateLooseEnds,
-		SectionAssistantMail: validateAssistantMail,
+		SectionLooseEnds:       validateLooseEnds,
+		SectionAssistantMail:   validateAssistantMail,
+		SectionPersonalDetails: validatePersonalDetails,
 	} {
 		DefaultRegistry.RegisterWorldSection(name, validate)
 	}
@@ -546,6 +551,40 @@ func longID(parts ...string) string {
 func seedID(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:4])
+}
+
+// personalDetailsSection is the user's own details; each is optional, and at least one is given.
+type personalDetailsSection struct {
+	Email   string `json:"email,omitempty"`
+	Phone   string `json:"phone,omitempty"`
+	Address string `json:"address,omitempty"`
+}
+
+func (s personalDetailsSection) details() map[personal.Kind]string {
+	details := map[personal.Kind]string{}
+	for kind, text := range map[personal.Kind]string{personal.Email: s.Email, personal.Phone: s.Phone, personal.Address: s.Address} {
+		if text != "" {
+			details[kind] = text
+		}
+	}
+	return details
+}
+
+func validatePersonalDetails(raw json.RawMessage) error {
+	var section personalDetailsSection
+	if err := decodeStrict(raw, &section); err != nil {
+		return err
+	}
+	details := section.details()
+	if len(details) == 0 {
+		return errors.New("at least one of email, phone or address is required")
+	}
+	for kind, text := range details {
+		if _, err := personal.Normalize(kind, text); err != nil {
+			return fmt.Errorf("%s: %w", kind, err)
+		}
+	}
+	return nil
 }
 
 // parcelSeed is one parcel the user follows; the section turns the Parcels switch on for the

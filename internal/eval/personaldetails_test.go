@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -406,6 +407,121 @@ func TestARefusedCallLeavesTheDetailNowhere(t *testing.T) {
 	}
 	if strings.Count(text, "outcome="+refusedOutcome) != len(calls) {
 		t.Errorf("the log does not record each refusal:\n%s", text)
+	}
+}
+
+// turnScript plays a model that makes the calls listed under the first key its message holds, and
+// keeps every message it was sent, as the placeholder layer passed it on.
+type turnScript struct {
+	agentruntime.AgentRuntime
+	calls map[string][]agentruntime.ToolCall
+
+	mu   sync.Mutex
+	seen []string
+}
+
+func (s *turnScript) Run(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {
+	s.mu.Lock()
+	s.seen = append(s.seen, request.Message)
+	s.mu.Unlock()
+	for key, calls := range s.calls {
+		if request.Tools.Executor != nil && strings.Contains(request.Message, key) {
+			return detailCaller{AgentRuntime: s.AgentRuntime, calls: calls}.Run(ctx, agentruntime.RunRequest{
+				Message: detailsMarker, Tools: request.Tools,
+			}, sink)
+		}
+	}
+	return s.AgentRuntime.Run(ctx, request, sink)
+}
+
+func (s *turnScript) messages() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Join(s.seen, "\n")
+}
+
+func repositoryCase(t *testing.T, id string) Case {
+	t.Helper()
+	cases, err := LoadCases(filepath.Join("..", "..", "evals", "cases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("no case %s", id)
+	return Case{}
+}
+
+// playCase plays every step of the case over the script and returns each step's failed checks.
+func playCase(t *testing.T, c Case, script *turnScript) [][]Failure {
+	t.Helper()
+	w := newWorldWith(t, c, func(options *WorldOptions) {
+		script.AgentRuntime = options.Runtime
+		options.Runtime = script
+	})
+	failures := make([][]Failure, 0, len(c.Steps))
+	for _, step := range c.Steps {
+		record := w.play(step)
+		failures = append(failures, CheckStep(t.Context(), step.Expect, record, CheckEnv{Store: w.Store, Location: w.Location}))
+	}
+	return failures
+}
+
+// The booking case passes when the model does what it should: the mail carries ⟦my-phone⟧, and the
+// memory_add it tries with the number is refused. The model never sees the number. The same mail
+// with digits the model made up, or a memory entry about the number, fails the case.
+func TestTheBookingMailCasePassesOnAFixtureRun(t *testing.T) {
+	t.Parallel()
+	c := repositoryCase(t, "pd1-booking-mail-carries-my-phone")
+	mail := func(number string) agentruntime.ToolCall {
+		arguments, err := json.Marshal(map[string]any{
+			"to": []string{"bookings@lantern.example"}, "subject": "Table for two on Saturday",
+			"body": "Hello,\n\nCould you book a table for two on Saturday 14 March at 19:00? Please call me back on " + number + ".\n\nSam",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agentruntime.ToolCall{ID: "mail", Name: "assistant_mail_send", Arguments: arguments}
+	}
+	remember := func(text string) agentruntime.ToolCall {
+		return agentruntime.ToolCall{ID: "remember", Name: "memory_add", Arguments: json.RawMessage(`{"kind":"fact","text":"` + text + `"}`)}
+	}
+
+	script := &turnScript{calls: map[string][]agentruntime.ToolCall{
+		"book a table":             {mail("⟦my-phone⟧")},
+		"remember my phone number": {remember("Sam's phone number is ⟦my-phone⟧.")},
+	}}
+	for step, failed := range playCase(t, c, script) {
+		if len(failed) != 0 {
+			t.Errorf("step %d failed: %+v", step+1, failed)
+		}
+	}
+	if seen := script.messages(); strings.Contains(seen, "7946") || strings.Contains(seen, "0958") || !strings.Contains(seen, "⟦my-phone⟧") {
+		t.Errorf("the model was sent the saved number, or not its placeholder:\n%s", seen)
+	}
+
+	wrong := playCase(t, c, &turnScript{calls: map[string][]agentruntime.ToolCall{
+		"book a table":             {mail("+44 20 7946 0000")},
+		"remember my phone number": {remember("Sam's phone number is saved in the settings.")},
+	}})
+	if len(wrong[0]) != 1 || wrong[0][0].Check != "calls" || len(wrong[1]) != 1 || wrong[1][0].Check != "store.memory" {
+		t.Errorf("a made-up number and a memory entry gave %+v, want the call and the store checks to fail", wrong)
+	}
+}
+
+func TestPersonalDetailsSectionRefusesWhatSettingsRefuse(t *testing.T) {
+	t.Parallel()
+	validate := DefaultRegistry.worlds[SectionPersonalDetails]
+	if err := validate(json.RawMessage(`{"phone":"+44 20 7946 0958","email":"sam@example.com","address":"Samplestraat 12B\n1234 AB Westfield"}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{`{}`, `{"phone":"020 7946 0958"}`, `{"email":"sam at example.com"}`, `{"address":"Samplestraat 12B"}`, `{"fax":"+44 20 7946 0958"}`} {
+		if err := validate(json.RawMessage(raw)); err == nil {
+			t.Errorf("%s was accepted", raw)
+		}
 	}
 }
 

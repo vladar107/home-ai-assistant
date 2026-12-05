@@ -74,6 +74,11 @@ neutral names, places and data, never a real message, trace, memory or device.
     with `"sent": true` is one the assistant sent for the user to `to` (no `from` or `dmarc`), such as
     the one that starts a thread; give a reply in that thread a later `received`. The user switch
     `assistant-mail-replies` turns on routine replies, which a notice reports under "Replied for you"
+  - `personal_details`: `{"email", "phone", "address"}`, the user's own details as saved in
+    `/settings`, at least one given; each must pass the settings page's validation (a phone with
+    its country code, an address with a street, house number and a postcode such as `1234 AB`).
+    The model sees the email and phone as `⟦my-email⟧` and `⟦my-phone⟧`, while a tool call's
+    recorded arguments hold the saved value, the phone as `+` and digits
   - Connector fakes: each section is the seed of a loopback fake, decoded strictly by the fake
     (the full shape and an example are in the fake's package doc under `internal/testutil/`). A
     connector whose section the case lacks stays unconfigured, so its tools are not offered, and

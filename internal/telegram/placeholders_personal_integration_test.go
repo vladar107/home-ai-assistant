@@ -9,6 +9,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/pifixture"
@@ -168,6 +169,36 @@ func TestPersonalDetailsStayHiddenWithPlaceholdersOff(t *testing.T) {
 	}
 	if strings.Contains(read, "⟦email-") || !strings.Contains(answer.text, "https://wa.me/"+ownPhoneDial) {
 		t.Fatalf("the fixture read %q and the user %q", read, answer.text)
+	}
+}
+
+// memory_add with ⟦my-phone⟧ is refused before it runs, with placeholders on and off: memory stays
+// empty, and the model reads the refusal.
+func TestMemoryAddWithTheUsersOwnPhoneIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, hide := range []bool{true, false} {
+		profiles := filepath.Join(t.TempDir(), "profiles")
+		h := newConversationHarnessWithOptions(t, newFixtureRuntime(t, profiles), harnessOptions{profilesDir: profiles, placeholders: hide})
+		h.provision("alice", "acct-alice")
+		h.start()
+		receive(t, h.ctx, h.registrations)
+		receive(t, h.ctx, h.registrations)
+		if err := h.store.SetPersonalDetail(h.ctx, "alice", personal.Phone, ownPhone); err != nil {
+			t.Fatal(err)
+		}
+
+		answer := h.talk(1, 101, `Remember my phone number. fixture:relay memory_add {"kind":"fact","text":"Alice's phone number is [[my-phone]]."}`)
+		report := h.lastReport(profiles)
+		if len(report.Results) != 1 || !report.Results[0].IsError || report.Results[0].Text != prompt.ToolPersonalDetailsRefused {
+			t.Fatalf("hide %v: the fixture read %+v, want the refusal", hide, report.Results)
+		}
+		assertNoOwnValues(t, "a refused memory_add", report)
+		if !strings.HasSuffix(answer.text, "\n\nerror: "+prompt.ToolPersonalDetailsRefused) {
+			t.Fatalf("hide %v: answer = %q", hide, answer.text)
+		}
+		if entries, err := h.store.ListMemory(h.ctx, "alice"); err != nil || len(entries) != 0 {
+			t.Fatalf("hide %v: memory = %+v, %v; want it empty", hide, entries, err)
+		}
 	}
 }
 

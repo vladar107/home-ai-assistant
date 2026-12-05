@@ -17,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/assistantmail"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -327,5 +328,53 @@ func TestAssistantMailSharesTheUsersOwnDetailsOnlyAsConfirmed(t *testing.T) {
 	}
 	if logs := h.logs.String(); strings.Contains(logs, ownDigits) || strings.Contains(logs, "alice.home") || strings.Contains(logs, "Examplestraat") {
 		t.Fatalf("logs carry a saved value: %s", logs)
+	}
+}
+
+// A phone number saved on the settings page reaches a mail to a business only as ⟦my-phone⟧: the
+// model and the session file never hold the number, and the card shows it with the share line.
+func TestAPhoneSavedInSettingsIsSharedOnlyOnTheMailCard(t *testing.T) {
+	t.Parallel()
+	mailSim := googlesim.New(t)
+	h, _, profiles := newPlaceholderHarnessWith(t, harnessOptions{google: googlesim.New(t), placeholders: true, assistantMail: mailSim}, mailOnly)
+
+	h.requestSettings(4, 101)
+	h.openSettingsPage(5, 101, settingsMessageID(4), personalPage())
+	h.setPersonal(6, 101, settingsMessageID(4), personal.Phone, personalPhone)
+	h.wantMessage(101, personalSaved(personal.Phone, "•••58"))
+
+	h.push(textUpdate(8, 101, `Book a table for two at the Lantern on Saturday and leave my number. fixture:relay assistant_mail_send `+
+		`{"to":["bookings@lantern.example"],"subject":"Table for two on Saturday",`+
+		`"body":"Hello,\n\nCould you book a table for two on Saturday at 19:00? Please call me on [[my-phone]] to confirm.\n\nAlice"}`))
+	var answer, card sentMessage
+	for range 2 {
+		if message := h.nextMessage(); strings.HasPrefix(message.text, "Assistant mailbox · send email") {
+			card = message
+		} else {
+			answer = message
+		}
+	}
+	report := h.lastReport(profiles)
+	if seen := modelBound(report); strings.Contains(seen, "7946") || strings.Contains(seen, "0958") {
+		t.Fatalf("the model received the saved number:\n%s", seen)
+	}
+	if len(report.Results) != 1 || report.Results[0].IsError || !strings.Contains(report.Results[0].Text, "awaiting the user's confirmation") {
+		t.Fatalf("the fixture read %+v, want the proposal's result", report.Results)
+	}
+	_, runtimeID := h.activeSession("alice")
+	if _, session := sessionFiles(t, profiles, "alice", runtimeID); !strings.Contains(session, "my-phone") || strings.Contains(session, "7946") || strings.Contains(session, "0958") {
+		t.Fatalf("the session file holds the saved number, or not its token:\n%s", session)
+	}
+	if strings.Contains(answer.text, "⟦") {
+		t.Fatalf("answer = %q", answer.text)
+	}
+	body := "Hello,\n\nCould you book a table for two on Saturday at 19:00? Please call me on +442079460958 to confirm.\n\nAlice"
+	for _, want := range []string{"⚠️ Shares your phone number with bookings@lantern.example.\n\n<pre><code>", "Subject: Table for two on Saturday\n\n" + body + "</code></pre>"} {
+		if !strings.Contains(card.text, want) {
+			t.Fatalf("card = %q\nwant %q", card.text, want)
+		}
+	}
+	if sent := mailSim.Sent(); len(sent) != 0 {
+		t.Fatalf("a proposal sent %d messages", len(sent))
 	}
 }
