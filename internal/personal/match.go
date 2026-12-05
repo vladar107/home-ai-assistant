@@ -148,7 +148,12 @@ func isLocalPartByte(c byte) bool {
 	return isAlnumByte(c) || strings.IndexByte("._+-%", c) >= 0
 }
 
-type digitGroup struct{ start, end int }
+// digitGroup is a run of digits. wide marks a group that phoneRuns joined to the one before it
+// across a wide gap: a tab, a line break, several spaces or a lone comma.
+type digitGroup struct {
+	start, end int
+	wide       bool
+}
 
 type phoneCandidate struct {
 	start, end    int
@@ -161,18 +166,27 @@ type phoneCandidate struct {
 // be joined by spaces, tabs, one line break, dots, dashes, one slash, a lone comma and brackets, as
 // phoneGap allows, and a (0) after the country code is ignored. Each start group takes the longest
 // run of groups that matches; a candidate holds at most three digits more than the saved number,
-// for a 00 and a (0). In a run that starts with a country code, a later number must start with a
-// trunk 0, so the rest of +32 6 12345678 is not taken for a national number.
+// for a 00 and a (0). In a part of a run that starts with a country code, a later number must start
+// with a trunk 0, so the rest of +32 6 12345678 is not taken for a national number. A wide gap
+// starts a new part, since it can end one number and start the next.
 func findPhone(text, saved string) []span {
 	digits := saved[1:]
 	var spans []span
 	for _, run := range phoneRuns(text, digitGroups(text)) {
-		international := false
-		if first, ok := readPhone(text, run[:1]); ok {
-			international = first.international
-		}
+		part, international, seen := 0, false, 0
 		for i := 0; i < len(run); {
-			if international && i > 0 && (i == 1 || i == 2 && trunkZero(text, run[1]) || text[run[i].start] != '0') {
+			// A part runs from its first group up to the next wide gap. i only grows, so seen keeps each
+			// group to one look.
+			for k := seen; k <= i; k++ {
+				if k == 0 || run[k].wide {
+					part, international = k, false
+					if first, ok := readPhone(text, run[k:k+1]); ok {
+						international = first.international
+					}
+				}
+			}
+			seen = i + 1
+			if international && i > part && (i == part+1 || i == part+2 && trunkZero(text, run[part+1]) || text[run[i].start] != '0') {
 				i++
 				continue
 			}
@@ -242,7 +256,7 @@ func digitGroups(text string) []digitGroup {
 		for i < len(text) && isDigit(text[i]) {
 			i++
 		}
-		groups = append(groups, digitGroup{start, i})
+		groups = append(groups, digitGroup{start: start, end: i})
 	}
 	return groups
 }
@@ -252,7 +266,12 @@ func phoneRuns(text string, groups []digitGroup) [][]digitGroup {
 	var runs [][]digitGroup
 	for i := 0; i < len(groups); {
 		j := i + 1
-		for j < len(groups) && phoneGap(text[groups[j-1].end:groups[j].start]) {
+		for j < len(groups) {
+			joins, wide := phoneGap(text[groups[j-1].end:groups[j].start])
+			if !joins {
+				break
+			}
+			groups[j].wide = wide
 			j++
 		}
 		runs = append(runs, groups[i:j])
@@ -265,10 +284,11 @@ func phoneRuns(text string, groups []digitGroup) [][]digitGroup {
 // one bracket of each side and one separator mark, with a space allowed on either side of a mark
 // that is not a space itself, as in 030 - 12345678. A run of spaces and tabs with at most one line
 // break counts as one space. A lone comma joins groups too, as in 06,12345678, but a comma with a
-// space beside it separates the items of a list.
-func phoneGap(gap string) bool {
+// space beside it separates the items of a list. wide reports a gap that joins only by these
+// widened rules, which can also sit between two numbers on separate lines or in a list.
+func phoneGap(gap string) (joins, wide bool) {
 	if gap == "," {
-		return true
+		return true, true
 	}
 	var marks []rune
 	opened, closed, breaks := 0, 0, 0
@@ -282,35 +302,36 @@ func phoneGap(gap string) bool {
 			if r == '\n' {
 				breaks++
 			}
+			if r == '\t' || r == '\r' || r == '\n' {
+				wide = true
+			}
 			if len(marks) > 0 && marks[len(marks)-1] == ' ' {
+				wide = true
 				continue
 			}
 			if len(marks) == 3 {
-				return false
+				return false, false
 			}
 			marks = append(marks, ' ')
 		case isPhoneSeparator(r):
 			if len(marks) == 3 {
-				return false
+				return false, false
 			}
 			marks = append(marks, r)
 		default:
-			return false
+			return false, false
 		}
 	}
-	if breaks > 1 {
-		return false
-	}
-	if opened > 1 || closed > 1 {
-		return false
+	if breaks > 1 || opened > 1 || closed > 1 {
+		return false, false
 	}
 	switch len(marks) {
 	case 2:
-		return isPhoneSpace(marks[0]) != isPhoneSpace(marks[1])
+		return isPhoneSpace(marks[0]) != isPhoneSpace(marks[1]), wide
 	case 3:
-		return isPhoneSpace(marks[0]) && !isPhoneSpace(marks[1]) && isPhoneSpace(marks[2])
+		return isPhoneSpace(marks[0]) && !isPhoneSpace(marks[1]) && isPhoneSpace(marks[2]), wide
 	}
-	return true
+	return true, wide
 }
 
 func isPhoneSeparator(r rune) bool {
