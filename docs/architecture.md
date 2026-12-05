@@ -638,9 +638,11 @@ its card. The model never receives the saved email or phone.
 - **One matcher.** `internal/personal` finds the saved details in text, so
   hiding, the gate, the card and the settings page agree on what counts. An
   email matches without regard to case, also URL-encoded, so `mailto:` links
-  and `%40` count. A phone candidate is a run of digits with spaces, dots,
-  dashes or brackets, with an optional `tel:` prefix, `00` read as `+` and a
-  `(0)` after the country code dropped. It matches the saved digits, or the
+  and `%40` count. A phone candidate is a run of digits with spaces, tabs, one
+  line break, dots, dashes or brackets, with an optional `tel:` prefix, `00`
+  read as `+` and a `(0)` after the country code dropped. A comma joins two
+  groups only on its own, as in `06,12345678`; a comma with a space beside it
+  separates the items of a list. It matches the saved digits, or the
   saved number without its country code, with or without a leading `0`. An
   address matches when its postcode appears, in any case and with or without
   the space, with the saved house number standing alone within 60 characters

@@ -158,11 +158,11 @@ type phoneCandidate struct {
 
 // findPhone finds the saved number written as any run of digit groups: with the country code after
 // + or 00, as bare digits, or as the national number with or without its trunk 0. The groups can
-// be joined by spaces, dots, dashes, one slash and brackets, and a (0) after the country code is
-// ignored. Each start group takes the longest run of groups that matches; a candidate holds at
-// most three digits more than the saved number, for a 00 and a (0). In a run that starts with
-// a country code, a later number must start with a trunk 0, so the rest of +32 6 12345678 is not
-// taken for a national number.
+// be joined by spaces, tabs, one line break, dots, dashes, one slash, a lone comma and brackets, as
+// phoneGap allows, and a (0) after the country code is ignored. Each start group takes the longest
+// run of groups that matches; a candidate holds at most three digits more than the saved number,
+// for a 00 and a (0). In a run that starts with a country code, a later number must start with a
+// trunk 0, so the rest of +32 6 12345678 is not taken for a national number.
 func findPhone(text, saved string) []span {
 	digits := saved[1:]
 	var spans []span
@@ -263,16 +263,32 @@ func phoneRuns(text string, groups []digitGroup) [][]digitGroup {
 
 // phoneGap reports whether the text between two digit groups can sit inside a phone number: at most
 // one bracket of each side and one separator mark, with a space allowed on either side of a mark
-// that is not a space itself, as in 030 - 12345678.
+// that is not a space itself, as in 030 - 12345678. A run of spaces and tabs with at most one line
+// break counts as one space. A lone comma joins groups too, as in 06,12345678, but a comma with a
+// space beside it separates the items of a list.
 func phoneGap(gap string) bool {
+	if gap == "," {
+		return true
+	}
 	var marks []rune
-	opened, closed := 0, 0
+	opened, closed, breaks := 0, 0, 0
 	for _, r := range gap {
 		switch {
 		case r == '(':
 			opened++
 		case r == ')':
 			closed++
+		case isPhoneSpace(r) || r == '\t' || r == '\r' || r == '\n':
+			if r == '\n' {
+				breaks++
+			}
+			if len(marks) > 0 && marks[len(marks)-1] == ' ' {
+				continue
+			}
+			if len(marks) == 3 {
+				return false
+			}
+			marks = append(marks, ' ')
 		case isPhoneSeparator(r):
 			if len(marks) == 3 {
 				return false
@@ -281,6 +297,9 @@ func phoneGap(gap string) bool {
 		default:
 			return false
 		}
+	}
+	if breaks > 1 {
+		return false
 	}
 	if opened > 1 || closed > 1 {
 		return false

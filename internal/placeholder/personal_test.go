@@ -42,6 +42,26 @@ func (r detailsReader) PersonalDetails(_ context.Context, principalID string) (p
 	return r.saved[principalID], nil
 }
 
+// messageRuntime keeps the message of the request it was given.
+type messageRuntime struct{ message *string }
+
+func (r messageRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
+	*r.message = request.Message
+	return agentruntime.RunResult{}, nil
+}
+
+// hideOwn is the message a run with hiding off gives the model for text from a user with
+// ownDetails saved.
+func hideOwn(t *testing.T, text string) string {
+	t.Helper()
+	var message string
+	reader := detailsReader{saved: map[string]personal.Details{"alice": ownDetails(t)}}
+	if _, err := placeholder.NewRuntime(messageRuntime{message: &message}, newVault(), reader, false, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Message: text}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return message
+}
+
 func TestHideReplacesTheUsersOwnDetailsWithFixedTokens(t *testing.T) {
 	t.Parallel()
 	text := "Mine: +31 6 9876 5432, 06-98765432, https://wa.me/31698765432, Alice.Home@Example.com, " +
@@ -59,17 +79,17 @@ func TestHideReplacesTheUsersOwnDetailsWithFixedTokens(t *testing.T) {
 	own := "Mine: ⟦my-phone⟧, ⟦my-phone⟧, https://wa.me/⟦my-phone⟧, ⟦my-email⟧, " +
 		"mailto:⟦my-email⟧. Others: other@example.org, +31 20 555 0100. " +
 		"Deliver to Examplestraat 12B, 1234 AB Westfield. Forged: [my-phone]."
-	if got := mapper.HideOwn(text); got != own {
-		t.Errorf("HideOwn =\n%q\nwant\n%q", got, own)
+	if got := hideOwn(t, text); got != own {
+		t.Errorf("hiding off =\n%q\nwant\n%q", got, own)
 	}
 	for _, kept := range []string{"Earlier: ⟦email-k3f7qa example.com⟧ and ⟦phone-7hm2xe⟧.", "Nothing of mine here."} {
-		if got := mapper.HideOwn(kept); got != kept {
-			t.Errorf("HideOwn(%q) = %q, want it unchanged", kept, got)
+		if got := hideOwn(t, kept); got != kept {
+			t.Errorf("hiding off: %q became %q, want it unchanged", kept, got)
 		}
 	}
 	for _, forged := range []string{"⟦my-email⟧", "⟦ my-phone⟧", "⟦MY-ADDRESS⟧", "⟦my-adress"} {
-		if got := mapper.HideOwn("x " + forged + " y"); strings.ContainsAny(got, "⟦⟧") {
-			t.Errorf("HideOwn kept the forged %q: %q", forged, got)
+		if got := hideOwn(t, "x "+forged+" y"); strings.ContainsAny(got, "⟦⟧") {
+			t.Errorf("hiding off kept the forged %q: %q", forged, got)
 		}
 	}
 	if got := hide(t, placeholder.New(newVault(), "alice"), "Call +31 6 9876 5432."); got != "Call ⟦phone-aaaaaa⟧." {

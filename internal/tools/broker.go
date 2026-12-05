@@ -689,29 +689,46 @@ func (e *turnExecutor) perform(ctx context.Context, call agentruntime.ToolCall, 
 	if !granted(contribution, call.Name) {
 		return "not_granted", "", agentruntime.ToolResult{Text: prompt.ToolUnavailableNow, IsError: true}, ""
 	}
-	if outcome, text := e.checkPersonalDetails(ctx, call, binding); outcome != "" {
+	saved := e.savedDetails(ctx, binding)
+	if outcome, text := e.checkPersonalDetails(ctx, call, binding, saved); outcome != "" {
 		return outcome, "", agentruntime.ToolResult{Text: text, IsError: true}, ""
 	}
 	outcome, screened, result, provided := e.call(ctx, call, binding)
 	label := ""
 	if binding.label != nil {
-		label = e.withoutPersonalDetails(ctx, CleanLabel(binding.label(call.Arguments, provided)))
+		label = withoutPersonalDetails(CleanLabel(binding.label(call.Arguments, provided)), saved)
 	}
 	return outcome, screened, result, label
+}
+
+// savedDetails is one read of the principal's saved details for a call; read is false when the
+// broker has no reader or neither the gate nor the call's label needs them.
+type savedDetails struct {
+	read    bool
+	details personal.Details
+	err     error
+}
+
+// savedDetails reads the principal's saved details once for the call, for the gate and the label.
+func (e *turnExecutor) savedDetails(ctx context.Context, binding toolBinding) savedDetails {
+	if e.broker.details == nil || (binding.personalDetails != "" && binding.label == nil) {
+		return savedDetails{}
+	}
+	details, err := e.broker.details.PersonalDetails(ctx, e.principalID)
+	return savedDetails{read: true, details: details, err: err}
 }
 
 // withoutPersonalDetails replaces each saved detail in a call's label with its fixed placeholder,
 // since labels are stored in turn traces and a lookup tool may name the user's own email. A label
 // that cannot be checked is dropped.
-func (e *turnExecutor) withoutPersonalDetails(ctx context.Context, label string) string {
-	if label == "" || e.broker.details == nil {
+func withoutPersonalDetails(label string, saved savedDetails) string {
+	if label == "" || !saved.read {
 		return label
 	}
-	details, err := e.broker.details.PersonalDetails(ctx, e.principalID)
-	if err != nil {
+	if saved.err != nil {
 		return ""
 	}
-	matches := details.Find(label)
+	matches := saved.details.Find(label)
 	if len(matches) == 0 {
 		return label
 	}
@@ -840,17 +857,16 @@ func (e *turnExecutor) screen(ctx context.Context, tool, text string) string {
 // returns the outcome and the model's text, or an empty outcome to let the call run. The arguments
 // are already resolved from placeholders, so a token for a saved value is caught as the value.
 // Neither the arguments nor the details are logged.
-func (e *turnExecutor) checkPersonalDetails(ctx context.Context, call agentruntime.ToolCall, binding toolBinding) (string, string) {
-	if binding.personalDetails != "" || e.broker.details == nil {
+func (e *turnExecutor) checkPersonalDetails(ctx context.Context, call agentruntime.ToolCall, binding toolBinding, saved savedDetails) (string, string) {
+	if binding.personalDetails != "" || !saved.read {
 		return "", ""
 	}
-	details, err := e.broker.details.PersonalDetails(ctx, e.principalID)
-	if err != nil {
-		e.broker.logger.WarnContext(ctx, "tools.personal_details.read_failed", "principal_id", e.principalID, "tool", loggableToolName(call.Name), "error", err)
+	if saved.err != nil {
+		e.broker.logger.WarnContext(ctx, "tools.personal_details.read_failed", "principal_id", e.principalID, "tool", loggableToolName(call.Name), "error", saved.err)
 		return "personal_details_unchecked", prompt.ToolPersonalDetailsUnchecked
 	}
 	for _, text := range argumentTexts(call.Arguments, binding.accountPaths) {
-		if details.Contains(text) {
+		if saved.details.Contains(text) {
 			return "personal_details_refused", prompt.ToolPersonalDetailsRefused
 		}
 	}

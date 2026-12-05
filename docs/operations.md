@@ -1281,13 +1281,17 @@ When a memory entry or a procedure already holds the saved detail, in any
 format, the reply to *Set* points the user to `/memory` to delete that entry;
 the page never edits memory. A chat message that holds nothing but a saved
 detail is deleted, with a short reply, and never reaches the model; a sentence
-that holds one goes on as a turn, with the email and phone hidden. A message
-holding a payment card number is deleted the same way, before any intake.
+that holds one goes on as a turn, with the email and phone hidden. This holds
+even when the bot asked for the detail in chat, so the user writes it in a
+sentence. A message holding a payment card number is deleted the same way,
+before any intake.
 
 `/export` leaves the details out, so after `/restore` the user saves them again.
 In the logs, `personal.intake.started`, `personal.detail.saved`, and
 `personal.detail.cleared` mark the page's steps, and
-`personal.detail.save_failed` and `personal.memory_check.failed` its failures. A
+`personal.detail.save_failed` and `personal.memory_check.failed` its failures.
+`personal.guard.read_failed` means a chat message could not be checked for a
+saved detail and went on as a turn, where hiding still applies. A
 tool call refused because it carries a saved detail has the outcome
 `personal_details_refused`. Logs carry the principal and the kind of detail,
 never its value.

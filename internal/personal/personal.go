@@ -82,7 +82,7 @@ var (
 	ErrNoPostcode     = errors.New("the address needs a postcode of four digits and two letters, such as 1234 AB")
 	ErrNoHouseNumber  = errors.New("the address needs a street with a house number, such as Examplestreet 12B")
 	ErrAddressTooLong = errors.New("the address is too long")
-	ErrUnknownKind    = errors.New("unknown kind of personal detail")
+	errUnknownKind    = errors.New("unknown kind of personal detail")
 )
 
 const (
@@ -97,19 +97,19 @@ const (
 func Normalize(kind Kind, text string) (string, error) {
 	switch kind {
 	case Email:
-		return NormalizeEmail(text)
+		return normalizeEmail(text)
 	case Phone:
-		return NormalizePhone(text)
+		return normalizePhone(text)
 	case Address:
 		address, err := ParseAddress(text)
 		return address.Text, err
 	}
-	return "", fmt.Errorf("%w %q", ErrUnknownKind, kind)
+	return "", fmt.Errorf("%w %q", errUnknownKind, kind)
 }
 
-// NormalizeEmail returns the lowercased address of text, which must be one plain addr-spec, with
+// normalizeEmail returns the lowercased address of text, which must be one plain addr-spec, with
 // or without angle brackets.
-func NormalizeEmail(text string) (string, error) {
+func normalizeEmail(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	if strings.ContainsFunc(text, unicode.IsControl) {
 		return "", ErrInvalidEmail
@@ -122,10 +122,10 @@ func NormalizeEmail(text string) (string, error) {
 	return strings.ToLower(parsed.Address), nil
 }
 
-// NormalizePhone returns text as + and digits. The number must start with its country code,
+// normalizePhone returns text as + and digits. The number must start with its country code,
 // written as + or 00, optionally after tel:, and may group its digits with spaces, dots, dashes, one
 // slash or brackets; a (0) after the country code is dropped.
-func NormalizePhone(text string) (string, error) {
+func normalizePhone(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	text = trimPrefixFold(text, "tel:")
 	if text == "" || strings.ContainsFunc(text, func(r rune) bool { return !isPhoneRune(r) }) {

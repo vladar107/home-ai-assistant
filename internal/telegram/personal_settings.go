@@ -126,7 +126,7 @@ type personalIntake struct {
 
 // personalConsumed is the last message an intake took, by digest, with what it was answered. A
 // retried update finds the intake closed, so it is answered the same way again instead of going to
-// the model.
+// the model, until a message with other text arrives.
 type personalConsumed struct {
 	digest [sha256.Size]byte
 	result interception
@@ -289,13 +289,24 @@ func (p *personalSection) claims(principalID, _ string) bool { return p.awaiting
 func (p *personalSection) yield(principalID string) { p.forget(principalID) }
 
 // endOnCommand ends the intake when the principal sends a command, since it keeps waiting after
-// invalid input and must not take a message sent after the user moved on.
-func (p *personalSection) endOnCommand(principalID string) { p.forget(principalID) }
+// invalid input and must not take a message sent after the user moved on. The command is a later
+// message, so it ends the replay too.
+func (p *personalSection) endOnCommand(principalID string) {
+	p.mu.Lock()
+	delete(p.asked, principalID)
+	delete(p.consumed, principalID)
+	p.mu.Unlock()
+}
 
-// guard keeps a message that is one saved detail and nothing else out of the model.
+// guard keeps a message that is one saved detail and nothing else out of the model. A failed read
+// lets the message go on, where hiding fails the run if the details still cannot be read.
 func (p *personalSection) guard(ctx context.Context, principalID, text string) interception {
 	details, err := p.store.PersonalDetails(ctx, principalID)
-	if err != nil || !holdsOnly(details, text) {
+	if err != nil {
+		p.telemetry.ContextLogger(ctx, p.logger).WarnContext(ctx, "personal.guard.read_failed", "principal_id", principalID, "error", err)
+		return interception{}
+	}
+	if !holdsOnly(details, text) {
 		return interception{}
 	}
 	return interception{handled: true, remove: true, reply: personalGuard.Format(ctx), reason: "personal_detail_guard"}
@@ -327,10 +338,11 @@ func (p *personalSection) refuseVoice(ctx context.Context, principalID string) (
 // intercept takes the message after a Set button as that detail, deletes it, and stores it when it
 // is valid. A retry of a message it took is answered again the same way. The text is never logged.
 func (p *personalSection) intercept(ctx context.Context, principalID, text string) (interception, error) {
+	replayed, retried := p.replay(principalID, text)
 	kind, asked := p.pending(principalID)
 	if !asked {
-		if result, taken := p.replay(principalID, text); taken {
-			return result, nil
+		if retried {
+			return replayed, nil
 		}
 		return p.guard(ctx, principalID, text), nil
 	}
@@ -368,15 +380,21 @@ func (p *personalSection) consume(principalID, text string, result interception)
 	return result
 }
 
+// replay answers a retry of the message the intake took the way it was answered. Telegram retries
+// an update before it hands out the principal's next one, so a message with any other text ends
+// the replay.
 func (p *personalSection) replay(principalID, text string) (interception, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	consumed, found := p.consumed[principalID]
-	if !found || !time.Now().Before(consumed.until) {
+	if !found {
+		return interception{}, false
+	}
+	if !time.Now().Before(consumed.until) || consumed.digest != sha256.Sum256([]byte(text)) {
 		delete(p.consumed, principalID)
 		return interception{}, false
 	}
-	return consumed.result, consumed.digest == sha256.Sum256([]byte(text))
+	return consumed.result, true
 }
 
 func personalHint(err error) (locale.Text, bool) {

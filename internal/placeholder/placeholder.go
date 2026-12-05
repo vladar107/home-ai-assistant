@@ -57,7 +57,7 @@ func (m *Mapper) WithDetails(details personal.Details) *Mapper {
 
 var (
 	neutralizer = strings.NewReplacer("⟦", "[", "⟧", "]")
-	// forgedFixed is what HideOwn neutralizes: text that reads as a fixed token or a near miss.
+	// forgedFixed is what concealOwn neutralizes: text that reads as a fixed token or a near miss.
 	forgedFixed = regexp.MustCompile(`(?i)⟦\s*my[-_ ][^⟦⟧]{0,40}⟧?`)
 	fixedToken  = map[personal.Kind]string{personal.Email: "⟦my-email⟧", personal.Phone: "⟦my-phone⟧"}
 )
@@ -75,19 +75,19 @@ func (m *Mapper) Hide(ctx context.Context, text string) (string, error) {
 	return m.replaceSpans(ctx, text, Phone, findPhones(text))
 }
 
-// conceal is Hide when hide is on, and HideOwn otherwise.
+// conceal is Hide when hide is on, and concealOwn otherwise.
 func (m *Mapper) conceal(ctx context.Context, text string, hide bool) (string, error) {
 	if hide {
 		return m.Hide(ctx, text)
 	}
-	return m.HideOwn(text), nil
+	return m.concealOwn(text), nil
 }
 
-// HideOwn returns text with only the principal's own saved email and phone replaced by their
+// concealOwn returns text with only the principal's own saved email and phone replaced by their
 // fixed tokens, for runs that hide nothing else. Text that reads as a fixed token becomes ordinary
 // brackets first, so it cannot forge one; other tokens are left as they are, since they resolve
 // whether or not hiding is on.
-func (m *Mapper) HideOwn(text string) string {
+func (m *Mapper) concealOwn(text string) string {
 	return m.hideOwn(forgedFixed.ReplaceAllStringFunc(text, neutralizer.Replace))
 }
 

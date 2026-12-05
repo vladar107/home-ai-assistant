@@ -380,6 +380,32 @@ func TestRetriedPersonalDetailNeverReachesTheModel(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 7)
 }
 
+// The answer to a taken detail is replayed only for a retry of its update. Once another message
+// arrives, the same text sent again is an ordinary message, which the guard deletes with its own
+// reply rather than the stale "saved" answer.
+func TestReplayOfATakenDetailEndsWithTheNextMessage(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarness(t, runtime)
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	h.requestSettings(1, 101)
+	h.openSettingsPage(2, 101, settingsMessageID(1), personalPage())
+	h.setPersonal(3, 101, settingsMessageID(1), personal.Phone, personalPhone)
+	h.wantMessage(101, personalSaved(personal.Phone, "•••58"))
+	h.push(textUpdate(5, 101, personalPhone))
+	h.wantDeleted(101, 5)
+	h.wantMessage(101, personalSaved(personal.Phone, "•••58"))
+	if message := h.askTurn(runtime, 6, 101, "what is on today?"); message != "what is on today?" {
+		t.Fatalf("the turn after the intake got %q", message)
+	}
+	h.push(textUpdate(7, 101, personalPhone))
+	h.wantDeleted(101, 7)
+	h.wantMessage(101, localetest.English(personalGuard))
+	h.assertNothingReachedTheModel(runtime, 8)
+}
+
 // A message that is only a saved detail, in any format, is deleted and kept from the model; a
 // sentence holding it still reaches the model.
 func TestMessageThatIsOnlyASavedDetailIsDeleted(t *testing.T) {

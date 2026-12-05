@@ -21,7 +21,7 @@ var (
 var cardLayouts = [][]int{{4, 4, 4, 4, 3}, {4, 4, 4, 4}, {4, 6, 5}, {4, 4, 4, 1}}
 
 // cardSeparators separate a card number's groups, one kind throughout the number.
-var cardSeparators = []rune{' ', ' ', ' ', '-'}
+var cardSeparators = []rune{' ', '\u00a0', '\u202f', '-'}
 
 // cardDetailPattern is an expiry date or a security code written right after a card number on
 // the same line, which the quote masks too.
@@ -351,7 +351,7 @@ func digitRuns(text string) []textSpan {
 	return runs
 }
 
-func isSpaceSeparator(r rune) bool { return r == ' ' || r == ' ' || r == ' ' }
+func isSpaceSeparator(r rune) bool { return r == ' ' || r == '\u00a0' || r == '\u202f' }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 

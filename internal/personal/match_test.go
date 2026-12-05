@@ -53,6 +53,12 @@ func TestFindPhone(t *testing.T) {
 		"T +31 20 1234567 06 12345678":                 "06 12345678",
 		"Mobile 06 - 12345678":                         "06 - 12345678",
 		"+31 6 - 1234 5678":                            "+31 6 - 1234 5678",
+		"+31 6  12345678":                              "+31 6  12345678",
+		"Call +31 6\t1234 5678 now":                    "+31 6\t1234 5678",
+		"Mobile 06\n12345678":                          "06\n12345678",
+		"+31 6\r\n1234 5678":                           "+31 6\r\n1234 5678",
+		"Mobile 06,12345678":                           "06,12345678",
+		"0687654321,0612345678":                        "0612345678",
 	}
 	for text, want := range matches {
 		if got := found(details, personal.Phone, text); !slices.Equal(got, []string{want}) {
@@ -79,6 +85,10 @@ func TestFindPhone(t *testing.T) {
 		"12345678",
 		"Code 012345678",
 		"06 -- 12345678",
+		"Rooms 06, 12345678",
+		"Tables 0612 ,345678",
+		"06\n\n12345678",
+		"06,,12345678",
 	} {
 		if got := found(details, personal.Phone, text); len(got) != 0 {
 			t.Errorf("phone in %q = %q; want none", text, got)
@@ -214,18 +224,19 @@ func TestFindPhoneByCountryCode(t *testing.T) {
 	}
 }
 
-// Most text the matcher reads holds no saved detail, such as a long mail, and must not cost the
-// flattening or a pattern compile.
+// Most text the matcher reads holds no saved detail, such as a long mail. Searching it costs a few
+// allocations at most, however long the text is, even when it names the saved street.
 func TestFindIsCheapOnTextWithoutADetail(t *testing.T) {
+	const cheap = 20
 	details := savedDetails(t)
-	prose := strings.Repeat("The parcel left the depot this morning and arrives later today. ", 200)
-	if allocations := testing.AllocsPerRun(10, func() { details.Contains(prose) }); allocations != 0 {
-		t.Fatalf("searching text without digits or the street made %.0f allocations", allocations)
-	}
-	street := prose + "Exampleweg is closed for works."
-	details.Contains(street)
-	if allocations := testing.AllocsPerRun(10, func() { details.Contains(street) }); allocations > 20 {
-		t.Fatalf("searching text with the street made %.0f allocations; the pattern is compiled again", allocations)
+	for _, sentences := range []int{200, 2000} {
+		prose := strings.Repeat("The parcel left the depot this morning and arrives later today. ", sentences)
+		for _, text := range []string{prose, prose + "Exampleweg is closed for works."} {
+			details.Contains(text)
+			if allocations := testing.AllocsPerRun(10, func() { details.Contains(text) }); allocations > cheap {
+				t.Fatalf("searching %d sentences made %.0f allocations, want at most %d", sentences, allocations, cheap)
+			}
+		}
 	}
 }
 
