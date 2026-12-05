@@ -316,11 +316,15 @@ func NewService(deps Dependencies) (*Service, error) {
 	if language != nil {
 		language.service = service
 	}
+	// The card guard runs first, so a card number never reaches an intake either.
+	cards := &cardGuard{}
+	service.interceptors = []messageInterceptor{cards}
 	for _, section := range service.sections {
 		if interceptor, ok := section.(messageInterceptor); ok {
 			service.interceptors = append(service.interceptors, interceptor)
 		}
 	}
+	cards.others = service.interceptors[1:]
 	return service, nil
 }
 
@@ -1059,8 +1063,8 @@ func (s *Service) sendMediaReply(ctx context.Context, message *Message, principa
 }
 
 // finishInterception removes the consumed message when the interceptor asked for it and sends the
-// reply without a quote. A failed deletion is reported to the user rather than retried, because the
-// message has already been consumed.
+// reply, with any text it quotes, without replying to the message. A failed deletion is reported to
+// the user rather than retried, because the message has already been consumed.
 func (s *Service) finishInterception(ctx context.Context, message *Message, principalID string, result interception) (processingResult, string, error) {
 	reply := result.reply
 	if result.remove {
@@ -1069,8 +1073,13 @@ func (s *Service) finishInterception(ctx context.Context, message *Message, prin
 			reply += " " + DeleteFailedLine.Format(ctx)
 		}
 	}
+	send := s.client.SendReply
+	if result.quote != "" {
+		reply += "\n\n" + clipUnits(result.quote, messageLimit-utf16Length(reply)-2)
+		send = s.client.SendPlainReply
+	}
 	outcome := processingResult{event: "telegram.message.intercepted", reason: result.reason, principalID: principalID}
-	if err := s.client.SendReply(ctx, message.Chat.ID, 0, reply); err != nil {
+	if err := send(ctx, message.Chat.ID, 0, reply); err != nil {
 		if isPermanentAPIError(err) {
 			outcome.event, outcome.err = "telegram.command.undeliverable", err
 			return outcome, "", nil

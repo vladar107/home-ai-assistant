@@ -136,6 +136,8 @@ type interception struct {
 	// remove deletes the user's message before the reply is sent.
 	remove bool
 	reply  string
+	// quote is the user's own text, sent after the reply exactly as written.
+	quote  string
 	reason string
 }
 

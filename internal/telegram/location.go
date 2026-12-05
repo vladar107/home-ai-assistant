@@ -69,9 +69,13 @@ func (s *Service) processLocation(ctx context.Context, message *Message, princip
 	return s.sendLocationReply(ctx, message, principalID, string(fix.Source), ack)
 }
 
-// processEdit moves a live location silently; every other edit is ignored.
+// processEdit moves a live location silently and guards an edited text for a card number; every
+// other edit is ignored.
 func (s *Service) processEdit(ctx context.Context, message *Message) (processingResult, string, error) {
-	if message.Location == nil || message.Venue != nil || s.locations == nil {
+	if message.Location == nil {
+		return s.processEditedText(ctx, message)
+	}
+	if message.Venue != nil || s.locations == nil {
 		return ignoredResult("edited_message"), "", nil
 	}
 	if reason := validatePrivateMessage(message.From, message.Chat, message.MessageID); reason != "" {
