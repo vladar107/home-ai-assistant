@@ -193,7 +193,7 @@ plan that links back to the earlier record.
 | 0181 | [The backlog moves to the household's task board](0181-backlog-to-kaneo.md) | done |
 | 0182 | [Deploys recreate the app when its config files change](0182-recreate-on-config-change.md) | done |
 | 0183 | [Encrypt the integration credential store at rest](0183-encrypt-credential-store.md) | abandoned |
-| 0184 | [The user's own email and phone, shared only in mail they confirm](0184-personal-details.md) | proposed |
+| 0184 | [The user's own contact details, shared only in mail they confirm](0184-personal-details.md) | in-progress |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.
