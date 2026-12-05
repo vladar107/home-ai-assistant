@@ -613,6 +613,12 @@ func TestStopNamesResolveOrOfferCandidates(t *testing.T) {
 	wantContains(t, f.text("bus_stop_status", map[string]any{"stop": "Soest Soestdijk Noord"}), "Next departures from Soest, Soestdijk Noord")
 	// Apostrophes and hyphens fold away, so the way people type it finds "'s-Hertogenbosch".
 	wantContains(t, f.text("bus_stop_status", map[string]any{"stop": "s Hertogenbosch Centraal Station"}), "Next departures from 's-Hertogenbosch, Centraal Station")
+	// The stop may come before its town, with or without the comma.
+	for _, name := range []string{"Stadhuis, Amersfoort", "stadhuis amersfoort"} {
+		wantContains(t, f.text("bus_stop_status", map[string]any{"stop": name}), "Live departures from Amersfoort, Stadhuis")
+	}
+	wantContains(t, f.text("bus_stop_status", map[string]any{"stop": "Centraal Station, 's-Hertogenbosch"}), "Next departures from 's-Hertogenbosch, Centraal Station")
+	wantContains(t, f.text("bus_stop_status", map[string]any{"stop": "Centrum, Hoevelaken"}), "Next departures from Hoevelaken, Centrum")
 
 	ambiguous := f.call("bus_stop_status", map[string]any{"stop": "Centrum"})
 	if !ambiguous.IsError {

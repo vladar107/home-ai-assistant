@@ -244,7 +244,7 @@ func (c columnIndex) get(record []string, name string) string {
 }
 
 // nameForms are the ways a stop can be asked for: GTFS writes "Town, Stop name",
-// people say "Town Stop name", or just "Stop name" when the town is obvious.
+// people say "Town Stop name", "Stop name, Town", or just "Stop name" when the town is obvious.
 func nameForms(name string) []string {
 	forms := []string{transit.Normalize(name)}
 	if town, rest, found := strings.Cut(name, ","); found {
@@ -253,6 +253,9 @@ func nameForms(name string) []string {
 			forms = append(forms, rest)
 			if !strings.HasPrefix(rest, town+" ") && rest != town {
 				forms = append(forms, town+" "+rest)
+			}
+			if town != "" && rest != town {
+				forms = append(forms, rest+" "+town)
 			}
 		}
 	}
