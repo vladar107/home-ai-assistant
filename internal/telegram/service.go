@@ -699,6 +699,16 @@ func (s *Service) yieldOtherIntakes(section Section, principalID string) {
 	}
 }
 
+// endIntakesOnCommand ends the intakes that keep waiting after a refused message once the principal
+// sends a command.
+func (s *Service) endIntakesOnCommand(principalID string) {
+	for _, interceptor := range s.interceptors {
+		if intake, ok := interceptor.(commandEndedIntake); ok {
+			intake.endOnCommand(principalID)
+		}
+	}
+}
+
 // refuseVoice is the refusal of the first intake that will not take a voice message while it
 // waits for the principal's text.
 func (s *Service) refuseVoice(ctx context.Context, principalID string) (interception, bool) {
@@ -815,6 +825,9 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 	// An export file is sent back with /restore as its caption, the only command read from one.
 	if captioned, ok := ParseCommand(message.Caption, bot.Username); !isCommand && ok && captioned == "restore" && message.Document != nil && s.exports != nil {
 		command, isCommand = captioned, true
+	}
+	if isCommand {
+		s.endIntakesOnCommand(authorization.Principal.ID)
 	}
 	if threadID := thread.From(ctx); isCommand && s.openedForCommand(message.Chat.ID, threadID) {
 		return s.processMainViewCommand(ctx, bot, message, authorization.Principal.ID, command, threadID)

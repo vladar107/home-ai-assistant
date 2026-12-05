@@ -29,8 +29,8 @@ func personalSaved(kind personal.Kind, masked string) string {
 	return personalTexts[kind].saved.FormatIn(locale.English, masked)
 }
 
-func personalInvalid(hint locale.Text, button locale.Text) string {
-	return localetest.English(hint) + " " + personalRetry.FormatIn(locale.English, localetest.English(button))
+func personalInvalid(hint locale.Text) string {
+	return localetest.English(hint) + " " + localetest.English(personalRetry)
 }
 
 func personalAskText(kind personal.Kind) string {
@@ -162,8 +162,9 @@ func TestPersonalDetailIsCleared(t *testing.T) {
 	}
 }
 
-// Text that is not a valid detail is deleted and refused with a hint that names the problem; the
-// intake ends, so the next message is an ordinary turn, and the saved value stays.
+// Text that is not a valid detail is deleted and refused with a hint that names the problem, and the
+// saved value stays. The intake keeps waiting until a command ends it, after which the next message
+// is an ordinary turn.
 func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -176,18 +177,17 @@ func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 
 	h.requestSettings(1, 101)
 	h.openSettingsPage(2, 101, settingsMessageID(1), personalPage())
-	email, phone, address := personalTexts[personal.Email], personalTexts[personal.Phone], personalTexts[personal.Address]
 	cases := []struct {
 		kind personal.Kind
 		text string
 		want string
 	}{
-		{personal.Email, "jane at example dot com", personalInvalid(personalHints[0].hint, email.changeButton)},
-		{personal.Email, "Jane <jane@example.com>", personalInvalid(personalHints[0].hint, email.changeButton)},
-		{personal.Phone, personalPhoneNational, personalInvalid(personalHints[1].hint, phone.setButton)},
-		{personal.Phone, "call me later", personalInvalid(personalHints[2].hint, phone.setButton)},
-		{personal.Address, "Samplestraat 12B, Westfield", personalInvalid(personalHints[3].hint, address.setButton)},
-		{personal.Address, "Samplestraat\n1234 AB Westfield", personalInvalid(personalHints[4].hint, address.setButton)},
+		{personal.Email, "jane at example dot com", personalInvalid(personalHints[0].hint)},
+		{personal.Email, "Jane <jane@example.com>", personalInvalid(personalHints[0].hint)},
+		{personal.Phone, personalPhoneNational, personalInvalid(personalHints[1].hint)},
+		{personal.Phone, "call me later", personalInvalid(personalHints[2].hint)},
+		{personal.Address, "Samplestraat 12B, Westfield", personalInvalid(personalHints[3].hint)},
+		{personal.Address, "Samplestraat\n1234 AB Westfield", personalInvalid(personalHints[4].hint)},
 	}
 	for index, test := range cases {
 		pressID := int64(3 + 2*index)
@@ -195,8 +195,12 @@ func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 		h.wantMessage(101, test.want)
 	}
 	next := int64(3 + 2*len(cases))
-	h.assertNothingReachedTheModel(runtime, next)
-	if message := h.askTurn(runtime, next, 101, "never mind"); message != "never mind" {
+	h.push(textUpdate(next, 101, "never mind"))
+	h.wantDeleted(101, next)
+	h.wantMessage(101, personalInvalid(personalHints[3].hint))
+	h.assertNothingReachedTheModel(runtime, next+1)
+	h.requestSettings(next+1, 101)
+	if message := h.askTurn(runtime, next+2, 101, "never mind"); message != "never mind" {
 		t.Fatalf("the turn after a refused detail got %q", message)
 	}
 	details, err := h.store.PersonalDetails(h.ctx, "alice")
@@ -208,6 +212,31 @@ func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 	}
 	if want := "The phone number needs its country code"; !strings.HasPrefix(cases[2].want, want) {
 		t.Fatalf("the country code hint = %q", cases[2].want)
+	}
+}
+
+// After invalid input the intake keeps waiting, so the corrected detail sent next is saved and
+// deleted like the first, and neither reaches the model.
+func TestPersonalDetailIntakeTakesTheCorrectionAfterInvalidInput(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarness(t, runtime)
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	h.requestSettings(1, 101)
+	h.openSettingsPage(2, 101, settingsMessageID(1), personalPage())
+	h.setPersonal(3, 101, settingsMessageID(1), personal.Phone, personalPhoneNational)
+	h.wantMessage(101, personalInvalid(personalHints[1].hint))
+	h.push(textUpdate(5, 101, personalPhone))
+	h.wantDeleted(101, 5)
+	h.wantMessage(101, personalSaved(personal.Phone, "•••58"))
+	h.assertNothingReachedTheModel(runtime, 6)
+	if details, err := h.store.PersonalDetails(h.ctx, "alice"); err != nil || details.Phone != "+442079460958" {
+		t.Fatalf("details = %+v, %v", details, err)
+	}
+	if message := h.askTurn(runtime, 6, 101, "thanks"); message != "thanks" {
+		t.Fatalf("the turn after the saved detail got %q", message)
 	}
 }
 
@@ -331,7 +360,7 @@ func TestRetriedPersonalDetailNeverReachesTheModel(t *testing.T) {
 		reply   string
 	}{
 		{3, personal.Phone, personalPhone, personalSaved(personal.Phone, "•••58")},
-		{5, personal.Address, "Samplestraat 12B, Westfield", personalInvalid(personalHints[3].hint, personalTexts[personal.Address].setButton)},
+		{5, personal.Address, "Samplestraat 12B, Westfield", personalInvalid(personalHints[3].hint)},
 	} {
 		h.press(test.pressID, 101, settingsMessageID(1), personalCallback(personalSetVerb, test.kind))
 		h.wantMessage(101, personalAskText(test.kind))

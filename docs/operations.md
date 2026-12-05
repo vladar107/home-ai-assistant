@@ -1268,12 +1268,13 @@ minutes. That message is deleted at once and never reaches the model. A valid
 detail is saved, and the reply shows it masked. A phone number needs its country
 code, written as `+` or `00`. An address needs a street with a house number and
 a postcode of four digits and two letters, on one line or several. Anything
-else is refused with a hint, nothing is saved, and the user presses the button
-again. When the bot cannot delete the message, the detail is still saved and the
-reply asks the user to delete it themselves. A voice message while the page
-waits is deleted without being transcribed, and the page keeps waiting for
-text. Pressing *Set* closes any other waiting intake, so the newest press wins.
-The wait lives in memory: after a restart, or once the 10 minutes pass, the next
+else is deleted and refused with a hint, nothing is saved, and the page keeps
+waiting, so the user sends it again. When the bot cannot delete the message,
+the detail is still saved and the reply asks the user to delete it themselves.
+A voice message while the page waits is deleted without being transcribed, and
+the page keeps waiting for text. Pressing *Set* closes any other waiting intake,
+so the newest press wins, and any command ends the wait. The wait lives in
+memory: after a restart, a command, or once the 10 minutes pass, the next
 message is an ordinary turn. *Clear* removes the detail.
 
 When a memory entry or a procedure already holds the saved detail, in any

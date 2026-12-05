@@ -131,6 +131,12 @@ type intakeSection interface {
 	yield(principalID string)
 }
 
+// commandEndedIntake is an intake that keeps waiting after a message it refused, so a command the
+// principal sends ends it.
+type commandEndedIntake interface {
+	endOnCommand(principalID string)
+}
+
 // voiceRefusingIntake is an intake that refuses a voice message while it waits, before the message
 // is transcribed, because a transcript cannot be its reply.
 type voiceRefusingIntake interface {

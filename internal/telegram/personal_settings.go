@@ -81,7 +81,7 @@ var (
 	personalName       = locale.T("Personal details", "Личные данные")
 	personalState      = locale.T("%d of %d saved", "сохранено %d из %d")
 	personalLine       = locale.T("Your own email, phone number and postal address. I share them only in a mail you confirm on its card, and your model sees the email and phone only as placeholders. Memory, jobs and other tools cannot store them.", "Твои собственные почта, номер телефона и почтовый адрес. Я передаю их только в письме, которое ты подтверждаешь на его карточке, а твоя модель видит почту и телефон только как заменители. Память, задания и другие инструменты не могут их сохранить.")
-	personalRetry      = locale.T("Nothing was saved. Press %s in /settings to try again.", "Ничего не сохранено. Нажми «%s» в /settings, чтобы попробовать снова.")
+	personalRetry      = locale.T("Nothing was saved. Send it again; I am still waiting for it.", "Ничего не сохранено. Пришли ещё раз; я всё ещё жду.")
 	personalFailed     = locale.T("I could not save it. Send it again; I am still waiting for it.", "Не удалось сохранить. Пришли ещё раз; я всё ещё жду.")
 	personalSavedPlain = locale.T("Saved. Open Personal details in /settings to see it.", "Сохранено. Посмотреть можно в разделе «Личные данные» в /settings.")
 	personalGuard      = locale.T("That was one of your saved personal details on its own, so I deleted it and did not send it to the model. To change it, use Personal details in /settings.", "Это были только твои сохранённые личные данные, поэтому сообщение удалено и модели не отправлено. Чтобы изменить их, открой «Личные данные» в /settings.")
@@ -146,6 +146,7 @@ type personalSection struct {
 var (
 	_ messageInterceptor = (*personalSection)(nil)
 	_ intakeSection      = (*personalSection)(nil)
+	_ commandEndedIntake = (*personalSection)(nil)
 )
 
 func (p *personalSection) prefix() string { return personalSectionPrefix }
@@ -287,6 +288,10 @@ func (p *personalSection) claims(principalID, _ string) bool { return p.awaiting
 
 func (p *personalSection) yield(principalID string) { p.forget(principalID) }
 
+// endOnCommand ends the intake when the principal sends a command, since it keeps waiting after
+// invalid input and must not take a message sent after the user moved on.
+func (p *personalSection) endOnCommand(principalID string) { p.forget(principalID) }
+
 // guard keeps a message that is one saved detail and nothing else out of the model.
 func (p *personalSection) guard(ctx context.Context, principalID, text string) interception {
 	details, err := p.store.PersonalDetails(ctx, principalID)
@@ -331,8 +336,10 @@ func (p *personalSection) intercept(ctx context.Context, principalID, text strin
 	}
 	logger := p.telemetry.ContextLogger(ctx, p.logger)
 	err := p.store.SetPersonalDetail(ctx, principalID, kind, text)
+	// Invalid input keeps the intake waiting, so the corrected detail is taken too; a retry of the
+	// same update is refused the same way again.
 	if hint, invalid := personalHint(err); invalid {
-		return p.consume(principalID, text, interception{handled: true, remove: true, reply: hint.Format(ctx) + " " + p.retry(ctx, principalID, kind), reason: "personal_detail_invalid"}), nil
+		return interception{handled: true, remove: true, reply: hint.Format(ctx) + " " + personalRetry.Format(ctx), reason: "personal_detail_invalid"}, nil
 	}
 	if err != nil {
 		logger.WarnContext(ctx, "personal.detail.save_failed", "principal_id", principalID, "kind", string(kind), "error", err)
@@ -379,15 +386,6 @@ func personalHint(err error) (locale.Text, bool) {
 		}
 	}
 	return locale.Text{}, false
-}
-
-// retry names the button that asks for the detail again, which the kept value decides.
-func (p *personalSection) retry(ctx context.Context, principalID string, kind personal.Kind) string {
-	button := personalTexts[kind].setButton
-	if details, err := p.store.PersonalDetails(ctx, principalID); err == nil && details.Has(kind) {
-		button = personalTexts[kind].changeButton
-	}
-	return personalRetry.Format(ctx, button.Format(ctx))
 }
 
 // inMemory reports whether one of the principal's memory entries or procedures holds the saved

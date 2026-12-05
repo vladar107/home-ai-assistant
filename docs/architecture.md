@@ -629,7 +629,9 @@ its card. The model never receives the saved email or phone.
   as `+` and digits and an email lowercased. An address is stored as typed and
   parsed on read into street, house number, addition and postcode. Values
   enter only through the settings page, which takes the next message after a
-  Set press before any model run and deletes it. The model has no tool to
+  Set press before any model run and deletes it. After invalid input it keeps
+  waiting for the corrected detail, until a command, another Set press or its
+  ten minutes end the wait. The model has no tool to
   read, set or clear a detail. Revoking a principal deletes its rows. The user
   data export leaves the table out, so after a restore the user saves the
   details again. Logs and metrics carry the kind of a detail, never its value.
@@ -732,8 +734,8 @@ What this does not cover:
 - The card is the only control against an injected request to share a detail.
   It names each detail and every recipient, and the outside-content and
   first-contact marks flag the rest.
-- The settings intake lives in memory. After a restart, or once its ten
-  minutes pass, the next message is an ordinary turn. A detail sent then
+- The settings intake lives in memory. After a restart, a command, or once its
+  ten minutes pass, the next message is an ordinary turn. A detail sent then
   reaches the model; once it is saved, hiding covers the email and phone.
 
 ### What a reply was based on
