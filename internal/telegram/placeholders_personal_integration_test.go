@@ -258,3 +258,39 @@ func TestWebSearchWithTheUsersOwnNumberIsDenied(t *testing.T) {
 		t.Fatalf("%d trace calls hold the saved number", rows)
 	}
 }
+
+// The system prompt names the fixed tokens of the details the user saved, intact and only those,
+// with placeholders on and off, and never a saved value.
+func TestTheSystemPromptNamesOnlyTheSavedDetails(t *testing.T) {
+	t.Parallel()
+	for _, hide := range []bool{true, false} {
+		h, _, profiles := newPlaceholderHarnessWith(t, harnessOptions{google: googlesim.New(t), placeholders: hide}, mailOnly)
+		h.talk(4, 101, "Hello")
+		if prompt := h.lastReport(profiles).SystemPrompt; strings.Contains(prompt, "⟦my-") || strings.Contains(prompt, "[my-") {
+			t.Fatalf("hide %v: the prompt names a fixed token without saved details:\n%s", hide, prompt)
+		}
+
+		if err := h.store.SetPersonalDetail(h.ctx, "alice", personal.Phone, ownPhone); err != nil {
+			t.Fatal(err)
+		}
+		h.talk(5, 101, "Hello again")
+		prompt := h.lastReport(profiles).SystemPrompt
+		if !strings.Contains(prompt, "⟦my-phone⟧ stands for the user's own phone number, which the user sees wherever you write it; pass it exactly as written") ||
+			strings.Count(prompt, "⟦my-") != 1 || strings.Contains(prompt, "[my-") || strings.Contains(prompt, ownDigits) {
+			t.Fatalf("hide %v: with a saved phone the prompt is:\n%s", hide, prompt)
+		}
+
+		for kind, value := range map[personal.Kind]string{personal.Email: ownEmail, personal.Address: ownAddress} {
+			if err := h.store.SetPersonalDetail(h.ctx, "alice", kind, value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.talk(6, 101, "And again")
+		prompt = h.lastReport(profiles).SystemPrompt
+		if !strings.Contains(prompt, "⟦my-email⟧, ⟦my-phone⟧ and ⟦my-address⟧ stand for the user's own email address, phone number and postal address") ||
+			!strings.Contains(prompt, "share them only in an assistant mail the user confirms on its card, since no other tool can store or send them.") ||
+			strings.Contains(prompt, ownDigits) || strings.Contains(prompt, ownEmail) || strings.Contains(prompt, "Examplestraat") {
+			t.Fatalf("hide %v: with all details saved the prompt is:\n%s", hide, prompt)
+		}
+	}
+}

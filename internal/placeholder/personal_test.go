@@ -278,7 +278,7 @@ func TestTheUsersOwnDetailsAreHiddenWithHidingOff(t *testing.T) {
 		"My number is ⟦my-phone⟧; mail other@example.org.",
 		"Alice's email is ⟦my-email⟧.",
 		"Text ⟦my-phone⟧ at 9:00.",
-		"Mail goes out from ⟦my-email⟧.\n\n" + ownGuidance,
+		"Mail goes out from ⟦my-email⟧.\n\n" + allKindsGuidance,
 		"Sign with ⟦my-phone⟧.",
 		"From other@example.org: call +31 20 555 0100 or wa.me/⟦my-phone⟧. [my-phone]",
 	}
@@ -287,10 +287,26 @@ func TestTheUsersOwnDetailsAreHiddenWithHidingOff(t *testing.T) {
 	}
 }
 
-const ownGuidance = "⟦my-email⟧ and ⟦my-phone⟧ stand for the user's own email address and phone number, which the user sees wherever you write them, so pass them exactly as written."
+const (
+	allKindsGuidance = "⟦my-email⟧, ⟦my-phone⟧ and ⟦my-address⟧ stand for the user's own email address, phone number and postal address, " +
+		"which the user sees wherever you write them; pass them exactly as written, use them only when the task needs the user's contact details, " +
+		"and share them only in an assistant mail the user confirms on its card, since no other tool can store or send them."
+	phoneGuidance = "⟦my-phone⟧ stands for the user's own phone number, which the user sees wherever you write it; pass it exactly as written, " +
+		"use it only when the task needs the user's contact details, and share it only in an assistant mail the user confirms on its card, " +
+		"since no other tool can store or send it."
+)
 
-// With hiding off, the model is told about ⟦my-email⟧ and ⟦my-phone⟧ only when the user saved an
-// email or a phone; with hiding on, the placeholder guidance names them instead.
+// promptRuntime keeps the tool guidance of the request it was given.
+type promptRuntime struct{ guidance *string }
+
+func (r promptRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
+	*r.guidance = request.Tools.Guidance
+	return agentruntime.RunResult{}, nil
+}
+
+// The tool guidance names the fixed tokens of the details the user saved, and only those, intact,
+// whatever the hide setting is; it names none for a user without details or a run without tools,
+// and never holds a saved value.
 func TestFixedTokenGuidanceFollowsTheSavedDetails(t *testing.T) {
 	t.Parallel()
 	address, err := personal.ParseAddress(ownAddress)
@@ -298,26 +314,47 @@ func TestFixedTokenGuidanceFollowsTheSavedDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := agentruntime.ToolSet{Definitions: []agentruntime.ToolDefinition{{Name: "echo"}}, Guidance: "Use echo.", Executor: &countingExecutor{}}
+	addressGuidance := strings.NewReplacer("⟦my-phone⟧", "⟦my-address⟧", "phone number", "postal address").Replace(phoneGuidance)
 	for _, tc := range []struct {
 		details personal.Details
 		want    string
 	}{
-		{personal.Details{Phone: ownPhone}, "Use echo.\n\n" + ownGuidance},
-		{personal.Details{Email: ownEmail}, "Use echo.\n\n" + ownGuidance},
-		{personal.Details{Address: address}, "Use echo."},
-		{personal.Details{}, "Use echo."},
+		{ownDetails(t), allKindsGuidance},
+		{personal.Details{Phone: ownPhone}, phoneGuidance},
+		{personal.Details{Address: address}, addressGuidance},
+		{personal.Details{Email: ownEmail, Address: address}, strings.NewReplacer(
+			"⟦my-email⟧, ⟦my-phone⟧ and ⟦my-address⟧", "⟦my-email⟧ and ⟦my-address⟧",
+			"email address, phone number and postal address", "email address and postal address",
+		).Replace(allKindsGuidance)},
+		{personal.Details{}, ""},
 	} {
-		reader := detailsReader{saved: map[string]personal.Details{"alice": tc.details}}
-		seen := &seenTexts{}
-		if _, err := placeholder.NewRuntime(seen, newVault(), reader, false, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil); err != nil || seen.texts[3] != tc.want {
-			t.Errorf("details %+v: guidance %q, %v; want %q", tc.details, seen.texts, err, tc.want)
+		for _, hideOn := range []bool{true, false} {
+			reader := detailsReader{saved: map[string]personal.Details{"alice": tc.details}}
+			var guidance string
+			if _, err := placeholder.NewRuntime(promptRuntime{guidance: &guidance}, newVault(), reader, hideOn, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if strings.Contains(guidance, "⟦my-") {
+					t.Errorf("hide %v, no details: guidance %q names a fixed token", hideOn, guidance)
+				}
+				continue
+			}
+			if !strings.HasSuffix(guidance, "\n\n"+tc.want) || strings.Count(guidance, "⟦my-") != strings.Count(tc.want, "⟦my-") {
+				t.Errorf("hide %v, details %+v: guidance %q, want it to end with %q", hideOn, tc.details, guidance, tc.want)
+			}
+			if strings.Contains(guidance, "98765432") || strings.Contains(guidance, "alice.home") || strings.Contains(guidance, "Examplestraat") {
+				t.Errorf("hide %v: guidance %q holds a saved value", hideOn, guidance)
+			}
 		}
 	}
+
 	reader := detailsReader{saved: map[string]personal.Details{"alice": ownDetails(t)}}
-	seen := &seenTexts{}
-	_, err = placeholder.NewRuntime(seen, newVault(), reader, true, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil)
-	if err != nil || strings.Contains(seen.texts[3], ownGuidance) || !strings.Contains(seen.texts[3], "and the user's own as ⟦my-email⟧ or ⟦my-phone⟧") {
-		t.Fatalf("guidance with hiding on = %q, %v", seen.texts, err)
+	for _, hideOn := range []bool{true, false} {
+		guidance := "unset"
+		if _, err := placeholder.NewRuntime(promptRuntime{guidance: &guidance}, newVault(), reader, hideOn, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Message: "Hello"}, nil); err != nil || guidance != "" {
+			t.Errorf("hide %v, a run without tools: guidance %q, %v", hideOn, guidance, err)
+		}
 	}
 }
 

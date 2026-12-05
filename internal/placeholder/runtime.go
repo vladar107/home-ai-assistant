@@ -42,14 +42,44 @@ func NewRuntime(inner agentruntime.AgentRuntime, vault Vault, details personal.R
 }
 
 // toolGuidance tells the model how to use placeholders, so it never rebuilds a value from one.
-const toolGuidance = "Email addresses and phone numbers reach you as placeholders: ⟦email-… domain⟧ or ⟦phone-…⟧, and the user's own as ⟦my-email⟧ or ⟦my-phone⟧. " +
+const toolGuidance = "Email addresses and phone numbers reach you as placeholders: ⟦email-… domain⟧ or ⟦phone-…⟧. " +
 	"Earlier turns may still hold ⟦address-…⟧ placeholders; pass them on exactly as written. " +
 	"The user sees the real value wherever you write one, in your reply and in tool arguments alike. " +
 	"So when the user asks for a value that reached you as a placeholder, answer with the placeholder exactly as written, brackets included; " +
 	"never say it is hidden or that you cannot tell it. Never rewrite a placeholder as an address or number yourself."
 
-// ownGuidance tells the model about the fixed tokens when only the user's own details are hidden.
-const ownGuidance = "⟦my-email⟧ and ⟦my-phone⟧ stand for the user's own email address and phone number, which the user sees wherever you write them, so pass them exactly as written."
+// ownGuidance tells the model which fixed tokens stand for the user's saved details and where they
+// may go, or returns "" when none are saved. It is added after hiding, which would neutralize its
+// brackets, and it names only the saved kinds, never a value, so it changes only when the user
+// saves or clears a kind.
+func ownGuidance(details personal.Details) string {
+	var tokens, names []string
+	for _, kind := range []personal.Kind{personal.Email, personal.Phone, personal.Address} {
+		if details.Has(kind) {
+			token := "⟦my-" + string(kind) + "⟧"
+			tokens, names = append(tokens, token), append(names, fixedName[token])
+		}
+	}
+	if len(tokens) == 0 {
+		return ""
+	}
+	verb, them := "stand", "them"
+	if len(tokens) == 1 {
+		verb, them = "stands", "it"
+	}
+	return fmt.Sprintf("%s %s for the user's own %s, which the user sees wherever you write %s; "+
+		"pass %s exactly as written, use %s only when the task needs the user's contact details, "+
+		"and share %s only in an assistant mail the user confirms on its card, since no other tool can store or send %s.",
+		inWords(tokens), verb, inWords(names), them, them, them, them, them)
+}
+
+// inWords joins items as a list in a sentence: "a", "a and b", "a, b and c".
+func inWords(items []string) string {
+	if len(items) == 1 {
+		return items[0]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
 
 // webSearchTool is the runtime's own web search, which never reaches the tool executor.
 const webSearchTool = "web_search"
@@ -90,12 +120,13 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		}
 		request.Tools.Groups[i].Guidance = hidden
 	}
-	switch {
-	case request.Tools.Empty():
-	case r.hide:
-		request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + toolGuidance)
-	case details.Has(personal.Email) || details.Has(personal.Phone):
-		request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + ownGuidance)
+	if !request.Tools.Empty() {
+		if r.hide {
+			request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + toolGuidance)
+		}
+		if own := ownGuidance(details); own != "" {
+			request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + own)
+		}
 	}
 	if request.Tools.Executor != nil {
 		request.Tools.Executor = &executor{inner: request.Tools.Executor, mapper: mapper, hide: r.hide, failed: failed}
