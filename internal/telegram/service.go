@@ -686,6 +686,32 @@ func (s *Service) awaitsMessage(principalID string) bool {
 	return false
 }
 
+// yieldOtherIntakes ends every other intake waiting for the principal's message once a press opened
+// section's intake, so the next message goes to the newest press.
+func (s *Service) yieldOtherIntakes(section Section, principalID string) {
+	if !waitsFor(section, principalID) {
+		return
+	}
+	for _, other := range s.sections {
+		if other.prefix() != section.prefix() && waitsFor(other, principalID) {
+			other.(intakeSection).yield(principalID)
+		}
+	}
+}
+
+// refuseVoice is the refusal of the first intake that will not take a voice message while it
+// waits for the principal's text.
+func (s *Service) refuseVoice(ctx context.Context, principalID string) (interception, bool) {
+	for _, interceptor := range s.interceptors {
+		if refusing, ok := interceptor.(voiceRefusingIntake); ok {
+			if result, refused := refusing.refuseVoice(ctx, principalID); refused {
+				return result, true
+			}
+		}
+	}
+	return interception{}, false
+}
+
 // yieldForeignSecrets ends a waiting intake that does not claim the text when a guard recognises
 // it, so one service's secret is never taken, and sent out, as another's key; the guard then
 // handles it as it would without the intake.
@@ -817,6 +843,9 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 	}
 	transcribed := false
 	if item, found := voiceRecording(message); found && s.transcriber != nil && s.conversation != nil {
+		if result, refused := s.refuseVoice(ctx, authorization.Principal.ID); refused {
+			return s.finishInterception(ctx, message, authorization.Principal.ID, result)
+		}
 		transcript, reply, reason, err := s.transcribe(ctx, authorization.Principal.ID, item)
 		if err != nil {
 			return processingResult{}, "transcribe_voice", err
@@ -1234,6 +1263,7 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 		page, result.command = target, "settings.nav"
 	} else if section, action, known := settingsSectionFor(sections, callback.Data); known {
 		page = settingsPageOf(sections, section.prefix())
+		opening := !waitsFor(section, principalID)
 		outcome, err = section.act(withPressTrigger(ctx, pressTrigger(bot, updateID)), principalID, chatID, action)
 		switch {
 		case errors.Is(err, errUnknownSettingsAction):
@@ -1241,6 +1271,9 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 		case err != nil:
 			return processingResult{}, "settings_action", err
 		default:
+			if opening {
+				s.yieldOtherIntakes(section, principalID)
+			}
 			if _, isLanguage := section.(*languageSection); isLanguage {
 				ctx = s.withLanguage(ctx, principalID)
 			}

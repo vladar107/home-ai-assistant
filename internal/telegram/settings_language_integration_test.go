@@ -210,7 +210,7 @@ func TestAccountsAndFoldersReadInRussian(t *testing.T) {
 	}
 	messageID := settingsMessageID(1)
 	accounts := h.ruPress(2, 101, messageID, "nav:accounts")
-	if !strings.HasPrefix(accounts.text, "Настройки › Аккаунты\n\nGoogle: не подключён\nNotion: не подключён") || !slices.Equal(buttonData(accounts.keyboard), []string{"nav:accounts.google", "nav:accounts.notion", "nav:root"}) {
+	if !strings.HasPrefix(accounts.text, "Настройки › Аккаунты\n\nGoogle: не подключён\nNotion: не подключён") || !slices.Equal(buttonData(accounts.keyboard), []string{"nav:accounts.google", "nav:accounts.notion", "nav:accounts.personal", "nav:root"}) {
 		t.Fatalf("accounts = %+v", accounts)
 	}
 

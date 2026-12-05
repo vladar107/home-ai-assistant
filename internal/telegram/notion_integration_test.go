@@ -127,8 +127,8 @@ func TestNotionOperatorTokenIsAdoptedAndDisconnected(t *testing.T) {
 	if !strings.Contains(overview.text, "Accounts: Notion writes off") || !slices.Equal(buttonData(overview.keyboard), []string{"nav:model", "nav:accounts", "nav:tools", "nav:memory", "nav:widgets"}) {
 		t.Fatalf("settings overview after adoption = %+v", overview)
 	}
-	settings := h.openSettingsPage(2, 101, settingsMessageID(1), "accounts")
-	if !strings.Contains(settings.text, NotionConnectedLine(aliceStatus)) || !slices.Equal(buttonData(settings.keyboard), []string{"notion:writes-on", "notion:disconnect", "nav:root"}) {
+	settings := h.openSettingsPage(2, 101, settingsMessageID(1), "accounts.notion")
+	if !strings.Contains(settings.text, NotionConnectedLine(aliceStatus)) || !slices.Equal(buttonData(settings.keyboard), []string{"notion:writes-on", "notion:disconnect", "nav:accounts"}) {
 		t.Fatalf("settings after adoption = %+v", settings)
 	}
 	record, found, err := h.store.LoadIntegrationConnection(h.ctx, "alice", "notion")
@@ -144,8 +144,8 @@ func TestNotionOperatorTokenIsAdoptedAndDisconnected(t *testing.T) {
 	}
 
 	h.requestSettings(4, 202)
-	bobSettings := h.openSettingsPage(5, 202, settingsMessageID(4), "accounts")
-	if !strings.Contains(bobSettings.text, localetest.English(NotionInvalidTokenLine)) || !slices.Equal(buttonData(bobSettings.keyboard), []string{"notion:disconnect", "nav:root"}) {
+	bobSettings := h.openSettingsPage(5, 202, settingsMessageID(4), "accounts.notion")
+	if !strings.Contains(bobSettings.text, localetest.English(NotionInvalidTokenLine)) || !slices.Equal(buttonData(bobSettings.keyboard), []string{"notion:disconnect", "nav:accounts"}) {
 		t.Fatalf("settings with an invalid file = %+v", bobSettings)
 	}
 	if _, exists := h.notionTokenFile("bob"); !exists {
@@ -169,7 +169,7 @@ func TestNotionOperatorTokenIsAdoptedAndDisconnected(t *testing.T) {
 	}
 
 	edit := h.press(8, 101, settingsMessageID(1), "notion:disconnect")
-	if !strings.Contains(edit.text, localetest.English(NotionOperatorLine)) || !slices.Equal(buttonData(edit.keyboard), []string{"nav:root"}) {
+	if !strings.Contains(edit.text, localetest.English(NotionOperatorLine)) || !slices.Equal(buttonData(edit.keyboard), []string{"nav:accounts"}) {
 		t.Fatalf("settings after disconnect = %+v", edit)
 	}
 	if _, exists := h.notionTokenFile("alice"); exists {
@@ -196,8 +196,8 @@ func TestNotionChatConnectIntake(t *testing.T) {
 	if !strings.Contains(overview.text, "Accounts: Notion not connected") || !slices.Equal(buttonData(overview.keyboard), []string{"nav:model", "nav:accounts", "nav:tools", "nav:memory", "nav:widgets"}) {
 		t.Fatalf("settings overview before connect = %+v", overview)
 	}
-	settings := h.openSettingsPage(2, 101, settingsMessageID(1), "accounts")
-	if !strings.Contains(settings.text, localetest.English(NotionNotConnectedLine)) || !slices.Equal(buttonData(settings.keyboard), []string{"notion:connect", "nav:root"}) {
+	settings := h.openSettingsPage(2, 101, settingsMessageID(1), "accounts.notion")
+	if !strings.Contains(settings.text, localetest.English(NotionNotConnectedLine)) || !slices.Equal(buttonData(settings.keyboard), []string{"notion:connect", "nav:accounts"}) {
 		t.Fatalf("settings before connect = %+v", settings)
 	}
 	if edit := h.press(3, 101, settingsMessageID(1), "notion:connect"); !strings.Contains(edit.text, localetest.English(NotionNotConnectedLine)) {
@@ -216,7 +216,7 @@ func TestNotionChatConnectIntake(t *testing.T) {
 		t.Fatalf("connection row = %+v found=%v err=%v", record, found, err)
 	}
 	h.requestSettings(5, 101)
-	if after := h.openSettingsPage(6, 101, settingsMessageID(5), "accounts"); !strings.Contains(after.text, NotionConnectedLine(aliceStatus)) {
+	if after := h.openSettingsPage(6, 101, settingsMessageID(5), "accounts.notion"); !strings.Contains(after.text, NotionConnectedLine(aliceStatus)) {
 		t.Fatalf("settings after connect = %+v", after)
 	}
 
@@ -272,7 +272,7 @@ func TestNotionChatConnectIntake(t *testing.T) {
 	h.nextDelete()
 	h.wantMessage(202, NotionConnectedReply(bobStatus)+" "+localetest.English(DeleteFailedLine))
 	h.requestSettings(17, 202)
-	if after := h.openSettingsPage(18, 202, settingsMessageID(17), "accounts"); !strings.Contains(after.text, NotionConnectedLine(bobStatus)) || !strings.Contains(after.text, "personal access token") {
+	if after := h.openSettingsPage(18, 202, settingsMessageID(17), "accounts.notion"); !strings.Contains(after.text, NotionConnectedLine(bobStatus)) || !strings.Contains(after.text, "personal access token") {
 		t.Fatalf("settings after personal connect = %+v", after)
 	}
 	h.assertNotionSecretHidden(aliceNotionToken, bobNotionToken, "ntn_wrongtoken")

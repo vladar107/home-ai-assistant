@@ -76,7 +76,7 @@ func TestAppHelpShowsTheSettingsPagesTheUserSees(t *testing.T) {
 
 	h.requestSettings(1, 101)
 	trains := h.openSettingsPage(2, 101, settingsMessageID(1), "tools")
-	accounts := h.openSettingsPage(3, 101, settingsMessageID(1), "accounts")
+	accounts := h.openSettingsPage(3, 101, settingsMessageID(1), "accounts.notion")
 
 	h.push(textUpdate(4, 101, "how do I connect Notion?"))
 	call := receive(t, h.ctx, runtime.calls)

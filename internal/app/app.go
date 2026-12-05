@@ -559,6 +559,7 @@ func (a *App) settingsSections(asm *wiring.Assembly, location *time.Location) ([
 		sections = append(sections, telegram.NewInboxSection(asm.Scheduler, asm.Google, asm.Intake, a.logger, a.telemetry))
 	}
 	sections = append(sections, telegram.NewLooseEndsSection(asm.Scheduler, asm.Switches.Toggle(looseend.Switch), asm.LooseEnds, a.logger, a.telemetry))
+	sections = append(sections, telegram.NewPersonalSection(a.store, a.logger, a.telemetry))
 	return sections, nil
 }
 

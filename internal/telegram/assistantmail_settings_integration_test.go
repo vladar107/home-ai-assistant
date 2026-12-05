@@ -22,7 +22,7 @@ func TestAssistantMailboxSettings(t *testing.T) {
 	if !strings.Contains(overview.text, "Accounts: Assistant mailbox on") {
 		t.Fatalf("overview = %q", overview.text)
 	}
-	page := h.openSettingsPage(2, 101, settingsMessageID(1), "accounts")
+	page := h.openSettingsPage(2, 101, settingsMessageID(1), "accounts.mailbox")
 	for _, want := range []string{localetest.English(AssistantMailOnLine), "<code>assistant+a1@example.com</code>", "reaches only you"} {
 		if !strings.Contains(page.text, want) {
 			t.Fatalf("page lacks %q: %s", want, page.text)
@@ -74,10 +74,16 @@ func TestAssistantMailboxSettings(t *testing.T) {
 	}
 
 	bob := h.requestSettings(9, 202)
-	if strings.Contains(bob.text, "Assistant mailbox") || slices.Contains(buttonData(bob.keyboard), "nav:accounts") {
+	if strings.Contains(bob.text, "Assistant mailbox") {
 		t.Fatalf("bob's settings = %+v", bob)
 	}
-	h.push(textUpdate(10, 202, "/privacy"))
+	bobAccounts := h.openSettingsPage(10, 202, settingsMessageID(9), "accounts")
+	if strings.Contains(bobAccounts.text, "Assistant mailbox") || slices.ContainsFunc(buttonData(bobAccounts.keyboard), func(data string) bool {
+		return strings.HasPrefix(data, assistantMailSectionPrefix+":") || data == "nav:accounts."+assistantMailSectionPrefix
+	}) {
+		t.Fatalf("bob's accounts page = %+v", bobAccounts)
+	}
+	h.push(textUpdate(11, 202, "/privacy"))
 	if privacy := h.nextMessage().text; strings.Contains(privacy, "Assistant mailbox") {
 		t.Fatalf("bob's /privacy = %q", privacy)
 	}
@@ -96,7 +102,7 @@ func TestAssistantMailboxSettingsReadInRussian(t *testing.T) {
 	}
 	h.push(textUpdate(1, 101, "/settings"))
 	h.nextMessage()
-	h.push(callbackUpdate(2, 101, settingsMessageID(1), settingsNavPrefix+":accounts"))
+	h.push(callbackUpdate(2, 101, settingsMessageID(1), settingsNavPrefix+":accounts.mailbox"))
 	h.wantAnswer(2)
 	page := h.nextEdit()
 	if !strings.Contains(page.text, "Почта ассистента: включена") || !strings.Contains(page.text, "<code>assistant+a1@example.com</code>") {

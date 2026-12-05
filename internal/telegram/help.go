@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
@@ -34,8 +35,11 @@ const webSearchHelp = "Web search is offered while web access is on for the user
 // pressMessages are what a button sends as a message of its own, such as sign-in steps, keyed by
 // the button's callback data.
 var pressMessages = map[string]func(context.Context) string{
-	notionSectionPrefix + ":" + notionConnectAction: func(ctx context.Context) string { return NotionConnectInstructions.Format(ctx) },
-	googleSectionPrefix + ":" + googleConnectAction: func(ctx context.Context) string { return googleSignInSteps.Format(ctx) + googleLinkFollows.Format(ctx) },
+	notionSectionPrefix + ":" + notionConnectAction:     func(ctx context.Context) string { return NotionConnectInstructions.Format(ctx) },
+	googleSectionPrefix + ":" + googleConnectAction:     func(ctx context.Context) string { return googleSignInSteps.Format(ctx) + googleLinkFollows.Format(ctx) },
+	personalCallback(personalSetVerb, personal.Email):   personalAsk(personal.Email),
+	personalCallback(personalSetVerb, personal.Phone):   personalAsk(personal.Phone),
+	personalCallback(personalSetVerb, personal.Address): personalAsk(personal.Address),
 }
 
 // Help is the app_help tool: this app's own instructions for a principal, rendered from the same

@@ -131,6 +131,18 @@ type intakeSection interface {
 	yield(principalID string)
 }
 
+// voiceRefusingIntake is an intake that refuses a voice message while it waits, before the message
+// is transcribed, because a transcript cannot be its reply.
+type voiceRefusingIntake interface {
+	refuseVoice(ctx context.Context, principalID string) (interception, bool)
+}
+
+// waitsFor reports whether section is an intake waiting for the principal's next message.
+func waitsFor(section Section, principalID string) bool {
+	intake, ok := section.(intakeSection)
+	return ok && intake.awaiting(principalID)
+}
+
 type interception struct {
 	handled bool
 	// remove deletes the user's message before the reply is sent.
@@ -164,7 +176,8 @@ type settingsGroup struct {
 // their topics in it, and the message interceptors run in it. The services intake comes before
 // every token guard, so a key the user was asked for is taken even when it looks like another
 // service's token, and before Google's, so a pasted MCP sign-in address never uses up a pending
-// Google sign-in.
+// Google sign-in. The personal details intake comes last: it takes any text, so every secret guard
+// sees the message first.
 var sectionOrder = []string{
 	languageSectionPrefix,
 	modelSectionPrefix,
@@ -189,13 +202,14 @@ var sectionOrder = []string{
 	inboxSectionPrefix,
 	looseEndsSectionPrefix,
 	parcelsSectionPrefix,
+	personalSectionPrefix,
 }
 
 // settingsGroups orders the overview; a section missing from it is never shown.
 var settingsGroups = []settingsGroup{
 	{id: "language", title: locale.T("Language", "Язык"), inline: true, members: []string{languageSectionPrefix}},
 	{id: "model", title: locale.T("Model", "Модель"), members: []string{modelSectionPrefix}},
-	{id: "accounts", title: locale.T("Accounts", "Аккаунты"), members: []string{googleSectionPrefix, notionSectionPrefix, assistantMailSectionPrefix}},
+	{id: "accounts", title: locale.T("Accounts", "Аккаунты"), members: []string{googleSectionPrefix, notionSectionPrefix, assistantMailSectionPrefix, personalSectionPrefix}},
 	{id: "home", title: locale.T("Home & files", "Дом и файлы"), inline: true, members: []string{homeAssistantSectionPrefix, nasSectionPrefix}},
 	{id: "tools", title: locale.T("Everyday tools", "Повседневные инструменты"), inline: true, members: []string{webSectionPrefix, nsSectionPrefix, flightsSectionPrefix, busSectionPrefix, headsUpSectionPrefix, tripsSectionPrefix, inboxSectionPrefix, looseEndsSectionPrefix, parcelsSectionPrefix}},
 	{id: "services", title: locale.T("Services", "Сервисы"), inline: true, members: []string{mcpSectionPrefix}},

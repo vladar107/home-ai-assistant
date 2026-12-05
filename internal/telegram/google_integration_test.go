@@ -132,14 +132,14 @@ func TestGoogleAccountsSearchSwitchesAndDisconnect(t *testing.T) {
 	if !strings.Contains(overview.text, "Accounts: Google 2 accounts") || !slices.Equal(buttonData(overview.keyboard), []string{"nav:model", "nav:accounts", "nav:tools", "nav:memory", "nav:widgets"}) {
 		t.Fatalf("settings overview = %+v", overview)
 	}
-	settings := h.openSettingsPage(8, 101, settingsMessageID(7), "accounts")
+	settings := h.openSettingsPage(8, 101, settingsMessageID(7), "accounts.google")
 	for _, want := range []string{"alice@example.com: Mail on, Calendar on.", "alice@work.example: Mail on, Calendar not allowed."} {
 		if !strings.Contains(settings.text, want) {
 			t.Fatalf("settings lack %q: %s", want, settings.text)
 		}
 	}
 	if data := buttonData(settings.keyboard); !slices.Contains(data, "google:mail-off:"+personal) || !slices.Contains(data, "google:calendar-off:"+personal) ||
-		slices.Contains(data, "google:calendar-on:"+work) || !slices.Contains(data, "google:disconnect:"+work) || data[len(data)-1] != "nav:root" {
+		slices.Contains(data, "google:calendar-on:"+work) || !slices.Contains(data, "google:disconnect:"+work) || data[len(data)-1] != "nav:accounts" {
 		t.Fatalf("settings buttons = %v", data)
 	}
 
@@ -297,7 +297,7 @@ func TestGoogleSignInRefusalsAndRevokedGrant(t *testing.T) {
 	if !strings.Contains(settings.text, "Reconnect alice@example.com in Accounts › Google.") || !slices.Equal(buttonData(settings.keyboard), []string{"nav:model", "nav:accounts", "nav:tools", "nav:memory", "nav:widgets"}) {
 		t.Fatalf("settings overview after revocation = %+v", settings)
 	}
-	page := h.openSettingsPage(21, 101, settingsMessageID(20), "accounts")
+	page := h.openSettingsPage(21, 101, settingsMessageID(20), "accounts.google")
 	if !strings.Contains(page.text, "alice@example.com: Google no longer accepts the connection.") ||
 		!strings.Contains(page.text, "alice@work.example: Mail not allowed, Calendar on.") ||
 		slices.Contains(buttonData(page.keyboard), "google:mail-off:"+sim.Subject(aliceMailbox)) {
