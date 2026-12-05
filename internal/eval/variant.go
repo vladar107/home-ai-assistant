@@ -124,14 +124,18 @@ func (v *Variant) Info() *VariantInfo {
 	return &VariantInfo{Name: v.Name, SHA256: v.SHA256, Description: v.Description}
 }
 
-// promptSections is the section set requests carry; nil when the variant replaces none.
+// Identity is the assistant's identity in every evaluation world: the neutral example name with
+// the feminine Russian forms.
+var Identity = prompt.Identity{Name: "Nova", NameRU: "Нова", Feminine: true}
+
+// promptSections is the section set requests carry: production's wording named with Identity, and
+// the variant's replacements.
 func (v *Variant) promptSections() *prompt.Sections {
-	if v == nil || len(v.Sections) == 0 {
-		return nil
-	}
-	sections := prompt.Default
-	for name, text := range v.Sections {
-		sections, _ = sections.With(name, text)
+	sections := prompt.Default.WithIdentity(Identity)
+	if v != nil {
+		for name, text := range v.Sections {
+			sections, _ = sections.With(name, text)
+		}
 	}
 	return &sections
 }

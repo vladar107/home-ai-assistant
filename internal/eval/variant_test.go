@@ -127,7 +127,7 @@ func TestFingerprintFollowsSectionsAndGuidanceNotMemory(t *testing.T) {
 	}
 }
 
-func TestWorldAppliesAVariantOnlyWhenGiven(t *testing.T) {
+func TestWorldNamesEveryRequestAndAppliesAVariantOnlyWhenGiven(t *testing.T) {
 	t.Parallel()
 	c := Case{
 		ID: "variant-world", Title: "Variant world", Kind: KindHappy, Clock: Clock{Local: clockLocal, Zone: clockZone},
@@ -140,8 +140,8 @@ func TestWorldAppliesAVariantOnlyWhenGiven(t *testing.T) {
 	tool := offered[0]
 
 	plain := newCaseWorld(t, c, "").play(Step{Say: "hello"}).Runs[0].Request
-	if plain.PromptSections != nil {
-		t.Fatal("a world without a variant set sections on the request")
+	if named := prompt.Default.WithIdentity(Identity); plain.PromptSections == nil || *plain.PromptSections != named {
+		t.Fatalf("a world without a variant carries sections %+v, want production's named with the eval identity", plain.PromptSections)
 	}
 
 	v := &Variant{
@@ -149,7 +149,8 @@ func TestWorldAppliesAVariantOnlyWhenGiven(t *testing.T) {
 		ToolGuidance: map[string]string{tool: "REPLACED GUIDANCE"},
 	}
 	varied := newVariantWorld(t, c, "", v).play(Step{Say: "hello"}).Runs[0].Request
-	if varied.PromptSections == nil || varied.PromptSections.Initiative != "Be brief. " || varied.PromptSections.Intro != prompt.Default.Intro {
+	if varied.PromptSections == nil || varied.PromptSections.Initiative != "Be brief. " || varied.PromptSections.Intro != prompt.Default.Intro ||
+		varied.PromptSections.Identity != Identity.Section() {
 		t.Fatalf("sections = %+v", varied.PromptSections)
 	}
 	if !strings.Contains(varied.Tools.Guidance, "REPLACED GUIDANCE") || strings.Contains(plain.Tools.Guidance, "REPLACED GUIDANCE") {
@@ -164,7 +165,7 @@ func TestWorldAppliesAVariantOnlyWhenGiven(t *testing.T) {
 
 	guidanceOnly := &Variant{Name: "g", Description: "d", ToolGuidance: map[string]string{tool: "REPLACED GUIDANCE"}}
 	only := newVariantWorld(t, c, "", guidanceOnly).play(Step{Say: "hello"}).Runs[0].Request
-	if only.PromptSections != nil || Fingerprint(only) == Fingerprint(plain) {
+	if only.PromptSections == nil || *only.PromptSections != *plain.PromptSections || Fingerprint(only) == Fingerprint(plain) {
 		t.Error("a guidance-only variant must keep the sections and still have its own fingerprint")
 	}
 }

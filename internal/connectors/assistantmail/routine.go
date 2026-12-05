@@ -94,14 +94,14 @@ const (
 
 // The reasons a refused routine reply gives in the notice that lists its message.
 var (
-	routineWhyNotOurs   = locale.T("I did not answer it myself: I answer by myself only in a thread I started for you.", "Я не стал отвечать сам: сам я отвечаю только в переписке, которую начал для тебя.")
-	routineWhySender    = locale.T("I did not answer it myself: its sender is not a verified address I wrote to in this thread.", "Я не стал отвечать сам: отправитель — не подтверждённый адрес, которому я писал в этой переписке.")
-	routineWhyGroup     = locale.T("I did not answer it myself: I answer by myself only when I wrote to one person in the thread.", "Я не стал отвечать сам: сам я отвечаю, только если писал в этой переписке одному человеку.")
-	routineWhyAutomated = locale.T("I did not answer it myself: it looks like automated mail.", "Я не стал отвечать сам: похоже на автоматическое письмо.")
-	routineWhyInvalid   = locale.T("I did not answer it myself: the reply I wrote could not be sent as it was.", "Я не стал отвечать сам: составленный ответ нельзя было отправить в таком виде.")
-	routineWhyLimited   = locale.T("I did not answer it myself: the limit of replies I send by myself was reached.", "Я не стал отвечать сам: достигнут лимит ответов, которые я отправляю сам.")
-	routineWhyOff       = locale.T("I did not answer it myself: routine replies are off for you.", "Я не стал отвечать сам: рутинные ответы у тебя выключены.")
-	routineWhyFailed    = locale.T("I tried to answer it myself, but the reply failed; check the thread before answering.", "Я пытался ответить сам, но ответ не ушёл; проверь переписку, прежде чем отвечать.")
+	routineWhyNotOurs   = locale.T("I did not answer it myself: I answer by myself only in a thread I started for you.", "Ответ без твоего подтверждения не отправлен: без вопросов я отвечаю только в переписке, начатой для тебя.")
+	routineWhySender    = locale.T("I did not answer it myself: its sender is not a verified address I wrote to in this thread.", "Ответ без твоего подтверждения не отправлен: отправитель — не подтверждённый адрес, которому уходили мои письма в этой переписке.")
+	routineWhyGroup     = locale.T("I did not answer it myself: I answer by myself only when I wrote to one person in the thread.", "Ответ без твоего подтверждения не отправлен: без вопросов я отвечаю, только если мои письма в этой переписке уходили одному человеку.")
+	routineWhyAutomated = locale.T("I did not answer it myself: it looks like automated mail.", "Ответ без твоего подтверждения не отправлен: похоже на автоматическое письмо.")
+	routineWhyInvalid   = locale.T("I did not answer it myself: the reply I wrote could not be sent as it was.", "Ответ без твоего подтверждения не отправлен: составленный ответ нельзя было отправить в таком виде.")
+	routineWhyLimited   = locale.T("I did not answer it myself: the limit of replies I send by myself was reached.", "Ответ без твоего подтверждения не отправлен: достигнут лимит таких ответов.")
+	routineWhyOff       = locale.T("I did not answer it myself: routine replies are off for you.", "Ответ без твоего подтверждения не отправлен: рутинные ответы у тебя выключены.")
+	routineWhyFailed    = locale.T("I tried to answer it myself, but the reply failed; check the thread before answering.", "Ответ без твоего подтверждения не ушёл из-за сбоя; проверь переписку, прежде чем отвечать.")
 
 	routineDone = locale.T("Replied by itself from the assistant mailbox.", "Ответ отправлен из почты ассистента без подтверждения.")
 )

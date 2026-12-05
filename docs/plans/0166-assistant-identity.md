@@ -114,6 +114,35 @@ as today.
   - no character sentence in chat, because personality matters mainly for outside
     communication.
 
+### Decided while building (2026-12-05)
+
+- **The identity reaches the prompt through the runtime.** `prompt.Sections` gains an `Identity`
+  field rendered before `Secrecy`, empty in `prompt.Default`. Pi's runtime takes a
+  `prompt.Identity` in its configuration and renders every request that carries no sections of
+  its own from `prompt.Default` named with it (`RunRequest.SystemPromptFrom`). A request with
+  sections of its own, the judge's included, keeps them, so the judge's prompt has no identity.
+- **Every evaluation world is named.** The harness gives every world's requests production's
+  sections named with the example identity (Nova, Нова, feminine), with any variant's
+  replacements on top, so evaluation prompts match a named production deployment. This changes
+  the prompt fingerprint of every case.
+- **The fixed texts needed rewording.** The premise that fixed Russian texts avoid first-person
+  past forms no longer held: the mailbox's routine-reply texts, one personal-details notice and
+  the loose-ends report used masculine forms ("я не стал", "я начал", "сам я отвечаю", "удалил",
+  "Проверил"). They are reworded with passive or present forms, the English unchanged. A locale
+  test walks every `locale.T`/`locale.N` Russian form and refuses a past or gendered short form
+  right after "я" and its particles, a "сам я", and a past form opening a sentence.
+- **The evaluation mailbox carries the evaluation name.** Its display name is the example name,
+  as production's defaults to the configured one.
+- **Profile limits follow from the name limit.** A 32-rune name keeps every profile text within
+  Telegram's limits; a Telegram test pins that for the longest name rather than config
+  validation computing the texts.
+- **The mailbox display name is optional in deployment.** The mailbox overlay no longer requires
+  `HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME`; the configuration refuses a mailbox with neither it
+  nor a name.
+- **The eval scan leaves the gender alone.** `home-agent-eval scan` treats every env value as a
+  household value; `HOME_AGENT_ASSISTANT_GENDER` holds a common word and is skipped like the
+  runtime settings. The name itself is still scanned.
+
 ## Approach
 
 1. **P1 Configuration, prompt and wording** (Jev: complex 0.44, below the threshold;
@@ -175,6 +204,11 @@ Waves: after plan 0164 lands, P1 and P4, then P2 and P3 in parallel.
 - `evals/cases/`, the evaluation world
 - `.env.example`, `deploy/nas.env.example`, the ignored `.env` and `deploy/.env.nas`,
   `docs/operations.md`, `docs/architecture.md`, `docs/plans/README.md`
+- Added while building: `internal/runtime/pi/runtime.go`, `internal/app/app.go`,
+  `deploy/compose.app.yaml`, `deploy/compose.app.assistant-mail.yaml`, `internal/eval/scan.go`,
+  `internal/locale/gender_test.go`, and the reworded texts in
+  `internal/connectors/assistantmail/routine.go`, `internal/telegram/assistantmail.go` and
+  `internal/telegram/personal_settings.go`
 
 ## Validation
 

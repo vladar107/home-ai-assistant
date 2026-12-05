@@ -486,7 +486,8 @@ func stopReason(category agentruntime.FailureCategory) string {
 
 // Fingerprint is the SHA-256 of the system prompt a request renders, without memory and jobs: the
 // fixed sections, variant or default, and the tools' guidance. It renders the prompt the way the Pi
-// runtime does.
+// runtime does for a request that carries its sections, as every world's request does; one without
+// renders unnamed.
 func Fingerprint(request agentruntime.RunRequest) string {
 	sum := sha256.Sum256([]byte(request.SystemPrompt()))
 	return hex.EncodeToString(sum[:])

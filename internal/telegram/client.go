@@ -1429,6 +1429,60 @@ func (c *Client) SetMyCommands(ctx context.Context, scope CommandScope, commands
 	return err
 }
 
+// SetMyName sets the bot's name for a language; an empty languageCode sets the default name.
+func (c *Client) SetMyName(ctx context.Context, name, languageCode string) error {
+	_, err := execute[bool](c, ctx, "setMyName", profileParams("name", name, languageCode))
+	return err
+}
+
+// GetMyName returns the bot's name for a language; an empty languageCode reads the default name.
+func (c *Client) GetMyName(ctx context.Context, languageCode string) (string, error) {
+	result, err := execute[struct {
+		Name string `json:"name"`
+	}](c, ctx, "getMyName", profileParams("", "", languageCode))
+	return result.Name, err
+}
+
+// SetMyDescription sets the description shown in an empty chat with the bot, for a language.
+func (c *Client) SetMyDescription(ctx context.Context, description, languageCode string) error {
+	_, err := execute[bool](c, ctx, "setMyDescription", profileParams("description", description, languageCode))
+	return err
+}
+
+// GetMyDescription returns the bot's description for a language.
+func (c *Client) GetMyDescription(ctx context.Context, languageCode string) (string, error) {
+	result, err := execute[struct {
+		Description string `json:"description"`
+	}](c, ctx, "getMyDescription", profileParams("", "", languageCode))
+	return result.Description, err
+}
+
+// SetMyShortDescription sets the short description shown on the bot's profile, for a language.
+func (c *Client) SetMyShortDescription(ctx context.Context, shortDescription, languageCode string) error {
+	_, err := execute[bool](c, ctx, "setMyShortDescription", profileParams("short_description", shortDescription, languageCode))
+	return err
+}
+
+// GetMyShortDescription returns the bot's short description for a language.
+func (c *Client) GetMyShortDescription(ctx context.Context, languageCode string) (string, error) {
+	result, err := execute[struct {
+		ShortDescription string `json:"short_description"`
+	}](c, ctx, "getMyShortDescription", profileParams("", "", languageCode))
+	return result.ShortDescription, err
+}
+
+// profileParams builds a profile request; the language_code is sent only when it is not empty.
+func profileParams(field, value, languageCode string) url.Values {
+	params := url.Values{}
+	if field != "" {
+		params.Set(field, value)
+	}
+	if languageCode != "" {
+		params.Set("language_code", languageCode)
+	}
+	return params
+}
+
 // DeleteMyCommands removes the commands of a scope, so the chat falls back to the shared scopes.
 func (c *Client) DeleteMyCommands(ctx context.Context, scope CommandScope) error {
 	encodedScope, err := json.Marshal(scope)

@@ -42,7 +42,7 @@ func (w *World) seedAssistantMail(in *wiring.Inputs) error {
 	w.assistantMail, w.assistantMailSeed = sim, section
 	in.AssistantMail = &wiring.AssistantMailConfig{
 		Mailbox: config.AssistantMailConfig{
-			Enabled: true, Address: address, DisplayName: "Assistant", ClientID: googlesim.AssistantClientID,
+			Enabled: true, Address: address, DisplayName: Identity.Name, ClientID: googlesim.AssistantClientID,
 			ClientSecret: googlesim.AssistantClientSecret, RefreshToken: refresh,
 			Tags:           map[string][]string{PrincipalID: {cmp.Or(section.Tag, DefaultAssistantTag)}},
 			DailySendLimit: 10, PollInterval: 5 * time.Minute,

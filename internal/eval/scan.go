@@ -59,15 +59,15 @@ func unquote(value string) string {
 	return value
 }
 
-// runtimeSetting reports a key that names how the application is deployed or which model runtime
-// it uses, not anything about the household. Its values are common words ("home", a model name)
-// that a case may well contain.
+// runtimeSetting reports a key that names how the application is deployed, which model runtime it
+// uses, or the grammatical gender of the assistant, not anything about the household. Its values
+// are common words ("home", a model name, "feminine") that a case may well contain.
 func runtimeSetting(key string) bool {
 	// Scan keys values by their file and name, separated by a NUL.
 	if _, name, found := strings.Cut(key, "\x00"); found {
 		key = name
 	}
-	if key == "DEPLOYMENT_ENVIRONMENT" {
+	if key == "DEPLOYMENT_ENVIRONMENT" || key == "HOME_AGENT_ASSISTANT_GENDER" {
 		return true
 	}
 	for _, suffix := range []string{"_PROVIDER", "_MODEL", "_VERSION", "_BINARY"} {

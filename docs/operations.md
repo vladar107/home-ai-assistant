@@ -26,6 +26,17 @@ chmod 600 deploy/telegram-users.json   # fill in IDs, principal IDs, display nam
 ```
 
 The users file is allowlist configuration, not a secret, and holds one or two users.
+
+**The assistant's name.** `HOME_AGENT_ASSISTANT_NAME`, `HOME_AGENT_ASSISTANT_NAME_RU`
+(defaults to the English one) and `HOME_AGENT_ASSISTANT_GENDER` (`feminine` or
+`masculine`, required with a name) give the assistant its identity: the model introduces
+itself by the name and uses the Russian forms of that gender, and at each start the bot
+writes its Telegram name, description and short description in English and Russian,
+saying it is an AI assistant. A name is 1 to 32 characters. Changing it resets the prompt
+cache once. A failed profile write, such as a rate-limited `setMyName`, is logged as
+`telegram.profile.sync_failed` and tried again at the next start. The avatar is set by
+hand in `@BotFather` (`/setuserpic`). Without a name the profile is left alone.
+
 For alerts:
 
 ```sh
@@ -183,7 +194,7 @@ that user turns it on or off for themselves. Optional Compose overlays
 | Notion | `HOME_AGENT_NOTION_ENABLED=true` | per user, via `scripts/notion-set-token <principal> [home-nas deploy/.env.nas]` | Internal connection with read, update, insert; share only the wanted pages. `HOME_AGENT_NOTION_CHAT_CONNECT=true` allows pasting the token in chat (deleted before verification). Writes off until the user enables them. |
 | NAS files | `HOME_AGENT_NAS_ENABLED=true` | none | Set the mount paths in `runtime.env` and copy `deploy/nas-roots.example.json` to `deploy/nas-roots.json`. The shared folder is mounted read-only; homes and inboxes are writable, saves only add new files, and only roots marked `create_folders` get new folders. Mark every root granted to more than one user `shared`. The roots file is the access rule between users, so review it like one. |
 | Google (Gmail, Calendar) | `HOME_AGENT_GOOGLE_ENABLED=true`, `HOME_AGENT_GOOGLE_CLIENT_ID` | `scripts/keychain-set-secret home-agent.google-client-secret` | Desktop-app OAuth client in a published Google project (no logo, so no verification) with the Gmail and Calendar APIs enabled and `gmail.readonly` and `calendar.readonly` on the consent screen. Each user connects any number of accounts by pasting the failed `localhost` redirect URL into the chat, then switches Mail and Calendar per account in `/settings`. |
-| Assistant mailbox | `HOME_AGENT_ASSISTANT_MAIL_ENABLED=true`, `_ADDRESS`, `_DISPLAY_NAME`, `_CLIENT_ID`, `_TAGS`, optional `_DAILY_SEND_LIMIT` (10) and `_POLL_INTERVAL` (5m) | `scripts/keychain-set-secret home-agent.assistant-mail-client-secret` and `home-agent.assistant-mail-refresh-token` | The household's one Gmail account for the assistant, with its own Google project and Desktop-app client, and a plus-tagged address per user. Authorized once from the Mac. New mail is triaged with one model run per thread on the user's subscription. See Assistant mailbox setup below. |
+| Assistant mailbox | `HOME_AGENT_ASSISTANT_MAIL_ENABLED=true`, `_ADDRESS`, `_CLIENT_ID`, `_TAGS`, optional `_DISPLAY_NAME` (the assistant's name), `_DAILY_SEND_LIMIT` (10) and `_POLL_INTERVAL` (5m) | `scripts/keychain-set-secret home-agent.assistant-mail-client-secret` and `home-agent.assistant-mail-refresh-token` | The household's one Gmail account for the assistant, with its own Google project and Desktop-app client, and a plus-tagged address per user. Authorized once from the Mac. New mail is triaged with one model run per thread on the user's subscription. See Assistant mailbox setup below. |
 | Web | `HOME_AGENT_WEB_ENABLED=true`, optional `HOME_AGENT_WEATHER_HOME` | none | Search runs on the user's own subscription through the vendored `pi-web-search` extension; weather uses Open-Meteo. Locally set `HOME_AGENT_PI_WEB_SEARCH_EXTENSION=<repo>/third_party/pi-web-search/src/index.ts`. Re-check live search on every Pi upgrade. Each query is checked by the application first (see the architecture's security model); `home_agent_search_checks` counts decisions by `verdict` (`allow`, `confirm`, `deny`) and `reason`. |
 | NS trains | `HOME_AGENT_NS_ENABLED=true` | Keychain `ns.api-key` (Ns-App product at apiportal.ns.nl) | The same subscription must also include OV-fiets (the places API) for `ns_ovfiets`; without it, that tool answers that the subscription lacks OV-fiets while the other NS tools keep working. |
 | Flight status | `HOME_AGENT_FLIGHTS_ENABLED=true`, optional `HOME_AGENT_FLIGHTS_MONTHLY_UNITS` (340) and `HOME_AGENT_FLIGHTS_QUOTA_RESET_DAY` (1); locally `HOME_AGENT_FLIGHTS_API_KEY` or `HOME_AGENT_FLIGHTS_API_KEY_FILE` | `scripts/keychain-set-secret aerodatabox.api-key`, synced as Docker secret `flights-api-key` | AeroDataBox on RapidAPI's free Basic plan; see the setup below. `flight_status` answers questions, and the trips loop follows the flights of tracked trips on their day of travel. Per-user "Flight status" switch, on by default. |
@@ -358,8 +369,9 @@ address and names stay in `.env` and `deploy/.env.nas`.
    token once. Store it: `scripts/keychain-set-secret home-agent.assistant-mail-refresh-token`.
 6. **Configure and deploy.** In `deploy/.env.nas` (or `.env` locally) set
    `HOME_AGENT_ASSISTANT_MAIL_ENABLED=true`, `HOME_AGENT_ASSISTANT_MAIL_ADDRESS`,
-   `HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME`, `HOME_AGENT_ASSISTANT_MAIL_CLIENT_ID` and
-   `HOME_AGENT_ASSISTANT_MAIL_TAGS`, optionally
+   `HOME_AGENT_ASSISTANT_MAIL_CLIENT_ID` and `HOME_AGENT_ASSISTANT_MAIL_TAGS`, optionally
+   `HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME` (defaults to `HOME_AGENT_ASSISTANT_NAME`; one of
+   them is required),
    `HOME_AGENT_ASSISTANT_MAIL_DAILY_SEND_LIMIT` (messages per user per day, default 10) and
    `HOME_AGENT_ASSISTANT_MAIL_POLL_INTERVAL` (default 5m). Then run
    `scripts/nas-sync-secrets` and deploy; the `compose.app.assistant-mail.yaml` overlay

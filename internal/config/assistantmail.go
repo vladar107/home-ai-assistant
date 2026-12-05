@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"net/mail"
 	"os"
@@ -68,7 +69,9 @@ func (c AssistantMailConfig) CurrentTag(principal string) (string, bool) {
 	return tags[0], true
 }
 
-func loadAssistantMailConfig(cfg *AssistantMailConfig) error {
+// loadAssistantMailConfig reads the mailbox settings; the display name defaults to the assistant's
+// name, so the two cannot drift.
+func loadAssistantMailConfig(cfg *AssistantMailConfig, assistantName string) error {
 	if value := os.Getenv("HOME_AGENT_ASSISTANT_MAIL_ENABLED"); value != "" {
 		enabled, err := strconv.ParseBool(value)
 		if err != nil {
@@ -80,7 +83,7 @@ func loadAssistantMailConfig(cfg *AssistantMailConfig) error {
 		return nil
 	}
 	cfg.Address = strings.TrimSpace(os.Getenv("HOME_AGENT_ASSISTANT_MAIL_ADDRESS"))
-	cfg.DisplayName = strings.TrimSpace(os.Getenv("HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME"))
+	cfg.DisplayName = cmp.Or(strings.TrimSpace(os.Getenv("HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME")), assistantName)
 	cfg.ClientID = strings.TrimSpace(os.Getenv("HOME_AGENT_ASSISTANT_MAIL_CLIENT_ID"))
 	var err error
 	if cfg.ClientSecret, err = loadAssistantMailSecret("HOME_AGENT_ASSISTANT_MAIL_CLIENT_SECRET"); err != nil {
@@ -226,7 +229,7 @@ func (c AssistantMailConfig) validate() error {
 		return err
 	}
 	if n := utf8.RuneCountInString(c.DisplayName); !utf8.ValidString(c.DisplayName) || n < 1 || n > assistantMailDisplayNameMaxRunes || strings.ContainsFunc(c.DisplayName, unicode.IsControl) {
-		return fmt.Errorf("HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME: must be 1 to %d characters without control characters", assistantMailDisplayNameMaxRunes)
+		return fmt.Errorf("HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME: must be 1 to %d characters without control characters, or unset with HOME_AGENT_ASSISTANT_NAME set", assistantMailDisplayNameMaxRunes)
 	}
 	if err := validateAssistantMailClientID(c.ClientID); err != nil {
 		return err

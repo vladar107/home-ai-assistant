@@ -51,6 +51,12 @@ type botAPI interface {
 	AnswerWidgetQuery(context.Context, string, string) error
 	SetMyCommands(context.Context, CommandScope, []BotCommand) error
 	DeleteMyCommands(context.Context, CommandScope) error
+	SetMyName(ctx context.Context, name, languageCode string) error
+	GetMyName(ctx context.Context, languageCode string) (string, error)
+	SetMyDescription(ctx context.Context, description, languageCode string) error
+	GetMyDescription(ctx context.Context, languageCode string) (string, error)
+	SetMyShortDescription(ctx context.Context, shortDescription, languageCode string) error
+	GetMyShortDescription(ctx context.Context, languageCode string) (string, error)
 	CreateForumTopic(context.Context, int64, string) (int64, error)
 	DeleteForumTopic(context.Context, int64, int64) error
 	ForwardMessages(context.Context, int64, []int64) error
@@ -167,6 +173,7 @@ type cursorStore interface {
 
 type Service struct {
 	client       botAPI
+	profile      Profile
 	identities   identityResolver
 	cursors      cursorStore
 	conversation ConversationController
@@ -246,6 +253,9 @@ type Dependencies struct {
 	Transcriber Transcriber
 	// Model enables /model; it also needs Conversation.
 	Model *ModelCommand
+	// Profile names the assistant for the bot's Telegram profile; the zero value leaves the profile
+	// alone.
+	Profile Profile
 
 	// Languages keeps each user's interface language and adds the Language page to /settings;
 	// without it everyone has English. Chats finds the chat whose menu a language change sets.
@@ -308,6 +318,7 @@ func NewService(deps Dependencies) (*Service, error) {
 		chats:        deps.Chats,
 		tabs:         cmp.Or(deps.Tabs, NewTabs(deps.Client, nil, nil, nil, nil, nil, deps.Logger, deps.Telemetry)),
 		sections:     inSectionOrder(sections),
+		profile:      deps.Profile,
 		logger:       deps.Logger,
 		telemetry:    telemetryOrNoop(deps.Telemetry),
 
@@ -413,6 +424,7 @@ func (s *Service) Start(ctx context.Context) error {
 		}
 	}
 	s.registerChosenMenus(ctx)
+	s.syncProfile(ctx)
 
 	loadCursorCtx, endLoadCursor := s.telemetry.StartStore(ctx, "telegram_cursor_load")
 	committed, found, err := s.cursors.LoadTelegramCursor(loadCursorCtx, bot.ID)

@@ -30,6 +30,7 @@ type Config struct {
 	Conversation  ConversationConfig
 	Notion        NotionConfig
 	Google        GoogleConfig
+	Assistant     AssistantConfig
 	AssistantMail AssistantMailConfig
 	NAS           NASConfig
 	MCP           MCPConfig
@@ -123,7 +124,10 @@ func Load() (Config, error) {
 	if err := loadGoogleConfig(&cfg.Google); err != nil {
 		return Config{}, err
 	}
-	if err := loadAssistantMailConfig(&cfg.AssistantMail); err != nil {
+	if err := loadAssistantConfig(&cfg.Assistant); err != nil {
+		return Config{}, err
+	}
+	if err := loadAssistantMailConfig(&cfg.AssistantMail, cfg.Assistant.Name); err != nil {
 		return Config{}, err
 	}
 	if err := loadWebConfig(&cfg.Web); err != nil {
@@ -231,6 +235,9 @@ func (c Config) Validate() error {
 	}
 	if c.Google.Enabled && !c.Conversation.Enabled {
 		return fmt.Errorf("HOME_AGENT_GOOGLE_ENABLED: requires HOME_AGENT_CONVERSATION_ENABLED=true")
+	}
+	if err := c.Assistant.validate(); err != nil {
+		return err
 	}
 	if err := c.AssistantMail.validate(); err != nil {
 		return err

@@ -85,7 +85,7 @@ var (
 	personalFailed     = locale.T("I could not save it. Send it again; I am still waiting for it.", "Не удалось сохранить. Пришли ещё раз; я всё ещё жду.")
 	personalSavedPlain = locale.T("Saved. Open Personal details in /settings to see it.", "Сохранено. Посмотреть можно в разделе «Личные данные» в /settings.")
 	personalGuard      = locale.T("That was one of your saved personal details on its own, so I deleted it and did not send it to the model. To change it, use Personal details in /settings.", "Это были только твои сохранённые личные данные, поэтому сообщение удалено и модели не отправлено. Чтобы изменить их, открой «Личные данные» в /settings.")
-	personalVoice      = locale.T("I am waiting for that detail as a text message, so I deleted the voice message without transcribing it. Send it as text.", "Я жду эти данные текстовым сообщением, поэтому удалил голосовое сообщение, не расшифровывая его. Пришли их текстом.")
+	personalVoice      = locale.T("I am waiting for that detail as a text message, so I deleted the voice message without transcribing it. Send it as text.", "Я жду эти данные текстовым сообщением, поэтому голосовое сообщение удалено без расшифровки. Пришли их текстом.")
 	personalInMemory   = locale.T("An entry in /memory holds it too; delete that entry there to keep it out of memory.", "Запись в /memory тоже содержит эти данные; удали её там, чтобы их не было в памяти.")
 )
 

@@ -1,6 +1,9 @@
 package prompt
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	intro   = "You are a private personal home assistant. Be concise, practical, and conversational. Write each reply in the language of the user's latest message; memories, notes, saved names, and tool results in another language never change it. "
@@ -25,8 +28,8 @@ const (
 		"When a group's tools are not among your tools, load it again instead of answering from an earlier result in the conversation. Do not load a group whose tools you already have. The groups:"
 )
 
-// Sections are the fixed texts a system prompt is built from. Production always uses Default; the
-// evaluation harness may render a variant with some sections replaced.
+// Sections are the fixed texts a system prompt is built from. Production uses Default named with the
+// deployment's identity; the evaluation harness may render a variant with some sections replaced.
 type Sections struct {
 	Intro      string
 	NoTools    string
@@ -36,13 +39,51 @@ type Sections struct {
 	Initiative string
 	// ToolGroups heads the list of a turn's deferred tool groups.
 	ToolGroups string
+	// Identity names the assistant in every prompt; it comes from the deployment's configuration,
+	// is empty without a name, and is not a variant's to change.
+	Identity string
 	// Secrecy ends every prompt and is not a variant's to change.
 	Secrecy string
 }
 
-// Default is the production wording.
+// Default is the production wording without an identity.
 var Default = Sections{
 	Intro: intro, NoTools: noTools, Tools: tools, WebSearch: webSearch, Outro: outro, Initiative: initiative, ToolGroups: toolGroups, Secrecy: secrecy,
+}
+
+// Identity is the assistant's configured name in each interface language and the grammatical gender
+// of its Russian first person. The zero value is no identity.
+type Identity struct {
+	Name     string
+	NameRU   string
+	Feminine bool
+}
+
+// Section is the identity's fixed prompt text; no name gives none.
+func (i Identity) Section() string {
+	if i.Name == "" {
+		return ""
+	}
+	name := i.Name
+	if i.NameRU != "" && i.NameRU != i.Name {
+		name += " (" + i.NameRU + " in Russian)"
+	}
+	forms := `"я проверил" and "я готов"`
+	gender := "masculine"
+	if i.Feminine {
+		forms = `"я проверила" and "я готова"`
+		gender = "feminine"
+	}
+	return fmt.Sprintf("Your name is %s, and you are the user's personal AI assistant. "+
+		"You are an AI: say so plainly whenever you are asked or it matters, and never claim or pretend to be human, even when the user asks you to. "+
+		"Never invent a biography, a body, a place where you live, or human experiences. "+
+		"In Russian, speak of yourself in the %s forms, such as %s. ", name, gender, forms)
+}
+
+// WithIdentity returns a copy that names the assistant.
+func (s Sections) WithIdentity(identity Identity) Sections {
+	s.Identity = identity.Section()
+	return s
 }
 
 // ToolGroup is a deferred tool group as the system prompt lists it.
@@ -92,11 +133,11 @@ func System(hasTools bool, guidance string, webSearchEnabled bool, groups ...Too
 func (s Sections) System(hasTools bool, guidance string, webSearchEnabled bool, groups ...ToolGroup) string {
 	if !hasTools {
 		if webSearchEnabled {
-			return s.Intro + s.WebSearch + s.Outro + s.Secrecy
+			return s.Intro + s.WebSearch + s.Outro + s.Identity + s.Secrecy
 		}
-		return s.Intro + s.NoTools + s.Outro + s.Secrecy
+		return s.Intro + s.NoTools + s.Outro + s.Identity + s.Secrecy
 	}
-	prompt := s.Intro + s.Tools + s.Initiative + s.Secrecy
+	prompt := s.Intro + s.Tools + s.Initiative + s.Identity + s.Secrecy
 	if guidance := strings.TrimSpace(guidance); guidance != "" {
 		prompt += "\n\n" + guidance
 	}

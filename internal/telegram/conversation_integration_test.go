@@ -389,6 +389,11 @@ type conversationHarness struct {
 	getMeStatus int
 	getMeGate   <-chan struct{}
 	getMeCalls  int
+	// profile holds the bot's name and descriptions by method field and language code, profileCalls
+	// records every profile request as "method|language", and setNameStatus fails setMyName when set.
+	profile       map[string]string
+	profileCalls  []string
+	setNameStatus int
 }
 
 type setReaction struct {
@@ -1067,6 +1072,12 @@ func (h *conversationHarness) serveHTTP(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		result = true
+	case "setMyName", "setMyDescription", "setMyShortDescription", "getMyName", "getMyDescription", "getMyShortDescription":
+		var served bool
+		if result, served = h.serveProfileMethod(w, r); served {
+			break
+		}
+		return
 	default:
 		var served bool
 		if result, served = h.serveTabMethod(w, r); served {
@@ -1085,6 +1096,38 @@ func (h *conversationHarness) serveHTTP(w http.ResponseWriter, r *http.Request) 
 	if err := json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}); err != nil && r.Context().Err() == nil {
 		h.t.Error(err)
 	}
+}
+
+// serveProfileMethod answers the profile methods from the stored values and reports false after it
+// wrote a refusal.
+func (h *conversationHarness) serveProfileMethod(w http.ResponseWriter, r *http.Request) (any, bool) {
+	method := filepath.Base(r.URL.Path)
+	language := r.Form.Get("language_code")
+	field := map[string]string{
+		"setMyName": "name", "getMyName": "name",
+		"setMyDescription": "description", "getMyDescription": "description",
+		"setMyShortDescription": "short_description", "getMyShortDescription": "short_description",
+	}[method]
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.profileCalls = append(h.profileCalls, method+"|"+language)
+	key := field + "|" + language
+	if strings.HasPrefix(method, "get") {
+		return map[string]string{field: h.profile[key]}, true
+	}
+	if method == "setMyName" && h.setNameStatus != 0 {
+		w.WriteHeader(h.setNameStatus)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": false, "error_code": h.setNameStatus, "description": "Too Many Requests: retry after 3600",
+			"parameters": map[string]any{"retry_after": 3600},
+		})
+		return nil, false
+	}
+	if h.profile == nil {
+		h.profile = make(map[string]string)
+	}
+	h.profile[key] = r.Form.Get(field)
+	return true, true
 }
 
 // noteTab records the method of a parsed request that named a tab.

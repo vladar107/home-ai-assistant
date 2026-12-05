@@ -31,7 +31,8 @@ type RunRecord struct {
 // for on a runtime.
 type Recorder struct {
 	inner agentruntime.AgentRuntime
-	// sections is the prompt variant every request carries; nil leaves production's prompt.
+	// sections is the prompt every request carries: the world's identity and any variant; nil leaves
+	// the runtime's own.
 	sections *prompt.Sections
 
 	mu   sync.Mutex

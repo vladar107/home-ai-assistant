@@ -48,7 +48,7 @@ func TestAssistantMailLoadsAFullConfig(t *testing.T) {
 		"HOME_AGENT_ASSISTANT_MAIL_POLL_INTERVAL":      "10m",
 	})
 	cfg := defaultAssistantMailConfig()
-	if err := loadAssistantMailConfig(&cfg); err != nil {
+	if err := loadAssistantMailConfig(&cfg, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := AssistantMailConfig{
@@ -89,7 +89,7 @@ func TestAssistantMailTagLookups(t *testing.T) {
 func TestAssistantMailDefaultsAndDisabled(t *testing.T) {
 	setAssistantMailEnv(t, nil)
 	cfg := defaultAssistantMailConfig()
-	if err := loadAssistantMailConfig(&cfg); err != nil {
+	if err := loadAssistantMailConfig(&cfg, ""); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.DailySendLimit != 10 || cfg.PollInterval != 5*time.Minute {
@@ -98,11 +98,11 @@ func TestAssistantMailDefaultsAndDisabled(t *testing.T) {
 
 	setAssistantMailEnv(t, map[string]string{"HOME_AGENT_ASSISTANT_MAIL_ENABLED": "false", "HOME_AGENT_ASSISTANT_MAIL_ADDRESS": ""})
 	cfg = defaultAssistantMailConfig()
-	if err := loadAssistantMailConfig(&cfg); err != nil || cfg.Enabled {
+	if err := loadAssistantMailConfig(&cfg, ""); err != nil || cfg.Enabled {
 		t.Fatalf("disabled = %+v %v", cfg, err)
 	}
 	setAssistantMailEnv(t, map[string]string{"HOME_AGENT_ASSISTANT_MAIL_ENABLED": "maybe"})
-	if err := loadAssistantMailConfig(&cfg); err == nil || !strings.Contains(err.Error(), "HOME_AGENT_ASSISTANT_MAIL_ENABLED") {
+	if err := loadAssistantMailConfig(&cfg, ""); err == nil || !strings.Contains(err.Error(), "HOME_AGENT_ASSISTANT_MAIL_ENABLED") {
 		t.Fatalf("bad flag: %v", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestAssistantMailRejectsInvalidSettings(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			setAssistantMailEnv(t, test.overrides)
 			cfg := defaultAssistantMailConfig()
-			err := loadAssistantMailConfig(&cfg)
+			err := loadAssistantMailConfig(&cfg, "")
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}

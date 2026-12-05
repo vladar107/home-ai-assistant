@@ -37,6 +37,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/observability"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 	"github.com/vladar107/home-ai-assistant/internal/project"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	piruntime "github.com/vladar107/home-ai-assistant/internal/runtime/pi"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/task"
@@ -293,6 +294,11 @@ func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, config
 		ProfilesDir:        profilesDir,
 		WebSearchExtension: webSearchExtension,
 		Logger:             a.logger,
+		Identity: prompt.Identity{
+			Name:     cfg.Assistant.Name,
+			NameRU:   cfg.Assistant.NameRU,
+			Feminine: cfg.Assistant.Gender == config.AssistantFeminine,
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize Pi runtime: %w", err)
@@ -437,6 +443,9 @@ func (a *App) buildTelegram(ctx context.Context, client *telegram.Client, config
 		Logger:     a.logger,
 		Telemetry:  a.telemetry,
 		Tabs:       a.tabs,
+	}
+	if a.cfg.Assistant.Named() {
+		deps.Profile = telegram.Profile{Name: a.cfg.Assistant.Name, NameRU: a.cfg.Assistant.NameRU}
 	}
 	asm := a.assembly
 	if asm != nil {

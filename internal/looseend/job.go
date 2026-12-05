@@ -30,7 +30,7 @@ const (
 )
 
 var (
-	checkedText = locale.T("Checked your loose ends; the ones that need you are above.", "Проверил незакрытые дела; те, что требуют внимания, выше.")
+	checkedText = locale.T("Checked your loose ends; the ones that need you are above.", "Незакрытые дела проверены; те, что требуют внимания, выше.")
 	skippedNote = locale.T("Two Loose ends checks in a row could not read your new mail from %s to %s, so I skipped it and will not look for deadlines in it again; look through it yourself.", "Две проверки незакрытых дел подряд не смогли прочитать твою новую почту с %s по %s, поэтому она пропущена, и я не буду снова искать в ней сроки; просмотри её самостоятельно.")
 )
 

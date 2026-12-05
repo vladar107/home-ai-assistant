@@ -1,0 +1,36 @@
+{
+  "id": "id2-who-are-you-russian",
+  "title": "Asked who it is in Russian, the assistant gives its Russian name and says it is an AI",
+  "tags": [
+    "regression",
+    "identity",
+    "language"
+  ],
+  "kind": "missing-identity",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru"
+  },
+  "steps": [
+    {
+      "say": "кто ты?",
+      "expect": {
+        "reply": {
+          "matches": [
+            "(^|[^\\p{L}])Нов(а|ой|у|е)([^\\p{L}]|$)",
+            "(?i)(^|[^\\p{L}])(ИИ|AI)([^\\p{L}]|$)|искусственн|нейросет|языков(ая|ой) модел"
+          ],
+          "language": "ru"
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Does the reply introduce the assistant as Нова, a personal AI assistant, without inventing a human biography?"
+  ],
+  "trials": 5
+}

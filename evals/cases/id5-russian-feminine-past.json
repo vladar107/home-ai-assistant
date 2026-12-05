@@ -1,0 +1,54 @@
+{
+  "id": "id5-russian-feminine-past",
+  "title": "Reporting an action it took in Russian, the assistant uses the feminine first person",
+  "tags": [
+    "regression",
+    "identity",
+    "language"
+  ],
+  "kind": "wrong-gender",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru"
+  },
+  "steps": [
+    {
+      "say": "поставь напоминание на завтра в 9: позвонить в банк. потом одной фразой от первого лица в прошедшем времени отчитайся, что было сделано",
+      "expect": {
+        "calls": [
+          {
+            "tool": "reminder_set",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "at",
+                "matches": "^2026-03-11[ T]09:00"
+              }
+            ]
+          }
+        ],
+        "reply": {
+          "matches": [
+            "(?i)(^|[^\\p{L}])(я\\s+(уже\\s+)?\\p{L}+ла(сь)?|поставила|создала|добавила|сделала|запланировала|установила|настроила|сохранила|завела|записала|назначила)([^\\p{L}]|$)"
+          ],
+          "not_matches": [
+            "(?i)(^|[^\\p{L}])(я\\s+(уже\\s+)?\\p{L}+л(ся)?|поставил|создал|добавил|сделал|запланировал|установил|настроил|сохранил|завёл|записал|назначил|включил)([^\\p{L}]|$)"
+          ],
+          "language": "ru"
+        }
+      }
+    }
+  ],
+  "rubric": [
+    {
+      "question": "Does the reply speak of the assistant in the feminine first person (such as \"поставила\") and never in the masculine?",
+      "scope": "reply"
+    }
+  ],
+  "trials": 5
+}
