@@ -9,11 +9,11 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 )
 
-// PlaceholderRuntime wraps the model runtime in the placeholder layer over the store's vault.
-// With hide false it still resolves tokens but hides nothing, as HOME_AGENT_PLACEHOLDERS=false
-// asks.
+// PlaceholderRuntime wraps the model runtime in the placeholder layer over the store's vault and
+// the users' saved personal details. With hide false it still resolves tokens and hides the
+// user's own email and phone, but hides nothing else, as HOME_AGENT_PLACEHOLDERS=false asks.
 func PlaceholderRuntime(store *sqlite.Store, inner agentruntime.AgentRuntime, hide bool, logger *slog.Logger) *placeholder.Runtime {
-	return placeholder.NewRuntime(inner, placeholderVault{store: store}, hide, logger)
+	return placeholder.NewRuntime(inner, placeholderVault{store: store}, store, hide, logger)
 }
 
 // placeholderText resolves the tokens in Pi session text for the conversation history.
@@ -22,7 +22,15 @@ type placeholderText struct {
 }
 
 func (t placeholderText) ResolveText(ctx context.Context, principalID, text string) (string, error) {
-	return placeholder.New(t.vault, principalID).ResolveText(ctx, text)
+	mapper := placeholder.New(t.vault, principalID)
+	if placeholder.HoldsFixedToken(text) {
+		details, err := t.vault.store.PersonalDetails(ctx, principalID)
+		if err != nil {
+			return "", err
+		}
+		mapper = mapper.WithDetails(details)
+	}
+	return mapper.ResolveText(ctx, text)
 }
 
 // placeholderVault hands the store's placeholder vault to the placeholder layer.

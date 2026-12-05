@@ -55,6 +55,20 @@ func (d Details) Has(kind Kind) bool {
 	return false
 }
 
+// Value returns the saved detail of the kind as it is shared, the address as typed, or "" when it
+// is not saved.
+func (d Details) Value(kind Kind) string {
+	switch kind {
+	case Email:
+		return d.Email
+	case Phone:
+		return d.Phone
+	case Address:
+		return d.Address.Text
+	}
+	return ""
+}
+
 // Reader returns a principal's saved details, the zero Details when none are saved.
 type Reader interface {
 	PersonalDetails(ctx context.Context, principalID string) (Details, error)

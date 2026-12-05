@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/placeholder"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
@@ -35,7 +36,7 @@ func TestUndecodableArgumentsFailTheCallNotTheRun(t *testing.T) {
 	t.Parallel()
 	for _, arguments := range []string{`{"text":`, `{"a":1} {"b":2}`} {
 		inner := &countingExecutor{}
-		runtime := placeholder.NewRuntime(callingRuntime{arguments: json.RawMessage(arguments)}, newVault(), true, nil)
+		runtime := placeholder.NewRuntime(callingRuntime{arguments: json.RawMessage(arguments)}, newVault(), noDetails{}, true, nil)
 		result, err := runtime.Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: agentruntime.ToolSet{Executor: inner}}, nil)
 		if err != nil || result.Response != "The tool arguments could not be read; send them as one JSON object." || inner.calls != 0 {
 			t.Fatalf("arguments %s: result %+v, error %v, tool calls %d", arguments, result, err, inner.calls)
@@ -58,7 +59,7 @@ func TestHidingTellsTheModelToPassPlaceholdersAsWritten(t *testing.T) {
 		Executor:    &countingExecutor{},
 	}
 	for _, hide := range []bool{true, false} {
-		result, err := placeholder.NewRuntime(guidanceRuntime{}, newVault(), hide, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil)
+		result, err := placeholder.NewRuntime(guidanceRuntime{}, newVault(), noDetails{}, hide, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,7 +90,7 @@ func TestHidingCoversDeferredGroupGuidance(t *testing.T) {
 		Executor:    &countingExecutor{},
 	}
 	var seen []string
-	if _, err := placeholder.NewRuntime(groupsRuntime{seen: &seen}, newVault(), true, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil); err != nil {
+	if _, err := placeholder.NewRuntime(groupsRuntime{seen: &seen}, newVault(), noDetails{}, true, nil).Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: tools}, nil); err != nil {
 		t.Fatal(err)
 	}
 	model := strings.Join(seen, "\n")
@@ -106,7 +107,7 @@ func TestAVaultErrorWhileResolvingFailsTheRun(t *testing.T) {
 	vault := newVault()
 	vault.fail = errors.New("vault unavailable")
 	inner := &countingExecutor{}
-	runtime := placeholder.NewRuntime(callingRuntime{arguments: json.RawMessage(`{"text":"email-abcdef"}`)}, vault, false, nil)
+	runtime := placeholder.NewRuntime(callingRuntime{arguments: json.RawMessage(`{"text":"email-abcdef"}`)}, vault, noDetails{}, false, nil)
 	if _, err := runtime.Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", Tools: agentruntime.ToolSet{Executor: inner}}, nil); err == nil || inner.calls != 0 {
 		t.Fatalf("error = %v, tool calls %d, want the run failed before the tool", err, inner.calls)
 	}
@@ -136,7 +137,7 @@ func TestSearchesHoldingPlaceholdersAreDeniedBeforeTheCheck(t *testing.T) {
 		checked = append(checked, query)
 		return agentruntime.SearchDecision{Verdict: agentruntime.SearchAllow}
 	}
-	runtime := placeholder.NewRuntime(searchingRuntime{queries: queries}, vault, true, nil)
+	runtime := placeholder.NewRuntime(searchingRuntime{queries: queries}, vault, noDetails{}, true, nil)
 	result, err := runtime.Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", SearchCheck: check}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -148,4 +149,11 @@ func TestSearchesHoldingPlaceholdersAreDeniedBeforeTheCheck(t *testing.T) {
 	if len(checked) != 1 || checked[0] != "offers in Springfield" {
 		t.Fatalf("the check was asked about %q, want only the query without a placeholder", checked)
 	}
+}
+
+// noDetails is a principal with no saved personal details.
+type noDetails struct{}
+
+func (noDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
+	return personal.Details{}, nil
 }

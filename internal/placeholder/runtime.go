@@ -5,78 +5,97 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
 // Runtime is the layer nearest the model. It hides the request's message, memory, jobs and tool
 // guidance, deferred groups' guidance included, and every tool result, behind tokens, resolves the
 // tokens in the model's tool arguments before a tool runs, and resolves them in the text the model
-// streams and returns. It fails the run when the vault cannot be read or written, so raw text never
-// goes out in place of tokens, and logs placeholder.vault.failed with the stage that failed.
+// streams and returns. The user's own saved email and phone become ⟦my-email⟧ and ⟦my-phone⟧ in
+// all of that text, whether or not the rest is hidden. It fails the run when the vault or the
+// saved details cannot be read, or the vault written, so raw text never goes out in place of
+// tokens, and logs placeholder.vault.failed with the stage that failed.
 type Runtime struct {
-	inner  agentruntime.AgentRuntime
-	vault  Vault
-	hide   bool
-	logger *slog.Logger
+	inner   agentruntime.AgentRuntime
+	vault   Vault
+	details personal.Reader
+	hide    bool
+	logger  *slog.Logger
 }
 
-// NewRuntime wraps inner. With hide false nothing is hidden, but tokens are still resolved, so a
-// token already in a resumed session keeps reaching tools and users as its real value. A nil
-// logger logs nothing.
-func NewRuntime(inner agentruntime.AgentRuntime, vault Vault, hide bool, logger *slog.Logger) *Runtime {
+// NewRuntime wraps inner, reading each run's principal's saved details from details. With hide
+// false only the user's own email and phone are hidden, but tokens are still resolved, so a token
+// already in a resumed session keeps reaching tools and users as its real value. A nil logger logs
+// nothing.
+func NewRuntime(inner agentruntime.AgentRuntime, vault Vault, details personal.Reader, hide bool, logger *slog.Logger) *Runtime {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Runtime{inner: inner, vault: vault, hide: hide, logger: logger}
+	return &Runtime{inner: inner, vault: vault, details: details, hide: hide, logger: logger}
 }
 
 // toolGuidance tells the model how to use placeholders, so it never rebuilds a value from one.
-const toolGuidance = "Email addresses and phone numbers reach you as placeholders: ⟦email-… domain⟧ or ⟦phone-…⟧. " +
+const toolGuidance = "Email addresses and phone numbers reach you as placeholders: ⟦email-… domain⟧ or ⟦phone-…⟧, and the user's own as ⟦my-email⟧ or ⟦my-phone⟧. " +
 	"Earlier turns may still hold ⟦address-…⟧ placeholders; pass them on exactly as written. " +
 	"The user sees the real value wherever you write one, in your reply and in tool arguments alike. " +
 	"So when the user asks for a value that reached you as a placeholder, answer with the placeholder exactly as written, brackets included; " +
 	"never say it is hidden or that you cannot tell it. Never rewrite a placeholder as an address or number yourself."
 
+// ownGuidance tells the model about the fixed tokens when only the user's own details are hidden.
+const ownGuidance = "⟦my-email⟧ and ⟦my-phone⟧ stand for the user's own email address and phone number, which the user sees wherever you write them, so pass them exactly as written."
+
+// webSearchTool is the runtime's own web search, which never reaches the tool executor.
+const webSearchTool = "web_search"
+
 const (
+	stageDetails = "details"
 	stageHide    = "hide"
 	stageResolve = "resolve"
 )
 
 func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {
-	mapper := New(r.vault, request.PrincipalID)
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	failed := &failure{cancel: cancel, logger: r.logger, principalID: request.PrincipalID}
-	if r.hide {
-		for _, text := range []*string{&request.Message, &request.Memory, &request.Jobs, &request.Tools.Guidance} {
-			if *text == "" {
-				continue
-			}
-			hidden, err := mapper.Hide(ctx, *text)
-			if err != nil {
-				return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
-			}
-			*text = hidden
+	details, err := r.details.PersonalDetails(ctx, request.PrincipalID)
+	if err != nil {
+		return agentruntime.RunResult{}, failed.fail(ctx, stageDetails, fmt.Errorf("placeholder: read personal details: %w", err))
+	}
+	mapper := New(r.vault, request.PrincipalID).WithDetails(details)
+	for _, text := range []*string{&request.Message, &request.Memory, &request.Jobs, &request.Tools.Guidance} {
+		if *text == "" {
+			continue
 		}
-		request.Tools.Groups = slices.Clone(request.Tools.Groups)
-		for i, group := range request.Tools.Groups {
-			if group.Guidance == "" {
-				continue
-			}
-			hidden, err := mapper.Hide(ctx, group.Guidance)
-			if err != nil {
-				return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
-			}
-			request.Tools.Groups[i].Guidance = hidden
+		hidden, err := mapper.conceal(ctx, *text, r.hide)
+		if err != nil {
+			return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
 		}
-		if !request.Tools.Empty() {
-			request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + toolGuidance)
+		*text = hidden
+	}
+	request.Tools.Groups = slices.Clone(request.Tools.Groups)
+	for i, group := range request.Tools.Groups {
+		if group.Guidance == "" {
+			continue
 		}
+		hidden, err := mapper.conceal(ctx, group.Guidance, r.hide)
+		if err != nil {
+			return agentruntime.RunResult{}, failed.fail(ctx, stageHide, err)
+		}
+		request.Tools.Groups[i].Guidance = hidden
+	}
+	switch {
+	case request.Tools.Empty():
+	case r.hide:
+		request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + toolGuidance)
+	case details.Has(personal.Email) || details.Has(personal.Phone):
+		request.Tools.Guidance = strings.TrimSpace(request.Tools.Guidance + "\n\n" + ownGuidance)
 	}
 	if request.Tools.Executor != nil {
 		request.Tools.Executor = &executor{inner: request.Tools.Executor, mapper: mapper, hide: r.hide, failed: failed}
@@ -171,10 +190,8 @@ func (e *executor) Execute(ctx context.Context, call agentruntime.ToolCall) (age
 	if err != nil {
 		return agentruntime.ToolResult{}, err
 	}
-	if e.hide {
-		if result.Text, err = e.mapper.Hide(ctx, result.Text); err != nil {
-			return agentruntime.ToolResult{}, e.failed.fail(ctx, stageHide, err)
-		}
+	if result.Text, err = e.mapper.conceal(ctx, result.Text, e.hide); err != nil {
+		return agentruntime.ToolResult{}, e.failed.fail(ctx, stageHide, err)
 	}
 	return result, nil
 }
@@ -227,7 +244,9 @@ func (s *resolvingSink) Emit(ctx context.Context, event agentruntime.Event) erro
 		return err
 	}
 	if event.Type == "tool_call" && len(event.Arguments) > 0 {
-		resolved, err := s.mapper.ResolveText(ctx, string(event.Arguments))
+		// A web search holding a fixed token is always denied, and the turn's trace keeps its query
+		// as the label, so the user's own detail stays a token there.
+		resolved, err := s.mapper.resolveJSON(ctx, string(event.Arguments), event.Tool == webSearchTool)
 		if err != nil {
 			return s.failed.fail(ctx, stageResolve, err)
 		}
