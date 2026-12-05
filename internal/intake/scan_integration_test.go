@@ -203,8 +203,9 @@ func (failingDetails) PersonalDetails(context.Context, string) (personal.Details
 }
 
 // The check's reply has its placeholders resolved, so a follow-up drawn from a mail can carry the
-// user's own saved phone. Such a follow-up is neither kept nor offered while the others are, and a
-// check that cannot read the details keeps nothing and fails, so the next check reads the mail again.
+// user's own saved phone. Such a follow-up is neither kept nor offered while the others are, and the
+// report counts it as left out; a check that cannot read the details keeps nothing and fails, so the
+// next check reads the mail again.
 func TestInboxCheckDropsAFollowUpHoldingTheUsersOwnDetails(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, true)
@@ -226,8 +227,12 @@ func TestInboxCheckDropsAFollowUpHoldingTheUsersOwnDetails(t *testing.T) {
 		}
 		return jobType.Handler.Run(t.Context(), schedule.Occurrence{PrincipalID: "alice", JobID: "job", JobName: "Inbox", ScheduledFor: parcelNow, Location: time.UTC})
 	}
-	if _, err := run(f.store, "m1"); err != nil {
+	result, err := run(f.store, "m1")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(result.Text, "I left out or shortened 2 details") {
+		t.Fatalf("report = %q", result.Text)
 	}
 	if len(f.offers.proposals) != 1 || !strings.Contains(f.offers.proposals[0].Summary, "Pay the water bill") {
 		t.Fatalf("offered %+v", f.offers.proposals)

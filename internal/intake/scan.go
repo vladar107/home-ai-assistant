@@ -578,6 +578,7 @@ func (r scan) record(ctx context.Context, principalID string, reply scanReply, c
 				case !ok:
 					dropped++
 				case details.Contains(action.storedText()):
+					dropped++
 					s.logger.InfoContext(ctx, "intake.scan.dropped", "principal_id", principalID, "type", action.Type, "reason", "the follow-up holds the user's own saved details")
 				case len(record.Pending) == MaximumMessageActions:
 					dropped++

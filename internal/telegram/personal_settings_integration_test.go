@@ -406,6 +406,35 @@ func TestReplayOfATakenDetailEndsWithTheNextMessage(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 8)
 }
 
+// Clear ends the replay of a taken detail: the same text sent next is not deleted with a Saved reply
+// for a detail no longer saved, but goes on as an ordinary turn.
+func TestClearEndsTheReplayOfATakenDetail(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarness(t, runtime)
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	h.requestSettings(1, 101)
+	h.openSettingsPage(2, 101, settingsMessageID(1), personalPage())
+	h.setPersonal(3, 101, settingsMessageID(1), personal.Phone, personalPhone)
+	h.wantMessage(101, personalSaved(personal.Phone, "•••58"))
+	cleared := h.press(5, 101, settingsMessageID(1), personalCallback(personalClearVerb, personal.Phone))
+	if !strings.HasSuffix(cleared.text, localetest.English(personalTexts[personal.Phone].cleared)) {
+		t.Fatalf("page after clear = %q", cleared.text)
+	}
+	if message := h.askTurn(runtime, 6, 101, personalPhone); message != personalPhone {
+		t.Fatalf("the message after Clear reached the model as %q", message)
+	}
+	details, err := h.store.PersonalDetails(h.ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if details.Phone != "" {
+		t.Fatalf("details after Clear = %+v", details)
+	}
+}
+
 // A message that is only a saved detail, in any format, is deleted and kept from the model; a
 // sentence holding it still reaches the model.
 func TestMessageThatIsOnlyASavedDetailIsDeleted(t *testing.T) {

@@ -81,7 +81,7 @@ var (
 	personalName       = locale.T("Personal details", "Личные данные")
 	personalState      = locale.T("%d of %d saved", "сохранено %d из %d")
 	personalLine       = locale.T("Your own email, phone number and postal address. I share them only in a mail you confirm on its card, and your model sees the email and phone only as placeholders. Memory, jobs and other tools cannot store them.", "Твои собственные почта, номер телефона и почтовый адрес. Я передаю их только в письме, которое ты подтверждаешь на его карточке, а твоя модель видит почту и телефон только как заменители. Память, задания и другие инструменты не могут их сохранить.")
-	personalRetry      = locale.T("Nothing was saved. Send it again; I am still waiting for it.", "Ничего не сохранено. Пришли ещё раз; я всё ещё жду.")
+	personalRetry      = locale.T("Nothing was saved. Send it again, or send any command to stop.", "Ничего не сохранено. Пришли ещё раз или отправь любую команду, чтобы остановиться.")
 	personalFailed     = locale.T("I could not save it. Send it again; I am still waiting for it.", "Не удалось сохранить. Пришли ещё раз; я всё ещё жду.")
 	personalSavedPlain = locale.T("Saved. Open Personal details in /settings to see it.", "Сохранено. Посмотреть можно в разделе «Личные данные» в /settings.")
 	personalGuard      = locale.T("That was one of your saved personal details on its own, so I deleted it and did not send it to the model. To change it, use Personal details in /settings.", "Это были только твои сохранённые личные данные, поэтому сообщение удалено и модели не отправлено. Чтобы изменить их, открой «Личные данные» в /settings.")
@@ -253,6 +253,9 @@ func (p *personalSection) act(ctx context.Context, principalID string, _ int64, 
 		if err := p.store.ClearPersonalDetail(ctx, principalID, kind); err != nil {
 			return settingsOutcome{}, err
 		}
+		p.mu.Lock()
+		delete(p.consumed, principalID)
+		p.mu.Unlock()
 		logger.InfoContext(ctx, "personal.detail.cleared", "principal_id", principalID, "kind", string(kind))
 		return settingsOutcome{note: texts.cleared.Format(ctx)}, nil
 	default:
