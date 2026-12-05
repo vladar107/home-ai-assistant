@@ -660,7 +660,9 @@ its card. The model never receives the saved email or phone.
   saved)" in text the user sees. Near misses such as `⟦my-phone ⟧` and a bare
   `my-phone` are refused like other malformed tokens. Incoming brackets are
   neutralised first, so outside text cannot forge a fixed token. A web search
-  whose query holds one is denied.
+  whose query holds one is denied. So is a query that holds a saved detail as
+  written, such as the postal address, since the runtime's own web search
+  never reaches the broker's gate.
 - **Guidance.** When the user has saved any detail, the layer appends one line
   to the tool guidance after hiding. It names the fixed tokens this user has,
   says to use them only when the task needs the user's contact, and says they

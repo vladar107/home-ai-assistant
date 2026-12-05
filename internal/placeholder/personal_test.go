@@ -398,6 +398,39 @@ func TestSearchesHoldingFixedTokensAreDenied(t *testing.T) {
 	}
 }
 
+// A web search that writes one of the user's own saved details out, such as the postal address,
+// which is never hidden, or the phone as the model may have read it before it was saved, is denied
+// before the check is asked, whatever the hide setting is.
+func TestSearchesHoldingTheUsersOwnDetailsAsWrittenAreDenied(t *testing.T) {
+	t.Parallel()
+	reader := detailsReader{saved: map[string]personal.Details{"alice": ownDetails(t)}}
+	queries := []string{"plumbers near Examplestraat 12B, 1234 AB Westfield", "who owns +31 6 9876 5432", "who owns 06-98765432", "plumbers in Westfield"}
+	for _, hideOn := range []bool{false, true} {
+		var checked []string
+		check := func(_ context.Context, query string) agentruntime.SearchDecision {
+			checked = append(checked, query)
+			return agentruntime.SearchDecision{Verdict: agentruntime.SearchAllow}
+		}
+		runtime := placeholder.NewRuntime(searchingRuntime{queries: queries}, newVault(), reader, hideOn, nil)
+		result, err := runtime.Run(t.Context(), agentruntime.RunRequest{PrincipalID: "alice", SearchCheck: check}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verdicts := strings.Split(result.Response, "\n")
+		if len(verdicts) != 4 || verdicts[3] != "allow: " {
+			t.Fatalf("hide %v: verdicts =\n%s", hideOn, result.Response)
+		}
+		for _, verdict := range verdicts[:3] {
+			if !strings.HasPrefix(verdict, "deny: ") || !strings.Contains(verdict, "user's own") {
+				t.Fatalf("hide %v: verdict %q", hideOn, verdict)
+			}
+		}
+		if len(checked) != 1 || checked[0] != "plumbers in Westfield" {
+			t.Fatalf("hide %v: the check was asked about %q", hideOn, checked)
+		}
+	}
+}
+
 // A run whose principal's details cannot be read fails before the model sees anything, and logs
 // the stage without a value.
 func TestADetailsReadFailureFailsTheRun(t *testing.T) {

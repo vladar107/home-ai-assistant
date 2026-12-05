@@ -230,8 +230,14 @@ func (e *executor) Execute(ctx context.Context, call agentruntime.ToolCall) (age
 // hiddenSearch is what the model reads for a web search whose query holds a placeholder.
 const hiddenSearch = "The search was not run: its query holds a placeholder, and hidden values cannot be searched. Search without them."
 
+// ownSearch is what the model reads for a web search whose query holds one of the user's own saved
+// details as written.
+const ownSearch = "The search was not run: its query holds the user's own email address, phone number or postal address, which never go into a web search. Search without them."
+
 // searchCheck denies a web search whose query holds a placeholder, which the search would send out
-// in place of the value, before check is asked, so no card offers it; other queries go to check.
+// in place of the value, or one of the user's own saved details as written, such as the postal
+// address, which is never hidden. Both are denied before check is asked, so no card offers them;
+// other queries go to check.
 func searchCheck(check agentruntime.SearchCheck, mapper *Mapper, failed *failure) agentruntime.SearchCheck {
 	return func(ctx context.Context, query string) agentruntime.SearchDecision {
 		held, err := mapper.HoldsPlaceholder(ctx, query)
@@ -240,6 +246,9 @@ func searchCheck(check agentruntime.SearchCheck, mapper *Mapper, failed *failure
 		}
 		if err != nil || held {
 			return agentruntime.SearchDecision{Verdict: agentruntime.SearchDeny, Reason: "placeholder", Text: hiddenSearch}
+		}
+		if mapper.details.Contains(query) {
+			return agentruntime.SearchDecision{Verdict: agentruntime.SearchDeny, Reason: "personal_details", Text: ownSearch}
 		}
 		return check(ctx, query)
 	}
