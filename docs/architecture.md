@@ -683,8 +683,16 @@ its card. The model never receives the saved email or phone.
   wrong risk class. `AccountPaths` name arguments that hold an account
   identifier, such as a calendar anchor's Google account and calendar id, and
   the gate skips them. Every other tool is refused, memory, jobs, reminders,
-  notes, Notion, web and MCP tools included. The weekly memory review drops a
-  proposal whose text holds a saved detail.
+  notes, Notion, web and MCP tools included.
+- **Scans.** Some runs build stored records from the model's reply in code,
+  without a tool call, and that reply has its placeholders resolved. Each
+  drops what holds a saved detail. The weekly memory review drops such a
+  proposal. The inbox check drops such a reminder, watch or parcel follow-up,
+  the Loose ends scan such an item, by its title or its counterpart, and the
+  Trips scan such a trip, by its title, destination or a booking. The log line
+  names the principal, the scan and the reason, never the value. When the
+  details cannot be read, the review drops every proposal, and the three
+  scans fail without recording, so the next run reads the same mail again.
 - **The card.** `assistant_mail_send` always proposes. When the resolved message
   carries a saved detail, the card adds a line before the message, such as
   "⚠️ Shares your phone number with bookings@example.com." It names the kinds
@@ -713,6 +721,9 @@ What this does not cover:
   with the street abbreviated.
 - The approval record of a send keeps its resolved arguments, and the assistant
   mail records keep every sent message, both with the real values.
+- Records of mail content keep the details as the mail had them: inbox-check
+  digests, parcels found in mail and the trip update log. The scans drop a
+  reminder, watch, loose end or trip that holds one.
 - The database is not encrypted at rest. The details share it and its backups
   with the vault and the mail records.
 - Card numbers in photos and in tool results, such as a mail, are not caught.

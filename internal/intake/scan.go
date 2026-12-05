@@ -14,6 +14,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
@@ -256,7 +257,9 @@ type ParcelSupport interface {
 }
 
 // ScanConfig is what the inbox check needs besides the intake service. Watches nil leaves watch
-// follow-ups out, as while watches are off.
+// follow-ups out, as while watches are off. Details are the user's own saved contact details: a
+// follow-up that holds one is dropped, as the tool broker refuses a reminder or watch that carries
+// one.
 type ScanConfig struct {
 	Checker   Checker
 	Mail      MailCheck
@@ -265,6 +268,7 @@ type ScanConfig struct {
 	Chats     Chats
 	Reminders ReminderProposer
 	Watches   WatchProposer
+	Details   personal.Reader
 }
 
 // SetParcels turns the parcel follow-ups on, at wiring time, once Parcels is built.
@@ -506,6 +510,15 @@ func (r scan) record(ctx context.Context, principalID string, reply scanReply, c
 	quiet := func(reason string) {
 		s.logger.InfoContext(ctx, "intake.scan.skipped", "principal_id", principalID, "reason", reason)
 	}
+	// The reply's placeholders are resolved, so a follow-up can hold the user's own detail. A failed
+	// read fails the check, and the next one reads the same mail again.
+	var details personal.Details
+	if r.config.Details != nil {
+		var err error
+		if details, err = r.config.Details.PersonalDetails(ctx, principalID); err != nil {
+			return fmt.Errorf("read personal details: %w", err)
+		}
+	}
 	for index, message := range reply.Messages {
 		if index >= MaximumScanMessages {
 			done.droppedMessages += len(reply.Messages) - index
@@ -564,6 +577,8 @@ func (r scan) record(ctx context.Context, principalID string, reply scanReply, c
 				switch {
 				case !ok:
 					dropped++
+				case details.Contains(action.storedText()):
+					s.logger.InfoContext(ctx, "intake.scan.dropped", "principal_id", principalID, "type", action.Type, "reason", "the follow-up holds the user's own saved details")
 				case len(record.Pending) == MaximumMessageActions:
 					dropped++
 				default:
@@ -666,6 +681,11 @@ func scannedAction(found scanAction, now time.Time, location *time.Location, par
 	default:
 		return Action{}, false
 	}
+}
+
+// storedText is the text of a follow-up that its reminder, watch, or parcel would keep.
+func (a Action) storedText() string {
+	return strings.Join([]string{a.Text, a.Name, a.Instruction, a.Condition, a.Number, a.Carrier}, "\n")
 }
 
 // errRetryLater marks a follow-up that could not be judged because of a failure rather than a

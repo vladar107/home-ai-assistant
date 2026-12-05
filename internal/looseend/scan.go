@@ -18,6 +18,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -113,13 +114,16 @@ type IntakeRecords interface {
 	IntakeMailRecorded(ctx context.Context, principalID, account, messageID string) (bool, error)
 }
 
-// ScanConfig is what the scan needs besides the loose ends service.
+// ScanConfig is what the scan needs besides the loose ends service. Details are the user's own
+// saved contact details: an item that holds one is dropped, as the tool broker refuses a loose end
+// that carries one.
 type ScanConfig struct {
 	Checker  ScanChecker
 	Access   ScanAccess
 	Mail     ScanMail
 	Calendar ScanCalendar
 	Intake   IntakeRecords
+	Details  personal.Reader
 }
 
 // FailedError is a scan whose model turn gave no reply it could use, so nothing was recorded from
@@ -870,7 +874,34 @@ func (r *scanRun) drafts(ctx context.Context, items []scanItem, calls *tools.Cal
 	for _, found := range last {
 		first, firstOrigins = append(first, found.draft), append(firstOrigins, found.origin)
 	}
-	return first, firstOrigins, dropped, nil
+	// The reply's placeholders are resolved, so a title can hold the user's own detail, and a
+	// message the user sent to themselves names their address as the counterpart.
+	details, err := r.details(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	drafts, origins := first[:0], firstOrigins[:0]
+	for index, draft := range first {
+		if details.Contains(draft.Title + "\n" + draft.Counterpart) {
+			drop("the item holds the user's own saved details")
+			continue
+		}
+		drafts, origins = append(drafts, draft), append(origins, firstOrigins[index])
+	}
+	return drafts, origins, dropped, nil
+}
+
+// details are the principal's saved contact details, none without a reader. A failed read fails the
+// scan, which leaves where it read alone, so the next scan reads the same mail again.
+func (r *scanRun) details(ctx context.Context) (personal.Details, error) {
+	if r.config.Details == nil {
+		return personal.Details{}, nil
+	}
+	details, err := r.config.Details.PersonalDetails(ctx, r.principalID)
+	if err != nil {
+		return personal.Details{}, fmt.Errorf("read personal details: %w", err)
+	}
+	return details, nil
 }
 
 // publicMailDomains are public mailbox providers, whose domain says nothing of who a sender is.

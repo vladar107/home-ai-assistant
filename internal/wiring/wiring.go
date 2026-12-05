@@ -975,7 +975,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("initialize trip updates: %w", err)
 	}
-	if err := scheduler.Register(trip.ScanJobType(tripScanChecker{engine}, in.Store, a.tripState, tripService, tabs.Trips, tripSender, tripUpdates, scheduler.Now, in.Logger)); err != nil {
+	if err := scheduler.Register(trip.ScanJobType(tripScanChecker{engine}, in.Store, a.tripState, tripService, in.Store, tabs.Trips, tripSender, tripUpdates, scheduler.Now, in.Logger)); err != nil {
 		return err
 	}
 	paused := []trip.Paused{scheduler}
@@ -1018,7 +1018,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	// The inbox check reads mail on the principal's own subscription with read-only tools, and code
 	// offers what it found; a nil watch service must reach it as a nil interface.
-	inboxConfig := intake.ScanConfig{Checker: tripScanChecker{engine}, Mail: a.tripState, Approvals: in.Store, Offers: approvals, Chats: in.Store, Reminders: scheduler}
+	inboxConfig := intake.ScanConfig{Checker: tripScanChecker{engine}, Mail: a.tripState, Approvals: in.Store, Offers: approvals, Chats: in.Store, Reminders: scheduler, Details: in.Store}
 	if a.Watches != nil {
 		inboxConfig.Watches = a.Watches
 	}

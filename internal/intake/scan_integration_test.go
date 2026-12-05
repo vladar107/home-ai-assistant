@@ -13,6 +13,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/intake"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -192,5 +193,54 @@ func TestAParcelNoticeAFailedCheckCouldNotKeepIsToldByTheNext(t *testing.T) {
 	}
 	if followed, err := f.store.ListParcels(t.Context(), "alice"); err != nil || len(followed) != 1 || followed[0].Source != parcel.SourceMail {
 		t.Fatalf("parcels after the next check = %+v %v", followed, err)
+	}
+}
+
+type failingDetails struct{}
+
+func (failingDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
+	return personal.Details{}, errors.New("database is locked")
+}
+
+// The check's reply has its placeholders resolved, so a follow-up drawn from a mail can carry the
+// user's own saved phone. Such a follow-up is neither kept nor offered while the others are, and a
+// check that cannot read the details keeps nothing and fails, so the next check reads the mail again.
+func TestInboxCheckDropsAFollowUpHoldingTheUsersOwnDetails(t *testing.T) {
+	t.Parallel()
+	f := newParcelFixture(t, true)
+	if err := f.store.SetPersonalDetail(t.Context(), "alice", personal.Phone, "+31 6 12345678"); err != nil {
+		t.Fatal(err)
+	}
+	run := func(details personal.Reader, id string) (schedule.Result, error) {
+		f.checker.reply = `{"messages":[{"account":"alice@example.com","message_id":"` + id + `","priority":"action","kind":"invoice","title":"Water bill","sender":"Example Sender",` +
+			`"dates":[],"amounts":[],"references":[],"action_required":"Pay by 15 October.","actions":[` +
+			`{"type":"reminder","text":"Send the courier my number 06 12345678","at":"2026-10-14 09:00"},` +
+			`{"type":"watch","name":"Callback","instruction":"Look for a call back to +31 6 1234 5678","condition":"it came","interval_minutes":60,"until":"2026-10-20"},` +
+			`{"type":"reminder","text":"Pay the water bill","at":"2026-10-14 09:00"}]}],"left":0}`
+		jobType, err := f.service.ScanJobType(intake.ScanConfig{
+			Checker: f.checker, Mail: intakeLangMail{}, Approvals: intakeLangApprovals{}, Offers: f.offers, Chats: intakeLangChats{},
+			Reminders: intakeLangReminders{}, Watches: parcelWatches{}, Details: details,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jobType.Handler.Run(t.Context(), schedule.Occurrence{PrincipalID: "alice", JobID: "job", JobName: "Inbox", ScheduledFor: parcelNow, Location: time.UTC})
+	}
+	if _, err := run(f.store, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.offers.proposals) != 1 || !strings.Contains(f.offers.proposals[0].Summary, "Pay the water bill") {
+		t.Fatalf("offered %+v", f.offers.proposals)
+	}
+	record, found, err := f.store.LoadIntakeRecordBySource(t.Context(), "alice", intake.SourceMail, "alice@example.com/m1")
+	if err != nil || !found || len(record.Pending) != 1 || record.Pending[0].Text != "Pay the water bill" {
+		t.Fatalf("record = %+v %v %v", record, found, err)
+	}
+
+	if _, err := run(failingDetails{}, "m2"); err == nil {
+		t.Fatal("a check that could not read the details succeeded")
+	}
+	if _, found, err := f.store.LoadIntakeRecordBySource(t.Context(), "alice", intake.SourceMail, "alice@example.com/m2"); err != nil || found {
+		t.Fatalf("a check that could not read the details kept a record: %v %v", found, err)
 	}
 }

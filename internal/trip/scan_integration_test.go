@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -118,7 +119,7 @@ func newScanFixture(t *testing.T) *scanFixture {
 		t.Fatal(err)
 	}
 	checker, recorded, mail := &scriptedChecker{broker: broker}, &recorder{}, &mailState{}
-	jobType := trip.ScanJobType(checker, f.store, mail, f.trips, recorded, recorded, nil, f.clock.Now, logger)
+	jobType := trip.ScanJobType(checker, f.store, mail, f.trips, f.store, recorded, recorded, nil, f.clock.Now, logger)
 	return &scanFixture{fixture: f, checker: checker, recorded: recorded, mail: mail, handler: jobType.Handler}
 }
 
@@ -571,5 +572,49 @@ func TestRescanAddsAFlightNumberAndKeepsItWhenTheNextFindsNone(t *testing.T) {
 	s.runAs(true)
 	if got := number(); got != "EX123" {
 		t.Fatalf("number after a scan that found none = %q, want EX123", got)
+	}
+}
+
+type failingDetails struct{}
+
+func (failingDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
+	return personal.Details{}, errors.New("database unavailable")
+}
+
+// The scan's reply has its placeholders resolved, so a trip found in a booking mail can carry the
+// user's own saved phone. That trip is never stored or offered, and a scan that cannot read the
+// details offers nothing and fails.
+func TestScanStoresNoTripHoldingTheUsersOwnDetails(t *testing.T) {
+	t.Parallel()
+	s := newScanFixture(t)
+	if err := s.store.SetPersonalDetail(t.Context(), "alice", personal.Phone, "+31 6 12345678"); err != nil {
+		t.Fatal(err)
+	}
+	withPhone := scanTripJSON("Example trip", "PHONE1", 10, 15)
+	withPhone["bookings"].([]map[string]any)[0]["title"] = "Hotel, guest phone 06 12345678"
+	s.checker.text = scanReplyJSON(t, withPhone, scanTripJSON("Other trip", "PLAIN1", 20, 25))
+	s.run()
+	if len(s.recorded.cards) != 1 || s.recorded.cards[0].Title != "Other trip" {
+		t.Fatalf("cards = %+v", s.recorded.cards)
+	}
+	suggested, err := s.store.ListTrips(t.Context(), "alice", trip.StatusSuggested)
+	if err != nil || len(suggested) != 1 || suggested[0].Title != "Other trip" {
+		t.Fatalf("suggested = %+v %v", suggested, err)
+	}
+
+	checker, recorded := &scriptedChecker{text: scanReplyJSON(t, scanTripJSON("Third trip", "THIRD1", 30, 35))}, &recorder{}
+	failing := trip.ScanJobType(checker, s.store, s.mail, s.trips, failingDetails{}, recorded, recorded, nil, s.clock.Now, slog.New(slog.DiscardHandler))
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := failing.Handler.Run(t.Context(), schedule.Occurrence{
+		RunID: "run", PrincipalID: "alice", JobID: schedule.TripsJobID("alice"), JobName: schedule.TripsName,
+		Config: trip.ScanConfig(), ScheduledFor: s.clock.Now(), Location: location,
+	}); err == nil {
+		t.Fatal("a scan that could not read the details succeeded")
+	}
+	if len(recorded.cards) != 0 {
+		t.Fatalf("a scan that could not read the details offered %+v", recorded.cards)
 	}
 }

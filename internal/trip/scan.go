@@ -12,6 +12,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/flightnumber"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -111,11 +112,12 @@ type scanBooking struct {
 }
 
 // ScanJobType is the job type of the Trips scan. A scan the user asks for also asks updates, when
-// not nil, for a check of their trips near or under way.
-func ScanJobType(checker Checker, scans ScanLog, mail MailCheck, trips Suggester, cards CardSender, sender Sender, updates UpdateRequests, now func() time.Time, logger *slog.Logger) schedule.JobType {
+// not nil, for a check of their trips near or under way. details are the user's own saved contact
+// details: a trip that holds one is dropped, as the tool broker refuses a trip that carries one.
+func ScanJobType(checker Checker, scans ScanLog, mail MailCheck, trips Suggester, details personal.Reader, cards CardSender, sender Sender, updates UpdateRequests, now func() time.Time, logger *slog.Logger) schedule.JobType {
 	return schedule.JobType{
 		Name:            schedule.TripScanType,
-		Handler:         scan{checker: checker, scans: scans, mail: mail, trips: trips, cards: cards, sender: sender, updates: updates, now: now, logger: logger},
+		Handler:         scan{checker: checker, scans: scans, mail: mail, trips: trips, details: details, cards: cards, sender: sender, updates: updates, now: now, logger: logger},
 		CatchUp:         scanCatchUp,
 		MinimumInterval: scanMinimumInterval,
 	}
@@ -129,6 +131,7 @@ type scan struct {
 	scans   ScanLog
 	mail    MailCheck
 	trips   Suggester
+	details personal.Reader
 	cards   CardSender
 	sender  Sender
 	updates UpdateRequests
@@ -179,6 +182,14 @@ func (s scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 		s.logger.WarnContext(ctx, "trip.scan.unreadable", "principal_id", occurrence.PrincipalID, "job_id", occurrence.JobID)
 		return schedule.Result{Text: schedule.FailedText, ErrorKind: "unreadable"}, nil
 	}
+	// The reply's placeholders are resolved, so a trip can hold the user's own detail. A failed read
+	// fails the scan before it is recorded, so the next one searches as far back again.
+	var details personal.Details
+	if s.details != nil {
+		if details, err = s.details.PersonalDetails(ctx, occurrence.PrincipalID); err != nil {
+			return schedule.Result{}, fmt.Errorf("read personal details: %w", err)
+		}
+	}
 	var found, created, updated, dropped, cardsFailed int
 	for index, candidate := range reply.Trips {
 		if index >= maximumScanTrips {
@@ -187,6 +198,11 @@ func (s scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 		}
 		draft, ok := s.draft(candidate)
 		if !ok {
+			dropped++
+			continue
+		}
+		if details.Contains(storedText(draft)) {
+			s.logger.InfoContext(ctx, "trip.scan.dropped", "principal_id", occurrence.PrincipalID, "reason", "the trip holds the user's own saved details")
 			dropped++
 			continue
 		}
@@ -318,6 +334,15 @@ func (s scan) draft(candidate scanTrip) (Draft, bool) {
 		draft.Source = SourceCalendar
 	}
 	return draft, true
+}
+
+// storedText is the text of a trip and its bookings that the trip would keep.
+func storedText(draft Draft) string {
+	texts := []string{draft.Title, draft.Destination}
+	for _, booking := range draft.Bookings {
+		texts = append(texts, booking.Title, booking.Reference, booking.FlightNumber)
+	}
+	return strings.Join(texts, "\n")
 }
 
 func orFallback(text, fallback string) string {

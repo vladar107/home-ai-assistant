@@ -324,7 +324,7 @@ func TestTripUpdatesWaitEightHoursUnlessAScanIsAskedFor(t *testing.T) {
 		t.Fatalf("turns after eight hours = %d, want 2", len(got))
 	}
 
-	scan := trip.ScanJobType(&scriptedChecker{text: `{"trips":[]}`}, u.store, &mailState{}, u.trips, &recorder{}, &recorder{}, u.updates, u.clock.Now,
+	scan := trip.ScanJobType(&scriptedChecker{text: `{"trips":[]}`}, u.store, &mailState{}, u.trips, u.store, &recorder{}, &recorder{}, u.updates, u.clock.Now,
 		slog.New(slog.NewTextHandler(io.Discard, nil))).Handler
 	location, err := time.LoadLocation(zone)
 	if err != nil {

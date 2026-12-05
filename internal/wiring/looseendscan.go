@@ -17,7 +17,7 @@ const looseEndScanEvents = 1000
 // the calendar in code through the Google connectors once they are set up.
 func (a *Assembly) looseEndScanner(service *looseend.Service) (*looseend.Scan, error) {
 	return looseend.NewScan(looseend.ScanConfig{
-		Checker: tripScanChecker{a.Turns}, Access: a.tripState, Mail: looseEndMail{a: a}, Calendar: looseEndCalendar{state: a.tripState}, Intake: a.in.Store,
+		Checker: tripScanChecker{a.Turns}, Access: a.tripState, Mail: looseEndMail{a: a}, Calendar: looseEndCalendar{state: a.tripState}, Intake: a.in.Store, Details: a.in.Store,
 	}, service, a.in.Logger)
 }
 

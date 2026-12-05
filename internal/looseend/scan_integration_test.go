@@ -17,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/intake"
 	"github.com/vladar107/home-ai-assistant/internal/looseend"
+	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -100,7 +101,7 @@ func newScanFixture(t *testing.T) *scanFixture {
 	}
 	f.events = &scanCalendar{}
 	f.scan, err = looseend.NewScan(looseend.ScanConfig{
-		Checker: f.model, Access: f.access, Mail: f.gmail, Calendar: f.events, Intake: f.store,
+		Checker: f.model, Access: f.access, Mail: f.gmail, Calendar: f.events, Intake: f.store, Details: f.store,
 	}, f.service, logger)
 	if err != nil {
 		t.Fatal(err)
@@ -720,6 +721,58 @@ func TestScanPassesBackfillItemsPastTheOpenCap(t *testing.T) {
 
 // At a public mailbox provider the counterpart is the sender's whole address, and only that
 // address closes the item.
+type failingDetails struct{}
+
+func (failingDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
+	return personal.Details{}, errors.New("database is locked")
+}
+
+// The scan's reply has its placeholders resolved, so an item drawn from a mail can carry the user's
+// own saved phone. Such an item is never tracked while the others are, and a scan that cannot read
+// the details tracks nothing, fails, and leaves where it read alone.
+func TestScanTracksNoItemHoldingTheUsersOwnDetails(t *testing.T) {
+	f := newScanFixture(t)
+	if err := f.store.SetPersonalDetail(t.Context(), "alice", personal.Phone, "+31 6 12345678"); err != nil {
+		t.Fatal(err)
+	}
+	f.begin()
+	f.nextDay()
+	f.deliver("m1", "t1", "Example Bistro <bookings@bistro.example>", "Your table on 20 December", time.Hour)
+	f.deliver("m2", "t2", "Bike Rental <rent@bikes.example>", "Return the bike by 22 December", time.Hour)
+	f.model.respond = func(ctx context.Context, _ string) string {
+		f.open(ctx, "m1", "m2")
+		return reply(mailItem("m1", "cancel_window", "Table booked under 06 12345678", "2026-12-20"),
+			mailItem("m2", "return_window", "Rental bike", "2026-12-22"))
+	}
+	f.mustRun()
+	if items := f.openItems(); len(items) != 1 || items[0].Title != "Rental bike" {
+		t.Fatalf("items = %+v", items)
+	}
+
+	before := f.state()
+	failing, err := looseend.NewScan(looseend.ScanConfig{
+		Checker: f.model, Access: f.access, Mail: f.gmail, Calendar: f.events, Intake: f.store, Details: failingDetails{},
+	}, f.service, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.nextDay()
+	f.deliver("m3", "t3", "Example Shop <orders@shop.example>", "Returns accepted until 30 December", time.Hour)
+	f.model.respond = func(ctx context.Context, _ string) string {
+		f.open(ctx, "m3")
+		return reply(mailItem("m3", "return_window", "Shop order", "2026-12-30"))
+	}
+	if err := failing.Scan(t.Context(), "alice", f.now); err == nil {
+		t.Fatal("a scan that could not read the details succeeded")
+	}
+	if items := f.openItems(); len(items) != 1 {
+		t.Fatalf("a scan that could not read the details tracked %+v", items)
+	}
+	if after := f.state(); !after.ReadUntil.Equal(before.ReadUntil) {
+		t.Fatalf("read until moved from %v to %v", before.ReadUntil, after.ReadUntil)
+	}
+}
+
 func TestScanTakesAPublicMailboxSenderWhole(t *testing.T) {
 	for _, test := range []struct {
 		name   string
