@@ -30,10 +30,10 @@ The users file is allowlist configuration, not a secret, and holds one or two us
 **The assistant's name.** `HOME_AGENT_ASSISTANT_NAME`, `HOME_AGENT_ASSISTANT_NAME_RU`
 (defaults to the English one) and `HOME_AGENT_ASSISTANT_GENDER` (`feminine` or
 `masculine`, required with a name) are the assistant's identity in mail to outsiders: the
-mailbox's display name defaults to the name, and Russian mail is signed with the Russian
-name and written in that gender. A name is 1 to 32 characters. Chats never use it, and
-the bot never touches its Telegram profile: set the bot's name, descriptions and avatar by
-hand in `@BotFather`.
+mailbox's display name defaults to the name, every proposed mail is signed in code with the
+name (the Russian one in Russian mail), and routine replies use the Russian gender. A name
+is 1 to 32 characters. Chats never use it, and the bot never touches its Telegram profile:
+set the bot's name, descriptions and avatar by hand in `@BotFather`.
 
 For alerts:
 

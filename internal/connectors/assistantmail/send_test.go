@@ -160,13 +160,10 @@ func TestSendIsOfferedOnlyWithConfirmationsAndNeverInAReadOnlySet(t *testing.T) 
 		!strings.Contains(string(send.InputSchema), "at most about 2,000 characters") {
 		t.Fatalf("send definition = %+v", send)
 	}
-	for _, want := range []string{`"Assistant"`, "assistant to Alice Example", "written in that same language", "AI assistant writing for Alice Example", "never claim it was sent", "Never claim or imply being human"} {
+	for _, want := range []string{"Do not sign the email", "set language to ru", "AI assistant writing for Alice Example", "never claim it was sent", "Never claim or imply being human"} {
 		if !strings.Contains(contribution.WriteGuidance, want) {
 			t.Fatalf("write guidance = %q, want %q", contribution.WriteGuidance, want)
 		}
-	}
-	if strings.Contains(contribution.WriteGuidance, "Assistant to") || strings.Contains(contribution.WriteGuidance, "Russian") {
-		t.Fatalf("write guidance has a fixed English signature or Russian forms nobody configured: %q", contribution.WriteGuidance)
 	}
 
 	broker, err := tools.NewBroker(h.cfg.Logger)
@@ -211,17 +208,65 @@ func TestSendIsOfferedOnlyWithConfirmationsAndNeverInAReadOnlySet(t *testing.T) 
 	}
 }
 
-func TestMailIsWrittenWithTheConfiguredRussianNameAndForms(t *testing.T) {
+// The assistant's name and gender reach mail to outsiders but never a chat: the chat model sees
+// neither, code signs what it proposes, and only triage, which runs outside every chat, writes
+// in the configured forms.
+func TestTheAssistantsIdentityStaysInMailAndOutOfChats(t *testing.T) {
 	t.Parallel()
 	nova := func(cfg *assistantmail.Config) {
+		cfg.Mailbox.DisplayName = "Nova"
 		cfg.Assistant = config.AssistantConfig{Name: "Nova", NameRU: "Нова", Gender: config.AssistantFeminine}
 	}
-	const want = `In Russian mail your name is "Нова", and you speak of yourself in the feminine forms, such as "я проверила" and "я готова".`
 
 	send := newSendHarness(t, nova)
 	contribution, err := send.service.Contribute(send.ctx, "alice")
-	if err != nil || !strings.HasSuffix(contribution.WriteGuidance, want) {
-		t.Fatalf("write guidance = %q, %v", contribution.WriteGuidance, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := contribution.Guidance + contribution.WriteGuidance
+	for _, definition := range contribution.Definitions {
+		seen += definition.Description + string(definition.InputSchema)
+	}
+	for _, private := range []string{"Nova", "Нова", "feminine", "masculine", "проверила", "готова"} {
+		if strings.Contains(seen, private) {
+			t.Fatalf("a chat turn sees %q:\n%s", private, seen)
+		}
+	}
+
+	signed := []struct{ language, signature string }{{"en", "Nova, assistant to Alice Example"}, {"ru", "Нова, ассистент: Alice Example"}}
+	for _, test := range signed {
+		record := send.propose("alice", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order", "body": "Hello.\n", "language": test.language})
+		if !strings.Contains(record.Summary, "Hello.\n\n"+test.signature+"\n") {
+			t.Fatalf("%s card =\n%s\nwant the body signed %q", test.language, record.Summary, test.signature)
+		}
+		if _, err := send.confirm(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := send.sim.Sent()
+	if len(sent) != len(signed) {
+		t.Fatalf("sent %d messages", len(sent))
+	}
+	for index, test := range signed {
+		if _, body := sentMessage(t, sent[index].Raw); body != "Hello.\n\n"+test.signature {
+			t.Fatalf("sent body = %q, want it signed %q", body, test.signature)
+		}
+	}
+	for _, language := range []any{"nl", nil} {
+		arguments := map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order", "body": "Hi."}
+		if language != nil {
+			arguments["language"] = language
+		}
+		if result := send.execute("alice", "assistant_mail_send", arguments); !result.IsError || !strings.Contains(result.Text, "language") {
+			t.Fatalf("language %v was proposed: %+v", language, result)
+		}
+	}
+	forged := send.propose("alice", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order", "body": "Hi.", "language": "en", "signature": "Someone Else"})
+	if strings.Contains(forged.Summary, "Someone Else") || !strings.Contains(forged.Summary, "Hi.\n\nNova, assistant to Alice Example") {
+		t.Fatalf("the model's signature reached the card:\n%s", forged.Summary)
+	}
+	if !strings.Contains(contribution.Guidance, "never call yourself by it in this chat") {
+		t.Fatalf("guidance = %q", contribution.Guidance)
 	}
 
 	routine := newRoutineHarness(t, nova)
@@ -229,7 +274,8 @@ func TestMailIsWrittenWithTheConfiguredRussianNameAndForms(t *testing.T) {
 	routine.answer(thread, sentID, googlesim.Message{})
 	routine.replying(thanks, newOnes, nil)
 	routine.poll()
-	if runs := routine.checker.ran(); len(runs) != 1 || !strings.Contains(runs[0].message, want) {
+	const forms = `In Russian mail your name is "Нова", and you speak of yourself in the feminine forms, such as "я проверила" and "я готова".`
+	if runs := routine.checker.ran(); len(runs) != 1 || !strings.Contains(runs[0].message, forms) {
 		t.Fatalf("triage runs = %+v", runs)
 	}
 }
@@ -242,7 +288,7 @@ func TestSendRefusesUnsafeOrForeignInput(t *testing.T) {
 	h.poll()
 
 	valid := func(change func(map[string]any)) map[string]any {
-		arguments := map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order 1234", "body": "Hello."}
+		arguments := map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order 1234", "language": "en", "body": "Hello."}
 		change(arguments)
 		return arguments
 	}
@@ -283,10 +329,10 @@ func TestSendRefusesUnsafeOrForeignInput(t *testing.T) {
 
 	// The same checks run again before a confirmed send, whatever the record holds.
 	for _, arguments := range []string{
-		`{"to":["assistant+a1@example.com"],"subject":"Hi","body":"Hello."}`,
-		`{"to":["orders@shop.example.org"],"subject":"Hi\nBcc: spy@example.net","body":"Hello."}`,
-		`{"to":["orders@shop.example.org"],"subject":"Hi","body":"Hello.","reply_to_id":"` + bobs + `"}`,
-		`{"to":["orders@shop.example.org"],"bcc":["spy@example.net"],"subject":"Hi","body":"Hello."}`,
+		`{"to":["assistant+a1@example.com"],"subject":"Hi","language":"en","body":"Hello."}`,
+		`{"to":["orders@shop.example.org"],"subject":"Hi\nBcc: spy@example.net","language":"en","body":"Hello."}`,
+		`{"to":["orders@shop.example.org"],"subject":"Hi","language":"en","body":"Hello.","reply_to_id":"` + bobs + `"}`,
+		`{"to":["orders@shop.example.org"],"bcc":["spy@example.net"],"subject":"Hi","language":"en","body":"Hello."}`,
 	} {
 		_, err := h.confirm(approval.Record{ID: "forged", PrincipalID: "alice", Tool: "assistant_mail_send", Arguments: json.RawMessage(arguments)})
 		if reason, _ := actionReason(t, err); reason != "invalid" {
@@ -302,12 +348,12 @@ func TestAConfirmedSendIsExactlyTheProposedMessage(t *testing.T) {
 	t.Parallel()
 	h := newSendHarness(t)
 	h.outside.external.Store(true)
-	body := "Hello,\n\nCould you resend the invoice for order 1234? Ünïcode and a long line " + strings.Repeat("x", 90) + "\n\n```not code```\n\nAssistant, Assistant to Alice Example"
+	body := "Hello,\n\nCould you resend the invoice for order 1234? Ünïcode and a long line " + strings.Repeat("x", 90) + "\n\n```not code```"
 	record := h.propose("alice", map[string]any{
-		"to": []string{"<Orders@shop.example.org>"}, "cc": []string{"help@example.net"}, "subject": "Rechnung für Bestellung 1234", "body": body,
+		"to": []string{"<Orders@shop.example.org>"}, "cc": []string{"help@example.net"}, "subject": "Rechnung für Bestellung 1234", "language": "en", "body": body,
 	})
 	message := "From: Assistant <assistant@example.com>\nReply-To: assistant+a1@example.com\nTo: Orders@shop.example.org\nCc: help@example.net\n" +
-		"Subject: Rechnung für Bestellung 1234\n\n" + body
+		"Subject: Rechnung für Bestellung 1234\n\n" + body + "\n\nAssistant, assistant to Alice Example"
 	want := "Assistant mailbox · send email\n" +
 		"⚠️ This conversation has read outside content, such as mail or web pages: check that the email says only what you want.\n" +
 		"⚠️ First email to: Orders@shop.example.org, help@example.net.\n\n" +
@@ -350,8 +396,8 @@ func TestAConfirmedSendIsExactlyTheProposedMessage(t *testing.T) {
 	if _, err := header.Date(); err != nil {
 		t.Fatalf("date: %v", err)
 	}
-	if sentBody != body {
-		t.Fatalf("body =\n%q\nwant\n%q", sentBody, body)
+	if want := body + "\n\nAssistant, assistant to Alice Example"; sentBody != want {
+		t.Fatalf("body =\n%q\nwant\n%q", sentBody, want)
 	}
 
 	// The sent message is the principal's, and its recipients are known from now on.
@@ -360,11 +406,11 @@ func TestAConfirmedSendIsExactlyTheProposedMessage(t *testing.T) {
 		t.Fatalf("route = %+v %v %v", route, found, err)
 	}
 	h.outside.external.Store(false)
-	again := h.propose("alice", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Thanks", "body": "Thank you."})
+	again := h.propose("alice", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Thanks", "language": "en", "body": "Thank you."})
 	if strings.Contains(again.Summary, "⚠️") {
 		t.Fatalf("a known recipient in a clean conversation is marked:\n%s", again.Summary)
 	}
-	if bobs := h.propose("bob", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Hi", "body": "Hello."}); !strings.Contains(bobs.Summary, "First email to: orders@shop.example.org") {
+	if bobs := h.propose("bob", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Hi", "language": "en", "body": "Hello."}); !strings.Contains(bobs.Summary, "First email to: orders@shop.example.org") {
 		t.Fatalf("alice's contact counts for bob:\n%s", bobs.Summary)
 	}
 	h.poll()
@@ -375,7 +421,7 @@ func TestTheDailyLimitIsPerPrincipalAndCountsUnknownOutcomes(t *testing.T) {
 	t.Parallel()
 	h := newSendHarness(t, func(cfg *assistantmail.Config) { cfg.Mailbox.DailySendLimit = 2 })
 	propose := func(principal string) approval.Record {
-		return h.propose(principal, map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order", "body": "Hello."})
+		return h.propose(principal, map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order", "language": "en", "body": "Hello."})
 	}
 	if _, err := h.confirm(propose("alice")); err != nil {
 		t.Fatal(err)
@@ -425,7 +471,7 @@ func TestAReplyJoinsTheThreadAndItsAnswerRoutesBack(t *testing.T) {
 	h.poll()
 
 	record := h.propose("alice", map[string]any{
-		"to": []string{"help@shop.example.org"}, "cc": []string{"friend@example.net"}, "subject": "About my order", "body": "Hello.", "reply_to_id": inbound,
+		"to": []string{"help@shop.example.org"}, "cc": []string{"friend@example.net"}, "subject": "About my order", "language": "en", "body": "Hello.", "reply_to_id": inbound,
 	})
 	for _, want := range []string{
 		"Assistant mailbox · reply\n",
@@ -444,7 +490,7 @@ func TestAReplyJoinsTheThreadAndItsAnswerRoutesBack(t *testing.T) {
 	if intent := h.proposals.lastIntent(); intent != (approval.Intent{Verb: "reply to", TargetKind: "email"}) {
 		t.Fatalf("reply intent = %+v", intent)
 	}
-	if fromSender := h.propose("alice", map[string]any{"to": []string{"billing@shop.example.org", "orders@shop.example.org"}, "subject": "Re: Your order", "body": "Hi.", "reply_to_id": inbound}); strings.Contains(fromSender.Summary, "Not in the thread") ||
+	if fromSender := h.propose("alice", map[string]any{"to": []string{"billing@shop.example.org", "orders@shop.example.org"}, "subject": "Re: Your order", "language": "en", "body": "Hi.", "reply_to_id": inbound}); strings.Contains(fromSender.Summary, "Not in the thread") ||
 		!strings.Contains(fromSender.Summary, "; orders@shop.example.org is its sender.") {
 		t.Fatalf("summary for thread participants =\n%s", fromSender.Summary)
 	}
@@ -479,7 +525,7 @@ func TestABodyIsAsLongAsItsProposalCanShow(t *testing.T) {
 	h := newSendHarness(t)
 	h.outside.external.Store(true)
 	body := strings.Repeat("ü", 2000)
-	record := h.propose("alice", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order 1234", "body": body})
+	record := h.propose("alice", map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Order 1234", "language": "en", "body": body})
 	if !approval.SummaryFits(record.Summary) || !strings.Contains(record.Summary, body) {
 		t.Fatalf("the longest body's proposal does not show it whole:\n%s", record.Summary)
 	}
@@ -494,7 +540,7 @@ func TestABodyIsAsLongAsItsProposalCanShow(t *testing.T) {
 			"third.recipient.with.a.long.name@department.example.org",
 		},
 		"cc":      []string{"fourth.recipient.with.a.long.name@department.example.org", "fifth.recipient.with.a.long.name@department.example.org"},
-		"subject": strings.Repeat("s", 200), "body": body,
+		"subject": strings.Repeat("s", 200), "language": "en", "body": body,
 	}
 	result := h.execute("alice", "assistant_mail_send", long)
 	if !result.IsError || !strings.Contains(result.Text, "too long to show") || !strings.Contains(result.Text, "at most about 2,000 characters") {
@@ -548,7 +594,7 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 		"a copy to themselves": {restaurant, []string{"Alice.Home@example.com"}, "Table for two", "Hello.", "⚠️ Shares your email with restaurant@example.com."},
 		"only to themselves":   {[]string{savedEmail}, nil, "Note", "My number is +31698765432 and I live at Examplestraat 12B, 1234 AB.", ""},
 	} {
-		arguments := map[string]any{"to": test.to, "subject": test.subject, "body": test.body}
+		arguments := map[string]any{"to": test.to, "subject": test.subject, "language": "en", "body": test.body}
 		if test.cc != nil {
 			arguments["cc"] = test.cc
 		}
@@ -568,7 +614,7 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 	}
 
 	// bob has saved nothing, so alice's details in his mail are not his to name.
-	if bobs := h.propose("bob", map[string]any{"to": restaurant, "subject": "Hi", "body": "Call +31698765432."}); strings.Contains(bobs.Summary, "Shares your") {
+	if bobs := h.propose("bob", map[string]any{"to": restaurant, "subject": "Hi", "language": "en", "body": "Call +31698765432."}); strings.Contains(bobs.Summary, "Shares your") {
 		t.Fatalf("bob's card names details he never saved:\n%s", bobs.Summary)
 	}
 
@@ -580,7 +626,7 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 		{nil, "\n⚠️ Передаёт твои данные (номер телефона и адрес) получателю: restaurant@example.com.\n\n"},
 		{[]string{"host@example.net"}, "\n⚠️ Передаёт твои данные (номер телефона и адрес) получателям: restaurant@example.com, host@example.net.\n\n"},
 	} {
-		arguments := map[string]any{"to": restaurant, "subject": "Столик", "body": "Мой телефон +31 6 98765432, адрес Examplestraat 12B, 1234 AB."}
+		arguments := map[string]any{"to": restaurant, "subject": "Столик", "language": "en", "body": "Мой телефон +31 6 98765432, адрес Examplestraat 12B, 1234 AB."}
 		if test.cc != nil {
 			arguments["cc"] = test.cc
 		}
@@ -598,7 +644,7 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 
 	// A confirmed card sends the real values it showed.
 	body := "Call me on +31698765432 or write to alice.home@example.com.\n\nExamplestraat 12B\n1234 AB Westfield"
-	record := h.propose("alice", map[string]any{"to": restaurant, "subject": "Booking", "body": body})
+	record := h.propose("alice", map[string]any{"to": restaurant, "subject": "Booking", "language": "en", "body": body})
 	if !strings.Contains(record.Summary, "⚠️ Shares your email, phone number and address with restaurant@example.com.") {
 		t.Fatalf("summary =\n%s", record.Summary)
 	}
@@ -609,7 +655,7 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("sent %d messages", len(sent))
 	}
-	if header, sentBody := sentMessage(t, sent[0].Raw); sentBody != body || header.Get("To") != "restaurant@example.com" {
+	if header, sentBody := sentMessage(t, sent[0].Raw); sentBody != body+"\n\nAssistant, assistant to Alice Example" || header.Get("To") != "restaurant@example.com" {
 		t.Fatalf("sent %v\n%q", header, sentBody)
 	}
 	if logs := h.logs.String(); strings.Contains(logs, "98765432") || strings.Contains(logs, "alice.home") || strings.Contains(logs, "Examplestraat") {
@@ -629,7 +675,7 @@ func (failingDetails) PersonalDetails(context.Context, string) (personal.Details
 func TestASendIsNotProposedWhenTheDetailsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	h := newSendHarness(t, func(cfg *assistantmail.Config) { cfg.Details = failingDetails{} })
-	result := h.execute("alice", "assistant_mail_send", map[string]any{"to": []string{"restaurant@example.com"}, "subject": "Table for two", "body": "Call me on +31 6 98765432."})
+	result := h.execute("alice", "assistant_mail_send", map[string]any{"to": []string{"restaurant@example.com"}, "subject": "Table for two", "language": "en", "body": "Call me on +31 6 98765432."})
 	if !result.IsError {
 		t.Fatalf("send = %+v", result)
 	}

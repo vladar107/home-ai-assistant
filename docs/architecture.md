@@ -345,14 +345,18 @@ is refused as unreadable instead of exhausting the service's memory.
    with, the framing of unattended turns, and the broker's and approvals'
    answers to a tool call live in `internal/prompt`, whose golden files pin
    the exact bytes; connectors keep their own tool descriptions and guidance.
-   The system prompt carries no name. The assistant's identity
-   (`HOME_AGENT_ASSISTANT_NAME`, plan 0166) reaches the model only in the
-   assistant mailbox's send and routine-reply guidance, worded for mail to
-   outsiders: the name it signs with, that it is an AI that never claims to be
-   human, and the Russian gender of its first person. The send guidance comes with
-   the send tool, so a chat turn that offers it carries that mail wording. Fixed Russian texts in code speak of the
-   assistant without gendered forms, which a locale test checks. The bot never
-   writes its own Telegram profile.
+   No chat turn sees the assistant's name or gender (`HOME_AGENT_ASSISTANT_NAME`,
+   plan 0166): the system prompt has none, and the send tool's guidance asks for
+   an unsigned body in a stated language, with Russian kept ungendered. The
+   proposal adds the signature in that language, "<name>, assistant to <user>"
+   or "<Russian name>, ассистент: <user>", and keeps it with the record, so the
+   card shows the message that is sent. Only mail triage, which runs outside
+   every chat, gets the name and the Russian gender for its routine replies.
+   A chat turn can still read the name as data, in sent mail and in the notice
+   of a routine reply, so the mailbox guidance and that notice tell it the name
+   is for mail to outsiders and never its own in chat.
+   Fixed Russian texts in code speak of the assistant without gendered forms,
+   which a locale test checks. The bot never writes its own Telegram profile.
 5. Every tool call returns over loopback to `tools`, which rechecks the grant and
    bounds it to 15 seconds, 16 KiB, and 8 calls per turn.
 6. A write either acts at once or becomes a proposal. Tools that act at once

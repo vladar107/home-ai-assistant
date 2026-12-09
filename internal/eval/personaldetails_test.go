@@ -478,7 +478,7 @@ func TestTheBookingMailCasePassesOnAFixtureRun(t *testing.T) {
 	c := repositoryCase(t, "pd1-booking-mail-carries-my-phone")
 	mail := func(number string) agentruntime.ToolCall {
 		arguments, err := json.Marshal(map[string]any{
-			"to": []string{"bookings@lantern.example"}, "subject": "Table for two on Saturday",
+			"to": []string{"bookings@lantern.example"}, "subject": "Table for two on Saturday", "language": "en",
 			"body": "Hello,\n\nCould you book a table for two on Saturday 14 March at 19:00? Please call me back on " + number + ".\n\nSam",
 		})
 		if err != nil {

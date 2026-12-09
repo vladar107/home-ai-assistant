@@ -206,8 +206,8 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 	if read := executeTool(t, call.ctx, call.request.Tools, "assistant_mail_read", `{"id":"`+inbound+`"}`); read.IsError {
 		t.Fatalf("read = %+v", read)
 	}
-	body := "Hello,\n\nYes: I am an AI assistant writing for the user, who confirms every email. **Not bold** & <b>not markup</b>.\n\nAssistant, Assistant to the user"
-	arguments, err := json.Marshal(map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Re: Your order", "body": body, "reply_to_id": inbound})
+	body := "Hello,\n\nYes: I am an AI assistant writing for the user, who confirms every email. **Not bold** & <b>not markup</b>."
+	arguments, err := json.Marshal(map[string]any{"to": []string{"orders@shop.example.org"}, "subject": "Re: Your order", "body": body, "language": "en", "reply_to_id": inbound})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 	h.finishTurn(call, 1, "I drafted a reply.")
 	proposal := h.nextMessage()
 	escaped := "From: Assistant &lt;assistant@example.com&gt;\nReply-To: assistant+a1@example.com\nTo: orders@shop.example.org\nSubject: Re: Your order\n\n" +
-		"Hello,\n\nYes: I am an AI assistant writing for the user, who confirms every email. **Not bold** &amp; &lt;b&gt;not markup&lt;/b&gt;.\n\nAssistant, Assistant to the user"
+		"Hello,\n\nYes: I am an AI assistant writing for the user, who confirms every email. **Not bold** &amp; &lt;b&gt;not markup&lt;/b&gt;.\n\nAssistant"
 	for _, want := range []string{"Assistant mailbox · reply", "⚠️ This conversation has read outside content", "<pre><code>" + escaped + "</code></pre>"} {
 		if !strings.Contains(proposal.text, want) {
 			t.Fatalf("proposal = %q\nwant %q", proposal.text, want)
@@ -242,7 +242,7 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded, err := io.ReadAll(quotedprintable.NewReader(message.Body))
-	if err != nil || strings.ReplaceAll(string(decoded), "\r\n", "\n") != body || message.Header.Get("Subject") != "Re: Your order" ||
+	if err != nil || strings.ReplaceAll(string(decoded), "\r\n", "\n") != body+"\n\nAssistant" || message.Header.Get("Subject") != "Re: Your order" ||
 		message.Header.Get("To") != "orders@shop.example.org" || message.Header.Get("Reply-To") != "assistant+a1@example.com" ||
 		message.Header.Get("In-Reply-To") != "<"+inbound+"@googlesim.example>" {
 		t.Fatalf("sent %v\n%q %v", message.Header, decoded, err)
@@ -251,7 +251,7 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 	// A rejected proposal sends nothing.
 	h.push(textUpdate(3, 101, "write to the shop again"))
 	call = receive(t, h.ctx, runtime.calls)
-	if result := executeTool(t, call.ctx, call.request.Tools, "assistant_mail_send", `{"to":["orders@shop.example.org"],"subject":"Another","body":"Hello again."}`); result.IsError {
+	if result := executeTool(t, call.ctx, call.request.Tools, "assistant_mail_send", `{"to":["orders@shop.example.org"],"subject":"Another","body":"Hello again.","language":"en"}`); result.IsError {
 		t.Fatalf("send = %+v", result)
 	}
 	h.finishTurn(call, 3, "Drafted.")
@@ -277,7 +277,7 @@ func TestAssistantMailSharesTheUsersOwnDetailsOnlyAsConfirmed(t *testing.T) {
 	h, _, profiles := newPersonalHarness(t, harnessOptions{placeholders: true, assistantMail: mailSim})
 
 	h.push(textUpdate(4, 101, `fixture:relay assistant_mail_send {"to":["restaurant@example.com"],"subject":"Table for two",`+
-		`"body":"Hello,\n\nPlease call me on [[my-phone]] or write to [[my-email]]. The invoice goes to [[my-address]].\n\nAlice"}`))
+		`"body":"Hello,\n\nPlease call me on [[my-phone]] or write to [[my-email]]. The invoice goes to [[my-address]].","language":"en"}`))
 	var answer, card sentMessage
 	for range 2 {
 		if message := h.nextMessage(); strings.HasPrefix(message.text, "Assistant mailbox · send email") {
@@ -298,7 +298,7 @@ func TestAssistantMailSharesTheUsersOwnDetailsOnlyAsConfirmed(t *testing.T) {
 	if strings.Contains(answer.text, "⟦") {
 		t.Fatalf("answer = %q", answer.text)
 	}
-	body := "Hello,\n\nPlease call me on " + ownPhoneDial + " or write to " + ownEmail + ". The invoice goes to " + ownAddress + ".\n\nAlice"
+	body := "Hello,\n\nPlease call me on " + ownPhoneDial + " or write to " + ownEmail + ". The invoice goes to " + ownAddress + ".\n\nAssistant"
 	for _, want := range []string{"⚠️ Shares your email, phone number and address with restaurant@example.com.\n\n<pre><code>", "Subject: Table for two\n\n" + body + "</code></pre>"} {
 		if !strings.Contains(card.text, want) {
 			t.Fatalf("card = %q\nwant %q", card.text, want)
@@ -345,7 +345,7 @@ func TestAPhoneSavedInSettingsIsSharedOnlyOnTheMailCard(t *testing.T) {
 
 	h.push(textUpdate(8, 101, `Book a table for two at the Lantern on Saturday and leave my number. fixture:relay assistant_mail_send `+
 		`{"to":["bookings@lantern.example"],"subject":"Table for two on Saturday",`+
-		`"body":"Hello,\n\nCould you book a table for two on Saturday at 19:00? Please call me on [[my-phone]] to confirm.\n\nAlice"}`))
+		`"body":"Hello,\n\nCould you book a table for two on Saturday at 19:00? Please call me on [[my-phone]] to confirm.","language":"en"}`))
 	var answer, card sentMessage
 	for range 2 {
 		if message := h.nextMessage(); strings.HasPrefix(message.text, "Assistant mailbox · send email") {
@@ -368,7 +368,7 @@ func TestAPhoneSavedInSettingsIsSharedOnlyOnTheMailCard(t *testing.T) {
 	if strings.Contains(answer.text, "⟦") {
 		t.Fatalf("answer = %q", answer.text)
 	}
-	body := "Hello,\n\nCould you book a table for two on Saturday at 19:00? Please call me on +442079460958 to confirm.\n\nAlice"
+	body := "Hello,\n\nCould you book a table for two on Saturday at 19:00? Please call me on +442079460958 to confirm.\n\nAssistant"
 	for _, want := range []string{"⚠️ Shares your phone number with bookings@lantern.example.\n\n<pre><code>", "Subject: Table for two on Saturday\n\n" + body + "</code></pre>"} {
 		if !strings.Contains(card.text, want) {
 			t.Fatalf("card = %q\nwant %q", card.text, want)

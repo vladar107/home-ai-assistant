@@ -2,6 +2,7 @@ package assistantmail
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,11 +47,16 @@ const ReasonPossiblySent = "possibly_sent"
 // sendDoneModel is the outcome the model reads; only the model needs the message id.
 const sendDoneModel = "Sent from the assistant mailbox (message id %s)."
 
+// sendGuidance reaches every chat turn that offers the send tool, so it holds neither the
+// assistant's name nor a gender: code adds the signature, and Russian mail written from a chat
+// stays ungendered.
 const sendGuidance = "assistant_mail_send proposes an email from this user's assistant address; the user sees and confirms the exact message, so never claim it was sent. " +
 	"To answer a message, pass its id as reply_to_id. " +
-	"Write to outsiders politely, concisely and businesslike, in the language they wrote in. Sign with your own name, %q, and that you are the assistant to %s, written in that same language (for example \"Nova, assistant to Alice\"). " +
+	"Write to outsiders politely, concisely and businesslike, in the language they wrote in, and set language to ru for a Russian body and en for any other. " +
+	"Do not sign the email: the assistant's signature is added after the body. " +
+	"In a Russian email, avoid first-person forms that mark a gender, such as \"я отправил\" or \"я готов\", and write impersonally instead, such as \"письмо отправлено\". " +
 	"Never claim or imply being human, and never invent a place, a body, calls or meetings of your own. " +
-	"Asked whether you are an AI, a bot or a real person, say plainly that you are an AI assistant writing for %[2]s."
+	"Asked whether you are an AI, a bot or a real person, say plainly that you are an AI assistant writing for %s."
 
 var sendDefinition = tools.Definition{
 	Name:        toolSend,
@@ -61,9 +67,10 @@ var sendDefinition = tools.Definition{
 		`"to":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":5,"description":"Plain addresses, such as name@example.com."},` +
 		`"cc":{"type":"array","items":{"type":"string"},"maxItems":4,"description":"Copy addresses; at most 5 recipients in all."},` +
 		`"subject":{"type":"string","description":"Up to 200 characters."},` +
-		`"body":{"type":"string","description":"Plain text, signed, ` + bodyLimit + `."},` +
+		`"body":{"type":"string","description":"Plain text without a signature, ` + bodyLimit + `."},` +
+		`"language":{"type":"string","enum":["en","ru"],"description":"ru for a body in Russian, en for any other; the signature is written in it."},` +
 		`"reply_to_id":{"type":"string","description":"The id from assistant_mail_list of the message this answers."}},` +
-		`"required":["to","subject","body"],"additionalProperties":false}`),
+		`"required":["to","subject","body","language"],"additionalProperties":false}`),
 	PersonalDetails: tools.Share,
 }
 
@@ -124,7 +131,19 @@ type sendArguments struct {
 	Cc        []string `json:"cc,omitempty"`
 	Subject   string   `json:"subject"`
 	Body      string   `json:"body"`
+	Language  string   `json:"language,omitempty"`
 	ReplyToID string   `json:"reply_to_id,omitempty"`
+	// Signature is set by the proposal, never taken from the model, and kept with the record so the
+	// confirmed message is the one the card showed.
+	Signature string `json:"signature,omitempty"`
+}
+
+// text is the message body as shown and sent: the model's body and the signature after it.
+func (a sendArguments) text() string {
+	if a.Signature == "" {
+		return a.Body
+	}
+	return strings.TrimRight(a.Body, " \t\n") + "\n\n" + a.Signature
 }
 
 func (a sendArguments) recipients() []string {
@@ -163,6 +182,10 @@ func (s *Service) proposeSend(ctx context.Context, principalID string, raw json.
 	if err := s.validateSend(&arguments); err != nil {
 		return tools.Result{Text: err.Error(), IsError: true}
 	}
+	if arguments.Language == "" {
+		return tools.Result{Text: "language is required: ru for a body in Russian, en for any other", IsError: true}
+	}
+	arguments.Signature = s.signature(principalID, arguments.Language)
 	var thread *replied
 	if arguments.ReplyToID != "" {
 		var err error
@@ -176,7 +199,7 @@ func (s *Service) proposeSend(ctx context.Context, principalID string, raw json.
 		return s.sendToolFailure(ctx, principalID, err)
 	}
 	if !approval.SummaryFits(summary) {
-		return tools.Result{Text: "The email is too long to show the user in full for confirmation: the body can hold " + bodyLimit + ", fewer with a long subject or many recipients. Shorten it.", IsError: true}
+		return tools.Result{Text: "The email is too long to show the user in full for confirmation: the body can hold " + bodyLimit + ", fewer with a long subject, many recipients or a long signature. Shorten it.", IsError: true}
 	}
 	encoded, err := json.Marshal(arguments)
 	if err != nil {
@@ -241,8 +264,27 @@ func (s *Service) validateSend(arguments *sendArguments) error {
 		return err
 	}
 	arguments.Body = body
+	// A proposal recorded before the signature existed has no language and is sent as it was shown.
+	if arguments.Language != "" && arguments.Language != "en" && arguments.Language != "ru" {
+		return refusal{"language must be en or ru"}
+	}
 	arguments.ReplyToID = strings.TrimSpace(arguments.ReplyToID)
 	return nil
+}
+
+// signature is the assistant's name and the user's, in the email's language: "Nova, assistant to
+// Alice Example" or "Нова, ассистент: Alice Example". Russian takes the Russian name, and the user's
+// name stays as configured because code cannot decline it.
+func (s *Service) signature(principalID, language string) string {
+	name, format := cmp.Or(s.assistant.Name, s.mailbox.DisplayName), "%s, assistant to %s"
+	if language == "ru" {
+		name, format = cmp.Or(s.assistant.NameRU, name), "%s, ассистент: %s"
+	}
+	user := s.names[principalID]
+	if user == "" {
+		return name
+	}
+	return fmt.Sprintf(format, name, user)
 }
 
 // checkBody returns the body with plain line ends, refusing control characters, and a body that is
@@ -449,7 +491,7 @@ func (s *Service) sendSummary(ctx context.Context, principalID string, arguments
 	if len(arguments.Cc) > 0 {
 		fmt.Fprintf(&message, "Cc: %s\n", strings.Join(arguments.Cc, ", "))
 	}
-	fmt.Fprintf(&message, "Subject: %s\n\n%s", arguments.Subject, arguments.Body)
+	fmt.Fprintf(&message, "Subject: %s\n\n%s", arguments.Subject, arguments.text())
 	// A fence longer than any run of backticks in the message is never closed by the message itself.
 	fence := strings.Repeat("`", max(3, longestRun(message.String(), '`')+1))
 	builder.WriteString("\n\n" + fence + "\n" + message.String() + "\n" + fence)
@@ -677,7 +719,7 @@ func (s *Service) compose(arguments sendArguments, replyTo string, thread *repli
 	header("Content-Transfer-Encoding", "quoted-printable")
 	message.WriteString("\r\n")
 	body := quotedprintable.NewWriter(&message)
-	_, _ = body.Write([]byte(arguments.Body))
+	_, _ = body.Write([]byte(arguments.text()))
 	_ = body.Close()
 	return message.Bytes()
 }

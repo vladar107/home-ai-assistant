@@ -160,10 +160,33 @@ above:
   configured first-person forms (`assistantmail.Config.Assistant`); without a gender it adds
   nothing. The evaluation mailbox uses the example identity, and case id6 stays.
 - The settings, the display-name default, the ungendered fixed texts and their locale test stay.
-- The send guidance is the tool's write guidance, so a chat turn that offers the send tool still
-  reads the mail signature; it is worded for mail only.
+- The send guidance first kept the name and gained the Russian forms. Being the send tool's
+  write guidance, it reached every chat turn that offers the tool, and the assistant called
+  itself by the name in chat. The next section replaces it.
 - Files: `internal/connectors/assistantmail/{service,tools,routine}.go` and `send_test.go`,
   `internal/wiring/assistantmail.go`, `internal/app/app.go`, `internal/eval/assistantmail.go`.
+
+### Signature in code (2026-12-09)
+
+- **No chat turn sees the name or the gender.** The send guidance and tool schema hold neither:
+  the model writes an unsigned body and states its `language` (`en` or `ru`). In Russian mail
+  written from a chat it avoids gendered first-person forms.
+- **The proposal signs the mail.** It appends "<name>, assistant to <user>" in English, and
+  "<Russian name>, ассистент: <user>" in Russian, because code cannot decline the user's name.
+  The signature is stored in the proposal's arguments, never taken from the model, so the card
+  shows exactly what is sent; a proposal recorded before this has none and is sent as shown.
+- **Only triage keeps the identity.** Routine replies run in fresh sessions outside every chat,
+  so their guidance keeps the name and the Russian gender.
+- **The model states the language.** A proposal without `language` is refused; only a record
+  stored before this may lack it. Russian mail is signed with the Russian name, any other with
+  the assistant's name, falling back to the mailbox display name.
+- **The name as data.** A chat turn still reads the name in sent mail and in the notice of a
+  routine reply. The mailbox guidance and that notice say the name is for mail to outsiders and
+  never the assistant's own in chat.
+- A test pins that a chat turn's guidance and tool definitions hold none of the configured name,
+  Russian name or gendered forms, and that a signature from the model never reaches the card.
+- Files: `internal/connectors/assistantmail/{send,tools,notice}.go` and `send_test.go`,
+  `internal/telegram/assistantmail_integration_test.go`, `internal/eval/personaldetails_test.go`.
 
 ## Approach
 
