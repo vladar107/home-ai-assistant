@@ -24,12 +24,10 @@ Four facts shape the design:
 ## Goal
 
 The assistant has a name in each interface language and a grammatical gender for Russian, and
-introduces itself by that name in every chat and every scheduled run. Its tone inside the
-household's chats stays as it is today; how it presents itself to outsiders belongs with the
-mail it sends (0165). It says plainly that it is an AI, never claims to
-be human, and invents no human biography. Its Telegram profile shows the name and a description
-that says it is an AI assistant, in both languages. With no name configured, everything behaves
-as today.
+uses them only in communication with outsiders: the mail it sends (0165). In mail it says
+plainly that it is an AI, never claims to be human, and invents no human biography. The
+household's own chats, scheduled runs and the bot's Telegram profile stay as they are today
+(revised 2026-12-09, see below). With no name configured, everything behaves as today.
 
 ## Decisions
 
@@ -143,7 +141,35 @@ as today.
   household value; `HOME_AGENT_ASSISTANT_GENDER` holds a common word and is skipped like the
   runtime settings. The name itself is still scanned.
 
+### Changed after deploy (2026-12-09)
+
+The first build (925ca49, deployed 2026-12-05) put the identity section into every system
+prompt and wrote the bot's Telegram name and descriptions at each start, overwriting a name the
+operator set by hand in BotFather. The operator rejected both: the identity is for external
+communication only, not for the household's chats. Superseding the prompt and profile decisions
+above:
+
+- **No identity in the system prompt.** `prompt.Sections` has no `Identity` field again, Pi's
+  runtime takes no identity, and evaluation worlds carry no sections unless a variant sets them.
+  The chat eval cases id1–id5 are removed.
+- **The bot never writes its Telegram profile.** The startup sync, the six profile client
+  methods and their fake-server support are removed; the name, descriptions and avatar are set
+  by hand in BotFather.
+- **Mail carries the identity.** The mailbox's send and routine-reply guidance already named the
+  assistant and held the honesty rules (0165). It now also gets the Russian name and the
+  configured first-person forms (`assistantmail.Config.Assistant`); without a gender it adds
+  nothing. The evaluation mailbox uses the example identity, and case id6 stays.
+- The settings, the display-name default, the ungendered fixed texts and their locale test stay.
+- The send guidance is the tool's write guidance, so a chat turn that offers the send tool still
+  reads the mail signature; it is worded for mail only.
+- Files: `internal/connectors/assistantmail/{service,tools,routine}.go` and `send_test.go`,
+  `internal/wiring/assistantmail.go`, `internal/app/app.go`, `internal/eval/assistantmail.go`.
+
 ## Approach
+
+The Approach, Files affected, Validation and Risks below describe the first build. The
+identity-section work in P1, all of P2, the chat cases in P3, the profile and chat live checks,
+and the risks to chat tone are superseded by "Changed after deploy (2026-12-09)".
 
 1. **P1 Configuration, prompt and wording** (Jev: complex 0.44, below the threshold;
    orchestrator, because the wording is the feature; after plan 0164 lands).

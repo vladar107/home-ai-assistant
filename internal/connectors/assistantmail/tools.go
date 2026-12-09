@@ -126,7 +126,7 @@ func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Con
 	if s.proposer != nil {
 		name := cmp.Or(s.names[principalID], "the user")
 		contribution.Definitions = append(slices.Clip(definitions), sendDefinition)
-		contribution.WriteGuidance = fmt.Sprintf(sendGuidance, s.mailbox.DisplayName, name)
+		contribution.WriteGuidance = fmt.Sprintf(sendGuidance, s.mailbox.DisplayName, name) + s.russianSelf()
 	}
 	return contribution, nil
 }

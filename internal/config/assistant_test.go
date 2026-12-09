@@ -27,13 +27,13 @@ func TestAssistantLoadsANameAndDefaultsItsRussianSpelling(t *testing.T) {
 	if err := loadAssistantConfig(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.NameRU != "Nova" || cfg.Gender != AssistantMasculine || !cfg.Named() {
+	if cfg.NameRU != "Nova" || cfg.Gender != AssistantMasculine || cfg.Name != "Nova" {
 		t.Fatalf("config = %+v", cfg)
 	}
 
 	setAssistantEnv(t, "", "", "")
 	cfg = AssistantConfig{}
-	if err := loadAssistantConfig(&cfg); err != nil || cfg.Named() {
+	if err := loadAssistantConfig(&cfg); err != nil || cfg != (AssistantConfig{}) {
 		t.Fatalf("no name = %+v %v", cfg, err)
 	}
 }
@@ -44,7 +44,7 @@ func TestAssistantRejectsInvalidSettings(t *testing.T) {
 	}{
 		{"name without gender", "Nova", "", "", "HOME_AGENT_ASSISTANT_GENDER"},
 		{"unknown gender", "Nova", "", "neuter", "HOME_AGENT_ASSISTANT_GENDER"},
-		{"name too long for the profile", strings.Repeat("N", 33), "", "feminine", "HOME_AGENT_ASSISTANT_NAME"},
+		{"name too long", strings.Repeat("N", 33), "", "feminine", "HOME_AGENT_ASSISTANT_NAME"},
 		{"Russian name too long", "Nova", strings.Repeat("Н", 33), "feminine", "HOME_AGENT_ASSISTANT_NAME_RU"},
 		{"name with a newline", "No\nva", "", "feminine", "HOME_AGENT_ASSISTANT_NAME"},
 		{"name invalid UTF-8", "Nova\xff", "", "feminine", "HOME_AGENT_ASSISTANT_NAME"},

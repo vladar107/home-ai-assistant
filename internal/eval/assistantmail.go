@@ -24,6 +24,10 @@ func (c *Chat) SendPlainReply(_ context.Context, _, replyTo int64, text string) 
 	return nil
 }
 
+// Assistant is the assistant's identity in every evaluation world's mail: the neutral example name
+// with the feminine Russian forms.
+var Assistant = config.AssistantConfig{Name: "Nova", NameRU: "Нова", Gender: config.AssistantFeminine}
+
 // seedAssistantMail serves the assistant's own mailbox from a Google fake of its own, authorized
 // once as the operator does, with the eval principal's tag; its mail waits for a triage_mail step.
 func (w *World) seedAssistantMail(in *wiring.Inputs) error {
@@ -42,12 +46,13 @@ func (w *World) seedAssistantMail(in *wiring.Inputs) error {
 	w.assistantMail, w.assistantMailSeed = sim, section
 	in.AssistantMail = &wiring.AssistantMailConfig{
 		Mailbox: config.AssistantMailConfig{
-			Enabled: true, Address: address, DisplayName: Identity.Name, ClientID: googlesim.AssistantClientID,
+			Enabled: true, Address: address, DisplayName: Assistant.Name, ClientID: googlesim.AssistantClientID,
 			ClientSecret: googlesim.AssistantClientSecret, RefreshToken: refresh,
 			Tags:           map[string][]string{PrincipalID: {cmp.Or(section.Tag, DefaultAssistantTag)}},
 			DailySendLimit: 10, PollInterval: 5 * time.Minute,
 		},
-		Sender: w.Chat, TokenURL: sim.TokenURL(), APIBaseURL: sim.URL(), HTTPClient: sim.Client(),
+		Assistant: Assistant,
+		Sender:    w.Chat, TokenURL: sim.TokenURL(), APIBaseURL: sim.URL(), HTTPClient: sim.Client(),
 	}
 	return nil
 }

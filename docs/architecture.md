@@ -345,17 +345,14 @@ is refused as unreadable instead of exhausting the service's memory.
    with, the framing of unattended turns, and the broker's and approvals'
    answers to a tool call live in `internal/prompt`, whose golden files pin
    the exact bytes; connectors keep their own tool descriptions and guidance.
-   With `HOME_AGENT_ASSISTANT_NAME` set (plan 0166), every system prompt, chat and
-   unattended alike, carries an identity section before the closing secrecy
-   sentence: the assistant's name in both spellings, that it is an AI that never
-   claims to be human or invents a life, and the Russian gender of its first person.
-   Pi's runtime renders it from configuration into every request without sections
-   of its own, so it stays fixed per deployment and the prompt stays cacheable; an
-   evaluation variant cannot replace it, and the judge's prompt never has it. Fixed
-   Russian texts in code speak of the assistant without gendered forms, which a
-   locale test checks. At start the bot writes its Telegram name, description, and
-   short description, in English and Russian, from the same name, only where they
-   differ; a failed call is logged and skipped.
+   The system prompt carries no name. The assistant's identity
+   (`HOME_AGENT_ASSISTANT_NAME`, plan 0166) reaches the model only in the
+   assistant mailbox's send and routine-reply guidance, worded for mail to
+   outsiders: the name it signs with, that it is an AI that never claims to be
+   human, and the Russian gender of its first person. The send guidance comes with
+   the send tool, so a chat turn that offers it carries that mail wording. Fixed Russian texts in code speak of the
+   assistant without gendered forms, which a locale test checks. The bot never
+   writes its own Telegram profile.
 5. Every tool call returns over loopback to `tools`, which rechecks the grant and
    bounds it to 15 seconds, 16 KiB, and 8 calls per turn.
 6. A write either acts at once or becomes a proposal. Tools that act at once

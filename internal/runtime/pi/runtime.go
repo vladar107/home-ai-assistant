@@ -51,9 +51,6 @@ type Config struct {
 	StopGrace time.Duration
 	// Logger receives the per-call warning about Pi's own retries; nil discards it.
 	Logger *slog.Logger
-	// Identity names the assistant in the system prompt of every request that carries no sections
-	// of its own; the zero value leaves the prompt nameless.
-	Identity prompt.Identity
 }
 
 type Runtime struct {
@@ -64,7 +61,6 @@ type Runtime struct {
 	model              agentruntime.ModelEffort
 	profilesDir        string
 	webSearchExtension string
-	sections           prompt.Sections
 	logger             *slog.Logger
 	telemetry          Telemetry
 	stallTimeout       time.Duration
@@ -184,7 +180,6 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 		model:              cfg.Model,
 		profilesDir:        profilesDir,
 		webSearchExtension: cfg.WebSearchExtension,
-		sections:           prompt.Default.WithIdentity(cfg.Identity),
 		logger:             logger,
 		stallTimeout:       stallTimeout,
 		stopGrace:          stopGrace,
@@ -253,7 +248,7 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		return agentruntime.RunResult{}, fmt.Errorf("create Pi turn directory: %w", err)
 	}
 	defer os.RemoveAll(turnDir)
-	promptPath, err := writeSystemPrompt(turnDir, prompt.WithSections(request.SystemPromptFrom(r.sections), request.Memory, request.Jobs))
+	promptPath, err := writeSystemPrompt(turnDir, prompt.WithSections(request.SystemPrompt(), request.Memory, request.Jobs))
 	if err != nil {
 		return agentruntime.RunResult{}, err
 	}

@@ -37,22 +37,15 @@ type RunRequest struct {
 	Model  string
 	Effort string
 	// PromptSections replaces the fixed text of the system prompt. Only the evaluation harness sets
-	// it, to try a prompt variant or judge a reply; nil means the runtime's own sections, which every
-	// production request uses.
+	// it, to try a prompt variant; nil means prompt.Default, which every production request uses.
 	PromptSections *prompt.Sections
 	Metadata       map[string]string
 }
 
 // SystemPrompt renders the request's system prompt without memory and jobs, for the tools RunTools
-// offers, from the unnamed prompt.Default when the request carries no sections; a runtime with an
-// identity renders such a request named instead.
+// offers.
 func (r RunRequest) SystemPrompt() string {
-	return r.SystemPromptFrom(prompt.Default)
-}
-
-// SystemPromptFrom renders it from base when the request carries no sections of its own.
-func (r RunRequest) SystemPromptFrom(base prompt.Sections) string {
-	sections := base
+	sections := prompt.Default
 	if r.PromptSections != nil {
 		sections = *r.PromptSections
 	}

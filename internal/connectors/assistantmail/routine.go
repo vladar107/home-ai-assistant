@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
@@ -185,7 +186,22 @@ func (s *Service) routineText(principalID string) string {
 	if name == "" {
 		name = "the user"
 	}
-	return fmt.Sprintf(routineGuidance, s.mailbox.DisplayName, name)
+	return fmt.Sprintf(routineGuidance, s.mailbox.DisplayName, name) + s.russianSelf()
+}
+
+// russianSelf tells the model the name and the first-person forms it writes Russian mail with;
+// without a configured gender it says nothing.
+func (s *Service) russianSelf() string {
+	var forms string
+	switch s.assistant.Gender {
+	case config.AssistantFeminine:
+		forms = `feminine forms, such as "я проверила" and "я готова"`
+	case config.AssistantMasculine:
+		forms = `masculine forms, such as "я проверил" and "я готов"`
+	default:
+		return ""
+	}
+	return fmt.Sprintf(" In Russian mail your name is %q, and you speak of yourself in the %s.", s.assistant.NameRU, forms)
 }
 
 // replyRoutine checks a routine reply in the thread the triage run checks and, when every check

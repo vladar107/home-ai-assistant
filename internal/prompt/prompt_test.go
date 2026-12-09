@@ -51,8 +51,6 @@ func TestSystemPrompt(t *testing.T) {
 		"system-tools-groups": System(true, guidance, false,
 			ToolGroup{Name: "archive", Summary: "Restore or delete archived items."},
 			ToolGroup{Name: "charts", Summary: "Draw a chart of numbers."}),
-		"system-identity-feminine":  Default.WithIdentity(Identity{Name: "Nova", NameRU: "Нова", Feminine: true}).System(true, guidance, false),
-		"system-identity-masculine": Default.WithIdentity(Identity{Name: "Nova", NameRU: "Nova"}).System(false, "", false),
 	}
 	for name, got := range cases {
 		checkGolden(t, name, got)

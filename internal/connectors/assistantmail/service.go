@@ -105,6 +105,9 @@ type Config struct {
 	Exposure ExposureChecker
 	// DisplayNames are the principals' full names, which the assistant signs its mail for.
 	DisplayNames map[string]string
+	// Assistant gives the assistant's Russian name and the gender of its Russian first person to
+	// the mail it writes; the zero value leaves both to the model.
+	Assistant config.AssistantConfig
 	// Now is the clock of the routes, the switch states, and the cached access token; nil means
 	// time.Now.
 	Now func() time.Time
@@ -113,7 +116,8 @@ type Config struct {
 }
 
 type Service struct {
-	mailbox config.AssistantMailConfig
+	mailbox   config.AssistantMailConfig
+	assistant config.AssistantConfig
 	// base is the mailbox's address as Gmail delivers to it, which tagged addresses are matched on.
 	base       string
 	repository Repository
@@ -209,7 +213,7 @@ func NewService(cfg Config) (*Service, error) {
 	}
 	local, domain, _ := strings.Cut(strings.ToLower(cfg.Mailbox.Address), "@")
 	return &Service{
-		mailbox: cfg.Mailbox, base: gmailBase(local, domain), repository: cfg.Repository, gmail: cfg.Gmail,
+		mailbox: cfg.Mailbox, assistant: cfg.Assistant, base: gmailBase(local, domain), repository: cfg.Repository, gmail: cfg.Gmail,
 		tokens: cfg.Tokens, switches: cfg.Switches, chats: cfg.Chats, sender: cfg.Sender, languages: cfg.Languages,
 		location: location, notices: cfg.Notices, checker: cfg.Checker, proposer: cfg.Proposer, details: cfg.Details, unattended: cfg.Unattended, exposure: cfg.Exposure, names: cfg.DisplayNames, logger: cfg.Logger, telemetry: noTelemetry{}, now: now,
 		jitter: jitter, failures: make(map[string]int), triages: make(map[string]*triageState),

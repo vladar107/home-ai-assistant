@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/assistantmail"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
@@ -164,8 +165,8 @@ func TestSendIsOfferedOnlyWithConfirmationsAndNeverInAReadOnlySet(t *testing.T) 
 			t.Fatalf("write guidance = %q, want %q", contribution.WriteGuidance, want)
 		}
 	}
-	if strings.Contains(contribution.WriteGuidance, "Assistant to") {
-		t.Fatalf("write guidance still has a fixed English signature: %q", contribution.WriteGuidance)
+	if strings.Contains(contribution.WriteGuidance, "Assistant to") || strings.Contains(contribution.WriteGuidance, "Russian") {
+		t.Fatalf("write guidance has a fixed English signature or Russian forms nobody configured: %q", contribution.WriteGuidance)
 	}
 
 	broker, err := tools.NewBroker(h.cfg.Logger)
@@ -207,6 +208,29 @@ func TestSendIsOfferedOnlyWithConfirmationsAndNeverInAReadOnlySet(t *testing.T) 
 	contribution, err = plain.service.Contribute(plain.ctx, "alice")
 	if err != nil || len(contribution.Definitions) != 2 || contribution.WriteGuidance != "" {
 		t.Fatalf("without confirmations = %+v %v", contribution, err)
+	}
+}
+
+func TestMailIsWrittenWithTheConfiguredRussianNameAndForms(t *testing.T) {
+	t.Parallel()
+	nova := func(cfg *assistantmail.Config) {
+		cfg.Assistant = config.AssistantConfig{Name: "Nova", NameRU: "Нова", Gender: config.AssistantFeminine}
+	}
+	const want = `In Russian mail your name is "Нова", and you speak of yourself in the feminine forms, such as "я проверила" and "я готова".`
+
+	send := newSendHarness(t, nova)
+	contribution, err := send.service.Contribute(send.ctx, "alice")
+	if err != nil || !strings.HasSuffix(contribution.WriteGuidance, want) {
+		t.Fatalf("write guidance = %q, %v", contribution.WriteGuidance, err)
+	}
+
+	routine := newRoutineHarness(t, nova)
+	thread, sentID := routine.startThread(tableSubject, []string{carol})
+	routine.answer(thread, sentID, googlesim.Message{})
+	routine.replying(thanks, newOnes, nil)
+	routine.poll()
+	if runs := routine.checker.ran(); len(runs) != 1 || !strings.Contains(runs[0].message, want) {
+		t.Fatalf("triage runs = %+v", runs)
 	}
 }
 

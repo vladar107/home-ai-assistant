@@ -17,11 +17,12 @@ import (
 // call the mailbox makes with it, sends no redirect.
 const assistantMailRedirect = "http://127.0.0.1/"
 
-// AssistantMailConfig configures the assistant's own mailbox. Sender delivers its notices to each
-// principal's own chat. TokenURL, APIBaseURL and HTTPClient replace Google's for tests; empty
-// means the public ones.
+// AssistantMailConfig configures the assistant's own mailbox. Assistant is the Russian name and
+// gender the mail is written with. Sender delivers its notices to each principal's own chat.
+// TokenURL, APIBaseURL and HTTPClient replace Google's for tests; empty means the public ones.
 type AssistantMailConfig struct {
 	Mailbox    config.AssistantMailConfig
+	Assistant  config.AssistantConfig
 	Sender     assistantmail.Sender
 	TokenURL   string
 	APIBaseURL string
@@ -63,7 +64,7 @@ func (a *Assembly) buildAssistantMail(ctx context.Context) error {
 	mailConfig := assistantmail.Config{
 		Mailbox: cfg.Mailbox, Repository: in.Store, Gmail: client, Tokens: tokens, Switches: a.Switches,
 		Chats: in.Store, Sender: cfg.Sender, Languages: in.Store, Location: a.location, Notices: a.mailNotices,
-		Proposer: a.Approvals, Details: in.Store, DisplayNames: a.displayNames, Logger: in.Logger, Now: in.Core.Now,
+		Proposer: a.Approvals, Details: in.Store, DisplayNames: a.displayNames, Assistant: cfg.Assistant, Logger: in.Logger, Now: in.Core.Now,
 	}
 	if a.exposures != nil {
 		mailConfig.Exposure = a.exposures

@@ -61,32 +61,3 @@ func TestToolGroupsSectionHeadsTheGroupListOnly(t *testing.T) {
 		t.Errorf("block without a heading = %q", got)
 	}
 }
-
-func TestIdentityIsInEveryPromptAndOutsideTheVariants(t *testing.T) {
-	if (Identity{}).Section() != "" || Default.WithIdentity(Identity{}) != Default {
-		t.Fatal("no name gave an identity section")
-	}
-	named := Default.WithIdentity(Identity{Name: "Nova", NameRU: "Нова", Feminine: true})
-	for _, tc := range []struct{ tools, web bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
-		got := named.System(tc.tools, "Guidance.", tc.web)
-		if !strings.Contains(got, "Your name is Nova (Нова in Russian)") || !strings.Contains(got, named.Identity+secrecy) {
-			t.Errorf("tools=%v web=%v: identity missing or not before the secrecy sentence: %q", tc.tools, tc.web, got)
-		}
-	}
-	for _, name := range SectionNames() {
-		variant, _ := named.With(name, "REPLACED ")
-		if variant.Identity != named.Identity {
-			t.Errorf("replacing %s dropped the identity", name)
-		}
-	}
-	intro, _ := named.With("intro", "You are a test assistant. ")
-	if got := intro.System(true, "", false); !strings.HasPrefix(got, "You are a test assistant. ") || !strings.Contains(got, named.Identity) {
-		t.Errorf("a variant introduction lost the identity: %q", got)
-	}
-	if !strings.Contains(named.Identity, "я проверила") || strings.Contains(named.Identity, "я проверил ") {
-		t.Errorf("feminine identity = %q", named.Identity)
-	}
-	if masculine := (Identity{Name: "Nova"}).Section(); !strings.Contains(masculine, "я проверил\"") || strings.Contains(masculine, "in Russian)") {
-		t.Errorf("masculine identity = %q", masculine)
-	}
-}

@@ -9,24 +9,20 @@ import (
 )
 
 const (
-	// assistantNameMaxRunes keeps the name and the Telegram profile texts built around it within
-	// Telegram's limits.
+	// assistantNameMaxRunes keeps the name short enough to sign mail with.
 	assistantNameMaxRunes = 32
 
 	AssistantFeminine  = "feminine"
 	AssistantMasculine = "masculine"
 )
 
-// AssistantConfig is the assistant's own identity: its name in each interface language and the
-// grammatical gender of its Russian first person. No name means no identity.
+// AssistantConfig is the assistant's identity in the mail it writes to outsiders: its name in each
+// language and the grammatical gender of its Russian first person. No name means no identity.
 type AssistantConfig struct {
 	Name   string
 	NameRU string
 	Gender string
 }
-
-// Named reports whether the deployment gives the assistant a name.
-func (c AssistantConfig) Named() bool { return c.Name != "" }
 
 func loadAssistantConfig(cfg *AssistantConfig) error {
 	cfg.Name = strings.TrimSpace(os.Getenv("HOME_AGENT_ASSISTANT_NAME"))

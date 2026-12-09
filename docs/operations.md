@@ -29,13 +29,11 @@ The users file is allowlist configuration, not a secret, and holds one or two us
 
 **The assistant's name.** `HOME_AGENT_ASSISTANT_NAME`, `HOME_AGENT_ASSISTANT_NAME_RU`
 (defaults to the English one) and `HOME_AGENT_ASSISTANT_GENDER` (`feminine` or
-`masculine`, required with a name) give the assistant its identity: the model introduces
-itself by the name and uses the Russian forms of that gender, and at each start the bot
-writes its Telegram name, description and short description in English and Russian,
-saying it is an AI assistant. A name is 1 to 32 characters. Changing it resets the prompt
-cache once. A failed profile write, such as a rate-limited `setMyName`, is logged as
-`telegram.profile.sync_failed` and tried again at the next start. The avatar is set by
-hand in `@BotFather` (`/setuserpic`). Without a name the profile is left alone.
+`masculine`, required with a name) are the assistant's identity in mail to outsiders: the
+mailbox's display name defaults to the name, and Russian mail is signed with the Russian
+name and written in that gender. A name is 1 to 32 characters. Chats never use it, and
+the bot never touches its Telegram profile: set the bot's name, descriptions and avatar by
+hand in `@BotFather`.
 
 For alerts:
 
