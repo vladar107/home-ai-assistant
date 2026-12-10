@@ -92,6 +92,9 @@ func TestTurnLines(t *testing.T) {
 	checkGolden(t, "turn-reconsider", ReconsiderAt(now.In(zone), false))
 	checkGolden(t, "turn-reconsider-learn", ReconsiderAt(now.In(zone), true))
 
+	if got := Notice("Reports:\n- job one\n\nThe user is replying to this report:\nfirst\n \n\nsecond"); got != Marker+" Reports:\n- job one\nThe user is replying to this report:\nfirst\nsecond" {
+		t.Errorf("a notice of several paragraphs = %q, want one paragraph", got)
+	}
 	for _, empty := range []string{ToolHint("", "archive"), Notice(""), Place(""), User("")} {
 		if empty != "" {
 			t.Errorf("an empty value gave the line %q", empty)

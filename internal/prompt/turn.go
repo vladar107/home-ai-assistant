@@ -1,7 +1,9 @@
 package prompt
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale"
@@ -102,12 +104,15 @@ func Collections(line string) string {
 }
 
 // Notice carries what happened since the user's last turn, such as a confirmed proposal's outcome;
-// empty gives no line.
+// empty gives no line. It is kept to one paragraph, so readers of the session that drop the
+// [system] paragraphs never take a report the user replied to for the user's own words.
 func Notice(notice string) string {
 	if notice == "" {
 		return ""
 	}
-	return Marker + " " + notice
+	lines := strings.Split(notice, "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.TrimSpace(line) == "" })
+	return Marker + " " + strings.Join(lines, "\n")
 }
 
 // ToolHint names the tool a turn's request most likely needs and, when the tool is deferred, the
