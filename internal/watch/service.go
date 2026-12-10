@@ -715,6 +715,9 @@ func (s *Service) deliver(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if alert.Outside {
+			text = withOutsideNote(s.withLanguage(ctx, alert.PrincipalID), text)
+		}
 		messageID, threadID, err := s.sender.SendAlert(s.inFeed(ctx, alert, chatID), chatID, alert.WatchID, text)
 		if err != nil {
 			if isPermanent(err) {
@@ -734,6 +737,16 @@ func (s *Service) deliver(ctx context.Context) {
 		}
 		cancel()
 	}
+}
+
+// withOutsideNote puts the outside-origin note under an alert's heading line.
+func withOutsideNote(ctx context.Context, text string) string {
+	note := turn.OutsideOriginNote.Format(ctx)
+	heading, rest, found := strings.Cut(text, "\n")
+	if !found {
+		return text + "\n" + note
+	}
+	return heading + "\n" + note + "\n" + rest
 }
 
 // localize returns the alert in its watch's language, or its English text when it has none or the

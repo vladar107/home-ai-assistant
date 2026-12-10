@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/modelcatalog"
@@ -92,9 +93,6 @@ type Config struct {
 	Travel Travel
 	// Telemetry records run metrics.
 	Telemetry Telemetry
-	// Exposure makes reminders wait for confirmation once the conversation has read outside
-	// content; without it reminders are always set at once.
-	Exposure ExposureChecker
 	// SafetyChecks labels scheduled reply metrics; without it they are labelled "unavailable".
 	SafetyChecks SafetyChecks
 	// Feeds are the tabs that runs are delivered to while the bot has tabs on; without them every
@@ -180,7 +178,6 @@ type Service struct {
 	now        func() time.Time
 	types      map[string]JobType
 	proposer   Proposer
-	exposure   ExposureChecker
 	telemetry  Telemetry
 	safety     SafetyChecks
 	travel     Travel
@@ -369,7 +366,6 @@ func NewService(cfg Config, repository Repository, chats Chats, deliverer conver
 		languages:  cfg.Languages,
 		models:     jobModels{catalog: cfg.Models, usage: cfg.Usage, chat: cfg.ChatModel, task: cfg.TaskModel, headsUp: cfg.HeadsUpModel},
 		telemetry:  cfg.Telemetry,
-		exposure:   cfg.Exposure,
 		safety:     cfg.SafetyChecks,
 		wake:       make(chan struct{}, 1),
 		inflight:   make(map[string]bool),
@@ -739,6 +735,9 @@ func (s *Service) execute(ctx context.Context, run Run) (Run, bool) {
 	// Every turn of the run, its condition's check and the job's own, keeps its trace under the run,
 	// which its report is linked to.
 	ctx = turn.WithTraceKey(ctx, outbox.ScheduledTurn(run.ID))
+	if run.JobOutside {
+		ctx = turn.WithUntrustedInstruction(ctx)
+	}
 	handlerConfig, _, condition, err := SplitConfig(run.Config)
 	if err != nil {
 		handlerConfig = run.Config
@@ -930,13 +929,19 @@ func (s *Service) finishDelivery(ctx context.Context, run Run, chatID int64, mes
 }
 
 func deliveryText(ctx context.Context, run Run) string {
+	note := ""
+	if run.JobOutside {
+		note = "\n" + turn.OutsideOriginNote.Format(ctx)
+	}
 	switch {
+	// A reminder never carries the mark: reminder_set proposes after outside content and a reminder
+	// cannot be changed.
 	case run.JobType == TypeReminder && run.ErrorKind == "":
 		return "⏰ " + userReportText(ctx, run)
 	case run.ErrorKind == errorAnchorGone || run.ErrorKind == errorAnchorFailed:
-		return "**" + run.JobName + "**: " + userReportText(ctx, run)
+		return "**" + run.JobName + "**: " + userReportText(ctx, run) + note
 	}
-	return "**" + scheduledHeader.Format(ctx, run.JobName) + "**\n\n" + userReportText(ctx, run)
+	return "**" + scheduledHeader.Format(ctx, run.JobName) + "**" + note + "\n\n" + userReportText(ctx, run)
 }
 
 // userReportText is reportText for the user: one of the fixed texts of a run is worded in the
@@ -1142,6 +1147,9 @@ type Prepared struct {
 	// exactDestination is set for a job whose destination, none included, is stored as it is, such
 	// as one an Undo puts back or one taken off its project.
 	exactDestination bool
+	// exactOutside is set for a job whose outside-origin mark, none included, is stored as it is,
+	// as an Undo puts it back.
+	exactOutside bool
 }
 
 // Timing is when a job runs: a five-field cron expression, or At, a local date and time such as
@@ -1259,6 +1267,9 @@ func (s *Service) Create(ctx context.Context, id string, prepared Prepared) (boo
 	}
 	job := prepared.Job
 	job.ID = id
+	if approval.OutsideOrigin(ctx) && !prepared.exactOutside {
+		job.OutsideAt = s.now()
+	}
 	var created bool
 	err := s.guardAnchor(ctx, job, func() (err error) {
 		created, err = s.repository.CreateScheduledJob(ctx, job, job.Limit())
@@ -1268,6 +1279,15 @@ func (s *Service) Create(ctx context.Context, id string, prepared Prepared) (boo
 		s.logger.InfoContext(ctx, "schedule.job.created", "principal_id", job.PrincipalID, "job_id", id, "job_type", job.Type)
 	}
 	return created, err
+}
+
+// outsideMark is the outside-origin mark a write leaves on a job marked at current: now for a write
+// made after outside content, and otherwise the mark it had, since no edit makes the job trusted.
+func outsideMark(ctx context.Context, current, now time.Time) time.Time {
+	if approval.OutsideOrigin(ctx) {
+		return now
+	}
+	return current
 }
 
 // Update replaces one of the principal's jobs with a prepared one under the same ID, keeping its
@@ -1283,6 +1303,9 @@ func (s *Service) Update(ctx context.Context, current Job, expectedUpdatedAt tim
 	job.ID, job.Enabled, job.CreatedAt = current.ID, current.Enabled, current.CreatedAt
 	if job.Destination == "" && !prepared.exactDestination {
 		job.Destination = current.Destination
+	}
+	if !prepared.exactOutside {
+		job.OutsideAt = outsideMark(ctx, current.OutsideAt, s.now())
 	}
 	var updated bool
 	err := s.guardAnchor(ctx, job, func() (err error) {

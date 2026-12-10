@@ -16,10 +16,10 @@ import (
 const lentItems = `{"name":"Lent items","description":"things I lend out","fields":[` +
 	`{"name":"item","type":"text","required":true},{"name":"lent to","type":"person"},{"name":"lent on","type":"date"}]}`
 
-// A collection is created only on Confirm. A record added in the user's own turn is done at once
+// A collection created or a record added in the user's own turn is done at once
 // with an Undo that removes it, while one added after outside content is only proposed. The turn
 // names the collection with its record count, and another user sees none of it.
-func TestCollectionIsCreatedOnConfirmAndRecordsActWithUndo(t *testing.T) {
+func TestCollectionAndRecordsActWithUndo(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{providers: []tools.Provider{outsideProvider{}}})
@@ -27,20 +27,10 @@ func TestCollectionIsCreatedOnConfirmAndRecordsActWithUndo(t *testing.T) {
 	h.provision("bob", "account-bob")
 	h.start()
 
-	proposal := h.proposeTurn(runtime, 1, "collection_create", lentItems)
-	if !strings.Contains(proposal.text, "Create the collection Lent items: things I lend out\nFields:\n- item: text, required\n- lent to: person\n- lent on: date") {
-		t.Fatalf("proposal = %q", proposal.text)
-	}
-	if count := h.countRows(`SELECT count(*) FROM collections`); count != 0 {
-		t.Fatalf("a proposal created %d collections", count)
-	}
-	accept, _ := approvalButtons(t, proposal.keyboard)
-	h.push(callbackUpdate(2, 101, proposal.messageID, accept))
-	h.wantAnswer(2)
-	h.nextEdit()
-	h.continueTurn(runtime, 2)
+	created := h.ownDataTurn(runtime, 1, false, "collection_create", lentItems)
+	h.wantDirect(created, "collection_create")
 	if count := h.countRows(`SELECT count(*) FROM collections WHERE principal_id = 'alice' AND name = 'Lent items'`); count != 1 {
-		t.Fatalf("collections after Confirm = %d", count)
+		t.Fatalf("collections after the create = %d", count)
 	}
 
 	added := h.ownDataTurn(runtime, 3, false, "collection_add", `{"collection":"lent items","records":[{"item":"drill","lent to":"Sam","lent on":"2026-10-01"},{"item":"ladder","lent to":"Kim"}]}`)
@@ -75,7 +65,13 @@ func TestCollectionIsCreatedOnConfirmAndRecordsActWithUndo(t *testing.T) {
 		t.Fatalf("an invalid record = %+v", invalid)
 	}
 
-	request, _ = h.memoryTurn(runtime, 7, 202, "ok")
+	exposedCreate := h.ownDataTurn(runtime, 7, true, "collection_create", `{"name":"Books","fields":[{"name":"title","type":"text"}]}`)
+	h.wantProposedOnly(exposedCreate, "collection_create")
+	if count := h.countRows(`SELECT count(*) FROM collections WHERE name = 'Books'`); count != 0 {
+		t.Fatalf("a create after outside content made %d collections", count)
+	}
+
+	request, _ = h.memoryTurn(runtime, 8, 202, "ok")
 	names := toolNames(request.Tools)
 	if strings.Contains(request.Message, "collections") || !slices.Contains(names, "collection_create") || slices.Contains(names, "collection_query") {
 		t.Fatalf("bob's turn = %q with tools %v", request.Message, names)

@@ -127,7 +127,7 @@ func (s *Service) undoUpdated(ctx context.Context, principalID string, undo watc
 		return restoredOutcome(ctx, spec), nil
 	}
 	next := watch
-	next.Spec, next.UpdatedAt = spec, s.now()
+	next.Spec, next.UpdatedAt, next.OutsideAt = spec, s.now(), undo.Before.OutsideAt
 	if undo.TravelChanged {
 		next.TravelPause = undo.Before.TravelPause
 	}
@@ -175,7 +175,7 @@ func (s *Service) undoRemoved(ctx context.Context, principalID string, removed W
 			return approval.Outcome{}, &approval.UndoRefusal{Reason: tooManyAgentText(), UserReason: tooManyAgentMessage.Format(ctx, MaximumAgentWatchesPerPrincipal)}
 		}
 	}
-	watch := Watch{ID: removed.ID, PrincipalID: principalID, Spec: spec, Enabled: removed.Enabled, MutedOn: removed.MutedOn, TravelPause: removed.TravelPause, CreatedAt: removed.CreatedAt, UpdatedAt: now}
+	watch := Watch{ID: removed.ID, PrincipalID: principalID, Spec: spec, Enabled: removed.Enabled, MutedOn: removed.MutedOn, TravelPause: removed.TravelPause, CreatedAt: removed.CreatedAt, UpdatedAt: now, OutsideAt: removed.OutsideAt}
 	var created bool
 	err = s.guardPlace(ctx, watch, func() (err error) {
 		created, err = s.repository.CreateWatch(ctx, watch, MaximumWatchesPerPrincipal)

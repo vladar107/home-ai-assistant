@@ -293,8 +293,8 @@ func TestFieldChangesKeepRenamedValuesAndDropRemovedOnes(t *testing.T) {
 	h.seedGifts()
 
 	h.ok("alice", "collection_alter", `{"collection":"gifts","changes":[{"action":"rename","field":"person","new_name":"for"},{"action":"add","field":"store","type":"text"}]}`)
-	if len(h.confirmer.proposed) != 1 || h.confirmer.proposed[0] != "collection_create" {
-		t.Fatalf("adding and renaming were proposed: %v", h.confirmer.proposed)
+	if len(h.confirmer.proposed) != 0 {
+		t.Fatalf("creating, adding and renaming were proposed: %v", h.confirmer.proposed)
 	}
 	renamed := h.ok("alice", "collection_query", `{"collection":"gifts","filters":[{"field":"for","op":"=","value":"lee"}]}`)
 	if !strings.Contains(renamed, "for: Lee; idea: scarf") {
@@ -302,7 +302,7 @@ func TestFieldChangesKeepRenamedValuesAndDropRemovedOnes(t *testing.T) {
 	}
 
 	h.ok("alice", "collection_alter", `{"collection":"gifts","changes":[{"action":"remove","field":"rating"},{"action":"add","field":"score","type":"number"}]}`)
-	if len(h.confirmer.proposed) != 2 || h.confirmer.proposed[1] != "collection_alter" {
+	if len(h.confirmer.proposed) != 1 || h.confirmer.proposed[0] != "collection_alter" {
 		t.Fatalf("removing a field was not proposed: %v", h.confirmer.proposed)
 	}
 	after := h.ok("alice", "collection_query", `{"collection":"gifts"}`)
@@ -367,6 +367,50 @@ func TestDirectChangesUndo(t *testing.T) {
 	undo("collection_alter")
 	if fields := h.ok("alice", "collection_list", `{}`); strings.Contains(fields, "store") || !strings.Contains(fields, "- seen: datetime") {
 		t.Fatalf("after undoing the alter:\n%s", fields)
+	}
+}
+
+func TestCreatingACollectionActsAndUndoDeletesItWhileEmptyAndUnchanged(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	undo := func() (string, error) {
+		outcome, err := h.service.Undo(h.ctx, approval.Record{PrincipalID: "alice", Tool: "collection_create"}, h.confirmer.undo["collection_create"])
+		return outcome.Text, err
+	}
+	refusal := func() string {
+		t.Helper()
+		_, err := undo()
+		var refused *approval.UndoRefusal
+		if !errors.As(err, &refused) {
+			t.Fatalf("undo = %v, want a refusal", err)
+		}
+		return refused.Reason
+	}
+	exists := func(name string) bool {
+		t.Helper()
+		return strings.Contains(h.ok("alice", "collection_list", `{}`), name)
+	}
+
+	if text := h.ok("alice", "collection_create", giftsSchema); !strings.HasPrefix(text, "Done:") || len(h.confirmer.proposed) != 0 {
+		t.Fatalf("create = %q, proposed %v", text, h.confirmer.proposed)
+	}
+	if text, err := undo(); err != nil || text != "Removed the collection Gifts." || exists("Gifts") {
+		t.Fatalf("undo of the create = %q, %v", text, err)
+	}
+	if reason := refusal(); !strings.Contains(reason, "no longer exists") {
+		t.Fatalf("second undo = %q", reason)
+	}
+
+	h.ok("alice", "collection_create", giftsSchema)
+	h.ok("alice", "collection_add", `{"collection":"gifts","records":[{"person":"Sam"}]}`)
+	if reason := refusal(); !strings.Contains(reason, "has records") || !exists("Gifts") {
+		t.Fatalf("undo with a record = %q", reason)
+	}
+
+	h.ok("alice", "collection_create", `{"name":"Books","fields":[{"name":"title","type":"text"}]}`)
+	h.ok("alice", "collection_alter", `{"collection":"books","changes":[{"action":"add","field":"author","type":"text"}]}`)
+	if reason := refusal(); !strings.Contains(reason, "changed since") || !exists("Books") {
+		t.Fatalf("undo after the alter = %q", reason)
 	}
 }
 

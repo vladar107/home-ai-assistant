@@ -34,6 +34,7 @@ func (e *chatExposure) UserChatRequest(ctx context.Context) (string, bool) {
 }
 func (e *chatExposure) External(context.Context, string) bool { return e.external.Load() }
 func (e *chatExposure) Exposed(context.Context, string) bool  { return e.external.Load() }
+func (*chatExposure) Suspicious(context.Context, string) bool { return false }
 
 // traveling is a trip lookup that is either on or off.
 type traveling struct{ on atomic.Bool }
@@ -119,7 +120,7 @@ func newPlacesFixture(t *testing.T) *placesFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.scheduler, err = schedule.NewService(schedule.Config{Zone: "UTC", TickInterval: time.Hour, Now: f.clock, Exposure: f.exposure}, store, store, quietChat{}, approvals, logger)
+	f.scheduler, err = schedule.NewService(schedule.Config{Zone: "UTC", TickInterval: time.Hour, Now: f.clock}, store, store, quietChat{}, approvals, logger)
 	if err != nil {
 		t.Fatal(err)
 	}

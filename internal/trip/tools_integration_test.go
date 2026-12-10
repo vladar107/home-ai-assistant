@@ -22,6 +22,7 @@ type exposure struct{ external atomic.Bool }
 func (*exposure) UserChatRequest(context.Context) (string, bool) { return "a1", true }
 func (e *exposure) External(context.Context, string) bool        { return e.external.Load() }
 func (e *exposure) Exposed(context.Context, string) bool         { return e.external.Load() }
+func (*exposure) Suspicious(context.Context, string) bool        { return false }
 
 type deliverer struct{}
 

@@ -141,14 +141,37 @@ func (e *Engine) runToolless(ctx context.Context, principalID, message string, m
 	return unwatchedReply(english, turnCtx, result, runErr, nil)
 }
 
+// OutsideOriginNote heads each message a job or watch set up after outside content delivers.
+var OutsideOriginNote = locale.T("Set up after reading outside content, so its instructions may come from there.", "Настроено после чтения внешнего контента, поэтому его инструкции могут быть оттуда.")
+
+type untrustedKey struct{}
+
+// WithUntrustedInstruction marks the turns run under ctx as coming from a job or watch set up after
+// its conversation read outside content: each starts external, so its message names no address
+// fetch_page may open and its web searches go through the search check.
+func WithUntrustedInstruction(ctx context.Context) context.Context {
+	return context.WithValue(ctx, untrustedKey{}, true)
+}
+
+// UntrustedInstruction reports whether ctx was marked by WithUntrustedInstruction.
+func UntrustedInstruction(ctx context.Context) bool {
+	untrusted, _ := ctx.Value(untrustedKey{}).(bool)
+	return untrusted
+}
+
 // runUnwatched runs a turn nobody watches with read tools; a scope confines it to the scope's tools
 // and leaves out web search, memory, place, and collections. Only a scheduled turn gets the
 // scheduled sections. external marks the run as one that read outside content before it starts.
 func (e *Engine) runUnwatched(ctx context.Context, principalID, turn, message string, model agentruntime.ModelEffort, timeout time.Duration, kind, traceKey string, scope *tools.Scope, external bool) (ScheduledReply, error) {
 	started := e.config.Now()
 	english := locale.With(ctx, locale.English)
-	run := tools.NewRun(message)
-	if external {
+	untrusted := UntrustedInstruction(ctx)
+	instruction := message
+	if untrusted {
+		instruction = ""
+	}
+	run := tools.NewRun(instruction)
+	if external || untrusted {
 		run.MarkExternal("")
 	}
 	runCtx := tools.WithRun(tools.WithTurn(ctx, turn), run)

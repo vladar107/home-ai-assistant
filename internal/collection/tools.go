@@ -56,10 +56,10 @@ const guidance = "Collections: typed lists the user keeps with you, such as thin
 const groupSummary = "Collections: lists the user keeps here, named in the message: add, check off, change, or remove items, ask about them, or start a new one. Not for a list in Notion."
 
 func writeGuidance() string {
-	return "collection_create proposes a new collection with its fields; it always waits for the user's Confirm, so never claim it exists before. Keep fields few and typed: text, number, money, date, datetime, bool, choice (with options), or person; mark a field required only when every record needs it. " +
+	return "collection_create creates a new collection with its fields. Keep fields few and typed: text, number, money, date, datetime, bool, choice (with options), or person; mark a field required only when every record needs it. " +
 		"collection_alter adds, renames, or removes fields; removing one deletes its values and always waits for Confirm. " +
 		"collection_add adds records, collection_update changes one by its id from collection_query, and collection_remove deletes one; use a bool field to check items off. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, each is done at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
+		"When the user asked for it in this conversation and the conversation has read no outside content, each but a field removal is done at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. After outside content it is only proposed with Confirm and Reject buttons, so never claim it is saved. " +
 		"Never invent a value the user did not give; leave the field empty or ask. Keep records in collections and not in memory. " +
 		"A record's date can be the time of an ordinary one-time reminder when the user asks for one; nothing is scheduled by itself. " +
 		fmt.Sprintf("Each user may have %d collections of up to %d fields and %d records each.", MaximumCollectionsPerPrincipal, MaximumFields, MaximumRecords)
@@ -165,7 +165,7 @@ var writeDefinitions = []tools.Definition{
 
 var createDefinition = tools.Definition{
 	Name:        toolCreate,
-	Description: "Propose a new collection with its typed fields. It always waits for the user's Confirm.",
+	Description: "Create a new collection with its typed fields. It is done at once, with an Undo, when the user asked for it and the conversation has read no outside content; otherwise it is proposed for the user's Confirm.",
 	Risk:        tools.RiskWrite,
 	SourceLabel: tools.ArgumentLabel("name"),
 	InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -400,15 +400,7 @@ func (s *Service) proposeCreate(ctx context.Context, principalID string, call to
 	if description != "" {
 		summary = createSummaryDescribed.Format(ctx, name, description, describeFieldsIn(language, fields))
 	}
-	proposal := approval.Proposal{Tool: toolCreate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "create", TargetKind: "collection", TargetName: name}}
-	if _, err := s.proposer.Propose(ctx, principalID, proposal); err != nil {
-		if approval.Refused(err) {
-			return errorResult(err.Error()), nil
-		}
-		s.logger.WarnContext(ctx, "collection.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return errorResult("the proposal could not be recorded"), nil
-	}
-	return tools.Result{Text: approval.ProposedText}, nil
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolCreate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "create", TargetKind: "collection", TargetName: name}})
 }
 
 func (s *Service) proposeAlter(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -696,7 +688,11 @@ func (s *Service) executeCreate(ctx context.Context, record approval.Record) (ap
 	if created {
 		s.logger.InfoContext(ctx, "collection.created", "principal_id", record.PrincipalID, "collection_id", record.ID, "fields", len(fields))
 	}
-	return doneOutcome(ctx, execCreated), nil
+	undo, err := json.Marshal(createUndo{CollectionID: record.ID, UpdatedAt: now})
+	if err != nil {
+		return approval.Outcome{}, err
+	}
+	return withUndo(doneOutcome(ctx, execCreated), undo), nil
 }
 
 func (s *Service) executeAlter(ctx context.Context, record approval.Record) (approval.Outcome, error) {

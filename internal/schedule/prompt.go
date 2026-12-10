@@ -87,7 +87,14 @@ func (s PromptSection) PromptSection(ctx context.Context, principalID string) st
 	return section
 }
 
+// outsideOriginTag replaces the instructions of a job set up after outside content, which never
+// become trusted text in a chat turn's prompt.
+const outsideOriginTag = "(set after reading outside content; its instructions are not shown)"
+
 func (s PromptSection) promptEntry(job Job) string {
+	if !job.OutsideAt.IsZero() {
+		return fmt.Sprintf("id %s: %q %s", job.ID, job.Name, outsideOriginTag)
+	}
 	if job.Type == TypeReminder {
 		return fmt.Sprintf("id %s: reminder, %s: %s", job.ID, DescribeJob(job, s.zone), promptExcerpt(ReminderText(job.Config)))
 	}

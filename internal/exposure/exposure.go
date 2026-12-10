@@ -21,6 +21,10 @@ type Repository interface {
 	// ConversationExposed reports whether the session of the chat request has read any third-party
 	// content, the household's own devices included.
 	ConversationExposed(ctx context.Context, principalID, requestID string) (bool, error)
+	// MarkConversationSuspicious flags the session of the chat request as having read content the
+	// screener flagged as instructions aimed at the assistant.
+	MarkConversationSuspicious(ctx context.Context, principalID, requestID string) error
+	ConversationSuspicious(ctx context.Context, principalID, requestID string) (bool, error)
 	// MarkConversationPrivate flags the session of the chat request as having read private content.
 	MarkConversationPrivate(ctx context.Context, principalID, requestID string) error
 	ConversationPrivate(ctx context.Context, principalID, requestID string) (bool, error)
@@ -32,8 +36,9 @@ type Service struct {
 }
 
 var (
-	_ tools.TurnExposureRecorder = (*Service)(nil)
-	_ tools.TurnPrivacyRecorder  = (*Service)(nil)
+	_ tools.TurnExposureRecorder  = (*Service)(nil)
+	_ tools.TurnSuspicionRecorder = (*Service)(nil)
+	_ tools.TurnPrivacyRecorder   = (*Service)(nil)
 )
 
 func NewService(repository Repository, logger *slog.Logger) (*Service, error) {
@@ -76,6 +81,36 @@ func (s *Service) External(ctx context.Context, principalID string) bool {
 		return true
 	}
 	return external
+}
+
+// MarkTurnSuspicious records that a turn read content the screener flagged. Only a chat turn is
+// recorded, on its conversation session, which keeps the mark until /new.
+func (s *Service) MarkTurnSuspicious(ctx context.Context, principalID, turn string) {
+	requestID, chat := outbox.ChatRequest(turn)
+	if !chat {
+		return
+	}
+	if err := s.repository.MarkConversationSuspicious(ctx, principalID, requestID); err != nil {
+		s.logger.WarnContext(ctx, "exposure.mark_suspicious_failed", "principal_id", principalID, "error", err)
+	}
+}
+
+// Suspicious reports whether the calling run, or the chat conversation it belongs to, has read
+// content the screener flagged. A failed lookup counts as suspicious.
+func (s *Service) Suspicious(ctx context.Context, principalID string) bool {
+	if run := tools.RunFrom(ctx); run != nil && run.Suspicious() {
+		return true
+	}
+	requestID, chat := outbox.ChatRequest(tools.TurnFrom(ctx))
+	if !chat {
+		return false
+	}
+	suspicious, err := s.repository.ConversationSuspicious(ctx, principalID, requestID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "exposure.lookup_failed", "principal_id", principalID, "error", err)
+		return true
+	}
+	return suspicious
 }
 
 // UserChatRequest returns the chat request of a call whose run answers a message the user wrote, not

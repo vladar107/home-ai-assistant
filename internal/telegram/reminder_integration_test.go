@@ -50,8 +50,8 @@ func (h *conversationHarness) nextRunTime(jobID string) string {
 	return next
 }
 
-// A chat turn sets a reminder through the tool without any confirmation, and the tool's result
-// carries the time as Go rendered it.
+// A chat turn sets a reminder through the tool at once, with an Undo and no confirmation, and the
+// tool's result carries the time as Go rendered it.
 func TestReminderSetInConversationNeedsNoConfirmation(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -69,17 +69,20 @@ func TestReminderSetInConversationNeedsNoConfirmation(t *testing.T) {
 	result, err := chat.request.Tools.Executor.Execute(chat.ctx, agentruntime.ToolCall{
 		Name: "reminder_set", Arguments: json.RawMessage(`{"text":"Call mom","at":"2026-09-28 17:00"}`),
 	})
-	if err != nil || result.IsError || !strings.Contains(result.Text, "Mon 28 Sep 17:00 CEST") || !strings.Contains(result.Text, "Call mom") {
+	if err != nil || result.IsError || !strings.Contains(result.Text, "Reminder set for Mon 28 Sep 17:00 CEST") {
 		t.Fatalf("reminder_set = %+v %v", result, err)
 	}
 	chat.answer <- agentruntime.RunResult{Response: "Reminder set."}
 	h.wantReply(101, 1, "Reminder set.")
+	if done := h.nextMessage(); !strings.Contains(done.text, "Call mom") {
+		t.Fatalf("done message = %+v", done)
+	}
 
 	if count := h.countRows(`SELECT count(*) FROM scheduled_jobs WHERE principal_id = 'alice' AND job_type = ? AND run_at = '2026-09-28T15:00:00.000Z'`, schedule.TypeReminder); count != 1 {
 		t.Fatalf("reminders = %d, want 1", count)
 	}
-	if count := h.countRows(`SELECT count(*) FROM approvals`); count != 0 {
-		t.Fatalf("a reminder made %d approvals", count)
+	if count := h.countRows(`SELECT count(*) FROM approvals WHERE mode = 'direct' AND status = 'done'`); count != 1 {
+		t.Fatalf("a reminder made %d direct actions, want 1", count)
 	}
 	h.expectNoMessage(50 * time.Millisecond)
 
@@ -499,16 +502,19 @@ func TestReminderAfterOutsideContentNeedsConfirmation(t *testing.T) {
 	if result := turn(1, "read_home"); result.IsError || !strings.Contains(result.Text, "Reminder set") || jobs() != 1 {
 		t.Fatalf("reminder after household content = %+v, jobs %d", result, jobs())
 	}
+	if done := h.nextMessage(); !strings.Contains(done.text, "Call mom") {
+		t.Fatalf("done message = %+v", done)
+	}
 	if result := turn(2, "read_outside"); result.IsError || strings.Contains(result.Text, "Reminder set") || jobs() != 1 {
 		t.Fatalf("reminder after outside content = %+v, jobs %d", result, jobs())
 	}
-	if proposal := h.nextMessage(); !strings.Contains(proposal.text, "Call mom") || !strings.Contains(proposal.text, "outside content") {
+	if proposal := h.nextMessage(); !strings.Contains(proposal.text, "Call mom") || !slices.ContainsFunc(buttonData(proposal.keyboard), func(data string) bool { return strings.HasPrefix(data, "approval:") }) {
 		t.Fatalf("proposal = %+v", proposal)
 	}
 	if result := turn(3, ""); result.IsError || strings.Contains(result.Text, "Reminder set") || jobs() != 1 {
 		t.Fatalf("reminder in a later turn of the same conversation = %+v, jobs %d", result, jobs())
 	}
-	if count := h.countRows(`SELECT count(*) FROM approvals WHERE principal_id = 'alice' AND tool = 'reminder_set'`); count != 2 {
+	if count := h.countRows(`SELECT count(*) FROM approvals WHERE principal_id = 'alice' AND tool = 'reminder_set' AND mode = 'proposed'`); count != 2 {
 		t.Fatalf("reminder proposals = %d, want 2", count)
 	}
 }

@@ -180,6 +180,9 @@ func (e *AgentEvaluator) run(language locale.Language, principalID string, watch
 	if err == nil {
 		key := checkTraceKind + "/" + id
 		ctx := turn.WithTraceKey(locale.With(notify.With(e.ctx, notify.Routine), language), key)
+		if !watch.OutsideAt.IsZero() {
+			ctx = turn.WithUntrustedInstruction(ctx)
+		}
 		var reply turn.ScheduledReply
 		if reply, err = e.runner.RunCheck(ctx, principalID, message); err == nil {
 			observation, err = e.observe(ctx, principalID, watch, previous, reply)

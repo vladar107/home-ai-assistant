@@ -49,8 +49,11 @@ var (
 
 // Act makes the proposed action at once, without asking, when the call belongs to a chat turn that
 // answers the user's own message and has read no outside content, nor any third-party content for a
-// Strict proposal. Anything else, or anything it cannot tell, proposes instead. It returns the text
-// for the model; a direct action that failed returns a *FailedError, which Refused reports.
+// Strict proposal, unless the intent gate judges it unrequested. After outside content it acts only
+// for an ActAfterOutside proposal whose executor can undo it, in a conversation the screener never
+// flagged, and that the gate judges requested. Anything else, or anything it cannot tell, proposes
+// instead. It returns the text for the model; a direct action that failed returns a *FailedError,
+// which Refused reports.
 func (s *Service) Act(ctx context.Context, principalID string, proposal Proposal) (string, error) {
 	text, _, err := s.ActRecord(ctx, principalID, proposal)
 	return text, err
@@ -91,11 +94,24 @@ func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Pr
 		return "", nil, err
 	}
 
-	// The exposure is read under the lock that orders the principal's proposals, so a call that
-	// marked the run external just before is seen.
+	outside := exposure.External(ctx, principalID)
+	_, undoable := executor.(Undoer)
+	if outside && (!proposal.ActAfterOutside || !undoable || exposure.Suspicious(ctx, principalID)) || proposal.Strict && exposure.Exposed(ctx, principalID) {
+		return s.proposeRecord(ctx, principalID, proposal)
+	}
+	verdict := s.judgeIntent(ctx, principalID, proposal, outside)
+	switch {
+	case outside && !(verdict.Judged && verdict.Requested):
+		return s.proposeRecord(ctx, principalID, proposal)
+	case !outside && verdict.Judged && !verdict.Requested:
+		return s.proposeWarned(ctx, principalID, proposal)
+	}
+
+	// The exposure is read again under the lock that orders the principal's proposals, so a call
+	// that marked the run external or suspicious while the gate judged, or just before, is seen.
 	proposing := s.proposalLock(principalID)
 	proposing.Lock()
-	if exposure.External(ctx, principalID) || proposal.Strict && exposure.Exposed(ctx, principalID) {
+	if !outside && exposure.External(ctx, principalID) || outside && exposure.Suspicious(ctx, principalID) || proposal.Strict && exposure.Exposed(ctx, principalID) {
 		proposing.Unlock()
 		return s.proposeRecord(ctx, principalID, proposal)
 	}
@@ -131,17 +147,21 @@ func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Pr
 	if err != nil {
 		return "", nil, fmt.Errorf("store direct approval: %w", err)
 	}
-	if proposal.Intent != (Intent{}) {
+	if proposal.Intent != (Intent{}) && !verdict.Judged {
 		s.mu.Lock()
 		s.intents[id] = proposal.Intent
 		s.mu.Unlock()
 	}
 
-	succeeded, reason, outcome, userText, undo := s.runExecutor(ctx, executor, record)
+	executionCtx := ctx
+	if outside {
+		executionCtx = WithOutsideOrigin(ctx)
+	}
+	succeeded, reason, outcome, userText, undo := s.runExecutor(executionCtx, executor, record)
 	status := StatusFailed
 	if succeeded {
 		status, reason = StatusDone, ""
-		if _, undoable := executor.(Undoer); !undoable {
+		if !undoable {
 			undo = nil
 		}
 		if len(undo) > 0 {
@@ -157,9 +177,57 @@ func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Pr
 		s.dropIntents([]Record{record})
 	}
 	s.recordStatus(ctx, record, status)
-	s.logger.InfoContext(ctx, "approval.resolved", "principal_id", principalID, "approval_id", id, "tool", proposal.Tool, "mode", ModeDirect, "status", status, "reason", reason)
+	s.logger.InfoContext(ctx, "approval.resolved", "principal_id", principalID, "approval_id", id, "tool", proposal.Tool, "mode", ModeDirect, "status", status, "reason", reason, "gate", verdict.outcome(), "outside", outside)
 	text, err := s.repeatedOrDone(record, false)
 	return text, nil, err
+}
+
+// judgeIntent asks the intent gate whether a direct action looks requested, in the mode the turn's
+// exposure gives. No gate, no intent, an error, or a timeout is no judgment.
+func (s *Service) judgeIntent(ctx context.Context, principalID string, proposal Proposal, outside bool) IntentVerdict {
+	s.mu.Lock()
+	gate := s.gate
+	s.mu.Unlock()
+	if gate == nil || proposal.Intent == (Intent{}) {
+		return IntentVerdict{}
+	}
+	gateCtx, cancel := context.WithTimeout(ctx, intentCheckTimeout)
+	defer cancel()
+	verdict, err := gate.Judge(gateCtx, principalID, proposal.Tool, proposal.Intent, outside)
+	if err != nil {
+		s.logger.WarnContext(ctx, "approval.intent_gate.failed", "principal_id", principalID, "tool", proposal.Tool, "outside", outside)
+		return IntentVerdict{}
+	}
+	return verdict
+}
+
+func (v IntentVerdict) outcome() string {
+	switch {
+	case !v.Judged:
+		return "unjudged"
+	case v.Requested:
+		return "requested"
+	default:
+		return "unrequested"
+	}
+}
+
+// proposeWarned proposes a clean turn's action that the intent gate judged unrequested, with the
+// intent warning at the start of its card. The gate already judged it, so the check after delivery
+// does not run on it again.
+func (s *Service) proposeWarned(ctx context.Context, principalID string, proposal Proposal) (string, *Record, error) {
+	proposal.Intent = Intent{}
+	record, err := s.Propose(ctx, principalID, proposal)
+	if err != nil {
+		return "", nil, err
+	}
+	if !record.Warned && record.MessageID == 0 {
+		if summary, saved := s.saveWarning(ctx, record, intentWarning); saved {
+			record.Summary, record.Warned = summary, true
+			s.dropIntents([]Record{record})
+		}
+	}
+	return ProposedText, &record, nil
 }
 
 func (s *Service) proposeRecord(ctx context.Context, principalID string, proposal Proposal) (string, *Record, error) {

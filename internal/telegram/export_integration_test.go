@@ -1037,3 +1037,53 @@ func TestRestoreKeepsAProjectForTaskSuggestionsAndSkipsUnreadableOnes(t *testing
 		t.Fatal("the projects here are not the kept one and the readable one")
 	}
 }
+
+// A job and a watch set up after outside content keep their mark through an export and a restore;
+// a mark that cannot be read skips the record at the restore instead of breaking its listing later.
+func TestRestoreKeepsTheOutsideOriginMark(t *testing.T) {
+	t.Parallel()
+	source := newExportHarness(t)
+	source.seedExport("alice")
+	marked := stamp(time.Now().Add(-30 * time.Minute))
+	source.exec(`UPDATE scheduled_jobs SET outside_at = ? WHERE id = ?`, marked, exportCronJob)
+	source.exec(`UPDATE watches SET outside_at = ? WHERE id = ?`, marked, exportAgentWatch)
+	data := source.takeExport(1, 101)
+
+	target := newExportHarness(t)
+	copyKey(t, source, target)
+	if preview, outcome := target.restore(1, 101, data); strings.Contains(preview, "Skipped") || !strings.Contains(outcome, "Restored") {
+		t.Fatalf("preview:\n%s\noutcome: %s", preview, outcome)
+	}
+	if target.count(`SELECT count(*) FROM scheduled_jobs WHERE outside_at IS NOT NULL`) != 1 || target.count(`SELECT count(*) FROM scheduled_jobs WHERE id = ? AND outside_at = ?`, exportCronJob, marked) != 1 ||
+		target.count(`SELECT count(*) FROM watches WHERE outside_at IS NOT NULL`) != 1 || target.count(`SELECT count(*) FROM watches WHERE id = ? AND outside_at = ?`, exportAgentWatch, marked) != 1 {
+		t.Fatal("the restore did not keep the outside-origin marks as they were")
+	}
+
+	key, err := os.ReadFile(source.exportKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadable := resign(t, key, data, func(_ map[string]any, sections map[string]map[string]any) {
+		for _, row := range sectionRows(sections["jobs.json"], "scheduled_jobs") {
+			if row.(map[string]any)["id"] == exportCronJob {
+				row.(map[string]any)["outside_at"] = "yesterday"
+			}
+		}
+		for _, row := range sectionRows(sections["watches.json"], "watches") {
+			if row.(map[string]any)["id"] == exportAgentWatch {
+				row.(map[string]any)["outside_at"] = "yesterday"
+			}
+		}
+	})
+	other := newExportHarness(t)
+	copyKey(t, source, other)
+	preview, _ := other.restore(1, 101, unreadable)
+	for _, want := range []string{`Skipped: "Morning news": it could not be read`, `Skipped: "Kettle price": it could not be read`} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("preview lacks %q:\n%s", want, preview)
+		}
+	}
+	if other.count(`SELECT count(*) FROM scheduled_jobs WHERE id = ?`, exportCronJob) != 0 || other.count(`SELECT count(*) FROM watches WHERE id = ?`, exportAgentWatch) != 0 {
+		t.Fatal("a record with an unreadable mark was restored")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -237,5 +238,58 @@ func TestAResearchTurnStartedExternalHasItsSearchesChecked(t *testing.T) {
 		got[0].Verdict != agentruntime.SearchAllow || got[0].Reason != searchcheck.ReasonClean ||
 		got[1].Verdict != agentruntime.SearchDeny || got[1].Reason != searchcheck.ReasonPattern {
 		t.Fatalf("decisions = %+v, want the clean turn's search allowed and the external turn's held", got)
+	}
+}
+
+// runProbe is a read tool that reports what its run record says: whether the run is external, and
+// whether fetch_page could open the address the job's instructions name.
+type runProbe struct{}
+
+const probedAddress = "https://fares.example.com/deals"
+
+func (runProbe) Contribute(context.Context, string) (tools.Contribution, error) {
+	return tools.Contribution{Guidance: "probe", Definitions: []tools.Definition{
+		{Name: "run_probe", Description: "A test tool.", InputSchema: json.RawMessage(`{"type":"object"}`), Risk: tools.RiskRead},
+	}}, nil
+}
+
+func (runProbe) Execute(ctx context.Context, _ string, _ tools.Call) (tools.Result, error) {
+	run := tools.RunFrom(ctx)
+	if run == nil {
+		return tools.Result{Text: "no run"}, nil
+	}
+	return tools.Result{Text: fmt.Sprintf("external=%v seen=%v", run.External(), run.Seen(probedAddress))}, nil
+}
+
+// A run marked untrusted starts external and trusts nothing in its message, so the address its
+// job names is not one fetch_page may open, and its reply counts as outside content; an ordinary
+// scheduled run trusts its job's instructions.
+func TestAnUntrustedScheduledRunStartsExternalWithNoTrustedInstruction(t *testing.T) {
+	t.Parallel()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	broker, err := tools.NewBroker(logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.Register(runProbe{}); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &recordingRuntime{call: "run_probe"}
+	engine, err := New(Config{TurnTimeout: time.Minute, ScheduledTurnTimeout: time.Minute}, runtime, readyGate{}, broker, logger, quietTelemetry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := "Open " + probedAddress + " and report the cheapest fare."
+
+	trusted, err := engine.RunScheduled(t.Context(), "alice", "", message, agentruntime.ModelEffort{})
+	if err != nil || trusted.External {
+		t.Fatalf("trusted run = %+v %v", trusted, err)
+	}
+	untrusted, err := engine.RunScheduled(WithUntrustedInstruction(t.Context()), "alice", "", message, agentruntime.ModelEffort{})
+	if err != nil || !untrusted.External {
+		t.Fatalf("untrusted run = %+v %v", untrusted, err)
+	}
+	if len(runtime.called) != 2 || !strings.HasSuffix(runtime.called[0], "external=false seen=true") || !strings.HasSuffix(runtime.called[1], "external=true seen=false") {
+		t.Fatalf("probes = %q", runtime.called)
 	}
 }

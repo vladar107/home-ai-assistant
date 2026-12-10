@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/identity"
+	"github.com/vladar107/home-ai-assistant/internal/outbox"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
@@ -141,8 +144,38 @@ type anchorFixture struct {
 	db        *sql.DB
 	sent      *recordingDeliverer
 
-	mu  sync.Mutex
-	now time.Time
+	mu    sync.Mutex
+	now   time.Time
+	turns int
+}
+
+// cleanChat reports every call made under a chat turn as the user's own clean chat request, so a
+// reminder is set at once.
+type cleanChat struct{}
+
+func (cleanChat) UserChatRequest(ctx context.Context) (string, bool) {
+	return string(tools.TurnFrom(ctx)), tools.TurnFrom(ctx) != ""
+}
+func (cleanChat) External(context.Context, string) bool   { return false }
+func (cleanChat) Exposed(context.Context, string) bool    { return false }
+func (cleanChat) Suspicious(context.Context, string) bool { return false }
+
+type quietApprovals struct{}
+
+func (quietApprovals) SendText(context.Context, int64, string, bool) (int64, error) { return 1, nil }
+func (quietApprovals) SendProposal(context.Context, int64, approval.Shown, approval.Buttons) (int64, approval.WidgetKind, error) {
+	return 1, approval.NotWidget, nil
+}
+func (quietApprovals) EditText(context.Context, int64, int64, approval.Shown) error { return nil }
+func (quietApprovals) EditProposal(context.Context, int64, int64, approval.Shown, approval.Buttons) error {
+	return nil
+}
+func (quietApprovals) SendPreview(context.Context, int64, int64, string) error { return nil }
+func (quietApprovals) SendDirectActions(context.Context, int64, approval.DirectActions) (int64, error) {
+	return 1, nil
+}
+func (quietApprovals) EditDirectActions(context.Context, int64, int64, approval.DirectActions) error {
+	return nil
 }
 
 func newAnchorFixture(t *testing.T) *anchorFixture {
@@ -168,8 +201,16 @@ func newAnchorFixture(t *testing.T) *anchorFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scheduler, err := schedule.NewService(schedule.Config{Zone: "UTC", TickInterval: time.Hour, Now: f.clock, Reminders: f.sent}, store, store, f.sent, nil, logger)
+	approvals, err := approval.NewService(approval.Config{}, store, quietApprovals{}, logger)
 	if err != nil {
+		t.Fatal(err)
+	}
+	approvals.SetExposure(cleanChat{})
+	scheduler, err := schedule.NewService(schedule.Config{Zone: "UTC", TickInterval: time.Hour, Now: f.clock, Reminders: f.sent}, store, store, f.sent, approvals, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approvals.RegisterExecutor(scheduler); err != nil {
 		t.Fatal(err)
 	}
 	if err := scheduler.Register(schedule.Reminder(f.clock)); err != nil {
@@ -206,7 +247,11 @@ func (f *anchorFixture) start() {
 
 func (f *anchorFixture) remind(principalID, arguments string) tools.Result {
 	f.t.Helper()
-	result, err := f.scheduler.Execute(f.ctx, principalID, tools.Call{Name: "reminder_set", Arguments: json.RawMessage(arguments)})
+	f.mu.Lock()
+	f.turns++
+	turn := tools.WithTurn(f.ctx, outbox.ChatTurn(fmt.Sprintf("turn-%d", f.turns)))
+	f.mu.Unlock()
+	result, err := f.scheduler.Execute(turn, principalID, tools.Call{Name: "reminder_set", Arguments: json.RawMessage(arguments)})
 	if err != nil {
 		f.t.Fatal(err)
 	}

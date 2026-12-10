@@ -60,6 +60,9 @@ type Job struct {
 	// LastOccurrenceKey is the occurrence a repeating anchor last ran for, which it never runs for
 	// again, however the event moves after.
 	LastOccurrenceKey string
+	// OutsideAt is when the job was created or changed at once after its conversation read outside
+	// content; zero when it never was. Its runs then start external, with no trusted instruction.
+	OutsideAt time.Time
 }
 
 func (j Job) OneTime() bool { return !j.RunAt.IsZero() }
@@ -90,6 +93,9 @@ type Run struct {
 	Config       json.RawMessage
 	// Destination is the job's, read with the run like its name.
 	Destination string
+	// JobOutside is true when the job carries the outside-origin mark, read with the run like its
+	// name.
+	JobOutside bool
 	// Private is true when the reply may retell Notion page content or NAS file contents. It is
 	// known only to the process that executed the run.
 	Private bool

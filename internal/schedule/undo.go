@@ -109,7 +109,7 @@ func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.Raw
 		return approval.Outcome{}, undoRefusal(ctx, undoUnreadable)
 	}
 	switch {
-	case record.Tool == toolPropose && undo.After != nil:
+	case (record.Tool == toolPropose || record.Tool == toolReminderSet) && undo.After != nil:
 		return s.undoCreated(ctx, record.PrincipalID, undo)
 	case (record.Tool == toolUpdate || record.Tool == toolUpdateNotes) && undo.After != nil && undo.Before != nil:
 		return s.undoUpdated(ctx, record.PrincipalID, undo)
@@ -230,6 +230,7 @@ func (s *Service) restorable(ctx context.Context, job Job) (Prepared, error) {
 		return Prepared{}, undoRefusal(ctx, undoNotSchedule, err.Error())
 	}
 	prepared.Job.TravelPause, prepared.Job.Destination, prepared.exactDestination = job.TravelPause, job.Destination, true
+	prepared.Job.OutsideAt, prepared.exactOutside = job.OutsideAt, true
 	if job.OneTime() && !anchored {
 		// The stored instant may carry seconds, as a snoozed reminder's does, which the local
 		// time above drops.

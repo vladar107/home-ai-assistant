@@ -110,7 +110,8 @@ func (e exporter) restored(plan *export.Planning, row export.Row) (export.Row, s
 	_, createdOK := row.Time("created_at")
 	_, updatedOK := row.Time("updated_at")
 	nextRun, nextOK := row.Time("next_run_at")
-	if !createdOK || !updatedOK || !nextOK {
+	_, outsideOK := row.Time("outside_at")
+	if !createdOK || !updatedOK || !nextOK || !row.Null("outside_at") && !outsideOK {
 		return nil, "it could not be read"
 	}
 	write := row.Clone()

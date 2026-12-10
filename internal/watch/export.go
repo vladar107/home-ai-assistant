@@ -92,7 +92,8 @@ func (e exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables
 		}
 		_, createdOK := row.Time("created_at")
 		_, updatedOK := row.Time("updated_at")
-		if !readable || !createdOK || !updatedOK {
+		_, outsideOK := row.Time("outside_at")
+		if !readable || !createdOK || !updatedOK || !row.Null("outside_at") && !outsideOK {
 			plan.Skip(title, "it could not be read")
 			continue
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,12 +44,6 @@ type Proposer interface {
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
-// ExposureChecker reports whether the calling conversation has read content from outside the
-// household, after which reminders wait for the user's confirmation.
-type ExposureChecker interface {
-	External(ctx context.Context, principalID string) bool
-}
-
 var (
 	whenRepeating = locale.T("%[1]s; next: %[2]s", "%[1]s; следующий запуск: %[2]s")
 	whenAnchored  = locale.T("for %[1]s, %[2]s", "на %[1]s, %[2]s")
@@ -59,7 +54,6 @@ var (
 	describeOnceAnchored = locale.T("once, %[1]s, %[2]s", "один раз, %[1]s, %[2]s")
 
 	setReminderSummary = locale.T("Set a reminder %[1]s:\n%[2]s", "Поставить напоминание %[1]s:\n%[2]s")
-	outsideContentNote = locale.T("I read outside content in this conversation, so I need your confirmation.", "В этом разговоре был прочитан внешний контент, поэтому нужно твоё подтверждение.")
 
 	scheduleHeading      = locale.T("Schedule %s", "Запланировать %s")
 	changeHeading        = locale.T("Change %s", "Изменить %s")
@@ -131,8 +125,8 @@ const listGuidance = "Scheduled jobs: schedule_list shows the user's pending rem
 
 func proposeGuidance(zone string) string {
 	return "The user can ask for something to happen on a schedule, such as every Monday at 9 checking their Notion tasks and reporting what is overdue, or once, such as tomorrow at 7:30 checking whether their train is delayed. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, schedule_propose, schedule_update, and schedule_remove make the change at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. " +
-		"After outside content, such as a web page or an email, they only propose it: the user sees it with Confirm and Reject buttons, and new or changed instructions also get a Preview button that runs them once without saving, so never claim it was made. " +
+		"When the user clearly asked for it, schedule_propose, schedule_update, and schedule_remove make the change at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. " +
+		"Otherwise, and for a reminder after outside content such as a web page or an email, they only propose it: the user sees it with Confirm and Reject buttons, and new or changed instructions also get a Preview button that runs them once without saving, so never claim it was made. " +
 		"A recurring job takes cron, a standard five-field cron expression (minute hour day-of-month month day-of-week) in the user's time zone, " + zone + " unless they name another; " +
 		"for example 0 9 * * 1 is Mondays at 09:00 and 30 7 * * 1-5 is weekdays at 07:30. A recurring job may run at most once an hour. " +
 		"A one-time job takes at instead, a local date and time such as 2026-10-04 07:30 that you work out from the current time. " +
@@ -154,9 +148,9 @@ func proposeGuidance(zone string) string {
 
 func reminderGuidance(zone string) string {
 	return "Reminders: when the user only wants to be told something at a time, such as remind me at 5 to call mom or in 20 minutes tell me to take the laundry out, use reminder_set, not schedule_propose. " +
-		"It sends the text as written at that time, without asking a model, and is set at once without confirmation, except after you have read content from outside the household, such as a web page or an email, in this conversation: then reminder_set only proposes the reminder, the user sees it with Confirm and Reject buttons, and you must not claim it is set. " +
+		"It sends the text as written at that time, without asking a model, and is set at once with an Undo button, except after you have read content from outside the household, such as a web page or an email, in this conversation: then reminder_set only proposes the reminder, the user sees it with Confirm and Reject buttons, and you must not claim it is set. " +
 		"at is a local date and time such as 2026-10-04 17:00 in the user's time zone, " + zone + " unless they name another; work it out from the current time. " +
-		"Write the text as the reminder the user should read, such as Call mom. Repeat the time reminder_set returns to the user exactly as it gives it. " +
+		"Write the text as the reminder the user should read, such as Call mom. " +
 		"reminder_cancel cancels a pending reminder by its id from schedule_list, also without confirmation. A reminder that should repeat on a clock schedule is a recurring schedule_propose job instead; one before each matching calendar event takes a calendar_match anchor."
 }
 
@@ -309,7 +303,7 @@ var writeDefinitions = []tools.Definition{
 	},
 	{
 		Name:        toolRemove,
-		Description: "Delete one of the user's scheduled jobs. Done at once and undoable, or proposed for Confirm after outside content.",
+		Description: "Delete one of the user's scheduled jobs. Done at once with Undo when the user clearly asked, otherwise proposed for Confirm.",
 		Risk:        tools.RiskWrite,
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
@@ -360,7 +354,7 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 		if err != nil {
 			return tools.Result{}, err
 		}
-		return tools.Result{Text: s.renderJobs(ctx, jobs)}, nil
+		return tools.Result{Text: s.renderJobs(ctx, jobs), External: slices.ContainsFunc(jobs, outsideJob)}, nil
 	case toolGet:
 		return s.getJob(ctx, principalID, call)
 	case toolReports:
@@ -533,6 +527,9 @@ func given(raw json.RawMessage) bool {
 }
 
 func (s *Service) setReminder(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
+	if s.proposer == nil {
+		return tools.Result{Text: "Reminders cannot be set here.", IsError: true}, nil
+	}
 	var arguments reminderArguments
 	if err := tools.DecodeArguments(call.Arguments, &arguments); err != nil {
 		return tools.Result{Text: err.Error(), IsError: true}, nil
@@ -561,24 +558,18 @@ func (s *Service) setReminder(ctx context.Context, principalID string, call tool
 	if projectID != "" {
 		prepared.Job.Destination = thread.ProjectDestination(projectID)
 	}
-	if s.exposure != nil && s.exposure.External(ctx, principalID) {
-		return s.proposeReminder(ctx, principalID, call, ReminderText(config), prepared, projectID)
-	}
-	id, err := newRunID()
+	existing, err := s.repository.ListScheduledJobs(ctx, principalID)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	if _, err := s.Create(ctx, id, prepared); err != nil {
-		var refusal *approval.ActionError
-		switch {
-		case errors.Is(err, ErrTooManyJobs):
-			return tools.Result{Text: tooManyText(true), IsError: true}, nil
-		case errors.As(err, &refusal):
-			return tools.Result{Text: refusal.Text, IsError: true}, nil
-		}
+	if countKind(existing, true) >= MaximumOneTimeJobsPerPrincipal {
+		return tools.Result{Text: tooManyText(true), IsError: true}, nil
+	}
+	proposal, err := reminderProposal(locale.From(ctx), ReminderText(config), prepared, projectID)
+	if err != nil {
 		return tools.Result{}, err
 	}
-	return tools.Result{Text: withNote(fmt.Sprintf("Reminder set %s (id %s): %s", reminderWhen(prepared), id, ReminderText(config)), prepared)}, nil
+	return s.act(ctx, principalID, call, proposal, "")
 }
 
 // reminderWhen is when a prepared reminder goes off, as "for Mon 5 Oct 17:00" or, for an anchored
@@ -611,25 +602,6 @@ func withNote(text string, prepared Prepared) string {
 	return text + " " + prepared.note
 }
 
-func (s *Service) proposeReminder(ctx context.Context, principalID string, call tools.Call, text string, prepared Prepared, projectID string) (tools.Result, error) {
-	if s.proposer == nil {
-		return tools.Result{Text: "I read outside content in this conversation, so reminders need the user's confirmation, and confirming is not available. Tell the user the reminder was not set.", IsError: true}, nil
-	}
-	proposal, err := reminderProposal(locale.From(ctx), text, prepared, projectID)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	proposal.Summary += "\n" + outsideContentNote.Format(ctx)
-	if _, err := s.proposer.Propose(ctx, principalID, proposal); err != nil {
-		if approval.Refused(err) {
-			return tools.Result{Text: err.Error(), IsError: true}, nil
-		}
-		s.logger.WarnContext(ctx, "schedule.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return tools.Result{Text: "the proposal could not be recorded", IsError: true}, nil
-	}
-	return tools.Result{Text: approval.ProposedText}, nil
-}
-
 // reminderProposal is the proposal that sets the prepared reminder of text once confirmed.
 func reminderProposal(language locale.Language, text string, prepared Prepared, projectID string) (approval.Proposal, error) {
 	job := prepared.Job
@@ -650,8 +622,8 @@ func reminderProposal(language locale.Language, text string, prepared Prepared, 
 
 // ReminderProposal builds the proposal of a one-time reminder of text at the local time at,
 // YYYY-MM-DD HH:MM in the principal's default zone, for a caller outside a chat turn to offer, such
-// as the inbox check. It is the proposal reminder_set makes after outside content, without the line
-// about the conversation; an error says why the reminder cannot be set.
+// as the inbox check. It is the proposal reminder_set makes; an error says why the reminder cannot be
+// set.
 func (s *Service) ReminderProposal(ctx context.Context, principalID, text, at string) (approval.Proposal, error) {
 	config, err := ReminderConfig(text)
 	if err != nil {
@@ -746,8 +718,16 @@ func (s *Service) proposeJob(ctx context.Context, principalID string, call tools
 	}
 	language := locale.From(ctx)
 	summary := proposalSummary(language, scheduleHeading.FormatIn(language, quotedIn(language, job.Name)), prepared)
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolPropose, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "schedule", TargetKind: targetKind, TargetName: job.Name}}, longNewJobText)
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolPropose, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "schedule", TargetKind: targetKind, TargetName: job.Name}, ActAfterOutside: true}, longNewJobText)
 }
+
+// actsAfterOutside reports whether removing the job may act at once after outside content. A
+// reminder's text reaches the user as the assistant's own message, so it always waits for Confirm.
+func actsAfterOutside(job Job) bool { return job.Type != TypeReminder }
+
+// outsideJob reports whether the job carries the outside-origin mark, so a result that shows its
+// instructions counts as outside content.
+func outsideJob(job Job) bool { return !job.OutsideAt.IsZero() }
 
 // act makes the change at once in a clean turn and proposes it otherwise. tooLong answers a change
 // too long to show for confirmation, saying how to make it fit; empty keeps the generic refusal.
@@ -778,7 +758,7 @@ func (s *Service) getJob(ctx context.Context, principalID string, call tools.Cal
 	if !found || !job.FinishedAt.IsZero() {
 		return tools.Result{Text: "No pending job has that id. Use schedule_list to see the user's jobs.", IsError: true}, nil
 	}
-	return tools.Result{Text: s.renderJob(ctx, job, maximumPromptRunes, true)}, nil
+	return tools.Result{Text: s.renderJob(ctx, job, maximumPromptRunes, true), External: outsideJob(job)}, nil
 }
 
 func (s *Service) proposeUpdate(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -936,7 +916,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 	if !job.Enabled {
 		summary += "\n" + staysPausedNote.In(language)
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "scheduled job", TargetName: job.Name, NewName: changed.Name}}, tooLong)
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "scheduled job", TargetName: job.Name, NewName: changed.Name}, ActAfterOutside: true}, tooLong)
 }
 
 // currentJob is a stored model.turn job in the canonical form a proposal carries, with a one-time
@@ -1000,7 +980,7 @@ func (s *Service) proposeRemoval(ctx context.Context, principalID string, call t
 	}
 	language := locale.From(ctx)
 	summary := deleteSummary.FormatIn(language, quotedIn(language, job.Name), DescribeJobIn(language, job, s.zone))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: "scheduled job", TargetName: job.Name}}, "")
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: "scheduled job", TargetName: job.Name}, ActAfterOutside: actsAfterOutside(job)}, "")
 }
 
 func (s *Service) ActionTools() []string {
@@ -1075,7 +1055,12 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 			}
 			return approval.Outcome{}, err
 		}
-		return approval.Outcome{Text: withNote("Reminder set "+reminderWhen(prepared)+".", prepared), UserText: withNote(reminderSetOutcome.Format(ctx, reminderWhenIn(locale.From(ctx), prepared)), prepared)}, nil
+		undo, err := s.undoCreate(ctx, record.PrincipalID, record.ID)
+		if err != nil {
+			return approval.Outcome{}, err
+		}
+		set := fmt.Sprintf("Reminder set %s (id %s).", reminderWhen(prepared), record.ID)
+		return approval.Outcome{Text: withNote(set, prepared), UserText: withNote(reminderSetOutcome.Format(ctx, reminderWhenIn(locale.From(ctx), prepared)), prepared), Undo: undo}, nil
 	case toolUpdate:
 		return s.executeUpdate(ctx, record)
 	case toolUpdateNotes:

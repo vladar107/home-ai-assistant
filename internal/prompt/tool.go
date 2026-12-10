@@ -51,7 +51,7 @@ func ToolIntegrationOff(name string) string {
 const (
 	Proposed = "Proposed and awaiting the user's confirmation; nothing has been written yet. After your reply the user sees this turn's proposals together with one Confirm and one Reject button. Do not claim it was done."
 
-	ActDone        = "Done: the change is made, without asking, because the user asked for it in a conversation that has read no outside content."
+	ActDone        = "Done: the change is made, without asking, because the user asked for it."
 	ActUndoable    = "After your reply the user sees a \"Done\" message with this change and an Undo button that works for 24 hours, so never restate it, and do not ask for confirmation. " + actQuiet
 	ActNotUndoable = "It cannot be undone from the chat. After your reply the user sees a \"Done\" message with this change, so never restate it, and do not ask for confirmation. " + actQuiet
 	ActUndone      = "The user has since pressed Undo, so the change no longer stands."

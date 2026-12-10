@@ -14,11 +14,11 @@ import (
 
 var _ schedule.Repository = (*Store)(nil)
 
-const scheduledJobColumns = `id, principal_id, name, job_type, cron, run_at, zone, config, enabled, next_run_at, finished_at, created_at, updated_at, travel_pause, destination, anchor, occurrence_key, last_occurrence_key`
+const scheduledJobColumns = `id, principal_id, name, job_type, cron, run_at, zone, config, enabled, next_run_at, finished_at, created_at, updated_at, travel_pause, destination, anchor, occurrence_key, last_occurrence_key, outside_at`
 
 const scheduleRunColumns = `r.id, r.job_id, r.principal_id, r.scheduled_for, r.manual, r.status,
 	COALESCE(r.error_kind, ''), COALESCE(r.reply, ''), j.name, j.job_type, j.zone, j.run_at IS NOT NULL, j.config,
-	COALESCE(j.destination, ''), r.delivered_chunks, COALESCE(r.delivered_messages, '[]')`
+	COALESCE(j.destination, ''), j.outside_at IS NOT NULL, r.delivered_chunks, COALESCE(r.delivered_messages, '[]')`
 
 func (s *Store) CreateScheduledJob(ctx context.Context, job schedule.Job, limit int) (bool, error) {
 	if s == nil || s.db == nil {
@@ -50,10 +50,10 @@ func (s *Store) CreateScheduledJob(ctx context.Context, job schedule.Job, limit 
 	}
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO scheduled_jobs (`+scheduledJobColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
+		`INSERT INTO scheduled_jobs (`+scheduledJobColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
 		job.ID, job.PrincipalID, job.Name, job.Type, job.Cron, optionalTime(job.RunAt), job.Zone, string(job.Config), job.Enabled,
 		formatTime(job.NextRunAt), optionalTime(job.FinishedAt), formatTime(job.CreatedAt), formatTime(job.UpdatedAt), job.TravelPause, job.Destination,
-		anchorMode(job), job.OccurrenceKey, job.LastOccurrenceKey,
+		anchorMode(job), job.OccurrenceKey, job.LastOccurrenceKey, optionalTime(job.OutsideAt),
 	); err != nil {
 		return false, fmt.Errorf("insert scheduled job: %w", err)
 	}
@@ -173,10 +173,10 @@ func (s *Store) UpdateScheduledJob(ctx context.Context, job schedule.Job, expect
 	result, err := s.db.ExecContext(
 		ctx,
 		`UPDATE scheduled_jobs SET name = ?, cron = NULLIF(?, ''), run_at = NULLIF(?, ''), zone = ?, config = ?, next_run_at = ?, updated_at = ?, travel_pause = ?,
-		     destination = NULLIF(?, ''), anchor = NULLIF(?, ''), occurrence_key = NULLIF(?, '')
+		     destination = NULLIF(?, ''), anchor = NULLIF(?, ''), occurrence_key = NULLIF(?, ''), outside_at = NULLIF(?, '')
 		 WHERE id = ? AND principal_id = ? AND job_type = ? AND finished_at IS NULL AND updated_at = ?`,
 		job.Name, job.Cron, optionalTime(job.RunAt), job.Zone, string(job.Config), formatTime(job.NextRunAt), formatTime(job.UpdatedAt), job.TravelPause, job.Destination,
-		anchorMode(job), job.OccurrenceKey,
+		anchorMode(job), job.OccurrenceKey, optionalTime(job.OutsideAt),
 		job.ID, job.PrincipalID, job.Type, formatTime(expectedUpdatedAt),
 	)
 	if err != nil {
@@ -411,7 +411,7 @@ func (s *Store) ScheduledRuns(ctx context.Context, statuses ...string) ([]schedu
 		if err := rows.Scan(
 			&run.ID, &run.JobID, &run.PrincipalID, &scheduledFor, &run.Manual, &run.Status,
 			&run.ErrorKind, &run.Reply, &run.JobName, &run.JobType, &run.JobZone, &run.JobOneTime, &config, &run.Destination,
-			&run.DeliveredChunks, &delivered,
+			&run.JobOutside, &run.DeliveredChunks, &delivered,
 		); err != nil {
 			return nil, fmt.Errorf("scan scheduled run: %w", err)
 		}
@@ -549,10 +549,10 @@ func (s *Store) queryScheduledJobs(ctx context.Context, query string, arguments 
 func scanScheduledJob(row rowScanner) (schedule.Job, error) {
 	var job schedule.Job
 	var config, nextRunAt, createdAt, updatedAt string
-	var cron, runAt, finishedAt, destination, anchor, occurrence, last sql.NullString
+	var cron, runAt, finishedAt, destination, anchor, occurrence, last, outside sql.NullString
 	if err := row.Scan(
 		&job.ID, &job.PrincipalID, &job.Name, &job.Type, &cron, &runAt, &job.Zone, &config, &job.Enabled,
-		&nextRunAt, &finishedAt, &createdAt, &updatedAt, &job.TravelPause, &destination, &anchor, &occurrence, &last,
+		&nextRunAt, &finishedAt, &createdAt, &updatedAt, &job.TravelPause, &destination, &anchor, &occurrence, &last, &outside,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return schedule.Job{}, err
@@ -571,6 +571,11 @@ func scanScheduledJob(row rowScanner) (schedule.Job, error) {
 	if finishedAt.Valid {
 		if job.FinishedAt, err = time.Parse(time.RFC3339Nano, finishedAt.String); err != nil {
 			return schedule.Job{}, fmt.Errorf("parse scheduled job finish time: %w", err)
+		}
+	}
+	if outside.Valid {
+		if job.OutsideAt, err = time.Parse(time.RFC3339Nano, outside.String); err != nil {
+			return schedule.Job{}, fmt.Errorf("parse scheduled job outside-origin time: %w", err)
 		}
 	}
 	if job.NextRunAt, err = time.Parse(time.RFC3339Nano, nextRunAt); err != nil {

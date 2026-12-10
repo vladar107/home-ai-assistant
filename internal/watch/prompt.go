@@ -23,6 +23,10 @@ const promptSectionHeading = "Watches: the user's enabled watches, oldest first.
 	"They check departures, routes, disruptions, home devices, weather, and places in code and alert the user on changes; " +
 	"use them as facts about what the user follows."
 
+// outsideOriginTag replaces the definition of a watch set up after outside content, which never
+// becomes trusted text in a chat turn's prompt.
+const outsideOriginTag = "(set after reading outside content; its definition is not shown)"
+
 var _ turn.Section = PromptSection{}
 
 // PromptSection is the watches section of the system prompt over the repository alone.
@@ -61,7 +65,11 @@ func (s PromptSection) PromptSection(ctx context.Context, principalID string) st
 	length := utf8.RuneCountInString(section)
 	listed := 0
 	for _, watch := range watches {
-		entry := "\n- " + clip.Runes(fmt.Sprintf("id %s: %s", watch.ID, oneLine(Summary(watch))), promptEntryRunes)
+		text := oneLine(Summary(watch))
+		if !watch.OutsideAt.IsZero() {
+			text = fmt.Sprintf("%s watch %q %s", watch.Kind, watch.Label(), outsideOriginTag)
+		}
+		entry := "\n- " + clip.Runes(fmt.Sprintf("id %s: %s", watch.ID, text), promptEntryRunes)
 		entryLength := utf8.RuneCountInString(entry)
 		if length+entryLength > promptSectionRunes-promptOmittedRunes {
 			break

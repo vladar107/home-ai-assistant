@@ -385,6 +385,7 @@ type cleanChat struct{}
 func (cleanChat) UserChatRequest(context.Context) (string, bool) { return "request-1", true }
 func (cleanChat) External(context.Context, string) bool          { return false }
 func (cleanChat) Exposed(context.Context, string) bool           { return false }
+func (cleanChat) Suspicious(context.Context, string) bool        { return false }
 
 func TestProjectIsStoredAtOnceInACleanChatTurn(t *testing.T) {
 	sim := boardSim(t, boardTask(nil))

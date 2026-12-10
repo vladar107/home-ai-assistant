@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 	"github.com/vladar107/home-ai-assistant/internal/trip"
@@ -81,8 +82,13 @@ func TestATripAnchoredJobFollowsTheTrip(t *testing.T) {
 	}
 	result, err := f.service.Execute(t.Context(), "alice", tools.Call{Name: "reminder_set", Arguments: json.RawMessage(
 		`{"text":"Check the weather there","anchor":{"kind":"trip","trip_id":"` + tripID + `","edge":"start","offset_minutes":0}}`)})
-	if err != nil || result.IsError || !strings.Contains(result.Text, `at the start of the trip "Example city"`) {
+	if err != nil || result.IsError {
 		t.Fatalf("reminder_set = %+v %v", result, err)
+	}
+	proposal := f.proposer.proposals[len(f.proposer.proposals)-1]
+	outcome, err := f.service.ExecuteApproved(t.Context(), approval.Record{ID: "00000000000000a1", PrincipalID: "alice", Tool: proposal.Tool, Arguments: proposal.Arguments})
+	if err != nil || !strings.Contains(outcome.Text, `at the start of the trip "Example city"`) {
+		t.Fatalf("reminder_set outcome = %+v %v", outcome, err)
 	}
 	var id string
 	if err := f.db.QueryRowContext(t.Context(), `SELECT id FROM scheduled_jobs`).Scan(&id); err != nil {

@@ -3,12 +3,15 @@ package approval_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +26,7 @@ type userChat struct{}
 func (userChat) UserChatRequest(context.Context) (string, bool) { return "request-1", true }
 func (userChat) External(context.Context, string) bool          { return false }
 func (userChat) Exposed(context.Context, string) bool           { return false }
+func (userChat) Suspicious(context.Context, string) bool        { return false }
 
 // cancellingDeliverer ends the delivery the way a newer turn of the tab does, right after the
 // "Done" message went out.
@@ -412,5 +416,245 @@ func TestCardIsRecordedWhenTheDeliveryIsCancelled(t *testing.T) {
 				t.Fatalf("card origin = %+v %v %v, want request %s", origin, found, err, chatRequest)
 			}
 		})
+	}
+}
+
+const undoTool = "undo_write"
+
+// undoExecutor can undo its actions and keeps whether each ran after outside content.
+type undoExecutor struct {
+	mu      sync.Mutex
+	origins []bool
+}
+
+func (e *undoExecutor) ActionTools() []string { return []string{undoTool} }
+
+func (e *undoExecutor) ExecuteApproved(ctx context.Context, _ approval.Record) (approval.Outcome, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.origins = append(e.origins, approval.OutsideOrigin(ctx))
+	return approval.Outcome{Text: "Saved.", Undo: []byte(`{"name":"a"}`)}, nil
+}
+
+func (e *undoExecutor) Undo(context.Context, approval.Record, json.RawMessage) (approval.Outcome, error) {
+	return approval.Outcome{Text: "Removed."}, nil
+}
+
+func (e *undoExecutor) ran() []bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]bool(nil), e.origins...)
+}
+
+// turnExposure is a user's chat turn whose exposure a test sets.
+type turnExposure struct {
+	external   atomic.Bool
+	exposed    atomic.Bool
+	suspicious atomic.Bool
+}
+
+func (*turnExposure) UserChatRequest(context.Context) (string, bool) { return "request-1", true }
+func (e *turnExposure) External(context.Context, string) bool        { return e.external.Load() }
+func (e *turnExposure) Exposed(context.Context, string) bool {
+	return e.exposed.Load() || e.external.Load()
+}
+func (e *turnExposure) Suspicious(context.Context, string) bool { return e.suspicious.Load() }
+
+// fakeGate answers every judgment with one verdict and keeps the mode of each call.
+type fakeGate struct {
+	verdict approval.IntentVerdict
+	during  func()
+	mu      sync.Mutex
+	modes   []bool
+}
+
+func (g *fakeGate) Judge(_ context.Context, _, _ string, _ approval.Intent, outside bool) (approval.IntentVerdict, error) {
+	g.mu.Lock()
+	g.modes = append(g.modes, outside)
+	g.mu.Unlock()
+	if g.during != nil {
+		g.during()
+	}
+	return g.verdict, nil
+}
+
+func (g *fakeGate) calls() []bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]bool(nil), g.modes...)
+}
+
+// countingChecker counts the intent checks after delivery.
+type countingChecker struct{ checks atomic.Int32 }
+
+func (c *countingChecker) Mismatch(context.Context, string, string, approval.Intent) (bool, error) {
+	c.checks.Add(1)
+	return false, nil
+}
+
+type gateFixture struct {
+	service  *approval.Service
+	store    *sqlite.Store
+	exposure *turnExposure
+	gate     *fakeGate
+	checker  *countingChecker
+	undoer   *undoExecutor
+}
+
+func newGateFixture(t *testing.T, verdict approval.IntentVerdict) gateFixture {
+	t.Helper()
+	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.BootstrapConfiguredPrincipals(t.Context(), []identity.ConfiguredPrincipal{{ID: "alice", DisplayName: "Alice", TelegramUserID: 101}}); err != nil {
+		t.Fatal(err)
+	}
+	service, err := approval.NewService(approval.Config{}, store, quietDeliverer{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := gateFixture{service: service, store: store, exposure: &turnExposure{}, gate: &fakeGate{verdict: verdict}, checker: &countingChecker{}, undoer: &undoExecutor{}}
+	for _, executor := range []approval.Executor{chooseExecutor{}, f.undoer} {
+		if err := service.RegisterExecutor(executor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service.SetExposure(f.exposure)
+	service.SetIntentGate(f.gate)
+	service.SetIntentChecker(f.checker)
+	return f
+}
+
+func gatedProposal(tool string, afterOutside bool) approval.Proposal {
+	return approval.Proposal{
+		Tool:            tool,
+		Arguments:       json.RawMessage(`{"name":"a"}`),
+		Summary:         "Save the note A",
+		Intent:          approval.Intent{Verb: "save", TargetKind: "note", TargetName: "A"},
+		ActAfterOutside: afterOutside,
+	}
+}
+
+var (
+	requested   = approval.IntentVerdict{Judged: true, Requested: true}
+	unrequested = approval.IntentVerdict{Judged: true}
+	unjudged    = approval.IntentVerdict{}
+)
+
+// The gate decides a direct action: in a clean turn only a judged unrequested action proposes;
+// after outside content only an opted-in, undoable action judged requested acts, and its executor
+// learns it was made after outside content. A record the gate judged is not checked again after
+// delivery.
+func TestIntentGateDecidesDirectActions(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name         string
+		verdict      approval.IntentVerdict
+		outside      bool
+		tool         string
+		afterOutside bool
+		acts         bool
+		gated        []bool
+		checks       int32
+	}{
+		{"clean unjudged acts", unjudged, false, undoTool, false, true, []bool{false}, 1},
+		{"clean requested acts", requested, false, chooseTool, false, true, []bool{false}, 0},
+		{"clean unrequested proposes", unrequested, false, undoTool, false, false, []bool{false}, 0},
+		{"outside requested acts", requested, true, undoTool, true, true, []bool{true}, 0},
+		{"outside without the flag proposes", requested, true, undoTool, false, false, nil, 1},
+		{"outside without undo proposes", requested, true, chooseTool, true, false, nil, 1},
+		{"outside unjudged proposes", unjudged, true, undoTool, true, false, []bool{true}, 1},
+		{"outside unrequested proposes", unrequested, true, undoTool, true, false, []bool{true}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newGateFixture(t, test.verdict)
+			f.exposure.external.Store(test.outside)
+			text, record, err := f.service.ActRecord(t.Context(), "alice", gatedProposal(test.tool, test.afterOutside))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if acted := strings.HasPrefix(text, "Done:"); acted != test.acts || acted != (record == nil) {
+				t.Fatalf("result = %q with record %v, want acted %v", text, record, test.acts)
+			}
+			if !test.acts && text != approval.ProposedText {
+				t.Fatalf("result = %q, want a proposal", text)
+			}
+			if fmt.Sprint(f.gate.calls()) != fmt.Sprint(test.gated) {
+				t.Fatalf("gate calls in outside mode = %v, want %v", f.gate.calls(), test.gated)
+			}
+			if test.acts && test.tool == undoTool && fmt.Sprint(f.undoer.ran()) != fmt.Sprint([]bool{test.outside}) {
+				t.Fatalf("executor origins = %v, want outside %v", f.undoer.ran(), test.outside)
+			}
+			if !test.acts && len(f.undoer.ran()) != 0 {
+				t.Fatal("a proposal ran its executor")
+			}
+			if record != nil {
+				stored, _, err := f.store.LoadApproval(t.Context(), record.ID)
+				warned := test.name == "clean unrequested proposes"
+				if err != nil || stored.Warned != warned || strings.HasPrefix(stored.Summary, approval.IntentWarning+"\n\nSave the note A") != warned {
+					t.Fatalf("proposal = %+v %v, want warned %v", stored, err, warned)
+				}
+			}
+			if err := f.service.AfterDelivery(t.Context(), "alice", 101); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.checker.checks.Load(); got != test.checks {
+				t.Fatalf("intent checks after delivery = %d, want %d", got, test.checks)
+			}
+		})
+	}
+}
+
+// A run that turns external while the gate judges proposes, and its executor never runs.
+func TestARunThatTurnsExternalDuringTheGateProposes(t *testing.T) {
+	t.Parallel()
+	f := newGateFixture(t, requested)
+	f.gate.during = func() { f.exposure.external.Store(true) }
+	text, record, err := f.service.ActRecord(t.Context(), "alice", gatedProposal(undoTool, true))
+	if err != nil || text != approval.ProposedText || record == nil {
+		t.Fatalf("result = %q %v %v, want a proposal", text, record, err)
+	}
+	if fmt.Sprint(f.gate.calls()) != fmt.Sprint([]bool{false}) || len(f.undoer.ran()) != 0 {
+		t.Fatalf("gate calls = %v, executor runs = %v, want one clean judgment and no run", f.gate.calls(), f.undoer.ran())
+	}
+}
+
+// After outside content a suspicious conversation proposes without asking the gate, and one that
+// turns suspicious while the gate judges proposes too.
+func TestASuspiciousConversationProposesAfterOutsideContent(t *testing.T) {
+	t.Parallel()
+	f := newGateFixture(t, requested)
+	f.exposure.external.Store(true)
+	f.exposure.suspicious.Store(true)
+	if text, err := f.service.Act(t.Context(), "alice", gatedProposal(undoTool, true)); err != nil || text != approval.ProposedText {
+		t.Fatalf("result = %q %v, want a proposal", text, err)
+	}
+	if len(f.gate.calls()) != 0 || len(f.undoer.ran()) != 0 {
+		t.Fatalf("gate calls = %v, executor runs = %v, want neither", f.gate.calls(), f.undoer.ran())
+	}
+
+	during := newGateFixture(t, requested)
+	during.exposure.external.Store(true)
+	during.gate.during = func() { during.exposure.suspicious.Store(true) }
+	if text, err := during.service.Act(t.Context(), "alice", gatedProposal(undoTool, true)); err != nil || text != approval.ProposedText {
+		t.Fatalf("result = %q %v, want a proposal", text, err)
+	}
+	if fmt.Sprint(during.gate.calls()) != fmt.Sprint([]bool{true}) || len(during.undoer.ran()) != 0 {
+		t.Fatalf("gate calls = %v, executor runs = %v, want one outside judgment and no run", during.gate.calls(), during.undoer.ran())
+	}
+}
+
+// A strict proposal proposes after household content without asking the gate.
+func TestStrictProposalProposesAfterHouseholdContent(t *testing.T) {
+	t.Parallel()
+	f := newGateFixture(t, requested)
+	f.exposure.exposed.Store(true)
+	proposal := gatedProposal(undoTool, true)
+	proposal.Strict = true
+	if text, err := f.service.Act(t.Context(), "alice", proposal); err != nil || text != approval.ProposedText {
+		t.Fatalf("result = %q %v, want a proposal", text, err)
+	}
+	if len(f.gate.calls()) != 0 || len(f.undoer.ran()) != 0 {
+		t.Fatalf("gate calls = %v, executor runs = %v, want neither", f.gate.calls(), f.undoer.ran())
 	}
 }

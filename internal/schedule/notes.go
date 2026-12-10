@@ -180,7 +180,7 @@ func (s *Service) proposeNotesUpdate(ctx context.Context, principalID string, ca
 	if !job.Enabled {
 		summary += "\n" + staysPausedNote.In(language)
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdateNotes, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "notes of the scheduled job", TargetName: job.Name}}, tooLong)
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdateNotes, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "notes of the scheduled job", TargetName: job.Name}, ActAfterOutside: true}, tooLong)
 }
 
 // notesConfig is the job's stored configuration with the given notes, checked as its type checks
@@ -227,6 +227,7 @@ func (s *Service) executeNotesUpdate(ctx context.Context, record approval.Record
 	}
 	changed := job
 	changed.Config, changed.UpdatedAt = config, s.now()
+	changed.OutsideAt = outsideMark(ctx, job.OutsideAt, changed.UpdatedAt)
 	updated, err := s.repository.UpdateScheduledJob(ctx, changed, job.UpdatedAt)
 	if err != nil {
 		return approval.Outcome{}, err

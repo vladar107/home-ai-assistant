@@ -169,10 +169,13 @@ type Call struct {
 // Result is what the model may read. IsError marks a failure the model should adapt to; the text
 // must already be free of credentials and raw provider errors. Private marks a result that may
 // carry Notion page content or NAS file contents from a tool whose results are not always private.
+// External marks a result that carries text written after outside content, such as a job's
+// instructions set up then, from a tool whose results are otherwise the household's own.
 type Result struct {
-	Text    string
-	IsError bool
-	Private bool
+	Text     string
+	IsError  bool
+	Private  bool
+	External bool
 }
 
 // Provider is the narrow interface a connector module implements. It never receives the
@@ -194,6 +197,13 @@ type ExposureRecorder interface {
 // on it.
 type TurnExposureRecorder interface {
 	MarkTurnExposed(ctx context.Context, principalID, turn string, external bool)
+}
+
+// TurnSuspicionRecorder remembers which turn read a result the screener flagged as instructions
+// aimed at the assistant, so its conversation's later actions wait for the user's confirmation. A
+// TurnExposureRecorder may also implement it.
+type TurnSuspicionRecorder interface {
+	MarkTurnSuspicious(ctx context.Context, principalID, turn string)
 }
 
 // TurnPrivacyRecorder remembers which turn read private content, so what its conversation says
@@ -779,13 +789,13 @@ func (e *turnExecutor) call(ctx context.Context, call agentruntime.ToolCall, bin
 		// names and options, and a third-party tool's error can quote the outside service.
 		e.markPrivate(ctx, binding, result)
 		text := result.Text
-		if binding.thirdParty {
+		if binding.thirdParty || result.External {
 			e.markExposed(ctx, binding, result)
 			text = prompt.ToolResultUntrusted + text
 		}
 		return "tool_error", "", agentruntime.ToolResult{Text: text, IsError: true}, result
 	default:
-		if binding.thirdParty {
+		if binding.thirdParty || result.External {
 			e.markExposed(ctx, binding, result)
 		}
 		e.markPrivate(ctx, binding, result)
@@ -798,25 +808,36 @@ func (e *turnExecutor) call(ctx context.Context, call agentruntime.ToolCall, bin
 			screened = e.screen(ctx, call.Name, result.Text)
 			if screened == screenFlagged {
 				text += prompt.ToolResultScreened
+				e.markSuspicious(ctx)
 			}
 		}
 		return "success", screened, agentruntime.ToolResult{Text: text + result.Text}, result
 	}
 }
 
-// markExposed records a third-party result on the principal, the run, and the turn's conversation;
-// the run also remembers the addresses an outside result names.
+// markExposed records a third-party or External result on the principal, the run, and the turn's
+// conversation; the run also remembers the addresses an outside result names.
 func (e *turnExecutor) markExposed(ctx context.Context, binding toolBinding, result Result) {
 	_, chat := outbox.ChatRequest(e.turn)
 	if chat && e.broker.exposure != nil {
 		e.broker.exposure.MarkExposed(e.principalID)
 	}
-	external := !binding.household
+	external := !binding.household || result.External
 	if external && e.run != nil {
 		e.run.MarkExternal(result.Text)
 	}
 	if e.broker.turns != nil {
 		e.broker.turns.MarkTurnExposed(ctx, e.principalID, e.turn, external)
+	}
+}
+
+// markSuspicious records a flagged result on the run and on the turn's conversation.
+func (e *turnExecutor) markSuspicious(ctx context.Context) {
+	if e.run != nil {
+		e.run.MarkSuspicious()
+	}
+	if recorder, ok := e.broker.turns.(TurnSuspicionRecorder); ok {
+		recorder.MarkTurnSuspicious(ctx, e.principalID, e.turn)
 	}
 }
 

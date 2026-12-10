@@ -132,6 +132,25 @@ type Proposal struct {
 	// Strict lets Act act directly only while the conversation has read no third-party content at
 	// all, the household's own devices included.
 	Strict bool
+	// ActAfterOutside lets Act act at once after the conversation read outside content, when the
+	// intent gate judges the action requested and its executor can undo it. Without it such a
+	// conversation proposes, as plan 0051 requires.
+	ActAfterOutside bool
+}
+
+type outsideOriginKey struct{}
+
+// WithOutsideOrigin marks the context of a direct action made after the conversation read outside
+// content.
+func WithOutsideOrigin(ctx context.Context) context.Context {
+	return context.WithValue(ctx, outsideOriginKey{}, true)
+}
+
+// OutsideOrigin reports whether the executor runs a direct action made after the conversation read
+// outside content, so what it stores must not become trusted instruction text.
+func OutsideOrigin(ctx context.Context) bool {
+	marked, _ := ctx.Value(outsideOriginKey{}).(bool)
+	return marked
 }
 
 // Intent is a short description of a proposed action for the intent check, which sends it to an
@@ -149,6 +168,20 @@ type Intent struct {
 type IntentChecker interface {
 	// Mismatch reports true when the action does not look requested.
 	Mismatch(ctx context.Context, principalID, tool string, intent Intent) (bool, error)
+}
+
+// IntentGate judges, before a direct action is made, whether it looks like something the user asked
+// for. With outside set it judges the user's own recent messages only, because the conversation has
+// read outside content that could have shaped the assistant's words.
+type IntentGate interface {
+	Judge(ctx context.Context, principalID, tool string, intent Intent, outside bool) (IntentVerdict, error)
+}
+
+// IntentVerdict is what the intent gate concluded. Judged is false when it could not judge, and
+// Requested then means nothing.
+type IntentVerdict struct {
+	Judged    bool
+	Requested bool
 }
 
 // Record is the durable approval. Arguments hold the canonical form whose hash is stored. Records
@@ -256,6 +289,9 @@ type Exposure interface {
 	// Exposed reports whether the call's run or conversation has read any third-party content, the
 	// household's own devices included.
 	Exposed(ctx context.Context, principalID string) bool
+	// Suspicious reports whether the call's run or conversation has read content the screener
+	// flagged as instructions aimed at the assistant.
+	Suspicious(ctx context.Context, principalID string) bool
 }
 
 // ChatTurns names the chat request of a call made in a chat turn, a continuation's or a
@@ -521,6 +557,7 @@ type Service struct {
 	proposing map[string]*sync.Mutex
 	executors map[string]Executor
 	checker   IntentChecker
+	gate      IntentGate
 	exposure  Exposure
 	telemetry Telemetry
 	switches  integration.SwitchReader
@@ -621,6 +658,13 @@ func (s *Service) SetIntentChecker(checker IntentChecker) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.checker = checker
+}
+
+// SetIntentGate enables the intent gate on direct actions made from now on.
+func (s *Service) SetIntentGate(gate IntentGate) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gate = gate
 }
 
 // SetExposure enables direct actions, which are told apart from proposals by the exposure of the
@@ -1119,10 +1163,18 @@ func (s *Service) checkIntent(ctx context.Context, record Record) {
 	if record.Mode == ModeDirect {
 		warning = directIntentWarning
 	}
+	s.saveWarning(ctx, record, warning)
+}
+
+// saveWarning stores the record's summary with the intent warning at its start, and returns that
+// summary, or false when it could not be stored.
+func (s *Service) saveWarning(ctx context.Context, record Record, warning locale.Text) (string, bool) {
 	summary := clip.Runes(warning.In(s.language(ctx, record))+"\n\n"+record.Summary, maximumSummaryRunes)
 	if err := s.repository.SetApprovalWarning(ctx, record.ID, summary); err != nil {
 		s.logger.WarnContext(ctx, "approval.intent_warning.unsaved", "principal_id", record.PrincipalID, "approval_id", record.ID)
+		return "", false
 	}
+	return summary, true
 }
 
 func (s *Service) dropIntents(bundle []Record) {

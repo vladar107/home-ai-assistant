@@ -20,14 +20,16 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// fakeChecks stands in for the conversation service's check turn: it records each turn's message,
-// signals started, and answers with the reply currently set, after the gate opens when one is set.
+// fakeChecks stands in for the conversation service's check turn: it records each turn's message
+// and whether it was told its instructions are untrusted, signals started, and answers with the
+// reply currently set, after the gate opens when one is set.
 type fakeChecks struct {
 	started    chan struct{}
 	mu         sync.Mutex
 	reply      turn.ScheduledReply
 	messages   []string
 	principals []string
+	untrusted  []bool
 	gate       chan struct{}
 }
 
@@ -48,6 +50,7 @@ func (f *fakeChecks) RunCheck(ctx context.Context, principalID, message string) 
 	f.mu.Lock()
 	f.messages = append(f.messages, message)
 	f.principals = append(f.principals, principalID)
+	f.untrusted = append(f.untrusted, turn.UntrustedInstruction(ctx))
 	gate := f.gate
 	f.mu.Unlock()
 	f.started <- struct{}{}
@@ -67,6 +70,12 @@ func (f *fakeChecks) sent() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.messages...)
+}
+
+func (f *fakeChecks) told() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]bool(nil), f.untrusted...)
 }
 
 func (f *fakeChecks) ran() []string {

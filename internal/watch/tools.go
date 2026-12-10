@@ -87,7 +87,7 @@ func proposeGuidance(zone string, kinds []string) string {
 	guidance := "The kinds available now are: " + strings.Join(kinds, ", ") + ". " +
 		"A watch runs on days, such as mon to fri, or once on a date (YYYY-MM-DD) and then ends; times are local HH:MM in " + zone + " unless the user names another time zone. " +
 		"Set language to the language the user writes to you in, such as Russian, so the watch's messages are written in it; leave it out for English, and pass English to switch a watch back. " +
-		"When the user asked for it in this conversation and the conversation has read no outside content, watch_propose, watch_update, and watch_remove make the change at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. After outside content, such as a web page or an email, they only propose it with Confirm and Reject buttons, so never claim it is set. " +
+		"When the user clearly asked for it, watch_propose, watch_update, and watch_remove make the change at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. Otherwise they only propose it with Confirm and Reject buttons, so never claim it is set. " +
 		"Set pause_while_traveling on a watch that only matters while the user is home, such as a commute departure or a home device, so it stays silent during a trip and resumes by itself afterwards; leave it out for anything that should still alert while away. " +
 		"watch_update changes a watch by its id from watch_list, given only the fields that change; pause_while_traveling there turns the pause on or off, and it and other omitted fields keep their current values. watch_remove deletes one. Each user may have " + fmt.Sprint(MaximumWatchesPerPrincipal) + " watches."
 	if transit {
@@ -196,7 +196,7 @@ var writeDefinitions = []tools.Definition{
 	},
 	{
 		Name:        toolRemove,
-		Description: "Delete one of the user's watches. Done at once and undoable, or proposed for Confirm after outside content.",
+		Description: "Delete one of the user's watches. Done at once with Undo when the user clearly asked, otherwise proposed for Confirm.",
 		Risk:        tools.RiskWrite,
 		DeferGroup:  writeGroup,
 		Timeout:     actTimeout,
@@ -248,7 +248,8 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 		if err != nil {
 			return tools.Result{}, err
 		}
-		return tools.Result{Text: s.renderWatches(watches)}, nil
+		outside := slices.ContainsFunc(watches, func(watch Watch) bool { return !watch.OutsideAt.IsZero() })
+		return tools.Result{Text: s.renderWatches(watches), External: outside}, nil
 	case toolPropose:
 		return s.proposeWatch(ctx, principalID, call)
 	case toolUpdate:
@@ -517,6 +518,7 @@ func (s *Service) proposeWatch(ctx context.Context, principalID string, call too
 	if refusal != "" {
 		return tools.Result{Text: refusal, IsError: true}, nil
 	}
+	proposal.ActAfterOutside = true
 	return s.act(ctx, principalID, call, proposal)
 }
 
@@ -620,7 +622,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 	if !watch.Enabled {
 		summary += "\n" + staysPaused.FormatIn(language)
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: watch.Kind + " watch", TargetName: intentName(watch.Spec), NewName: intentName(spec)}})
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: watch.Kind + " watch", TargetName: intentName(watch.Spec), NewName: intentName(spec)}, ActAfterOutside: true})
 }
 
 func (s *Service) proposeRemoval(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -644,7 +646,7 @@ func (s *Service) proposeRemoval(ctx context.Context, principalID string, call t
 	}
 	language := locale.From(ctx)
 	summary := stopWatching.FormatIn(language, watch.LabelIn(language), watch.DescribeDaysIn(language), watch.DescribeWindowIn(language))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: watch.Kind + " watch", TargetName: watch.Label()}})
+	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: watch.Kind + " watch", TargetName: watch.Label()}, ActAfterOutside: true})
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
@@ -690,6 +692,9 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 		}
 		now := s.now()
 		watch := Watch{ID: record.ID, PrincipalID: record.PrincipalID, Spec: spec, Enabled: true, TravelPause: confirmed.TravelPause, CreatedAt: now, UpdatedAt: now}
+		if approval.OutsideOrigin(ctx) {
+			watch.OutsideAt = now
+		}
 		var created bool
 		err = s.guardPlace(ctx, watch, func() (err error) {
 			created, err = s.repository.CreateWatch(ctx, watch, MaximumWatchesPerPrincipal)
@@ -785,6 +790,9 @@ func (s *Service) executeUpdate(ctx context.Context, record approval.Record) (ap
 		next.Spec, next.UpdatedAt = spec, s.now()
 		if travelChanged {
 			next.TravelPause = *confirmed.TravelPause
+		}
+		if approval.OutsideOrigin(ctx) {
+			next.OutsideAt = next.UpdatedAt
 		}
 		var updated bool
 		err := s.guardPlace(ctx, next, func() (err error) {

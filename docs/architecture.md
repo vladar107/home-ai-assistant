@@ -360,13 +360,24 @@ is refused as unreadable instead of exhausting the service's memory.
 5. Every tool call returns over loopback to `tools`, which rechecks the grant and
    bounds it to 15 seconds, 16 KiB, and 8 calls per turn.
 6. A write either acts at once or becomes a proposal. Tools that act at once
-   (scheduled jobs, watches, routes, collection records and field additions, projects,
-   memory instructions, and Notion property updates) call `approval.Act`, which acts directly only in a clean turn:
-   - a chat turn whose run answers the user's own message, so not a
-     reconsider or continuation turn;
-   - a conversation that has not read outside content;
-   - for memory instructions, not household content either.
-   Anything else, or anything it cannot check, proposes instead. A direct
+   (scheduled jobs, reminders, watches, routes, collections, collection records and
+   field additions, projects, memory instructions, and Notion property updates) call
+   `approval.Act`. It acts directly only in a chat turn whose run answers the user's
+   own message, so not a reconsider or continuation turn, and then:
+   - in a conversation that has not read outside content, unless the intent
+     gate judges the action unrequested, which proposes it with a warning;
+   - after outside content, only for a proposal marked `ActAfterOutside`
+     (scheduled jobs and watches, not reminders) whose executor can undo it,
+     when the intent gate judges from the user's own recent messages that
+     the user asked for it (plan 0187);
+   - for memory instructions, not after household content either.
+   The intent gate is the TypeSafe intent check run before the action, for
+   principals with safety checks on; without a judgment a clean turn acts and
+   a turn after outside content proposes. A job or watch made after outside
+   content keeps `outside_at`: its runs and checks start as outside content
+   with no trusted instruction, the prompt lists it by name only, and what it
+   delivers says where it came from. Anything else, or anything it cannot
+   check, proposes instead. A direct
    action is an approval record in the `direct` mode, executed once inside
    the tool call and deduplicated per turn. After the reply, a "Done" message
    lists the direct actions not yet shown, with one Undo button each, so the
@@ -379,7 +390,7 @@ is refused as unreadable instead of exhausting the service's memory.
    All parts of one card are credited to one request, so they share one
    reconsider. A proposal of a scheduled run, or one offered without a chat
    request, is no reply of any conversation. Writes outside
-   approvals, such as `reminder_set`, Home Assistant actions, NAS
+   approvals, such as Home Assistant actions, NAS
    sends, and new intake items, get no "Done" message and are still told in
    the reply.
    - Undo is the owner's, works once, and lasts 24 hours.

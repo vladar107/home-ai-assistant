@@ -13,6 +13,12 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
+// createUndo deletes the collection a direct create made, while it is unchanged and empty.
+type createUndo struct {
+	CollectionID string    `json:"collection_id"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
 // alterUndo puts back the fields a direct alter replaced, while the collection is as it left it.
 type alterUndo struct {
 	CollectionID string    `json:"collection_id"`
@@ -51,12 +57,14 @@ var (
 	recordNoFitRefusal    = locale.T("the record no longer fits the collection (%s).", "запись больше не подходит к коллекции (%s).")
 	tooManyRecordsRefusal = locale.T("The collection %s would hold more than %d records, which is the most allowed; remove some first.", "В коллекции %s было бы больше %d записей, а это предел; сначала удали несколько.")
 	recordBackRefusal     = locale.T("the record is already back.", "запись уже восстановлена.")
+	hasRecordsRefusal     = locale.T("it has records now; remove it with a new request instead.", "в ней уже есть записи; удали её новым запросом.")
 
-	recordsGoneOutcome     = locale.T("The records it added were already removed.", "Добавленных записей уже нет.")
-	recordsRemovedOutcome  = locale.N("Removed %d record.", "Removed %d records.", "Удалена %d запись.", "Удалены %d записи.", "Удалено %d записей.")
-	fieldsRestoredOutcome  = locale.T("Restored the fields of %s as they were.", "Поля коллекции %s возвращены как были.")
-	recordRestoredOutcome  = locale.T("Restored the record as it was.", "Запись возвращена как была.")
-	recordRecreatedOutcome = locale.T("Restored the record.", "Запись восстановлена.")
+	recordsGoneOutcome       = locale.T("The records it added were already removed.", "Добавленных записей уже нет.")
+	recordsRemovedOutcome    = locale.N("Removed %d record.", "Removed %d records.", "Удалена %d запись.", "Удалены %d записи.", "Удалено %d записей.")
+	fieldsRestoredOutcome    = locale.T("Restored the fields of %s as they were.", "Поля коллекции %s возвращены как были.")
+	recordRestoredOutcome    = locale.T("Restored the record as it was.", "Запись возвращена как была.")
+	recordRecreatedOutcome   = locale.T("Restored the record.", "Запись восстановлена.")
+	collectionRemovedOutcome = locale.T("Removed the collection %s.", "Коллекция %s удалена.")
 )
 
 // undoRefusal keeps the English reason for the record and the user's language for the user.
@@ -72,6 +80,12 @@ func undoOutcome(ctx context.Context, message locale.Text, arguments ...any) app
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	unreadable := undoRefusal(ctx, unreadableRefusal)
 	switch record.Tool {
+	case toolCreate:
+		var undo createUndo
+		if err := json.Unmarshal(raw, &undo); err != nil || undo.CollectionID == "" {
+			return approval.Outcome{}, unreadable
+		}
+		return s.undoCreate(ctx, record.PrincipalID, undo)
 	case toolAlter:
 		var undo alterUndo
 		if err := json.Unmarshal(raw, &undo); err != nil || undo.CollectionID == "" || len(undo.Before) == 0 {
@@ -111,6 +125,28 @@ func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.Raw
 	default:
 		return approval.Outcome{}, undoRefusal(ctx, notUndoableRefusal)
 	}
+}
+
+func (s *Service) undoCreate(ctx context.Context, principalID string, undo createUndo) (approval.Outcome, error) {
+	current, found, err := s.repository.LoadCollection(ctx, principalID, undo.CollectionID)
+	if err != nil {
+		return approval.Outcome{}, err
+	}
+	if !found {
+		return approval.Outcome{}, undoRefusal(ctx, collectionGoneRefusal)
+	}
+	if !current.UpdatedAt.Equal(undo.UpdatedAt) {
+		return approval.Outcome{}, undoRefusal(ctx, changedSinceRefusal)
+	}
+	deleted, err := s.repository.DeleteEmptyUnchangedCollection(ctx, principalID, undo.CollectionID, undo.UpdatedAt)
+	if err != nil {
+		return approval.Outcome{}, err
+	}
+	if !deleted {
+		return approval.Outcome{}, undoRefusal(ctx, hasRecordsRefusal)
+	}
+	s.logger.InfoContext(ctx, "collection.deleted", "principal_id", principalID, "collection_id", undo.CollectionID)
+	return undoOutcome(ctx, collectionRemovedOutcome, current.Name), nil
 }
 
 func (s *Service) undoAlter(ctx context.Context, principalID string, undo alterUndo) (approval.Outcome, error) {

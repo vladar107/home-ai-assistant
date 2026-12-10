@@ -95,11 +95,15 @@ borrowed between users.
   too, when the assistant reads it so; a trip added in a tab you named takes
   it from the start.
 - **Act and tell.** A clear request to set up or change a scheduled job, a
-  watch, a saved route, a memory instruction, or a Notion property is done at
-  once. A "Done" message follows the reply with an Undo button per action,
-  which works once for 24 hours. Once the conversation has read anything from
-  outside the household, such as a web page, mail, or a file the user sent,
-  the same changes wait for Confirm.
+  reminder, a watch, a saved route, a collection, a memory instruction, or a
+  Notion property is done at once. A "Done" message follows the reply with an
+  Undo button per action, which works once for 24 hours. With safety checks
+  on, a change that does not look requested waits for Confirm. Once the
+  conversation has read anything from outside the household, such as a web
+  page, mail, or a file the user sent, changes wait for Confirm. The exception
+  is a scheduled job or watch the user's own messages clearly asked for, with
+  safety checks on: it is done at once, and it is marked so that its runs
+  never treat its instructions as trusted.
 - **Notion.** Search, read pages, and query data sources. A property update the
   user asked for runs at once with Undo; new pages and appended content are
   proposed and run only after Confirm.

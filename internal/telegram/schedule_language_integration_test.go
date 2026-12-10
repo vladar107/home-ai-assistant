@@ -171,8 +171,7 @@ func TestRussianUserConfirmsScheduleProposals(t *testing.T) {
 	h.finishTurn(chat, 3, "proposed")
 	changes := h.nextMessage()
 	scheduleLanguageWant(t, "change proposals", changes.text, "Изменить «Daily digest»", "Запуск: 0 8 * * * (Europe/Amsterdam)", "Инструкции меняются только здесь:",
-		"Было: Summarise my day.\nСтало: Summarise my day briefly.", "Поставить напоминание на пн 28 сен 17:00 CEST:\nCall the dentist",
-		"В этом разговоре был прочитан внешний контент, поэтому нужно твоё подтверждение.")
+		"Было: Summarise my day.\nСтало: Summarise my day briefly.", "Поставить напоминание на пн 28 сен 17:00 CEST:\nCall the dentist")
 	if latin := localetest.Latin(changes.text, allowed...); len(latin) != 0 {
 		t.Fatalf("the change proposals keep Latin words %v: %s", latin, changes.text)
 	}

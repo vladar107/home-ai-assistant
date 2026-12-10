@@ -14,11 +14,13 @@ import (
 const requestID = "33333333-3333-4333-8333-333333333333"
 
 type repository struct {
-	external bool
-	private  bool
-	err      error
-	marked   []bool
-	privates []string
+	external   bool
+	suspicious bool
+	private    bool
+	err        error
+	marked     []bool
+	suspicions []string
+	privates   []string
 }
 
 func (r *repository) MarkConversationExposed(_ context.Context, _, _ string, external bool) error {
@@ -32,6 +34,15 @@ func (r *repository) ConversationExternal(context.Context, string, string) (bool
 
 func (r *repository) ConversationExposed(context.Context, string, string) (bool, error) {
 	return r.external, r.err
+}
+
+func (r *repository) MarkConversationSuspicious(_ context.Context, _, requestID string) error {
+	r.suspicions = append(r.suspicions, requestID)
+	return nil
+}
+
+func (r *repository) ConversationSuspicious(context.Context, string, string) (bool, error) {
+	return r.suspicious, r.err
 }
 
 func (r *repository) MarkConversationPrivate(_ context.Context, _, requestID string) error {
@@ -87,6 +98,42 @@ func TestMarkTurnExposedRecordsChatTurnsOnly(t *testing.T) {
 	service.MarkTurnExposed(context.Background(), "alice", outbox.ChatTurn(requestID), true)
 	if len(repo.marked) != 2 || repo.marked[0] || !repo.marked[1] {
 		t.Fatalf("marks = %v, want the two chat marks with their level", repo.marked)
+	}
+}
+
+func TestSuspicious(t *testing.T) {
+	chat := tools.WithTurn(context.Background(), outbox.ChatTurn(requestID))
+	task := tools.WithTurn(context.Background(), outbox.TaskTurn("task-1"))
+	flaggedRun := tools.NewRun("")
+	flaggedRun.MarkSuspicious()
+	for _, test := range []struct {
+		name string
+		ctx  context.Context
+		repo repository
+		want bool
+	}{
+		{name: "clean chat conversation", ctx: tools.WithRun(chat, tools.NewRun("")), want: false},
+		{name: "suspicious chat conversation", ctx: tools.WithRun(chat, tools.NewRun("")), repo: repository{suspicious: true}, want: true},
+		{name: "chat run that read flagged content", ctx: tools.WithRun(chat, flaggedRun), want: true},
+		{name: "failed lookup", ctx: tools.WithRun(chat, tools.NewRun("")), repo: repository{err: errors.New("closed")}, want: true},
+		{name: "clean task run", ctx: tools.WithRun(task, tools.NewRun("")), want: false},
+		{name: "task run that read flagged content", ctx: tools.WithRun(task, flaggedRun), want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := newTestService(t, &test.repo).Suspicious(test.ctx, "alice"); got != test.want {
+				t.Fatalf("Suspicious = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestMarkTurnSuspiciousRecordsChatTurnsOnly(t *testing.T) {
+	repo := &repository{}
+	service := newTestService(t, repo)
+	service.MarkTurnSuspicious(context.Background(), "alice", outbox.ScheduledTurn("run-1"))
+	service.MarkTurnSuspicious(context.Background(), "alice", outbox.ChatTurn(requestID))
+	if len(repo.suspicions) != 1 || repo.suspicions[0] != requestID {
+		t.Fatalf("suspicious marks = %v, want the chat request alone", repo.suspicions)
 	}
 }
 

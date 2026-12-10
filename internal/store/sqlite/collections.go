@@ -190,6 +190,20 @@ func (s *Store) DeleteCollection(ctx context.Context, principalID, collectionID 
 	return affectedOne(result, "deleted collection")
 }
 
+func (s *Store) DeleteEmptyUnchangedCollection(ctx context.Context, principalID, collectionID string, updatedAt time.Time) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, fmt.Errorf("delete collection: SQLite store is not open")
+	}
+	result, err := s.db.ExecContext(ctx,
+		`DELETE FROM collections WHERE id = ? AND principal_id = ? AND updated_at = ?
+		   AND NOT EXISTS (SELECT 1 FROM collection_records WHERE principal_id = collections.principal_id AND collection_id = collections.id)`,
+		collectionID, principalID, formatTime(updatedAt))
+	if err != nil {
+		return false, fmt.Errorf("delete empty collection: %w", err)
+	}
+	return affectedOne(result, "deleted empty collection")
+}
+
 func (s *Store) ListRecords(ctx context.Context, principalID, collectionID string) ([]collection.Record, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list collection records: SQLite store is not open")

@@ -20,9 +20,10 @@ var urlPattern = regexp.MustCompile(`https?://[^\s<>"'\x60]+`)
 // reached it, and the addresses that text and the run's own instruction named. It is created when
 // the run starts and shared by every tool call of that run.
 type Run struct {
-	mu       sync.Mutex
-	external bool
-	private  bool
+	mu         sync.Mutex
+	external   bool
+	suspicious bool
+	private    bool
 	// userMessage marks a run that answers a message the user wrote, rather than one of ours.
 	userMessage bool
 	// forwarded marks a run whose user message the user forwarded from someone else.
@@ -90,6 +91,21 @@ func (r *Run) External() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.external
+}
+
+// MarkSuspicious records that the screener flagged a result the run read as instructions aimed at
+// the assistant.
+func (r *Run) MarkSuspicious() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.suspicious = true
+}
+
+// Suspicious reports whether the screener flagged a result the run read.
+func (r *Run) Suspicious() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.suspicious
 }
 
 // MarkPrivate records that Notion page content or NAS file contents reached the run.

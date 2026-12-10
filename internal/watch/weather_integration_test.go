@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/web"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
@@ -251,17 +252,35 @@ func (d *recordingDeliverer) messages() []string {
 	return append([]string(nil), d.sent...)
 }
 
+// actingScheduler stands in for the approval service of a clean chat turn: it makes each change
+// at once through the scheduler's executor.
+type actingScheduler struct {
+	scheduler *schedule.Service
+	acted     int
+}
+
+func (p *actingScheduler) Propose(context.Context, string, approval.Proposal) (approval.Record, error) {
+	return approval.Record{}, fmt.Errorf("a clean turn does not propose")
+}
+
+func (p *actingScheduler) Act(ctx context.Context, principalID string, proposal approval.Proposal) (string, error) {
+	p.acted++
+	outcome, err := p.scheduler.ExecuteApproved(ctx, approval.Record{ID: fmt.Sprintf("%016x", p.acted), PrincipalID: principalID, Tool: proposal.Tool, Arguments: proposal.Arguments})
+	return outcome.Text, err
+}
+
 // A job's weather condition is checked once when it is due: unmet, the run is skipped without a
 // message; met, the reminder names when the rain starts; and a failed check still sends it with a
 // note. Conditions that cannot be checked at one instant are refused.
 func TestJobConditionsSkipRunOrNoteTheirValue(t *testing.T) {
 	e := newWeatherEngine(t)
 	e.clock.Set(t, "2026-09-28 07:00")
-	sent := &recordingDeliverer{}
-	scheduler, err := schedule.NewService(schedule.Config{Zone: "Europe/Amsterdam", TickInterval: time.Hour, Now: e.clock.Now}, e.store, e.store, sent, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	sent, proposer := &recordingDeliverer{}, &actingScheduler{}
+	scheduler, err := schedule.NewService(schedule.Config{Zone: "Europe/Amsterdam", TickInterval: time.Hour, Now: e.clock.Now}, e.store, e.store, sent, proposer, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	proposer.scheduler = scheduler
 	if err := scheduler.Register(schedule.Reminder(e.clock.Now)); err != nil {
 		t.Fatal(err)
 	}

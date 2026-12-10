@@ -649,7 +649,9 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		broker.SetScreener(screener)
 		memoryService.SetScreener(screener)
 		intakeService.SetScreener(screener)
-		approvals.SetIntentChecker(judgment.NewIntentChecker(judge, typeSafe, registry, registry))
+		intents := judgment.NewIntentChecker(judge, typeSafe, registry, registry)
+		approvals.SetIntentChecker(intents)
+		approvals.SetIntentGate(intents)
 		searchChecks.SetJudge(judgment.NewSearchJudge(judge, typeSafe, registry, registry))
 		toolHint = judgment.NewToolHinter(judge, typeSafe, hintRoutes{repository: in.Store})
 		safetyChecks = typeSafe
@@ -757,7 +759,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	scheduler, err := schedule.NewService(schedule.Config{
 		Zone: in.Zone, TickInterval: in.Core.ScheduleTick, Now: in.Core.Now,
 		Cards: cards, Photos: in.Chat, Reminders: in.Reminders, Sessions: in.Sessions,
-		Travel: trip.NewTravel(in.Store), Telemetry: telemetry, Exposure: exposures, SafetyChecks: safetyChecks,
+		Travel: trip.NewTravel(in.Store), Telemetry: telemetry, SafetyChecks: safetyChecks,
 		Feeds: tabs.Feeds, Models: a.Models, Usage: a.ChatGPT, ChatModel: a.ChatModel, TaskModel: a.TaskModel, HeadsUpModel: in.Core.HeadsUpModel,
 		Projects: projectReader, Traces: in.Store, Placeholders: in.Store, Languages: in.Store,
 	}, in.Store, in.Store, in.Chat, approvals, in.Logger)

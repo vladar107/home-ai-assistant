@@ -31,11 +31,13 @@ type noteBook struct {
 	notes      map[string]string
 	executions int
 	changed    bool
+	// outside keeps, per execution, whether it ran after outside content.
+	outside []bool
 }
 
 func (b *noteBook) ActionTools() []string { return []string{noteTool} }
 
-func (b *noteBook) ExecuteApproved(_ context.Context, record approval.Record) (approval.Outcome, error) {
+func (b *noteBook) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	var arguments struct{ Name, Text string }
 	if err := json.Unmarshal(record.Arguments, &arguments); err != nil {
 		return approval.Outcome{}, err
@@ -43,6 +45,7 @@ func (b *noteBook) ExecuteApproved(_ context.Context, record approval.Record) (a
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.executions++
+	b.outside = append(b.outside, approval.OutsideOrigin(ctx))
 	b.notes[arguments.Name] = arguments.Text
 	undo, err := json.Marshal(map[string]string{"name": arguments.Name})
 	return approval.Outcome{Text: "Saved the note " + arguments.Name + ".", Undo: undo}, err
@@ -395,6 +398,152 @@ func TestDirectActionCarriesTheIntentWarning(t *testing.T) {
 	if !strings.Contains(done.text, approval.DirectIntentWarning) || len(buttonData(done.keyboard)) != 1 {
 		t.Fatalf("done message = %+v, want the warning beside the Undo", done)
 	}
+}
+
+const lockedNoteTool = "locked_note_write"
+
+// lockedNotes writes notes that cannot be undone.
+type lockedNotes struct{ book *noteBook }
+
+func (n lockedNotes) ActionTools() []string { return []string{lockedNoteTool} }
+
+func (n lockedNotes) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
+	outcome, err := n.book.ExecuteApproved(ctx, record)
+	outcome.Undo = nil
+	return outcome, err
+}
+
+// fixedGate answers every judgment with one verdict, after running during, and keeps the mode of
+// each call.
+type fixedGate struct {
+	verdict approval.IntentVerdict
+	during  func()
+	mu      sync.Mutex
+	modes   []bool
+}
+
+func (g *fixedGate) Judge(_ context.Context, _, _ string, _ approval.Intent, outside bool) (approval.IntentVerdict, error) {
+	g.mu.Lock()
+	g.modes = append(g.modes, outside)
+	g.mu.Unlock()
+	if g.during != nil {
+		g.during()
+	}
+	return g.verdict, nil
+}
+
+func (g *fixedGate) calls() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return fmt.Sprint(g.modes)
+}
+
+func actNote(ctx context.Context, h *conversationHarness, tool, name string) (string, error) {
+	return h.approvals.Act(ctx, "alice", approval.Proposal{
+		Tool:            tool,
+		Arguments:       json.RawMessage(fmt.Sprintf(`{"name":%q,"text":"buy bread"}`, name)),
+		Summary:         "Save the note " + name,
+		Intent:          approval.Intent{Verb: "save", TargetKind: "note", TargetName: name},
+		ActAfterOutside: true,
+	})
+}
+
+func (b *noteBook) origins() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return fmt.Sprint(b.outside)
+}
+
+// After outside content an opted-in write that the gate judges requested is done at once with Undo,
+// and its executor learns it was made after outside content; one without Undo, one the gate judges
+// unrequested, and one without the opt-in propose.
+func TestActAfterOutsideContentActsOnlyWhenTheGateJudgesItRequested(t *testing.T) {
+	t.Parallel()
+	h, runtime, book := newActHarness(t, readingTools{})
+	if err := h.approvals.RegisterExecutor(lockedNotes{book: book}); err != nil {
+		t.Fatal(err)
+	}
+	gate := &fixedGate{verdict: approval.IntentVerdict{Judged: true, Requested: true}}
+	h.approvals.SetIntentGate(gate)
+	h.push(textUpdate(1, 101, "read the page and save a note about it"))
+	call := receive(t, h.ctx, runtime.calls)
+	if result := executeTool(t, h.ctx, call.request.Tools, "outside_read", `{}`); result.IsError {
+		t.Fatalf("outside_read = %+v", result)
+	}
+
+	text, err := actNote(call.ctx, h, noteTool, "requested")
+	wantDone(t, text, err)
+	if strings.Contains(text, "outside content") || book.origins() != "[true]" {
+		t.Fatalf("direct result = %q with origins %s, want done after outside content", text, book.origins())
+	}
+	text, err = actNote(call.ctx, h, lockedNoteTool, "locked")
+	wantProposed(t, text, err)
+	text, err = writeNote(call.ctx, h, "unflagged", false)
+	wantProposed(t, text, err)
+	gate.mu.Lock()
+	gate.verdict = approval.IntentVerdict{Judged: true}
+	gate.mu.Unlock()
+	text, err = actNote(call.ctx, h, noteTool, "unrequested")
+	wantProposed(t, text, err)
+	if book.executions != 1 || gate.calls() != "[true true]" {
+		t.Fatalf("executions = %d, gate calls = %s, want one action and two outside judgments", book.executions, gate.calls())
+	}
+	h.finishTurn(call, 1, "saved one")
+
+	id, _, _, _ := h.directRecord("requested")
+	done := h.nextMessage()
+	if !strings.HasPrefix(done.text, "Done:") || fmt.Sprint(buttonData(done.keyboard)) != fmt.Sprint([]string{"undo:" + id}) {
+		t.Fatalf("done message = %+v, want the requested note with its Undo", done)
+	}
+	bundle := h.nextMessage()
+	for _, name := range []string{"locked", "unflagged", "unrequested"} {
+		if !strings.Contains(bundle.text, "Save the note "+name) {
+			t.Fatalf("bundle = %+v, want the note %s proposed", bundle, name)
+		}
+	}
+}
+
+// In a clean turn a write the gate judges unrequested is proposed with the intent warning on its
+// card instead of done.
+func TestActProposesACleanWriteTheGateJudgesUnrequested(t *testing.T) {
+	t.Parallel()
+	h, runtime, book := newActHarness(t, readingTools{})
+	gate := &fixedGate{verdict: approval.IntentVerdict{Judged: true}}
+	h.approvals.SetIntentGate(gate)
+	h.push(textUpdate(1, 101, "what is on my list?"))
+	call := receive(t, h.ctx, runtime.calls)
+	text, err := writeNote(call.ctx, h, "unasked", false)
+	wantProposed(t, text, err)
+	if book.executions != 0 || gate.calls() != "[false]" {
+		t.Fatalf("executions = %d, gate calls = %s, want one clean judgment and no action", book.executions, gate.calls())
+	}
+	h.finishTurn(call, 1, "proposed")
+	card := h.nextMessage()
+	if !strings.HasPrefix(card.text, approval.IntentWarning) || !strings.Contains(card.text, "Save the note unasked") {
+		t.Fatalf("card = %+v, want the warning before the proposal", card)
+	}
+	approvalButtons(t, card.keyboard)
+}
+
+// A run that reads outside content while the gate judges a clean write proposes it.
+func TestActProposesWhenTheRunTurnsExternalDuringTheGate(t *testing.T) {
+	t.Parallel()
+	h, runtime, book := newActHarness(t, readingTools{})
+	gate := &fixedGate{verdict: approval.IntentVerdict{Judged: true, Requested: true}}
+	h.approvals.SetIntentGate(gate)
+	h.push(textUpdate(1, 101, "save a note and read the page"))
+	call := receive(t, h.ctx, runtime.calls)
+	gate.during = func() {
+		if result := executeTool(t, h.ctx, call.request.Tools, "outside_read", `{}`); result.IsError {
+			t.Errorf("outside_read = %+v", result)
+		}
+	}
+	text, err := actNote(call.ctx, h, noteTool, "raced")
+	wantProposed(t, text, err)
+	if book.executions != 0 || gate.calls() != "[false]" {
+		t.Fatalf("executions = %d, gate calls = %s, want one clean judgment and no action", book.executions, gate.calls())
+	}
+	h.finishTurn(call, 1, "proposed")
 }
 
 // A reconsider turn answers the bot's own reply, not a message the user wrote, so it proposes.

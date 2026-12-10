@@ -277,6 +277,10 @@ type Watch struct {
 	// when there is none. It means something only in the chat it was sent to, so an Undo's record
 	// of a watch leaves it out.
 	SummaryMessageID int64 `json:"-"`
+	// OutsideAt is when the watch was set up or changed at once after its conversation read
+	// outside content; zero when it never was. Its checks then start external, with no trusted
+	// instruction.
+	OutsideAt time.Time
 }
 
 // Occurrence is one day's window of a watch, as an evaluator receives it.
@@ -394,6 +398,9 @@ type Alert struct {
 	Rules string
 	// Trace is Observation.Trace of the check that queued the alert.
 	Trace string
+	// Outside is true when the watch carries the outside-origin mark when the alert is read for
+	// delivery.
+	Outside bool
 }
 
 // AlertMessage is a delivered alert as it reached its owner: the Telegram message it was sent as,

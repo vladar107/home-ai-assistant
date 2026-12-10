@@ -80,8 +80,8 @@ func TestCollectionProposalsAndUndoReadInRussian(t *testing.T) {
 
 	result := collectionLanguageCall(t, ctx, service, "collection_create", `{"name":"Подарки","description":"идеи","fields":[`+
 		`{"name":"кому","type":"text","required":true},{"name":"куплено","type":"bool"},{"name":"повод","type":"choice","options":["праздник"]}]}`)
-	if result.Text != approval.ProposedText {
-		t.Fatalf("the model's result = %q, want the English proposed text", result.Text)
+	if result.Text != "Done: Created." {
+		t.Fatalf("the model's result = %q, want the English done text", result.Text)
 	}
 	for _, want := range []string{"Создать коллекцию Подарки: идеи", "Поля:", "- кому: текст, обязательное", "- куплено: да/нет", "- повод: выбор (праздник)"} {
 		if !strings.Contains(recorder.last(), want) {

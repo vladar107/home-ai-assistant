@@ -26,6 +26,9 @@ type Repository interface {
 	UpdateCollectionFields(ctx context.Context, collection Collection, expectedUpdatedAt time.Time, removedKeys []string, refuseUsed bool) (bool, error)
 	// DeleteCollection deletes the collection with its records.
 	DeleteCollection(ctx context.Context, principalID, collectionID string) (bool, error)
+	// DeleteEmptyUnchangedCollection deletes the collection only while it was last changed at
+	// updatedAt and holds no records.
+	DeleteEmptyUnchangedCollection(ctx context.Context, principalID, collectionID string, updatedAt time.Time) (bool, error)
 
 	// ListRecords returns the collection's records, oldest first.
 	ListRecords(ctx context.Context, principalID, collectionID string) ([]Record, error)

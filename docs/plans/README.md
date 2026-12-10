@@ -196,6 +196,7 @@ plan that links back to the earlier record.
 | 0184 | [The user's own contact details, shared only in mail they confirm](0184-personal-details.md) | in-progress |
 | 0185 | [Messages nobody asked for arrive silently unless they are time-critical](0185-silent-by-default.md) | done |
 | 0186 | [Research: a daily background run that finds what no fixed category covers](0186-research-run.md) | done |
+| 0187 | [Act and offer Undo after outside content, gated by the intent check](0187-act-after-outside-content.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

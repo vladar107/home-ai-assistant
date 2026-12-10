@@ -265,6 +265,43 @@ func (s *Store) ConversationExternal(ctx context.Context, principalID, requestID
 	return external == 1, nil
 }
 
+// MarkConversationSuspicious flags the session the chat request belongs to as having read
+// content the screener flagged as instructions aimed at the assistant. The flag is set once and
+// kept until /new starts a session.
+func (s *Store) MarkConversationSuspicious(ctx context.Context, principalID, requestID string) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("mark conversation suspicious: SQLite store is not open")
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE conversation_sessions
+		 SET suspicious_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+		 WHERE suspicious_at IS NULL AND principal_id = ? AND id = (
+		     SELECT session_id FROM conversation_requests WHERE id = ? AND principal_id = ?
+		 )`, principalID, requestID, principalID); err != nil {
+		return fmt.Errorf("mark conversation suspicious: %w", err)
+	}
+	return nil
+}
+
+// ConversationSuspicious reports whether the session the chat request belongs to has read content
+// the screener flagged.
+func (s *Store) ConversationSuspicious(ctx context.Context, principalID, requestID string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, fmt.Errorf("load conversation suspicion: SQLite store is not open")
+	}
+	var suspicious int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT session.suspicious_at IS NOT NULL
+		 FROM conversation_requests AS request
+		 JOIN conversation_sessions AS session
+		   ON session.id = request.session_id AND session.principal_id = request.principal_id
+		 WHERE request.id = ? AND request.principal_id = ?`, requestID, principalID).Scan(&suspicious)
+	if err != nil {
+		return false, fmt.Errorf("query conversation suspicion: %w", err)
+	}
+	return suspicious == 1, nil
+}
+
 // MarkConversationPrivate flags the session the chat request belongs to as having read Notion
 // page content or NAS file contents. The flag is set once and kept until /new starts a session.
 func (s *Store) MarkConversationPrivate(ctx context.Context, principalID, requestID string) error {

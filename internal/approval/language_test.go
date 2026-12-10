@@ -111,6 +111,7 @@ type directExposure struct{ request *string }
 func (e directExposure) UserChatRequest(context.Context) (string, bool) { return *e.request, true }
 func (directExposure) External(context.Context, string) bool            { return false }
 func (directExposure) Exposed(context.Context, string) bool             { return false }
+func (directExposure) Suspicious(context.Context, string) bool          { return false }
 
 // flagEverything warns about every proposal.
 type flagEverything struct{}
