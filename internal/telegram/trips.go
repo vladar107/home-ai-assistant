@@ -15,6 +15,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 	"github.com/vladar107/home-ai-assistant/internal/trip"
@@ -214,10 +215,11 @@ func (n TripNotifier) TakeTab(ctx context.Context, changed trip.Trip, threadID i
 	return n.Feeds.TakeTripTab(ctx, changed.PrincipalID, chatID, changed.ID, threadID, named)
 }
 
-// inFeed returns a context whose sends go to the trip's tab, or to the reminders tab for a trip
-// without one or for no trip, found when the message is sent. A tab that cannot be had leaves the
-// message in the main view; the resolver logs why.
+// inFeed returns a context whose sends arrive without sound and go to the trip's tab, or to the
+// reminders tab for a trip without one or for no trip, found when the message is sent. A tab that
+// cannot be had leaves the message in the main view; the resolver logs why.
 func (n TripNotifier) inFeed(ctx context.Context, principalID string, chatID int64, tripID string) context.Context {
+	ctx = notify.With(ctx, notify.Routine)
 	if n.Feeds == nil {
 		return ctx
 	}

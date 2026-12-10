@@ -153,8 +153,8 @@ func TestLooseEndNudgesComeBeforeTheScanAndWhenItFails(t *testing.T) {
 	nudge := h.nextMessage()
 	wantText := "Loose ends\n• Free cancellation: Hotel booking (hotel.example), by Wed 2 Dec"
 	wantButtons := []string{looseEndData("done", "1", booking.ID), looseEndData("tomorrow", "1", booking.ID), looseEndData("drop", "1", booking.ID)}
-	if nudge.chatID != 101 || nudge.text != wantText || nudge.parseMode != "" || !slices.Equal(buttonData(nudge.keyboard), wantButtons) || nudge.silent {
-		t.Fatalf("nudge = %+v", nudge)
+	if nudge.chatID != 101 || nudge.text != wantText || nudge.parseMode != "" || !slices.Equal(buttonData(nudge.keyboard), wantButtons) || !nudge.silent {
+		t.Fatalf("nudge = %+v, want it silent", nudge)
 	}
 	if receive(t, h.ctx, scan.ran) != "alice" || nudgedAtScan != 1 {
 		t.Fatalf("the scan saw %d nudged items, want the nudge recorded before it", nudgedAtScan)

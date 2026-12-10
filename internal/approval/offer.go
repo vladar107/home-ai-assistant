@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
@@ -17,7 +18,8 @@ import (
 // replaces the tab's pending bundle, and it stays confirmable for lifetime. Nobody asked for these
 // proposals, so the intent check is skipped, and confirming them continues no conversation and
 // leaves no notice for the tab's next turn. A delivery that fails is retried by the sweep until the
-// bundle expires; the records are returned either way.
+// bundle expires; the records are returned either way. Offered under a routine context, it is sent
+// without a notification, and so is the sweep's resend.
 func (s *Service) Offer(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []Proposal) ([]Record, error) {
 	return s.offer(ctx, principalID, chatID, threadID, heading, lifetime, proposals, false, false)
 }
@@ -75,7 +77,7 @@ func (s *Service) offer(ctx context.Context, principalID string, chatID, threadI
 		records = append(records, Record{
 			ID: id, BundleID: bundleID, Position: position, PrincipalID: principalID, Tool: proposal.Tool,
 			Arguments: canonical, Hash: hex.EncodeToString(digest[:]), Summary: summary, Title: strings.TrimSpace(proposal.Title), Status: StatusPending,
-			ThreadID: thread.From(ctx), CreatedAt: now, ExpiresAt: now.Add(lifetime), Heading: heading, Silent: silent,
+			ThreadID: thread.From(ctx), CreatedAt: now, ExpiresAt: now.Add(lifetime), Heading: heading, Silent: silent || notify.Quiet(ctx),
 		})
 	}
 

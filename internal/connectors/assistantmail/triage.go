@@ -13,6 +13,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -278,7 +279,7 @@ func (s *Service) triageTo(ctx context.Context, principalID string, state *triag
 		state.failures, state.repliesHeld = 0, true
 		return s.settleDecided(ctx, principalID, notice.covered, noticeNoChat, state)
 	}
-	if err := s.sender.SendPlainReply(ctx, chatID, 0, s.noticeText(ctx, &notice)); err != nil {
+	if err := s.sender.SendPlainReply(notify.With(ctx, notify.Routine), chatID, 0, s.noticeText(ctx, &notice)); err != nil {
 		if ctx.Err() != nil {
 			return noticeFailed, err
 		}

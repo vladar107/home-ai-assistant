@@ -17,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
@@ -178,7 +179,7 @@ func (e *AgentEvaluator) run(language locale.Language, principalID string, watch
 	id, err := turn.NewID()
 	if err == nil {
 		key := checkTraceKind + "/" + id
-		ctx := turn.WithTraceKey(locale.With(e.ctx, language), key)
+		ctx := turn.WithTraceKey(locale.With(notify.With(e.ctx, notify.Routine), language), key)
 		var reply turn.ScheduledReply
 		if reply, err = e.runner.RunCheck(ctx, principalID, message); err == nil {
 			observation, err = e.observe(ctx, principalID, watch, previous, reply)

@@ -122,8 +122,8 @@ func TestReminderIsDeliveredOnceWithoutModelOrSubscription(t *testing.T) {
 	clock.Set(t, "2026-09-28T17:00:10+02:00")
 	h.scheduler.Wake()
 	message := h.nextMessage()
-	if message.chatID != 101 || message.replyTo != 0 || !strings.Contains(message.text, "⏰ Call mom") || strings.Contains(message.text, "This was due") {
-		t.Fatalf("reminder = %+v", message)
+	if message.chatID != 101 || message.replyTo != 0 || !strings.Contains(message.text, "⏰ Call mom") || strings.Contains(message.text, "This was due") || message.silent {
+		t.Fatalf("reminder = %+v, want it with a notification", message)
 	}
 	want := []string{"remind:10m:0000000000000001", "remind:1h:0000000000000001", "remind:tomorrow:0000000000000001"}
 	if data := buttonData(message.keyboard); !slices.Equal(data, want) {

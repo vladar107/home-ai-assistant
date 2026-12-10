@@ -398,21 +398,21 @@ func TestAssessedEventsAreToldOnlyWhenWorthIt(t *testing.T) {
 	h.waitEventOutcome(quiet, events.OutcomeSuppressed)
 
 	critical := assessed("Backup disk failing", "critical", `{"notify":false,"message":""}`)
-	if delivered := h.nextMessage(); !strings.HasPrefix(delivered.text, "🚨 <b>Backups</b>\n<b>Backup disk failing</b>") || !strings.Contains(delivered.text, "Took 3h") {
-		t.Fatalf("critical event = %+v", delivered)
+	if delivered := h.nextMessage(); !strings.HasPrefix(delivered.text, "🚨 <b>Backups</b>\n<b>Backup disk failing</b>") || !strings.Contains(delivered.text, "Took 3h") || delivered.silent {
+		t.Fatalf("critical event = %+v, want it with a notification", delivered)
 	}
 	h.waitEventOutcome(critical, events.OutcomeDelivered)
 
 	worded := assessed("Backup slow", "warning", "Worth a look.\n```json\n{\"notify\":true,\"message\":\"Your backup ran <b>3h</b>; check the disk.\"}\n```")
-	if delivered := h.nextMessage(); delivered.text != "⚠️ <b>Backups</b>\n<b>Backup slow</b>\n\nYour backup ran &lt;b&gt;3h&lt;/b&gt;; check the disk." {
-		t.Fatalf("worded event = %+v", delivered)
+	if delivered := h.nextMessage(); delivered.text != "⚠️ <b>Backups</b>\n<b>Backup slow</b>\n\nYour backup ran &lt;b&gt;3h&lt;/b&gt;; check the disk." || !delivered.silent {
+		t.Fatalf("worded event = %+v, want it silent", delivered)
 	}
 	h.waitEventOutcome(worded, events.OutcomeDelivered)
 
 	// An assessment without a decision, or a failed turn, forwards the event as it is.
 	failed := assessed("Backup stuck", "info", "I am not sure.")
-	if delivered := h.nextMessage(); delivered.text != "ℹ️ <b>Backups</b>\n<b>Backup stuck</b>\n\nTook 3h instead of 1h." {
-		t.Fatalf("forwarded after a failed assessment = %+v", delivered)
+	if delivered := h.nextMessage(); delivered.text != "ℹ️ <b>Backups</b>\n<b>Backup stuck</b>\n\nTook 3h instead of 1h." || !delivered.silent {
+		t.Fatalf("forwarded after a failed assessment = %+v, want it silent", delivered)
 	}
 	h.waitEventOutcome(failed, events.OutcomeDelivered)
 	broken := assessed("Backup paused", "info", "")
@@ -429,7 +429,9 @@ func TestAssessedEventsAreToldOnlyWhenWorthIt(t *testing.T) {
 		t.Fatalf("chat turn message = %q", call.request.Message)
 	}
 	call.answer <- agentruntime.RunResult{Response: "It is stuck.", Final: "It is stuck."}
-	h.nextMessage()
+	if reply := h.nextMessage(); reply.text != "It is stuck." || reply.silent {
+		t.Fatalf("chat reply = %+v, want it with a notification", reply)
+	}
 	if h.externalSessions() != 1 {
 		t.Fatal("the conversation that heard of an event is not marked as having read outside content")
 	}

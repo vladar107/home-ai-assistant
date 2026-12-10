@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 )
 
 // offerSilently offers proposals to Alice under a heading without a notification, as the parcel mail
@@ -120,6 +121,29 @@ func TestSilentOfferResentBySweepIsSilent(t *testing.T) {
 			t.Fatalf("resent last message = %+v, want it silent with the buttons", last)
 		}
 	})
+}
+
+// A bundle offered under a routine context, as a scheduled run's memory review is, is stored as
+// silent, so the sweep's resend of a failed delivery, made outside that context, is silent too.
+func TestRoutineOfferIsStoredSilentAndResentSilently(t *testing.T) {
+	t.Parallel()
+	h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
+	h.mu.Lock()
+	h.widgets.sendStatus = http.StatusInternalServerError
+	h.mu.Unlock()
+	records, err := h.approvals.Offer(notify.With(h.ctx, notify.Routine), "alice", 101, 0, "Weekly review", 10*time.Minute, []approval.Proposal{outcomeProposal(t, "Save the note A", "Saved.", false)})
+	if err == nil {
+		t.Fatal("an offer whose widget failed was delivered")
+	}
+	if h.countRows(`SELECT count(*) FROM approvals WHERE id = ? AND message_id IS NULL AND silent = 1`, records[0].ID) != 1 {
+		t.Fatal("the routine offer is not stored as silent and undelivered")
+	}
+	h.mu.Lock()
+	h.widgets.sendStatus = 0
+	h.mu.Unlock()
+	if widget := h.nextWidget(); !widget.silent {
+		t.Fatalf("resent widget = %+v, want it silent", widget)
+	}
 }
 
 // A chat turn's proposal and a bundle offered without the flag still notify, as a widget and as

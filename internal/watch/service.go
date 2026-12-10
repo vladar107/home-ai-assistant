@@ -20,6 +20,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
 	"github.com/vladar107/home-ai-assistant/internal/module"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
@@ -279,7 +280,13 @@ func feed(alert Alert) string {
 // which gets one when it has none, and the feed of the alert's kind for any other and for an agent
 // watch whose tab cannot be had. A feed tab that cannot be had leaves the alert in the main view,
 // the resolver logs why, and the next alert tries again. The tab is found when the alert is sent.
+// An alert of a departure, route, or home watch sounds; anything else arrives without sound.
 func (s *Service) inFeed(ctx context.Context, alert Alert, chatID int64) context.Context {
+	if alert.Type == alertTypeAlert && (alert.Kind == KindDeparture || alert.Kind == KindRoute || alert.Kind == KindHome) {
+		ctx = notify.With(ctx, notify.Urgent)
+	} else {
+		ctx = notify.With(ctx, notify.Routine)
+	}
 	if s.feeds == nil {
 		return ctx
 	}

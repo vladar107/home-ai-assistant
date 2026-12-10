@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
@@ -672,7 +673,7 @@ func (s *Service) deliver(ctx context.Context, event Event) {
 			message.Text = decision.message
 		}
 	}
-	messageID, err := s.sender.SendEvent(s.inFeed(ctx, event.PrincipalID, chatID), chatID, message)
+	messageID, err := s.sender.SendEvent(s.inFeed(ctx, event, chatID), chatID, message)
 	if err != nil {
 		if isPermanent(err) {
 			s.finish(ctx, event, OutcomeFailed, "undeliverable")
@@ -695,12 +696,17 @@ func (s *Service) deliver(ctx context.Context, event Event) {
 
 // inFeed returns a context whose sends go to the Events tab. A tab that cannot be had leaves the
 // event in the main view, the resolver logs why, and the next event tries again. The tab is found
-// when the event is sent.
-func (s *Service) inFeed(ctx context.Context, principalID string, chatID int64) context.Context {
+// when the event is sent. A critical event sounds; any other arrives without sound.
+func (s *Service) inFeed(ctx context.Context, event Event, chatID int64) context.Context {
+	if event.Severity == SeverityCritical {
+		ctx = notify.With(ctx, notify.Urgent)
+	} else {
+		ctx = notify.With(ctx, notify.Routine)
+	}
 	if s.feeds == nil {
 		return ctx
 	}
-	return thread.WithRoute(ctx, s.feeds.Route(ctx, principalID, chatID, "", thread.FeedEvents))
+	return thread.WithRoute(ctx, s.feeds.Route(ctx, event.PrincipalID, chatID, "", thread.FeedEvents))
 }
 
 func (s *Service) finish(ctx context.Context, event Event, outcome, reason string) bool {

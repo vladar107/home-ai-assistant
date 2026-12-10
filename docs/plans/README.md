@@ -194,6 +194,7 @@ plan that links back to the earlier record.
 | 0182 | [Deploys recreate the app when its config files change](0182-recreate-on-config-change.md) | done |
 | 0183 | [Encrypt the integration credential store at rest](0183-encrypt-credential-store.md) | abandoned |
 | 0184 | [The user's own contact details, shared only in mail they confirm](0184-personal-details.md) | in-progress |
+| 0185 | [Messages nobody asked for arrive silently unless they are time-critical](0185-silent-by-default.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/modelcatalog"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
@@ -263,8 +264,15 @@ func feed(run Run) string {
 // inFeed returns a context whose sends go to the run's destination, or its feed tab when it has
 // none, found at the run's first send, so a run that sends nothing makes no tab. A tab that cannot
 // be had leaves the run's messages in the main view, the resolver logs why, and the next delivery
-// tries again.
+// tries again. A reminder at its time sounds, a run the user started keeps its sound, and every
+// other run arrives without sound.
 func (s *Service) inFeed(ctx context.Context, run Run, chatID int64) context.Context {
+	switch {
+	case run.JobType == TypeReminder && run.ErrorKind == "":
+		ctx = notify.With(ctx, notify.Urgent)
+	case !run.Manual:
+		ctx = notify.With(ctx, notify.Routine)
+	}
 	if s.feeds == nil {
 		return ctx
 	}

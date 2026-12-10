@@ -199,7 +199,9 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 		t.Fatalf("a scheduled run could call a write tool: %+v %v", written, err)
 	}
 	run.answer <- agentruntime.RunResult{Response: "Two tasks are overdue.", Final: "Two tasks are overdue."}
-	h.wantMessage(101, "<b>Scheduled: Weekly tasks</b>\n\nTwo tasks are overdue.")
+	if report := h.nextMessage(); report.chatID != 101 || report.replyTo != 0 || report.text != "<b>Scheduled: Weekly tasks</b>\n\nTwo tasks are overdue." || !report.silent {
+		t.Fatalf("scheduled report = %+v, want it silent", report)
+	}
 	h.waitRun(h.jobID("alice"), schedule.StatusDelivered)
 	if retained := h.countRows(`SELECT count(*) FROM schedule_runs WHERE reply IS NOT NULL`); retained != 0 {
 		t.Fatalf("%d delivered runs kept their reply", retained)
@@ -219,7 +221,9 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 		t.Fatalf("follow-up turn message = %q", followUp.request.Message)
 	}
 	followUp.answer <- agentruntime.RunResult{Response: "details"}
-	h.wantReply(101, 4, "details")
+	if reply := h.nextMessage(); reply.chatID != 101 || reply.replyTo != requestMessageID(4) || reply.text != "details" || reply.silent {
+		t.Fatalf("chat reply = %+v, want it with a notification", reply)
+	}
 }
 
 // A report that may retell Notion page content makes the conversation it reaches private, so the

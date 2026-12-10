@@ -30,6 +30,8 @@ type sentPhoto struct {
 	data      []byte
 	status    int
 	threadID  int64
+	// silent is whether the photo was sent without a notification.
+	silent bool
 }
 
 // cardProvider stands in for a tool that renders a card: it stages bytes naming the principal for
@@ -109,7 +111,7 @@ func (h *conversationHarness) servePhotoUpload(w http.ResponseWriter, r *http.Re
 		return
 	}
 	select {
-	case h.photos <- sentPhoto{chatID: chatID, replyTo: replyTo, caption: r.FormValue("caption"), parseMode: r.FormValue("parse_mode"), data: data, status: status, threadID: threadID}:
+	case h.photos <- sentPhoto{chatID: chatID, replyTo: replyTo, caption: r.FormValue("caption"), parseMode: r.FormValue("parse_mode"), data: data, status: status, threadID: threadID, silent: r.FormValue("disable_notification") == "true"}:
 	case <-r.Context().Done():
 		return
 	}
@@ -231,7 +233,7 @@ func TestCardTurnDeliversOnePhotoWithTheReplyAsCaption(t *testing.T) {
 	call.answer <- agentruntime.RunResult{Response: "**Rain** later & take an umbrella."}
 	photo := h.nextPhoto()
 	if photo.chatID != 101 || photo.replyTo != requestMessageID(1) || photo.parseMode != "HTML" ||
-		photo.caption != "<b>Rain</b> later &amp; take an umbrella." || string(photo.data) != string(cardBytes("alice")) {
+		photo.caption != "<b>Rain</b> later &amp; take an umbrella." || string(photo.data) != string(cardBytes("alice")) || photo.silent {
 		t.Fatalf("photo = %+v", photo)
 	}
 	h.waitState(1, "delivered")
@@ -441,8 +443,8 @@ func TestScheduledRunDeliversItsCardUnderTheScheduledCaption(t *testing.T) {
 	run.answer <- agentruntime.RunResult{Response: "Dry all day.", Final: "Dry all day."}
 	photo := h.nextPhoto()
 	if photo.chatID != 101 || photo.replyTo != 0 || photo.parseMode != "HTML" ||
-		photo.caption != "<b>Scheduled: Weekly tasks</b>\n\nDry all day." || string(photo.data) != string(cardBytes("alice")) {
-		t.Fatalf("scheduled photo = %+v", photo)
+		photo.caption != "<b>Scheduled: Weekly tasks</b>\n\nDry all day." || string(photo.data) != string(cardBytes("alice")) || !photo.silent {
+		t.Fatalf("scheduled photo = %+v, want it silent", photo)
 	}
 	h.waitRun(job.ID, schedule.StatusDelivered)
 	h.wantNoCards("alice")
@@ -459,10 +461,13 @@ func TestScheduledRunDeliversItsCardUnderTheScheduledCaption(t *testing.T) {
 	run = receive(t, h.ctx, runtime.calls)
 	h.stageCard(run)
 	run.answer <- agentruntime.RunResult{Response: report, Final: report}
-	if photo := h.nextPhoto(); photo.caption != "" || photo.replyTo != 0 {
-		t.Fatalf("photo = %+v, want no caption", photo)
+	// A run the user started keeps its sound.
+	if photo := h.nextPhoto(); photo.caption != "" || photo.replyTo != 0 || photo.silent {
+		t.Fatalf("photo = %+v, want no caption and a notification", photo)
 	}
-	h.wantMessage(101, "<b>Scheduled: Weekly tasks</b>\n\n"+report)
+	if message := h.nextMessage(); message.chatID != 101 || message.replyTo != 0 || message.text != "<b>Scheduled: Weekly tasks</b>\n\n"+report || message.silent {
+		t.Fatalf("run-now report = %+v, want it with a notification", message)
+	}
 	for h.countRows(`SELECT count(*) FROM schedule_runs WHERE status = ?`, schedule.StatusDelivered) != 2 {
 		select {
 		case <-time.After(5 * time.Millisecond):

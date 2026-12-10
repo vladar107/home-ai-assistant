@@ -25,6 +25,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
@@ -1238,6 +1239,11 @@ func (c *Client) sendDocument(ctx context.Context, chatID int64, name string, bo
 			return fmt.Errorf("Telegram sendDocument request could not be created")
 		}
 	}
+	if notify.Quiet(ctx) {
+		if err := writer.WriteField("disable_notification", "true"); err != nil {
+			return fmt.Errorf("Telegram sendDocument request could not be created")
+		}
+	}
 	if _, err := writer.CreateFormFile("document", documentName(name)); err != nil {
 		return fmt.Errorf("Telegram sendDocument request could not be created")
 	}
@@ -1287,6 +1293,9 @@ func (c *Client) SendPhoto(ctx context.Context, chatID, replyToMessageID int64, 
 		}
 		if replyToMessageID > 0 {
 			fields["reply_parameters"] = fmt.Sprintf(`{"message_id":%d,"allow_sending_without_reply":true}`, replyToMessageID)
+		}
+		if notify.Quiet(ctx) {
+			fields["disable_notification"] = "true"
 		}
 		rendered := renderMarkup(caption)
 		if strings.TrimSpace(caption) != "" {
@@ -1453,6 +1462,9 @@ func execute[T any](c *Client, ctx context.Context, method string, params url.Va
 	// link in a model reply could leak data that way.
 	if (method == "sendMessage" || method == "editMessageText") && !params.Has("link_preview_options") {
 		params.Set("link_preview_options", `{"is_disabled":true}`)
+	}
+	if (method == "sendMessage" || method == "sendWidget") && notify.Quiet(ctx) {
+		params.Set("disable_notification", "true")
 	}
 
 	request, err := http.NewRequestWithContext(

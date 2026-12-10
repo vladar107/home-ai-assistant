@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -116,6 +117,29 @@ func TestWatchAlertButtonsMuteAndPause(t *testing.T) {
 	}
 	if enabled, _ := h.watchState(id); enabled {
 		t.Fatal("the watch was not paused")
+	}
+}
+
+// A departure alert, the "leave now" case, sounds; its "back to normal" arrives without sound.
+func TestADepartureAlertSoundsAndItsEndIsSilent(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock(t, mondayMorning)
+	evaluator := &stubEvaluator{}
+	evaluator.set(watch.Observation{State: "cancelled", Triggered: true, Headline: "It is cancelled."})
+	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{schedules: clock, watches: evaluator})
+	h.start()
+	h.createWatch("alice", "00000000000000a2", trainWatch())
+
+	h.watches.Cycle(h.ctx)
+	if alert := h.nextMessage(); !strings.Contains(alert.text, "It is cancelled.") || alert.silent {
+		t.Fatalf("alert = %+v, want it with a notification", alert)
+	}
+
+	evaluator.set(watch.Observation{State: "on time", Headline: "It runs on time."})
+	clock.Set(t, "2026-09-28T08:10:00+02:00")
+	h.watches.Cycle(h.ctx)
+	if recovered := h.nextMessage(); !strings.Contains(recovered.text, "Back to normal. It runs on time.") || !recovered.silent {
+		t.Fatalf("back to normal = %+v, want it silent", recovered)
 	}
 }
 
@@ -307,11 +331,14 @@ func TestAgentWatchChecksInAReadOnlyTurnAndAlertsAsOutsideContent(t *testing.T) 
 	if !slices.Contains(names, "watch_list") || slices.Contains(names, "watch_propose") || slices.Contains(names, "watch_remove") {
 		t.Fatalf("check tools = %v", names)
 	}
+	if urgency := notify.From(check.ctx); urgency != notify.Routine {
+		t.Fatalf("check turn urgency = %v, want routine", urgency)
+	}
 	check.answer <- agentruntime.RunResult{Final: "The page names a date.\n" + `{"met": true, "value": "1 December", "headline": "The next release is on 1 December.", "details": "Found on the release notes page."}`}
 	alert := h.nextMessage()
 	if alert.chatID != 101 || !strings.Contains(alert.text, "Release date") || !strings.Contains(alert.text, "The next release is on 1 December.") ||
-		!slices.Equal(buttonData(alert.keyboard), []string{"watch:mute:" + id, "watch:pause:" + id}) {
-		t.Fatalf("alert = %+v", alert)
+		!slices.Equal(buttonData(alert.keyboard), []string{"watch:mute:" + id, "watch:pause:" + id}) || !alert.silent {
+		t.Fatalf("alert = %+v, want it silent", alert)
 	}
 	// The loop keeps the alert for the next turn just after sending it.
 	h.waitAlertKept(id)

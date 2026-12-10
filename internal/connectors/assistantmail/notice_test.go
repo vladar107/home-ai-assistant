@@ -15,6 +15,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/assistantmail"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 )
 
@@ -59,7 +60,8 @@ type blockedError struct{}
 func (blockedError) Error() string   { return "Forbidden: bot was blocked by the user" }
 func (blockedError) Permanent() bool { return true }
 
-// chatSender is the chat as the notices see it: it keeps what was sent, or fails while told to.
+// chatSender is the chat as the notices see it: it keeps what was sent, or fails while told to. A
+// notice must be routine, so it arrives without sound.
 type chatSender struct {
 	mu   sync.Mutex
 	sent []sentNotice
@@ -71,7 +73,7 @@ type sentNotice struct {
 	text   string
 }
 
-func (c *chatSender) SendPlainReply(_ context.Context, chatID, replyTo int64, text string) error {
+func (c *chatSender) SendPlainReply(ctx context.Context, chatID, replyTo int64, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.fail != nil {
@@ -79,6 +81,9 @@ func (c *chatSender) SendPlainReply(_ context.Context, chatID, replyTo int64, te
 	}
 	if replyTo != 0 {
 		return fmt.Errorf("a notice replied to message %d", replyTo)
+	}
+	if urgency := notify.From(ctx); urgency != notify.Routine {
+		return fmt.Errorf("a notice was sent with urgency %d, want routine", urgency)
 	}
 	c.sent = append(c.sent, sentNotice{chatID: chatID, text: text})
 	return nil
