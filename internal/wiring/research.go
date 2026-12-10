@@ -37,7 +37,7 @@ func (a *Assembly) buildResearch(scheduler *schedule.Service) error {
 	if researcher == nil {
 		researcher = researchTurns{engine: a.Turns, models: a.Models, usage: a.ChatGPT, research: a.in.Core.ResearchModel, chat: a.ChatModel, logger: a.in.Logger}
 	}
-	job, err := service.JobType(research.JobConfig{Researcher: researcher, Reports: a.in.Store, Switch: researchSwitch{jobs: scheduler}, Now: scheduler.Now})
+	job, err := service.JobType(research.JobConfig{Researcher: researcher, Reports: a.in.Store, Switch: researchSwitch{jobs: scheduler}, Notes: a.in.Store, Now: scheduler.Now})
 	if err != nil {
 		return fmt.Errorf("initialize the Research job: %w", err)
 	}

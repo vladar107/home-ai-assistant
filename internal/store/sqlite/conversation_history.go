@@ -15,14 +15,15 @@ import (
 const conversationTimeLayout = "2006-01-02T15:04:05.000Z"
 
 // sessionColumns reads a session with its last activity: the newest request it took, or its
-// creation when it took none, and the name of its tab when the registry knows it. Queries order by
-// the activity, the fourth column.
+// creation when it took none, the name of its tab when the registry knows it, and when it first read
+// third-party or private content. Queries order by the activity, the fourth column.
 const sessionColumns = `session.id, session.runtime_session_id, session.status = 'active',
 	COALESCE((SELECT MAX(request.created_at) FROM conversation_requests AS request
 	          WHERE request.session_id = session.id), session.created_at),
 	session.private_at IS NOT NULL, session.thread_id,
 	COALESCE((SELECT tab.name FROM telegram_tabs AS tab
-	          WHERE tab.principal_id = session.principal_id AND tab.thread_id = session.thread_id), '')`
+	          WHERE tab.principal_id = session.principal_id AND tab.thread_id = session.thread_id), ''),
+	COALESCE(session.exposed_at, ''), COALESCE(session.private_at, '')`
 
 // ReferencedSessions maps the runtime session ID of every conversation and every task kept to
 // whether its conversation is closed; a task's session never is.
@@ -476,8 +477,8 @@ func closeSwitchedLane(ctx context.Context, tx *sql.Tx, lane conversation.Lane) 
 
 func scanSessionRecord(row rowScanner) (conversation.SessionRecord, error) {
 	var record conversation.SessionRecord
-	var lastActive string
-	if err := row.Scan(&record.ID, &record.RuntimeSessionID, &record.Active, &lastActive, &record.Private, &record.ThreadID, &record.TabName); err != nil {
+	var lastActive, exposedAt, privateAt string
+	if err := row.Scan(&record.ID, &record.RuntimeSessionID, &record.Active, &lastActive, &record.Private, &record.ThreadID, &record.TabName, &exposedAt, &privateAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return record, err
 		}
@@ -486,6 +487,16 @@ func scanSessionRecord(row rowScanner) (conversation.SessionRecord, error) {
 	var err error
 	if record.LastActive, err = time.Parse(conversationTimeLayout, lastActive); err != nil {
 		return record, fmt.Errorf("parse conversation session activity time: %w", err)
+	}
+	if exposedAt != "" {
+		if record.ExposedAt, err = time.Parse(conversationTimeLayout, exposedAt); err != nil {
+			return record, fmt.Errorf("parse conversation session third-party content time: %w", err)
+		}
+	}
+	if privateAt != "" {
+		if record.PrivateAt, err = time.Parse(conversationTimeLayout, privateAt); err != nil {
+			return record, fmt.Errorf("parse conversation session private content time: %w", err)
+		}
 	}
 	return record, nil
 }

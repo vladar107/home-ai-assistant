@@ -2737,6 +2737,44 @@ and no network.
   get source `learned`, and a merge applies only while the instructions it
   replaces are unchanged. `home_agent.memory.reviews` counts reviews by outcome
   and `home_agent.memory.review_changes` the proposals they sent.
+  Daily notes are a built-in job of type `memory.daily`, one per principal with
+  a fixed id, 03:00 in the household's zone, which the user turns on from the
+  Memory page of `/settings`; turning it off deletes the job and keeps the
+  notes. Turning it on again after a pause in `/jobs` creates the job anew.
+  Each run covers the 3 local days before today that have no note yet, and
+  nothing said before the job was created or before the notes' floor
+  (`memory_daily_floor`, which is not exported), which "Forget everything"
+  and turning memory back on set; a note whose floor moved during its turn is
+  not stored. The run makes no model turn while memory is off or for a day
+  without a kept message.
+  The conversation history reader splits the day: it keeps what the user wrote
+  or said, after the `[system]` paragraphs and the attached-files list, but no
+  forwarded message; it keeps a reply only when its turn started before the
+  conversation first read third-party or private content (`exposed_at`, which
+  household tool results also set, and `private_at`), cutting at the user
+  message that started the marked turn, and counts the replies it left out. A turn's
+  notice is one `[system]` paragraph, so the text of a report the user replies
+  to is never read as theirs. Only conversations the store knows are read, so
+  scheduled runs' and tasks' session files never are. One turn
+  with no tools, memory, or web search runs on the chat default model and
+  answers `{"note": "..."}`, at most 1,200 characters, stored once per principal
+  and day in `memory_daily_notes` (an empty note marks a day done). The run
+  sends nothing, not even a failure; a day that failed is tried again by the
+  next run. A note's line breaks are normalised to `\n` before it is stored.
+  Notes are pruned after 365 days. The last 7 days' notes, newest
+  first, at most 6,000 characters, each note's lines quoted with `> `, open the
+  system prompt of chat turns and background tasks as a section that is empty
+  while memory is off; it changes
+  only at midnight and when the run stores a note, so the prompt stays
+  cacheable. `daily_notes_read` returns up to 31 days and is a read tool that
+  is not third-party. The Research run reads the last 7 days' notes in its
+  message, quoted as data and capped at 4,000 characters, oldest dropped, and
+  only while memory is on. The notes carry no outside or private mark, because
+  the split leaves out everything that followed such content; the user's own
+  words are no more private in a note than in chat, which is the trust memory
+  facts have. "Forget everything" deletes the notes, and `/memory` offers it
+  to a user who holds only daily notes. The export holds them
+  in their own section, `daily_notes`, so the memory section's version stays.
 - **Inbound events.** `/api/events` shares the private listener with health,
   and it authenticates: a per-source bearer token, stored only as its
   SHA-256 and looked up by it, names the one principal an event can

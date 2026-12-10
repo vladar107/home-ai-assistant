@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
+	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
 const (
@@ -70,10 +71,13 @@ type Repository interface {
 	// MergeMemory gives the entry keep the text and source and removes the entries removed, all or
 	// none; false means one of them is gone.
 	MergeMemory(ctx context.Context, principalID, keep, text, source string, removed []string, at time.Time) (bool, error)
-	// ClearMemory deletes the principal's entries and procedures together.
-	ClearMemory(ctx context.Context, principalID string) (int, error)
+	// ClearMemory deletes the principal's entries, procedures, and daily notes together, sets at as
+	// the earliest time later notes may cover, and counts the entries and procedures only.
+	ClearMemory(ctx context.Context, principalID string, at time.Time) (int, error)
 	// MemoryEnabled is true for a principal who never changed the switch.
 	MemoryEnabled(ctx context.Context, principalID string) (bool, error)
+	// SetMemoryEnabled sets the switch; turning memory back on from off sets the time as the
+	// earliest that daily notes may cover.
 	SetMemoryEnabled(ctx context.Context, principalID string, enabled bool) error
 	// LearnFromFeedback is true for a principal who never changed the switch.
 	LearnFromFeedback(ctx context.Context, principalID string) (bool, error)
@@ -122,6 +126,10 @@ type Service struct {
 
 	screener  tools.Screener
 	telemetry Telemetry
+	// dailyNotes and location are where daily notes are kept and the zone their days are in; nil
+	// dailyNotes leaves the notes out of prompts and tools.
+	dailyNotes DailyNotes
+	location   *time.Location
 
 	// mu serialises writes so the caps hold when a turn's tool calls run in parallel. It is never
 	// held while proposing, because an approval executes under its own locks and takes mu.
@@ -131,8 +139,9 @@ type Service struct {
 	notes map[string][]string
 }
 
-var _ tools.Provider = (*Service)(nil)
 var (
+	_ tools.Provider    = (*Service)(nil)
+	_ turn.Section      = (*Service)(nil)
 	_ approval.Executor = (*Service)(nil)
 	_ approval.Undoer   = (*Service)(nil)
 )
@@ -148,7 +157,7 @@ func NewService(cfg Config, repository Repository, proposer Proposer, logger *sl
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{repository: repository, proposer: proposer, logger: logger, now: now, notes: make(map[string][]string)}, nil
+	return &Service{repository: repository, proposer: proposer, logger: logger, now: now, location: time.UTC, notes: make(map[string][]string)}, nil
 }
 
 // SetScreener sets who screens a fact proposed while the principal is exposed, at wiring time.
@@ -156,6 +165,15 @@ func (s *Service) SetScreener(screener tools.Screener) { s.screener = screener }
 
 // SetTelemetry sets where write metrics are recorded, at wiring time before turns start.
 func (s *Service) SetTelemetry(telemetry Telemetry) { s.telemetry = telemetry }
+
+// SetDailyNotes sets where daily notes are kept and the zone their days are in, nil for UTC, at
+// wiring time; without it, turns get neither the notes' section nor daily_notes_read.
+func (s *Service) SetDailyNotes(notes DailyNotes, location *time.Location) {
+	if location == nil {
+		location = time.UTC
+	}
+	s.dailyNotes, s.location = notes, location
+}
 
 func (s *Service) record(ctx context.Context, principalID, kind, outcome string) {
 	if s.telemetry != nil {
@@ -177,9 +195,19 @@ func (s *Service) Remove(ctx context.Context, principalID, id string) (bool, err
 	return s.repository.RemoveMemory(ctx, principalID, id)
 }
 
-// Clear forgets the principal's entries and procedures, and returns how many there were.
+// Clear deletes the principal's entries, procedures, and daily notes together, sets now as the
+// earliest time later notes may cover, and returns how many entries and procedures there were.
 func (s *Service) Clear(ctx context.Context, principalID string) (int, error) {
-	return s.repository.ClearMemory(ctx, principalID)
+	return s.repository.ClearMemory(ctx, principalID, s.now())
+}
+
+// HasDailyNotes reports whether the principal holds a daily note that is not empty; false when no
+// daily notes are kept.
+func (s *Service) HasDailyNotes(ctx context.Context, principalID string) (bool, error) {
+	if s.dailyNotes == nil {
+		return false, nil
+	}
+	return s.dailyNotes.HasDailyNotes(ctx, principalID)
 }
 
 func (s *Service) Enabled(ctx context.Context, principalID string) (bool, error) {

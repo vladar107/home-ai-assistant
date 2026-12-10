@@ -243,10 +243,15 @@ borrowed between users.
   three memory changes, such as merging instructions that overlap, and two
   tasks for the user's own task board, when they connected one that takes
   suggestions and chose its project, as one card in the Reports tab; a quiet
-  week sends nothing.
+  week sends nothing. With daily notes turned on, a nightly run writes a short
+  note of what was discussed, decided, and promised the day before, from the
+  user's messages and the assistant's replies that came before any outside
+  content; the last week's notes reach every conversation, and older ones are
+  read when the user asks. Notes are kept for a year and deleted with Forget
+  everything.
   `/memory` lists and deletes entries and procedures, marking learned ones, and
-  `/settings` turns memory, learning from 👎, learning procedures, or the
-  weekly review on and off.
+  `/settings` turns memory, learning from 👎, learning procedures, the weekly
+  review, or daily notes on and off.
 - **Collections.** Small typed lists kept in the assistant's own database, with
   no integration: "keep a list of things I lend out, with who and when" proposes
   a collection with typed fields (text, number, money, date, date and time, yes

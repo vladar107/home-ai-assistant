@@ -253,6 +253,10 @@ type SessionRecord struct {
 	LastActive       time.Time
 	// Private is true once the conversation has read Notion page content or NAS file contents.
 	Private bool
+	// ExposedAt and PrivateAt are when the conversation first read third-party content, which
+	// household tool results count as, and Notion or NAS content; zero when it has not.
+	ExposedAt time.Time
+	PrivateAt time.Time
 	// ThreadID is the tab the conversation was last active in.
 	ThreadID int64
 	// TabName is the name the tab registry knows that tab by, or "".

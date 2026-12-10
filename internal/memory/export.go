@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -192,4 +193,71 @@ func ids(rows []export.Row) []string {
 		result = append(result, row.Text("id"))
 	}
 	return result
+}
+
+const (
+	dailyNotesTable = "memory_daily_notes"
+	// storedLayout is how the store writes times, so a restored time is written as a new one is.
+	storedLayout = "2006-01-02T15:04:05.000Z"
+)
+
+// DailyNotesExporter is the daily notes section of a user's export: the note of each day, empty
+// ones included, so a restored account does not summarise those days again. It is a section of
+// its own, so the memory section's version stays as it was.
+func DailyNotesExporter() export.Exporter { return dailyNotesExporter{} }
+
+type dailyNotesExporter struct{}
+
+func (dailyNotesExporter) Section() export.Section {
+	return export.Section{Name: "daily_notes", Label: "Daily notes", Version: 1, Tables: []export.Table{{Name: dailyNotesTable}}}
+}
+
+func (dailyNotesExporter) Keep(string, export.Row) bool { return true }
+
+// Plan adds the note of each day the principal holds no note for. A day that has one keeps it: the
+// same note counts as already there, and a different one is skipped.
+func (dailyNotesExporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
+	current, err := plan.Current(ctx, dailyNotesTable)
+	if err != nil {
+		return err
+	}
+	held := make(map[string]string, len(current))
+	for _, row := range current {
+		held[row.Text("day")] = row.Text("note")
+	}
+	for _, row := range tables[dailyNotesTable] {
+		note, valid := dailyNote(row)
+		if !valid {
+			plan.Skip("a daily note", "it could not be read")
+			continue
+		}
+		title := "Daily note of " + note.Day
+		if existing, found := held[note.Day]; found {
+			if existing == note.Note {
+				plan.Present()
+			} else {
+				plan.Skip(title, "you already have a note for that day")
+			}
+			continue
+		}
+		plan.Add(dailyNotesTable, export.Row{
+			"day": note.Day, "note": note.Note, "left_out": int64(note.LeftOut), "created_at": note.CreatedAt.UTC().Format(storedLayout),
+		})
+		plan.Adding(title)
+		held[note.Day] = note.Note
+	}
+	return nil
+}
+
+// dailyNote reads a row of the file as the note it holds, and whether the run could have stored it.
+func dailyNote(row export.Row) (DailyNote, bool) {
+	_, dayText := row["day"].(string)
+	_, noteText := row["note"].(string)
+	leftOut, counted := row.Int("left_out")
+	createdAt, timed := row.Time("created_at")
+	if len(row) != 4 || !dayText || !noteText || !counted || !timed || leftOut < 0 || leftOut > math.MaxInt32 {
+		return DailyNote{}, false
+	}
+	note := DailyNote{Day: row.Text("day"), Note: row.Text("note"), LeftOut: int(leftOut), CreatedAt: createdAt}
+	return note, note.Valid()
 }

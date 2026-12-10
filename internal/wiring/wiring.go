@@ -601,6 +601,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return fmt.Errorf("initialize memory: %w", err)
 	}
 	memoryService.SetTelemetry(telemetry)
+	memoryService.SetDailyNotes(in.Store, a.location)
 	collections, err := collection.NewService(collection.Config{Location: a.location, Now: in.Core.Now}, in.Store, approvals, in.Logger)
 	if err != nil {
 		return fmt.Errorf("initialize collections: %w", err)
@@ -738,7 +739,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		DisplayNames:           a.displayNames,
 		NoConversationLanguage: in.NoConversationLanguage,
 		Memory:                 memoryService,
-		Sections:               []turn.Section{schedule.NewPromptSection(in.Store, in.Zone, in.Logger), routeSection, watchSection},
+		Sections:               []turn.Section{memoryService, schedule.NewPromptSection(in.Store, in.Zone, in.Logger), routeSection, watchSection},
 		ScheduledSections:      []turn.Section{routeSection, watchSection},
 		WebSearch:              webSearch,
 		SearchChecks:           searchChecks,
@@ -789,6 +790,8 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	var conversationHistory conversation.History
 	// The weekly review reads the replies the user marked 👎 from the same files.
 	var exchanges usermemory.Exchanges
+	// The daily notes read each day's messages from them too; without them every run is quiet.
+	var days usermemory.DayReader
 	// The user's own messages are kept nowhere else, so without the files trip messages stay English.
 	var written trip.Messages
 	if in.SessionFiles != nil {
@@ -799,7 +802,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		if err := broker.Register(reader); err != nil {
 			return err
 		}
-		conversationHistory, exchanges, written = reader, reader, reader
+		conversationHistory, exchanges, written, days = reader, reader, reader, reader
 	}
 	notices := conversation.Notices{approvals}
 	// Trip updates are written by a model from mail and web pages, so a turn told of one has read
@@ -1019,6 +1022,15 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return fmt.Errorf("initialize the weekly review: %w", err)
 	}
 	if err := scheduler.Register(reviewJob); err != nil {
+		return err
+	}
+	dailyNotesJob, err := memoryService.DailyNotesJobType(usermemory.DailyNotesConfig{
+		Checker: reviewChecker{engine: engine, model: a.ChatModel}, Notes: in.Store, Days: days, Jobs: scheduler, Now: scheduler.Now,
+	})
+	if err != nil {
+		return fmt.Errorf("initialize the daily notes: %w", err)
+	}
+	if err := scheduler.Register(dailyNotesJob); err != nil {
 		return err
 	}
 	if err := a.buildDutchPhrase(engine); err != nil {

@@ -1012,6 +1012,36 @@ notices log `trip.notice.sent` and, when a send fails and is retried on the next
 minute, `trip.notice.send_failed`. Logs carry IDs and counts, never titles,
 destinations, or references.
 
+### Daily notes
+
+Migration 081 adds `memory_daily_notes`, one note per user and local day, and
+`memory_daily_floor`, the earliest time each user's notes may cover; take a data
+backup before the first deploy that carries it. No setting is needed. Each user
+turns daily notes on in the Memory page of `/settings`; they run daily at 03:00
+as the job "Daily notes" (also visible in `/jobs`), cover the 3 days before
+today that have no note, and start from the time the user turned them on.
+Turning them off deletes the job and keeps the notes, which are pruned after a
+year or deleted with Forget everything. Forget everything and turning memory
+back on set the floor, so the run covers nothing said before the forget or
+while memory was off. The run is quiet: it sends the user nothing, not even a
+failure, and a day that failed is tried again by the next run.
+
+In the logs, `memory.daily.done` gives a day's message counts, how many replies
+were left out, and whether the note is empty; `memory.daily.failed` is a failed
+model turn (check that the user's model subscription is connected),
+`memory.daily.unreadable` a reply that was not the JSON asked for,
+`memory.daily.day_unreadable` a day whose session files could not be read,
+`memory.daily.prune_failed` a failed prune, `memory.daily.run_failed` a store
+failure, `memory.daily.no_job` a run whose job was deleted meanwhile, and
+`memory.daily.forgotten` a note not stored because the floor moved during its
+turn.
+`memory.daily.section_failed` is a prompt section left out because the notes
+could not be read, and `research.notes.unread` a Research run that went on
+without them.
+`memory.daily.changed` logs each switch. To check a run, look for
+`memory.daily.done` the morning after. Logs carry IDs and counts, never notes or
+messages.
+
 ### Weekly review
 
 Migration 044 adds `tool_outcome_counts`, one count per user, UTC day, tool, and

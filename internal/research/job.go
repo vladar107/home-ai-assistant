@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
@@ -51,12 +52,21 @@ type Switch interface {
 	Enabled(ctx context.Context, principalID string) (bool, error)
 }
 
+// DailyNotes lists the principal's daily notes and says whether memory is on; it is the store. A run
+// reads no notes while memory is off.
+type DailyNotes interface {
+	ListDailyNotes(ctx context.Context, principalID, from, until string) ([]memory.DailyNote, error)
+	MemoryEnabled(ctx context.Context, principalID string) (bool, error)
+}
+
 // JobConfig is what the daily Research run needs besides the service.
 type JobConfig struct {
 	Researcher Researcher
 	Reports    Reports
 	Switch     Switch
-	Now        func() time.Time
+	// Notes may be nil, which leaves the daily notes out of the run's message.
+	Notes DailyNotes
+	Now   func() time.Time
 }
 
 // JobType is the job type of the daily Research run. Its jobs hold the user's brief as their
@@ -127,6 +137,16 @@ func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.
 	}
 	reports = slices.DeleteFunc(reports, func(report schedule.Report) bool { return report.JobType == schedule.ResearchType })
 	reports = reports[:min(len(reports), maximumReports)]
+	location := cmp.Or(occurrence.Location, s.Location())
+	// The daily notes only add context, so the run goes on without them.
+	dailyNotes, err := j.dailyNotes(ctx, principalID, now, location)
+	if err != nil {
+		if ctx.Err() != nil {
+			return schedule.Result{}, ctx.Err()
+		}
+		s.logger.WarnContext(ctx, "research.notes.unread", "principal_id", principalID, "job_id", occurrence.JobID, "error", err)
+		dailyNotes = nil
+	}
 	// Earlier finds and the reports reach the message as excerpts, so their marks carry over to
 	// what the run writes, as the notes' do.
 	readOutside := notes.Outside ||
@@ -136,8 +156,7 @@ func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.
 		slices.ContainsFunc(reports, func(report schedule.Report) bool { return report.Private }) ||
 		slices.ContainsFunc(finds, func(find Find) bool { return find.Private })
 
-	location := cmp.Or(occurrence.Location, s.Location())
-	message := runMessage(occurrence, location, schedule.Notes(occurrence.Config), notes, finds, reports)
+	message := runMessage(occurrence, location, schedule.Notes(occurrence.Config), notes, finds, dailyNotes, reports)
 	turn, err := j.config.Researcher.RunResearch(ctx, principalID, message, readOutside)
 	if err != nil {
 		return schedule.Result{}, err
@@ -178,6 +197,20 @@ func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.
 	}
 	s.logger.InfoContext(ctx, "research.run.found", "principal_id", principalID, "job_id", occurrence.JobID, "outside", outside, "private", private)
 	return schedule.Result{Text: text, External: outside, Private: private}, nil
+}
+
+// dailyNotes are the principal's notes of the last 7 local days before the run's day, newest first,
+// or none while memory is off.
+func (j job) dailyNotes(ctx context.Context, principalID string, now time.Time, location *time.Location) ([]memory.DailyNote, error) {
+	if j.config.Notes == nil {
+		return nil, nil
+	}
+	if on, err := j.config.Notes.MemoryEnabled(ctx, principalID); err != nil || !on {
+		return nil, err
+	}
+	year, month, day := now.In(location).Date()
+	today := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	return j.config.Notes.ListDailyNotes(ctx, principalID, today.AddDate(0, 0, -dailyNoteDays).Format(memory.DayLayout), today.AddDate(0, 0, -1).Format(memory.DayLayout))
 }
 
 // decodeReply reads the model's reply, tolerating a code fence around it and nothing else.

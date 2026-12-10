@@ -136,6 +136,8 @@ func (h *conversationHarness) seedExport(principal string) {
 		{`INSERT INTO memory_procedures (id, principal_id, title, steps, source, created_at, updated_at) VALUES (?, ?, 'Book a table', ?, 'confirmed', ?, ?)`,
 			[]any{exportProcedure, principal, exportSteps, created, created}},
 		{`INSERT INTO memory_settings (principal_id, enabled, learn_from_feedback, learn_procedures) VALUES (?, 1, 0, 1)`, []any{principal}},
+		{`INSERT INTO memory_daily_notes (principal_id, day, note, left_out, created_at) VALUES (?, '2026-11-30', 'Asked how to renew a passport.', 2, ?), (?, '2026-12-01', '', 0, ?)`,
+			[]any{principal, created, principal, created}},
 		{`INSERT INTO principal_languages (principal_id, language, changed_at) VALUES (?, 'ru', ?)`, []any{principal, created}},
 		{`INSERT INTO integration_switches (principal_id, integration, enabled, changed_at) VALUES (?, 'web', 0, ?)`, []any{principal, created}},
 		{`INSERT INTO mcp_suggestion_projects (principal_id, server, project_id, project_name, changed_at) VALUES (?, 'board', 'proj-7', 'Assistant ideas', ?)`, []any{principal, created}},

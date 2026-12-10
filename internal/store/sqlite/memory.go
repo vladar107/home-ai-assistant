@@ -134,9 +134,11 @@ func (s *Store) RemoveMemory(ctx context.Context, principalID, id string) (bool,
 	return removed == 1, nil
 }
 
-// ClearMemory deletes the principal's entries and procedures together and returns how many there
-// were.
-func (s *Store) ClearMemory(ctx context.Context, principalID string) (int, error) {
+// ClearMemory deletes the principal's entries, procedures, and daily notes together, sets at as the
+// earliest time later notes may cover, and returns how many entries and procedures there were. The
+// notes are not counted, because /memory does not list them and the count is what it asks the user
+// to forget.
+func (s *Store) ClearMemory(ctx context.Context, principalID string, at time.Time) (int, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("clear memory: SQLite store is not open")
 	}
@@ -156,6 +158,14 @@ func (s *Store) ClearMemory(ctx context.Context, principalID string) (int, error
 			return 0, fmt.Errorf("read cleared memory count: %w", err)
 		}
 		total += int(removed)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memory_daily_notes WHERE principal_id = ?`, principalID); err != nil {
+		return 0, fmt.Errorf("clear daily notes: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO memory_daily_floor (principal_id, since) VALUES (?, ?)
+		 ON CONFLICT (principal_id) DO UPDATE SET since = excluded.since`, principalID, formatTime(at)); err != nil {
+		return 0, fmt.Errorf("set daily notes floor: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit clearing memory: %w", err)
@@ -178,6 +188,8 @@ func (s *Store) MemoryEnabled(ctx context.Context, principalID string) (bool, er
 	return enabled == 1, nil
 }
 
+// SetMemoryEnabled sets the memory switch. Turning it back on from off sets the database's now as
+// the earliest time the daily notes may cover, so nothing said while memory was off reaches a note.
 func (s *Store) SetMemoryEnabled(ctx context.Context, principalID string, enabled bool) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set memory switch: SQLite store is not open")
@@ -186,10 +198,26 @@ func (s *Store) SetMemoryEnabled(ctx context.Context, principalID string, enable
 	if enabled {
 		value = 1
 	}
-	if _, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin setting memory switch: %w", err)
+	}
+	defer tx.Rollback()
+	if enabled {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO memory_daily_floor (principal_id, since)
+			 SELECT principal_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM memory_settings WHERE principal_id = ? AND enabled = 0
+			 ON CONFLICT (principal_id) DO UPDATE SET since = excluded.since`, principalID); err != nil {
+			return fmt.Errorf("set daily notes floor: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO memory_settings (principal_id, enabled) VALUES (?, ?)
 		 ON CONFLICT (principal_id) DO UPDATE SET enabled = excluded.enabled`, principalID, value); err != nil {
 		return fmt.Errorf("set memory switch: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit memory switch: %w", err)
 	}
 	return nil
 }

@@ -23,6 +23,8 @@ const (
 	reviewOnAction      = "review_on"
 	reviewOffAction     = "review_off"
 	reviewNowAction     = "review_now"
+	dailyOnAction       = "daily_on"
+	dailyOffAction      = "daily_off"
 
 	memoryCallbackPrefix  = "mem"
 	memoryDeleteAction    = "del"
@@ -41,6 +43,8 @@ var (
 	MemoryReviewBusyNote    = locale.T("A review is already running; anything worth learning arrives as cards.", "Обзор уже идёт; всё, чему стоит научиться, придёт карточками.")
 	MemoryReviewTooManyNote = locale.T("You already have the maximum number of scheduled jobs. Remove one in /jobs, then turn the weekly review on.", "У тебя уже максимальное число заданий по расписанию. Удали одно в /jobs, а затем включи еженедельный обзор.")
 
+	MemoryDailyTooManyNote = locale.T("You already have the maximum number of scheduled jobs. Remove one in /jobs, then turn the daily notes on.", "У тебя уже максимальное число заданий по расписанию. Удали одно в /jobs, а затем включи дневные заметки.")
+
 	memoryPageTitle         = locale.T("Memory (page %d of %d)", "Память (страница %d из %d)")
 	memoryLearnedMarker     = locale.T(" (learned)", " (из опыта)")
 	memoryInstructions      = locale.T("Instructions", "Инструкции")
@@ -55,6 +59,8 @@ var (
 	memoryReviewNowButton   = locale.T("Review now", "Обзор сейчас")
 	memoryReviewOffButton   = locale.T("Turn off weekly review", "Выключить еженедельный обзор")
 	memoryReviewOnButton    = locale.T("Turn on weekly review", "Включить еженедельный обзор")
+	memoryDailyOffButton    = locale.T("Turn off daily notes", "Выключить дневные заметки")
+	memoryDailyOnButton     = locale.T("Turn on daily notes", "Включить дневные заметки")
 	memoryDeleteButton      = locale.T("Delete %s", "Удалить %s")
 	memoryPreviousButton    = locale.T("‹ Previous", "‹ Назад")
 	memoryNextButton        = locale.T("Next ›", "Далее ›")
@@ -66,6 +72,10 @@ var (
 		"Забыть всё (%[1]d записи)? Ничего из этого я не буду знать в следующих разговорах, и отменить это нельзя.",
 		"Забыть всё (%[1]d записей)? Ничего из этого я не буду знать в следующих разговорах, и отменить это нельзя.")
 
+	memoryForgetNotesQuestion = locale.T("Forget your daily notes? I will not know any of them in later conversations, and this cannot be undone.",
+		"Забыть дневные заметки? Ничего из них я не буду знать в следующих разговорах, и отменить это нельзя.")
+	MemoryOnlyNotesReply = locale.T("I keep only daily notes of our conversations; I read the last week's in every conversation.", "Я храню только дневные заметки о наших разговорах; заметки за последнюю неделю я читаю в каждом разговоре.")
+
 	NoMemoryReply      = locale.T("I have nothing remembered about you. Tell me in conversation, for example: remember that I prefer short answers.", "Я ничего о тебе не помню. Скажи мне в разговоре, например: запомни, что я предпочитаю короткие ответы.")
 	MemoryGoneReply    = locale.T("That entry no longer exists.", "Этой записи больше нет.")
 	MemoryOffNote      = locale.T("Memory is off: nothing here is used until you turn it on in /settings.", "Память выключена: ничего отсюда не используется, пока ты не включишь её в /settings.")
@@ -75,11 +85,14 @@ var (
 	MemoryLearnOnLine  = locale.T("Learn from 👎: on (the default). When you mark a reply 👎 and the mistake would recur, I may propose an instruction to avoid it; it is kept only if you confirm.", "Учиться на 👎: включено (по умолчанию). Когда ты ставишь ответу 👎 и ошибка могла бы повториться, я могу предложить инструкцию, чтобы её избежать; она сохраняется, только если ты подтвердишь.")
 	MemoryLearnOffLine = locale.T("Learn from 👎: off. A 👎 only makes me look at that reply again.", "Учиться на 👎: выключено. 👎 лишь заставляет меня ещё раз посмотреть на этот ответ.")
 	MemoryPrivacyLine  = locale.T("Memory, including the procedures you kept, is kept until you delete it in /memory and goes to your model with every request while it is on; a procedure's steps go only when I read it. "+
-		"For the weekly review I count each day how often each tool's calls succeeded or failed, never what they were asked or answered, and delete the counts after 30 days.", "Память, включая сохранённые тобой процедуры, хранится, пока ты не удалишь её в /memory, и, пока она включена, уходит твоей модели с каждым запросом; шаги процедуры уходят, только когда я её читаю. Для еженедельного обзора я каждый день считаю, как часто вызовы каждого инструмента завершались успехом или ошибкой, но не то, о чём их спрашивали и что они отвечали, и удаляю счётчики через 30 дней.")
+		"For the weekly review I count each day how often each tool's calls succeeded or failed, never what they were asked or answered, and delete the counts after 30 days. "+
+		"Daily notes are kept for a year, go to your model with every request while memory is on, and are deleted with Forget everything.", "Память, включая сохранённые тобой процедуры, хранится, пока ты не удалишь её в /memory, и, пока она включена, уходит твоей модели с каждым запросом; шаги процедуры уходят, только когда я её читаю. Для еженедельного обзора я каждый день считаю, как часто вызовы каждого инструмента завершались успехом или ошибкой, но не то, о чём их спрашивали и что они отвечали, и удаляю счётчики через 30 дней. Дневные заметки хранятся год, уходят твоей модели с каждым запросом, пока память включена, и удаляются кнопкой «Забыть всё».")
 	MemoryProceduresOnLine  = locale.T("Learn procedures: on (the default). After a request that took several steps, I may offer to keep how it was done as a procedure, which I read before similar requests; it is kept only if you confirm.", "Запоминать процедуры: включено (по умолчанию). После запроса, который потребовал нескольких шагов, я могу предложить сохранить, как он был выполнен, в виде процедуры, которую я прочитаю перед похожими запросами; она сохраняется, только если ты подтвердишь.")
 	MemoryProceduresOffLine = locale.T("Learn procedures: off. I offer no new procedures; the ones you kept are still used until you delete them in /memory.", "Запоминать процедуры: выключено. Новых процедур я не предлагаю; сохранённые тобой продолжают использоваться, пока ты не удалишь их в /memory.")
 	MemoryReviewOnLine      = locale.T("Weekly review: on. Every Sunday at 18:00 I look back at the week: the replies you marked 👎, the tools that failed, and your instructions and procedures. I offer at most three changes and two tasks for your task board, if you connected one, as cards; nothing changes unless you confirm. Press Review now to look at once. Uses your model subscription.", "Еженедельный обзор: включён. Каждое воскресенье в 18:00 я оглядываюсь на неделю: ответы с твоим 👎, инструменты, давшие сбой, твои инструкции и процедуры. Я предлагаю карточками не больше трёх изменений и двух задач для твоей доски задач, если она подключена; без твоего подтверждения ничего не меняется. Нажми «Обзор сейчас», чтобы посмотреть сразу. Использует твою подписку на модель.")
 	MemoryReviewOffLine     = locale.T("Weekly review: off (the default). Turn it on and every Sunday evening I look back at the week and offer what is worth learning, at most three changes and two tasks for your task board if you connected one, as cards; nothing changes unless you confirm. Uses your model subscription.", "Еженедельный обзор: выключен (по умолчанию). Включи, и каждый воскресный вечер я буду оглядываться на неделю и предлагать карточками то, чему стоит научиться, не больше трёх изменений и двух задач для твоей доски задач, если она подключена; без твоего подтверждения ничего не меняется. Использует твою подписку на модель.")
+	MemoryDailyOnLine       = locale.T("Daily notes: on. Every night at 03:00 I write a short note of what we discussed, decided, and promised the day before, from what you wrote and from my replies that came before I read any mail or web page. I read the last week's notes in every conversation, and older ones when you ask. Uses your model subscription.", "Дневные заметки: включены. Каждую ночь в 03:00 я пишу короткую заметку о том, что мы обсуждали, решили и пообещали накануне, по твоим сообщениям и моим ответам, данным до чтения какой-либо почты или веб-страницы. Заметки за последнюю неделю я читаю в каждом разговоре, а более старые, когда ты просишь. Использует твою подписку на модель.")
+	MemoryDailyOffLine      = locale.T("Daily notes: off (the default). Turn them on and every night I write a short note of the day's conversations, so I remember what we discussed even after a conversation ends. Notes already written are kept until you press Forget everything in /memory, and are deleted after a year. Uses your model subscription.", "Дневные заметки: выключены (по умолчанию). Включи, и каждую ночь я буду писать короткую заметку о разговорах дня, чтобы помнить, что мы обсуждали, даже когда разговор закончился. Уже написанные заметки хранятся, пока ты не нажмёшь «Забыть всё» в /memory, и удаляются через год. Использует твою подписку на модель.")
 	MemoryReviewingNote     = locale.T("Reviewing the past week now; anything worth learning arrives as cards.", "Подвожу итоги недели; всё, чему стоит научиться, придёт карточками.")
 )
 
@@ -89,6 +102,8 @@ type MemoryController interface {
 	Entries(context.Context, string) ([]memory.Entry, error)
 	Remove(context.Context, string, string) (bool, error)
 	Clear(context.Context, string) (int, error)
+	// HasDailyNotes reports whether the principal holds a daily note, which Clear deletes too.
+	HasDailyNotes(context.Context, string) (bool, error)
 	Enabled(context.Context, string) (bool, error)
 	SetEnabled(context.Context, string, bool) error
 	// LearnsFromFeedback is false while memory is off.
@@ -173,6 +188,17 @@ func (m memorySection) render(ctx context.Context, principalID string) (settings
 			view.lines = append(view.lines, MemoryReviewOffLine.Format(ctx))
 			view.rows = append(view.rows, []InlineButton{{Text: memoryReviewOnButton.Format(ctx), CallbackData: memorySectionPrefix + ":" + reviewOnAction}})
 		}
+		daily, err := m.dailyNoting(ctx, principalID)
+		if err != nil {
+			return settingsView{}, err
+		}
+		if daily {
+			view.lines = append(view.lines, MemoryDailyOnLine.Format(ctx))
+			view.rows = append(view.rows, []InlineButton{{Text: memoryDailyOffButton.Format(ctx), CallbackData: memorySectionPrefix + ":" + dailyOffAction}})
+		} else {
+			view.lines = append(view.lines, MemoryDailyOffLine.Format(ctx))
+			view.rows = append(view.rows, []InlineButton{{Text: memoryDailyOnButton.Format(ctx), CallbackData: memorySectionPrefix + ":" + dailyOnAction}})
+		}
 		return view, nil
 	}
 	return settingsView{
@@ -211,9 +237,80 @@ func (m memorySection) act(ctx context.Context, principalID string, _ int64, act
 			return settingsOutcome{}, err
 		}
 		return m.actOnReview(ctx, principalID, action)
+	case dailyOnAction, dailyOffAction:
+		enabled, err := m.memory.Enabled(ctx, principalID)
+		if err != nil || !enabled {
+			return settingsOutcome{}, err
+		}
+		return m.actOnDaily(ctx, principalID, action)
 	default:
 		return settingsOutcome{}, errUnknownSettingsAction
 	}
+}
+
+// dailyNoting reports whether the principal's daily notes job exists and is enabled.
+func (m memorySection) dailyNoting(ctx context.Context, principalID string) (bool, error) {
+	jobs, err := m.schedules.Jobs(ctx, principalID)
+	if err != nil {
+		return false, err
+	}
+	id := schedule.DailyNotesJobID(principalID)
+	for _, job := range jobs {
+		if job.ID == id {
+			return job.Enabled, nil
+		}
+	}
+	return false, nil
+}
+
+// actOnDaily creates the principal's daily notes job, or deletes it and keeps the notes already
+// written. Turning it on runs nothing at once. A job paused in /jobs is created again rather than
+// resumed, because the run covers nothing said before the job's creation and the user did not agree
+// to notes of the days it was paused.
+func (m memorySection) actOnDaily(ctx context.Context, principalID, action string) (settingsOutcome, error) {
+	id := schedule.DailyNotesJobID(principalID)
+	logger := m.telemetry.ContextLogger(ctx, m.logger)
+	if action == dailyOffAction {
+		deleted, err := m.schedules.Delete(ctx, principalID, id)
+		if err != nil {
+			return settingsOutcome{}, err
+		}
+		if deleted {
+			logger.InfoContext(ctx, "memory.daily.changed", "principal_id", principalID, "enabled", false)
+		}
+		return settingsOutcome{}, nil
+	}
+	jobs, err := m.schedules.Jobs(ctx, principalID)
+	if err != nil {
+		return settingsOutcome{}, err
+	}
+	for _, job := range jobs {
+		if job.ID != id {
+			continue
+		}
+		if job.Enabled {
+			return settingsOutcome{}, nil
+		}
+		if _, err := m.schedules.Delete(ctx, principalID, id); err != nil {
+			return settingsOutcome{}, err
+		}
+	}
+	prepared, err := m.schedules.Prepare(principalID, schedule.DailyNotesName, schedule.DailyNotesType,
+		schedule.Timing{Cron: schedule.DailyNotesCron, Zone: m.schedules.DefaultZone()}, memory.DailyNotesConfigJSON())
+	if err != nil {
+		return settingsOutcome{}, err
+	}
+	created, err := m.schedules.Create(ctx, id, prepared)
+	if err != nil {
+		if errors.Is(err, schedule.ErrTooManyJobs) {
+			return settingsOutcome{note: MemoryDailyTooManyNote.Format(ctx)}, nil
+		}
+		return settingsOutcome{}, err
+	}
+	if created {
+		logger.InfoContext(ctx, "memory.daily.changed", "principal_id", principalID, "enabled", true)
+	}
+	return settingsOutcome{}, nil
 }
 
 // reviewing reports whether the principal's weekly review job exists and is enabled.
@@ -344,10 +441,20 @@ func renderMemory(ctx context.Context, principalID string, controller MemoryCont
 		return "", nil, err
 	}
 	if len(entries) == 0 {
-		if !enabled {
-			return NoMemoryReply.Format(ctx) + "\n\n" + MemoryOffNote.Format(ctx), nil, nil
+		notes, err := controller.HasDailyNotes(ctx, principalID)
+		if err != nil {
+			return "", nil, err
 		}
-		return NoMemoryReply.Format(ctx), nil, nil
+		text := NoMemoryReply.Format(ctx)
+		var keyboard InlineKeyboard
+		if notes {
+			text = MemoryOnlyNotesReply.Format(ctx)
+			keyboard = InlineKeyboard{{{Text: memoryForgetAllButton.Format(ctx), CallbackData: memoryCallback(memoryAskAction, "", 1)}}}
+		}
+		if !enabled {
+			text += "\n\n" + MemoryOffNote.Format(ctx)
+		}
+		return text, keyboard, nil
 	}
 	pages := (len(entries) + memoriesPerPage - 1) / memoriesPerPage
 	page = min(max(page, 1), pages)
@@ -401,10 +508,18 @@ func renderMemoryConfirmation(ctx context.Context, principalID string, controlle
 	if err != nil {
 		return "", nil, err
 	}
+	question := memoryForgetAllQuestion.Format(ctx, len(entries))
 	if len(entries) == 0 {
-		return renderMemory(ctx, principalID, controller, page)
+		notes, err := controller.HasDailyNotes(ctx, principalID)
+		if err != nil {
+			return "", nil, err
+		}
+		if !notes {
+			return renderMemory(ctx, principalID, controller, page)
+		}
+		question = memoryForgetNotesQuestion.Format(ctx)
 	}
-	return memoryForgetAllQuestion.Format(ctx, len(entries)),
+	return question,
 		InlineKeyboard{{
 			{Text: memoryForgetAllYes.Format(ctx), CallbackData: memoryCallback(memoryClearAction, "", page)},
 			{Text: locale.Cancel.Format(ctx), CallbackData: memoryCallback(memoryBackAction, "", page)},

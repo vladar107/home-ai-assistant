@@ -195,6 +195,12 @@ type sessionEntry struct {
 // visit returns false. A session can span several files: before plan 0015 each working directory
 // got its own, so the files are read oldest first by their timestamped names.
 func (s *Service) messages(ctx context.Context, principalID, runtimeSessionID string, visit func(message) bool) error {
+	return s.entries(ctx, principalID, runtimeSessionID, false, visit)
+}
+
+// entries is messages that, with empty set, also visits the user messages left with no text of the
+// user's own, so a caller can still tell where each turn started.
+func (s *Service) entries(ctx context.Context, principalID, runtimeSessionID string, empty bool, visit func(message) bool) error {
 	directory, err := s.directories.SessionDirectory(principalID)
 	if err != nil {
 		return err
@@ -222,7 +228,7 @@ func (s *Service) messages(ctx context.Context, principalID, runtimeSessionID st
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		more, err := s.readFile(ctx, principalID, filepath.Join(directory, name), runtimeSessionID, visit)
+		more, err := s.readFile(ctx, principalID, filepath.Join(directory, name), runtimeSessionID, empty, visit)
 		if err != nil {
 			return err
 		}
@@ -233,7 +239,7 @@ func (s *Service) messages(ctx context.Context, principalID, runtimeSessionID st
 	return nil
 }
 
-func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessionID string, visit func(message) bool) (bool, error) {
+func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessionID string, empty bool, visit func(message) bool) (bool, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return true, nil
@@ -267,7 +273,7 @@ func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessio
 			header = false
 			continue
 		}
-		message, ok := s.readMessage(entry)
+		message, ok := s.readMessage(entry, empty)
 		if !ok {
 			continue
 		}
@@ -308,7 +314,7 @@ func readLine(reader *bufio.Reader) ([]byte, error) {
 	}
 }
 
-func (s *Service) readMessage(entry sessionEntry) (message, bool) {
+func (s *Service) readMessage(entry sessionEntry, empty bool) (message, bool) {
 	if entry.Type != "message" || entry.Message == nil {
 		return message{}, false
 	}
@@ -326,7 +332,7 @@ func (s *Service) readMessage(entry sessionEntry) (message, bool) {
 	default:
 		return message{}, false
 	}
-	if text == "" {
+	if text == "" && !(empty && entry.Message.Role == roleUser) {
 		return message{}, false
 	}
 	at, _ := time.Parse(time.RFC3339Nano, entry.Timestamp)

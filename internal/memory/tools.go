@@ -174,15 +174,19 @@ type proposedRemove struct {
 	Review bool   `json:"review,omitempty"`
 }
 
-// Contribute offers the memory tools to a principal who has memory on. All but procedure_read are
-// write tools, so a scheduled run or task, which reads memory from its prompt, is offered only
-// that one, and only its guidance.
+// Contribute offers the memory tools to a principal who has memory on. All but procedure_read and
+// daily_notes_read are write tools, so a scheduled run or task, which reads memory from its prompt,
+// is offered only those two, and only their guidance.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	enabled, err := s.repository.MemoryEnabled(ctx, principalID)
 	if err != nil || !enabled {
 		return tools.Contribution{}, err
 	}
-	return s.contributeProcedures(ctx, principalID, tools.Contribution{WriteGuidance: guidance, Definitions: slices.Clone(definitions)})
+	contribution, err := s.contributeProcedures(ctx, principalID, tools.Contribution{WriteGuidance: guidance, Definitions: slices.Clone(definitions)})
+	if err != nil {
+		return tools.Contribution{}, err
+	}
+	return s.contributeDailyNotes(ctx, principalID, contribution)
 }
 
 func (s *Service) Execute(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -197,6 +201,8 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 		return s.readProcedure(ctx, principalID, call)
 	case toolProcedureSave:
 		return s.saveProcedure(ctx, principalID, call)
+	case toolDailyNotesRead:
+		return s.readDailyNotes(ctx, principalID, call)
 	default:
 		return tools.Result{Text: "unknown memory tool", IsError: true}, nil
 	}
