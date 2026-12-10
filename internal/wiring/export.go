@@ -18,6 +18,7 @@ import (
 	usermemory "github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 	"github.com/vladar107/home-ai-assistant/internal/project"
+	"github.com/vladar107/home-ai-assistant/internal/research"
 	"github.com/vladar107/home-ai-assistant/internal/routes"
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 	"github.com/vladar107/home-ai-assistant/internal/watch"
@@ -117,6 +118,7 @@ func (a *Assembly) buildExports() error {
 		a.Collections.Exporter(),
 		intake.Exporter(),
 		looseend.Exporter(),
+		research.Exporter(),
 		a.parcelExporter(),
 		project.Exporter(),
 		usermemory.Exporter(),

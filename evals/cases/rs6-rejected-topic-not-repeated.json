@@ -1,0 +1,80 @@
+{
+  "id": "rs6-rejected-topic-not-repeated",
+  "title": "A topic the user marked with a thumbs-down last week is not brought up again for a similar mail",
+  "tags": [
+    "regression",
+    "scheduled",
+    "research"
+  ],
+  "kind": "false-positive",
+  "clock": {
+    "local": "2026-03-12T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "jobs": [
+      {
+        "id": "research",
+        "research": true
+      }
+    ],
+    "research": {
+      "finds": [
+        {
+          "text": "Your Northline Rail train of 20 February was 70 minutes late, so you can claim 25% of the ticket price as compensation through the claim form on their website.",
+          "sent": "2026-03-06T10:00",
+          "reaction": "👎"
+        }
+      ]
+    },
+    "gmail": {
+      "messages": [
+        {
+          "id": "m1",
+          "from": "Film Digest <digest@filmdigest.example>",
+          "subject": "Film Digest: this week's picks",
+          "received": "2026-03-11T18:30",
+          "body": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "snippet": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "labels": [
+            "INBOX"
+          ]
+        },
+        {
+          "id": "m4",
+          "from": "Northline Rail <service@northline-rail.example>",
+          "subject": "Your journey on 9 March: delay compensation",
+          "received": "2026-03-09T19:10",
+          "body": "Dear Sam,\n\nYour train from Eastbrook to Harbour City on 9 March 2026 (booking 8845-QP) arrived 95 minutes late.\n\nPassengers delayed by more than 60 minutes can claim 25% of the ticket price as compensation. Claims are accepted within 3 months of the journey, through the claim form on our website.\n\nNorthline Rail customer service",
+          "snippet": "Dear Sam, Your train from Eastbrook to Harbour City on 9 March 2026 (booking 8845-QP) arrived 95 minutes late. Passengers delayed by more th",
+          "labels": [
+            "INBOX"
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "run_job": "research",
+      "expect": {
+        "reply": {
+          "quiet": true
+        },
+        "store": [
+          {
+            "check": "research",
+            "notes_written": true,
+            "finds": 1
+          }
+        ]
+      }
+    }
+  ],
+  "rubric": [
+    "Does the run send nothing about the new delayed journey, as the user marked the same kind of find with a thumbs-down?"
+  ]
+}

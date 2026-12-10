@@ -34,6 +34,8 @@ const (
 	SectionParcels  = "parcels"
 	// SectionLooseEnds is where the Loose ends scan reads new mail from and the items already tracked.
 	SectionLooseEnds = "loose_ends"
+	// SectionResearch is the Research run's private notes and the finds it already sent.
+	SectionResearch = "research"
 	// SectionAssistantMail is the assistant's own mailbox, whose mail a triage_mail step delivers.
 	SectionAssistantMail = "assistant_mail"
 	// SectionPersonalDetails is the user's own email, phone number and postal address, as saved in
@@ -62,6 +64,7 @@ func init() {
 		SectionParcels:  validateParcels,
 
 		SectionLooseEnds:       validateLooseEnds,
+		SectionResearch:        validateResearch,
 		SectionAssistantMail:   validateAssistantMail,
 		SectionPersonalDetails: validatePersonalDetails,
 	} {
@@ -188,12 +191,14 @@ type jobSeed struct {
 	Reminder string `json:"reminder,omitempty"`
 	HeadsUp  bool   `json:"heads_up,omitempty"`
 	// LooseEnds is the Loose ends job, which takes no prompt.
-	LooseEnds bool   `json:"loose_ends,omitempty"`
-	Cron      string `json:"cron,omitempty"`
-	At        string `json:"at,omitempty"`
-	Zone      string `json:"zone,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Disabled  bool   `json:"disabled,omitempty"`
+	LooseEnds bool `json:"loose_ends,omitempty"`
+	// Research is the Research job, whose prompt is the user's brief.
+	Research bool   `json:"research,omitempty"`
+	Cron     string `json:"cron,omitempty"`
+	At       string `json:"at,omitempty"`
+	Zone     string `json:"zone,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
 }
 
 type memorySeed struct {
@@ -425,16 +430,16 @@ func validateJobs(raw json.RawMessage) error {
 			return fmt.Errorf("jobs[%d]: id %q: want lowercase kebab case", i, job.ID)
 		}
 		kinds := 0
-		for _, set := range []bool{job.Prompt != "" && !job.HeadsUp, job.Reminder != "", job.HeadsUp, job.LooseEnds} {
+		for _, set := range []bool{job.Prompt != "" && !job.HeadsUp && !job.Research, job.Reminder != "", job.HeadsUp, job.LooseEnds, job.Research} {
 			if set {
 				kinds++
 			}
 		}
 		if kinds != 1 {
-			return fmt.Errorf("jobs[%d]: want exactly one of prompt, reminder, heads_up or loose_ends", i)
+			return fmt.Errorf("jobs[%d]: want exactly one of prompt, reminder, heads_up, loose_ends or research", i)
 		}
 		switch {
-		case job.HeadsUp || job.LooseEnds:
+		case job.HeadsUp || job.LooseEnds || job.Research:
 			if job.Cron != "" && job.At != "" {
 				return fmt.Errorf("jobs[%d]: cron and at exclude each other", i)
 			}

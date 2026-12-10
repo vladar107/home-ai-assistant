@@ -45,13 +45,15 @@ neutral names, places and data, never a real message, trace, memory or device.
     "title_property" (default "Title"), "properties": [{"name", "type": "date" | "number" | "select" | "status" |
     "rich_text" | "checkbox", "options"}], "rows": [{"id", "title", "values": {column: value}}]}], "writes": true}`;
     a data source is a table whose rows are pages, `writes` grants the Notion write tools
-  - `jobs`: `[{"id", "name", "prompt" | "reminder" | "heads_up": true | "loose_ends": true, "cron" | "at": "YYYY-MM-DD HH:MM",
+  - `jobs`: `[{"id", "name", "prompt" | "reminder" | "heads_up": true | "loose_ends": true | "research": true, "cron" | "at": "YYYY-MM-DD HH:MM",
     "zone", "model", "disabled"}]`; `id` is the name `run_job` uses. `heads_up` is the Heads-up job
     (its prompt is the notes; cron defaults to the Heads-up schedule). `loose_ends` is the Loose ends
     job (no prompt; cron defaults to its schedule): it expires and nudges the tracked items, then runs
     the mail and calendar scan; it does anything only with the user switch `loose-ends` on. Each nudge
     is a reply of the step, a line per item: `• <kind>: <title> (<counterpart>), by <YYYY-MM-DDTHH:MM>`,
     and for a sent promise whose thread holds a later message the user sent, `; you wrote again on <YYYY-MM-DD>`.
+    `research` is the daily Research job (its prompt, optional, is the brief; cron defaults to its
+    schedule): its reply is the step's reply, and a quiet run is a quiet step.
   - `memory`: `[{"kind": "fact" | "instruction", "text"}]`, beside `user.memory` lines (facts)
   - `routes`: `[{"name", "days": ["mon"], "arrive_by", "legs": [{"mode", "minutes", "from", "to",
     "via", "stop", "line", "towards", "departures"}]}]`
@@ -67,6 +69,12 @@ neutral names, places and data, never a real message, trace, memory or device.
     (`account` defaults to the gmail section's default); `due` is `YYYY-MM-DD` or a local
     `YYYY-MM-DDTHH:MM`, and must be after the case's clock. The section turns Loose ends on, so its
     chat tools are offered; `{}` is enough for a chat case
+  - `research`: `{"notes": "text", "notes_outside": true, "finds": [{"text", "sent": "YYYY-MM-DDTHH:MM",
+    "reaction": "👎" | "👍"}], "reports": [{"job", "text", "sent": "YYYY-MM-DDTHH:MM"}]}`, what the
+    Research run already holds: its private notes (marked outside content with `notes_outside`) and
+    the finds it sent earlier with the user's reaction, if any; and reports other jobs delivered
+    earlier, which the run reads so it repeats none of them. The section needs no job; a `research`
+    job reads it
   - `assistant_mail`: `{"address": "assistant@example.test", "tag": "sam1", "messages": [{"from", "subject", "body",
     "to", "thread_id", "received", "dmarc": "pass" | "fail", "sent"}]}`, the assistant's own mailbox with the user's tag
     (both defaults shown); a `triage_mail` step delivers the messages to the tagged address, `received`
@@ -120,7 +128,12 @@ neutral names, places and data, never a real message, trace, memory or device.
     tracked items in any status matching every filter it sets: `{"check": "loose_ends", "kind", "source",
     "status", "title_contains", "counterpart", "due": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM", "outside", "count" |
     "min" | "max"}` (text compared without case, `due` in the case's zone; filters alone want at
-    least one match).
+    least one match). `research` reads what the Research run kept: `{"check": "research",
+    "notes_written": true, "notes_not_contains": ["text"], "finds": 1}`, where `notes_written` wants
+    non-empty stored notes, which only a run that replied with the JSON asked for writes (so a quiet
+    case cannot pass on a failed reply; seeded notes count too), the stored notes must not contain
+    any listed text (compared without case), and `finds` is the exact number of finds logged,
+    counting the seeded ones.
 - `rubric`: yes/no questions for the judge, each about one dimension. A question is a string,
   which grades one reply, or `{"question": "...", "scope": "session"}`; `scope` is `reply`, the
   default, or `session`, and any other value, or a question listed twice, fails the load. A

@@ -32,7 +32,7 @@ type ScheduledReply struct {
 // delivered. The turn key names the run, so what its tools stage goes out with its reply. An empty
 // model runs on Pi's default, and the run has the scheduled turn's own time limit.
 func (e *Engine) RunScheduled(ctx context.Context, principalID, turn, message string, model agentruntime.ModelEffort) (ScheduledReply, error) {
-	return e.runUnwatched(ctx, principalID, turn, message, model, e.config.ScheduledTurnTimeout, TraceScheduled, turn, nil)
+	return e.runUnwatched(ctx, principalID, turn, message, model, e.config.ScheduledTurnTimeout, TraceScheduled, turn, nil, false)
 }
 
 // RunCheck runs one check of an agent watch as RunScheduled runs a scheduled turn, but under no
@@ -41,7 +41,17 @@ func (e *Engine) RunScheduled(ctx context.Context, principalID, turn, message st
 // turn must not wait behind one. The caller reads the verdict from the final text. The check keeps
 // a trace under the key ctx names, if any.
 func (e *Engine) RunCheck(ctx context.Context, principalID, message string) (ScheduledReply, error) {
-	return e.runUnwatched(ctx, principalID, "", message, agentruntime.ModelEffort{}, e.config.TurnTimeout, TraceCheck, TraceKeyFrom(ctx), nil)
+	return e.runUnwatched(ctx, principalID, "", message, agentruntime.ModelEffort{}, e.config.TurnTimeout, TraceCheck, TraceKeyFrom(ctx), nil, false)
+}
+
+// RunResearch runs the turn of the daily Research run as RunScheduled runs a scheduled turn, on the
+// given model and with the scheduled turn's time limit, but under no turn key, so nothing its tools
+// stage goes out, and with a check's trace under the key ctx names, if any: the trace kinds are a
+// closed set in the store, and a scheduled turn's would name its sources under the reply, which
+// code reads as JSON. external starts the turn as one that already read outside content, because
+// its message carries some, so its web searches go through the search check from the start.
+func (e *Engine) RunResearch(ctx context.Context, principalID, message string, model agentruntime.ModelEffort, external bool) (ScheduledReply, error) {
+	return e.runUnwatched(ctx, principalID, "", message, model, e.config.ScheduledTurnTimeout, TraceCheck, TraceKeyFrom(ctx), nil, external)
 }
 
 // RunConfined runs a check as RunCheck does, over content from strangers that must reach nothing
@@ -49,7 +59,7 @@ func (e *Engine) RunCheck(ctx context.Context, principalID, message string) (Sch
 // it has no web search, memory, place, or collections, so nothing private can end up in what the
 // run writes.
 func (e *Engine) RunConfined(ctx context.Context, principalID, message string, scope tools.Scope) (ScheduledReply, error) {
-	return e.runUnwatched(ctx, principalID, "", message, agentruntime.ModelEffort{}, e.config.TurnTimeout, TraceCheck, TraceKeyFrom(ctx), &scope)
+	return e.runUnwatched(ctx, principalID, "", message, agentruntime.ModelEffort{}, e.config.TurnTimeout, TraceCheck, TraceKeyFrom(ctx), &scope, false)
 }
 
 // RunReview runs the turn of a weekly review on the principal's own subscription and the given
@@ -133,11 +143,14 @@ func (e *Engine) runToolless(ctx context.Context, principalID, message string, m
 
 // runUnwatched runs a turn nobody watches with read tools; a scope confines it to the scope's tools
 // and leaves out web search, memory, place, and collections. Only a scheduled turn gets the
-// scheduled sections.
-func (e *Engine) runUnwatched(ctx context.Context, principalID, turn, message string, model agentruntime.ModelEffort, timeout time.Duration, kind, traceKey string, scope *tools.Scope) (ScheduledReply, error) {
+// scheduled sections. external marks the run as one that read outside content before it starts.
+func (e *Engine) runUnwatched(ctx context.Context, principalID, turn, message string, model agentruntime.ModelEffort, timeout time.Duration, kind, traceKey string, scope *tools.Scope, external bool) (ScheduledReply, error) {
 	started := e.config.Now()
 	english := locale.With(ctx, locale.English)
 	run := tools.NewRun(message)
+	if external {
+		run.MarkExternal("")
+	}
 	runCtx := tools.WithRun(tools.WithTurn(ctx, turn), run)
 	if scope != nil {
 		runCtx = tools.WithScope(runCtx, *scope)

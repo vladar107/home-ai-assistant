@@ -1920,6 +1920,38 @@ with Undo in a clean conversation, a card after outside content, and an item
 tracked after outside content has `outside` set. `loose_ends_list` is a
 third-party read, so reading it exposes the turn.
 
+### Research
+
+`internal/research` keeps the daily Research run's state in SQLite: migration 079
+adds `research_notes`, one row per principal holding the run's private notes
+(at most 4000 characters) with `outside` and `private` marks, and `research_finds`,
+one row per message the run sent, with its ID (the run's, so also its
+`job_reports` ID), text, `outside` and `private` flags, send time, and the user's
+reaction (class and emoji). The run keeps its own log because `job_reports` holds
+only 200 reports for 14 days, and the cap and the 👎 memory need longer; finds
+older than 90 days are pruned. The `research` export section covers both tables.
+
+The job is a built-in type, `research.run`, named "Research", at 10:00 in the
+household zone, after Loose ends and Heads-up. The switch is the job: turning it
+off disables it and forgets the notes and finds. The user's brief is the job's
+notes. Before any model turn, code counts the logged finds and stays quiet when
+one was sent on the same local day or three in the last 7 days, *Check now*
+included. The run is one unattended turn (`RunResearch`) on
+`HOME_AGENT_PI_RESEARCH_MODEL` with read-only tools, memory, and web search, in a
+fresh session and under no turn key, so nothing its tools stage is sent. Code
+builds the message: the method, the brief, the notes framed as data, the run's
+finds of the last 90 days with their reactions, and the other jobs' reports of the
+last 7 days. The reply is strict JSON, `{"message", "notes"}`; an empty message is
+a quiet run, a message over 1500 characters or a reply that does not parse sends
+nothing and keeps the old notes. The notes carry the `outside` mark when the run
+read outside content, and the `private` mark when it read private content; only
+empty notes or forgetting clear either. A message is outside or private content
+when the run, its notes, an earlier find, or a report it read was. A run whose
+inputs are outside starts its turn as external, so its web searches go through the
+search check from the start. A Forget while the turn runs discards what the turn
+wrote. A reaction on a Research message is recorded on its find, found
+through `JobReportByMessage`; reactions on other jobs' reports stay ignored.
+
 ### Parcels
 
 `internal/parcel` keeps one `parcels` row per parcel a user is waiting for, with a

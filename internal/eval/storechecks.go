@@ -27,6 +27,7 @@ func init() {
 	registerStoreCheck("jobs", validateJobsCheck, checkJobs)
 	registerStoreCheck("memory", validateMemoryCheck, checkMemory)
 	registerStoreCheck("loose_ends", validateLooseEndsCheck, checkLooseEnds)
+	registerStoreCheck("research", validateResearchCheck, checkResearch)
 }
 
 func storeCheckName(raw json.RawMessage) (string, error) {

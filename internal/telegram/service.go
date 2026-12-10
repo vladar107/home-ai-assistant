@@ -182,6 +182,7 @@ type Service struct {
 	trips        TripController
 	parcels      *ParcelTaps
 	looseEnds    LooseEndController
+	research     ResearchFeedback
 	routes       RouteController
 	why          WhyController
 	exports      ExportController
@@ -239,6 +240,8 @@ type Dependencies struct {
 	Parcels *ParcelTaps
 	// LooseEnds answers the buttons of loose end nudges; nil leaves them unanswered.
 	LooseEnds LooseEndController
+	// Research keeps reactions to the Research run's messages; nil leaves them ignored.
+	Research ResearchFeedback
 	// Why answers /why, and a short "how do you know?" in reply to one of the bot's messages.
 	Why WhyController
 	// Exports answers /export and /restore.
@@ -299,6 +302,7 @@ func NewService(deps Dependencies) (*Service, error) {
 		trips:        deps.Trips,
 		parcels:      deps.Parcels,
 		looseEnds:    deps.LooseEnds,
+		research:     deps.Research,
 		routes:       deps.Routes,
 		why:          deps.Why,
 		exports:      deps.Exports,
@@ -1022,8 +1026,9 @@ func (s *Service) processDraftStop(ctx context.Context, stopped *MessageGenerati
 }
 
 // processReaction passes a user's reaction in their own private chat on to the conversation, which
-// keeps it only for one of the principal's replies. A reaction from a chat identity names no user and
-// is ignored. Only the class of the reaction is reported, never what it reacted to.
+// keeps it only for one of the principal's replies, and otherwise to Research, which keeps it only
+// for one of its finds. A reaction from a chat identity names no user and is ignored. Only the
+// class of the reaction is reported, never what it reacted to.
 func (s *Service) processReaction(ctx context.Context, bot Bot, updateID int64, reaction *MessageReactionUpdated) (processingResult, string, error) {
 	if reaction.User == nil {
 		return ignoredResult("reaction_without_user"), "", nil
@@ -1058,6 +1063,13 @@ func (s *Service) processReaction(ctx context.Context, bot Bot, updateID int64, 
 	})
 	if err != nil {
 		return processingResult{}, "record_reaction", err
+	}
+	if !reacted.Recorded && s.research != nil {
+		class, recorded, err := s.research.React(ctx, principalID, reaction.MessageID, emojis)
+		if err != nil {
+			return processingResult{}, "record_reaction", err
+		}
+		reacted.Recorded, reacted.Class = recorded, class
 	}
 	result := processingResult{event: "telegram.reaction.recorded", reason: reacted.Class, principalID: principalID, command: "reaction"}
 	switch {

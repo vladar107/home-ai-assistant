@@ -280,7 +280,7 @@ func (w *World) inputs(principals []identity.ConfiguredPrincipal, provider strin
 		Core: wiring.CoreConfig{
 			TurnTimeout: cmp.Or(o.TurnTimeout, 2*time.Minute), ScheduledTurnTimeout: cmp.Or(o.ScheduledTurnTimeout, 5*time.Minute),
 			TurnZone: w.Location, Now: w.Clock.Now, Watches: true,
-			ChatModel: chatModel, TaskModel: taskModel, HeadsUpModel: headsUp,
+			ChatModel: chatModel, TaskModel: taskModel, HeadsUpModel: headsUp, ResearchModel: headsUp,
 			ChatGPT: o.ChatGPT,
 			Connection: connection.Config{
 				Provider: provider, ProfilesDir: o.ProfilesDir, AuthBaseURL: o.AuthBaseURL, Principals: []string{PrincipalID},
@@ -570,6 +570,9 @@ func (w *World) seedStore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := w.seedResearch(ctx); err != nil {
+		return err
+	}
 	return w.seedLooseEnds(ctx, looseEndsJob)
 }
 
@@ -656,6 +659,15 @@ func (w *World) seedJobs(ctx context.Context) (looseEnds bool, err error) {
 			id, name, jobType, config, looseEnds = schedule.LooseEndsJobID(PrincipalID), schedule.LooseEndsName, schedule.LooseEndScanType, looseend.JobConfigJSON(), true
 			if timing.Cron == "" && timing.At == "" {
 				timing.Cron = schedule.LooseEndsCron
+			}
+		case job.Research:
+			id, name, jobType = schedule.ResearchJobID(PrincipalID), schedule.ResearchName, schedule.ResearchType
+			if timing.Cron == "" && timing.At == "" {
+				timing.Cron = schedule.ResearchCron
+			}
+			config = json.RawMessage(`{}`)
+			if job.Prompt != "" {
+				config, err = schedule.WithNotes(config, job.Prompt)
 			}
 		case job.Reminder != "":
 			jobType = schedule.TypeReminder

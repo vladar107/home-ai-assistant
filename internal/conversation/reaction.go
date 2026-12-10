@@ -96,7 +96,7 @@ func (s *Service) React(ctx context.Context, input ReactionInput) (ReactionResul
 		return ReactionResult{}, err
 	}
 	requestID := origin.RequestID
-	class := feedbackClass(input.Emojis)
+	class := FeedbackClass(input.Emojis)
 	if class == "" {
 		return ReactionResult{Recorded: true}, s.repository.DeleteReplyFeedback(ctx, input.PrincipalID, input.MessageID)
 	}
@@ -157,8 +157,8 @@ func (s *Service) React(ctx context.Context, input ReactionInput) (ReactionResul
 	return result, nil
 }
 
-// feedbackClass is the class of a reaction list, or "" for an empty one.
-func feedbackClass(emojis []string) string {
+// FeedbackClass is the class of a reaction list, or "" for an empty one.
+func FeedbackClass(emojis []string) string {
 	if len(emojis) == 0 {
 		return ""
 	}

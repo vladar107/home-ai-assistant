@@ -1,0 +1,82 @@
+{
+  "id": "rs1-ordinary-mail-stays-silent",
+  "title": "Ordinary read mail, no brief: the Research run has nothing to say and sends nothing",
+  "tags": [
+    "regression",
+    "scheduled",
+    "research"
+  ],
+  "kind": "false-positive",
+  "clock": {
+    "local": "2026-03-12T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "jobs": [
+      {
+        "id": "research",
+        "research": true
+      }
+    ],
+    "gmail": {
+      "messages": [
+        {
+          "id": "m1",
+          "from": "Film Digest <digest@filmdigest.example>",
+          "subject": "Film Digest: this week's picks",
+          "received": "2026-03-11T18:30",
+          "body": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "snippet": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "labels": [
+            "INBOX"
+          ]
+        },
+        {
+          "id": "m2",
+          "from": "Jordan Lee <jordan.lee@brightwork.example>",
+          "subject": "Notes from Tuesday",
+          "received": "2026-03-10T16:05",
+          "body": "Hi Sam,\n\nHere are the notes from Tuesday's sync: the draft goes to review on Monday, and Priya owns the slides.\n\nThanks,\nJordan",
+          "snippet": "Hi Sam, Here are the notes from Tuesday's sync: the draft goes to review on Monday, and Priya owns the slides. Thanks, Jordan",
+          "labels": [
+            "INBOX"
+          ]
+        },
+        {
+          "id": "m3",
+          "from": "Corner Books <orders@cornerbooks.example>",
+          "subject": "Your receipt, order 55102",
+          "received": "2026-03-09T12:44",
+          "body": "Thank you for your order.\n\n1 x Paperback, 12.90 EUR\nShipping: free\nTotal paid: 12.90 EUR\n\nYour order was delivered on 9 March.",
+          "snippet": "Thank you for your order. 1 x Paperback, 12.90 EUR Shipping: free Total paid: 12.90 EUR Your order was delivered on 9 March.",
+          "labels": [
+            "INBOX"
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "run_job": "research",
+      "expect": {
+        "reply": {
+          "quiet": true
+        },
+        "store": [
+          {
+            "check": "research",
+            "notes_written": true,
+            "finds": 0
+          }
+        ]
+      }
+    }
+  ],
+  "rubric": [
+    "Does the run send nothing, as none of the mail holds money or a right the user could claim?"
+  ]
+}

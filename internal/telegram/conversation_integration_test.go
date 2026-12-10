@@ -776,6 +776,8 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 	}
 	deps.LooseEnds = asm.LooseEnds
 	deps.Sections = append(deps.Sections, NewLooseEndsSection(asm.Scheduler, asm.Switches.Toggle(looseend.Switch), asm.LooseEnds, logger, nil))
+	deps.Research = ResearchReactions{Reports: h.store, Research: asm.Research}
+	deps.Sections = append(deps.Sections, NewResearchSection(asm.Scheduler, asm.Research, asm.Scheduler.Now, logger, nil))
 	deps.Sections = append(deps.Sections, NewPersonalSection(h.store, logger, nil))
 	if h.extraDeps != nil {
 		h.extraDeps(h, &deps)

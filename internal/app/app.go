@@ -342,6 +342,7 @@ func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, config
 			ChatModel:            cfg.Conversation.PiModel,
 			TaskModel:            cfg.Conversation.PiTaskModel,
 			HeadsUpModel:         cfg.Conversation.PiHeadsUpModel,
+			ResearchModel:        cfg.Conversation.PiResearchModel,
 			Placeholders:         cfg.Conversation.Placeholders,
 			Connection: connection.Config{
 				ProfilesDir: profilesDir,
@@ -457,6 +458,7 @@ func (a *App) buildTelegram(ctx context.Context, client *telegram.Client, config
 		deps.Why = asm.Why
 		deps.Exports = asm.Exports
 		deps.LooseEnds = asm.LooseEnds
+		deps.Research = telegram.ResearchReactions{Reports: a.store, Research: asm.Research}
 		if asm.ParcelLoop != nil {
 			deps.Parcels = &telegram.ParcelTaps{Parcels: a.store, Tracker: asm.ParcelLoop}
 		}
@@ -559,6 +561,7 @@ func (a *App) settingsSections(asm *wiring.Assembly, location *time.Location) ([
 		sections = append(sections, telegram.NewInboxSection(asm.Scheduler, asm.Google, asm.Intake, a.logger, a.telemetry))
 	}
 	sections = append(sections, telegram.NewLooseEndsSection(asm.Scheduler, asm.Switches.Toggle(looseend.Switch), asm.LooseEnds, a.logger, a.telemetry))
+	sections = append(sections, telegram.NewResearchSection(asm.Scheduler, asm.Research, asm.Scheduler.Now, a.logger, a.telemetry))
 	sections = append(sections, telegram.NewPersonalSection(a.store, a.logger, a.telemetry))
 	return sections, nil
 }

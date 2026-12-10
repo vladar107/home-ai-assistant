@@ -19,6 +19,7 @@ const (
 	DefaultPiVersion            = "1.1.0"
 	defaultPiTaskModel          = "gpt-6.1-sol:medium"
 	defaultPiHeadsUpModel       = "gpt-6.1-sol:high"
+	defaultPiResearchModel      = "gpt-6.1-sol:high"
 	defaultPiWebSearchExtension = "/usr/local/lib/home-agent/pi-web-search/src/index.ts"
 	defaultConversationTimeout  = 2 * time.Minute
 	defaultScheduledTimeout     = 5 * time.Minute
@@ -32,12 +33,14 @@ type ConversationConfig struct {
 	PiBinary     string
 	PiNodeBinary string
 	PiProvider   string
-	// PiModel is the chat default, PiTaskModel the background task default, and PiHeadsUpModel
-	// the Heads-up job's default, each parsed from "<model>[:<effort>]".
-	PiModel        agentruntime.ModelEffort
-	PiTaskModel    agentruntime.ModelEffort
-	PiHeadsUpModel agentruntime.ModelEffort
-	PiVersion      string
+	// PiModel is the chat default, PiTaskModel the background task default, PiHeadsUpModel the
+	// Heads-up job's default, and PiResearchModel the Research run's, each parsed from
+	// "<model>[:<effort>]".
+	PiModel         agentruntime.ModelEffort
+	PiTaskModel     agentruntime.ModelEffort
+	PiHeadsUpModel  agentruntime.ModelEffort
+	PiResearchModel agentruntime.ModelEffort
+	PiVersion       string
 	// PiWebSearchExtension is the vendored search extension's entry file, loaded only for
 	// principals with web access on.
 	PiWebSearchExtension string
@@ -84,6 +87,9 @@ func loadConversationConfig(cfg *ConversationConfig) error {
 		return err
 	}
 	if cfg.PiHeadsUpModel, err = parseModelSetting("HOME_AGENT_PI_HEADSUP_MODEL", envOrDefault("HOME_AGENT_PI_HEADSUP_MODEL", defaultPiHeadsUpModel)); err != nil {
+		return err
+	}
+	if cfg.PiResearchModel, err = parseModelSetting("HOME_AGENT_PI_RESEARCH_MODEL", envOrDefault("HOME_AGENT_PI_RESEARCH_MODEL", defaultPiResearchModel)); err != nil {
 		return err
 	}
 	cfg.PiVersion = envOrDefault("HOME_AGENT_PI_VERSION", DefaultPiVersion)

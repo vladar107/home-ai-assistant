@@ -337,6 +337,15 @@ borrowed between users.
   Tomorrow, and Drop buttons; a day with nothing due sends nothing. "What is
   still open?" lists the open items, and an item can be marked done or dropped
   in chat. Chat works without Google; the mail and calendar scan needs it.
+- **Research.** A daily run at 10:00, turned on in `/settings` (off by default),
+  that looks through mail, calendar and, for what the user's brief names, the
+  web, with read-only tools, for something worth telling that no other job
+  covers, such as a refund or compensation the user can still claim. It sends
+  at most one message a day and three a week, and nothing on a day with
+  nothing to say. It keeps private notes between runs, repeats nothing the
+  other jobs reported, and reads a 👎 on its message as a topic not to bring
+  up again. The optional brief is edited in chat. Turning it off forgets the
+  notes and what it sent.
 - **Export and restore.** `/export` sends the user one file with what they set
   up and keep here: memory and procedures, jobs and reminders, watches, routes,
   trips with their bookings, saved places, collections, projects, kept facts

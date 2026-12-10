@@ -58,6 +58,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/project"
 	"github.com/vladar107/home-ai-assistant/internal/provenance"
 	"github.com/vladar107/home-ai-assistant/internal/reaction"
+	"github.com/vladar107/home-ai-assistant/internal/research"
 	"github.com/vladar107/home-ai-assistant/internal/routes"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
@@ -198,6 +199,8 @@ type Inputs struct {
 	WatchEvaluators map[string]watch.Evaluator
 	// LooseEndScanner is the scan the Loose ends job runs after its nudges; it is for tests.
 	LooseEndScanner looseend.Scanner
+	// Researcher runs the Research job's turn in place of the engine; it is for tests.
+	Researcher research.Researcher
 	// NoConversationLanguage leaves the line naming the conversation's language out of chat turns,
 	// so a test compares the message the user sent; it is for tests.
 	NoConversationLanguage bool
@@ -229,6 +232,8 @@ type CoreConfig struct {
 	TaskModel agentruntime.ModelEffort
 	// HeadsUpModel is what the Heads-up job runs on unless it has a model of its own.
 	HeadsUpModel agentruntime.ModelEffort
+	// ResearchModel is what the daily Research run asks for, falling back as job models do.
+	ResearchModel agentruntime.ModelEffort
 	// Placeholders hides email addresses and phone numbers from the model behind tokens; false
 	// still resolves the tokens the model sends back.
 	Placeholders bool
@@ -307,6 +312,7 @@ type Assembly struct {
 	Projects      *project.Service
 	Intake        *intake.Service
 	LooseEnds     *looseend.Service
+	Research      *research.Service
 	Events        *events.Service
 	Why           *provenance.Service
 	Trips         *trip.Service
@@ -1030,6 +1036,9 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return err
 	}
 	if err := a.buildLooseEnds(scheduler); err != nil {
+		return err
+	}
+	if err := a.buildResearch(scheduler); err != nil {
 		return err
 	}
 	if a.Watches != nil {

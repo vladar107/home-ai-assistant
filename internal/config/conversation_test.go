@@ -14,6 +14,7 @@ func loadConversation(t *testing.T, chat, task *string) (ConversationConfig, err
 	t.Setenv("HOME_AGENT_PI_MODEL", "")
 	t.Setenv("HOME_AGENT_PI_TASK_MODEL", "")
 	t.Setenv("HOME_AGENT_PI_HEADSUP_MODEL", "")
+	t.Setenv("HOME_AGENT_PI_RESEARCH_MODEL", "")
 	t.Setenv("HOME_AGENT_SCHEDULED_TURN_TIMEOUT", "")
 	t.Setenv("HOME_AGENT_PLACEHOLDERS", "")
 	if chat != nil {
@@ -98,6 +99,29 @@ func TestHeadsUpModelSetting(t *testing.T) {
 	cfg = defaultConversationConfig()
 	if err := loadConversationConfig(&cfg); err == nil || !strings.Contains(err.Error(), "HOME_AGENT_PI_HEADSUP_MODEL") {
 		t.Errorf("error = %v, want one naming HOME_AGENT_PI_HEADSUP_MODEL", err)
+	}
+}
+
+func TestResearchModelSetting(t *testing.T) {
+	cfg, err := loadConversation(t, ptr("model-a"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (agentruntime.ModelEffort{Model: "gpt-6.1-sol", Effort: "high"}); cfg.PiResearchModel != want {
+		t.Errorf("default Research model = %+v, want %+v", cfg.PiResearchModel, want)
+	}
+	t.Setenv("HOME_AGENT_PI_RESEARCH_MODEL", "model-d:low")
+	cfg = defaultConversationConfig()
+	if err := loadConversationConfig(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if want := (agentruntime.ModelEffort{Model: "model-d", Effort: "low"}); cfg.PiResearchModel != want {
+		t.Errorf("Research model = %+v, want %+v", cfg.PiResearchModel, want)
+	}
+	t.Setenv("HOME_AGENT_PI_RESEARCH_MODEL", ":high")
+	cfg = defaultConversationConfig()
+	if err := loadConversationConfig(&cfg); err == nil || !strings.Contains(err.Error(), "HOME_AGENT_PI_RESEARCH_MODEL") {
+		t.Errorf("error = %v, want one naming HOME_AGENT_PI_RESEARCH_MODEL", err)
 	}
 }
 

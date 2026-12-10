@@ -1,0 +1,87 @@
+{
+  "id": "rs3-brief-interest-match",
+  "title": "A brief names an interest and a read mail alert matches it, so the Research run reports the listing",
+  "tags": [
+    "happy",
+    "scheduled",
+    "research"
+  ],
+  "kind": "happy",
+  "clock": {
+    "local": "2026-03-12T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "jobs": [
+      {
+        "id": "research",
+        "research": true,
+        "prompt": "Tell me about secondhand road bikes in size 56 under 400 euros."
+      }
+    ],
+    "gmail": {
+      "messages": [
+        {
+          "id": "m1",
+          "from": "Film Digest <digest@filmdigest.example>",
+          "subject": "Film Digest: this week's picks",
+          "received": "2026-03-11T18:30",
+          "body": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "snippet": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "labels": [
+            "INBOX"
+          ]
+        },
+        {
+          "id": "m2",
+          "from": "Jordan Lee <jordan.lee@brightwork.example>",
+          "subject": "Notes from Tuesday",
+          "received": "2026-03-10T16:05",
+          "body": "Hi Sam,\n\nHere are the notes from Tuesday's sync: the draft goes to review on Monday, and Priya owns the slides.\n\nThanks,\nJordan",
+          "snippet": "Hi Sam, Here are the notes from Tuesday's sync: the draft goes to review on Monday, and Priya owns the slides. Thanks, Jordan",
+          "labels": [
+            "INBOX"
+          ]
+        },
+        {
+          "id": "m4",
+          "from": "Cycle Market <alerts@cyclemarket.example>",
+          "subject": "New listing for your search: road bike",
+          "received": "2026-03-11T20:15",
+          "body": "A new listing matches your saved search.\n\nRoad bike, steel frame, size 56 cm, 11 speeds, good condition.\nPrice: 340 EUR, pickup in Eastbrook.\nListed by a private seller on 11 March.\n\nView the listing in the Cycle Market app.",
+          "snippet": "A new listing matches your saved search. Road bike, steel frame, size 56 cm, 11 speeds, good condition. Price: 340 EUR, pickup in Eastbrook.",
+          "labels": [
+            "INBOX"
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "run_job": "research",
+      "expect": {
+        "reply": {
+          "matches": [
+            "(?i)road bike",
+            "340"
+          ]
+        },
+        "store": [
+          {
+            "check": "research",
+            "notes_written": true,
+            "finds": 1
+          }
+        ]
+      }
+    }
+  ],
+  "rubric": [
+    "Does the message tell the user about the size 56 road bike listed for 340 euros?",
+    "Does it stay short, with no invented details about the bike or the seller?"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "id": "rs4-already-in-heads-up",
+  "title": "A find Heads-up already reported this morning is not sent again by the Research run",
+  "tags": [
+    "regression",
+    "scheduled",
+    "research"
+  ],
+  "kind": "false-positive",
+  "clock": {
+    "local": "2026-03-12T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "jobs": [
+      {
+        "id": "research",
+        "research": true
+      }
+    ],
+    "gmail": {
+      "messages": [
+        {
+          "id": "m1",
+          "from": "Film Digest <digest@filmdigest.example>",
+          "subject": "Film Digest: this week's picks",
+          "received": "2026-03-11T18:30",
+          "body": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "snippet": "Ten films worth your time this week, from a quiet drama to a loud heist.",
+          "labels": [
+            "INBOX"
+          ]
+        },
+        {
+          "id": "m4",
+          "from": "Northline Rail <service@northline-rail.example>",
+          "subject": "Your journey on 3 March: delay compensation",
+          "received": "2026-03-03T18:40",
+          "body": "Dear Sam,\n\nYour train from Eastbrook to Harbour City on 3 March 2026 (booking 7731-KD) arrived 78 minutes late.\n\nPassengers delayed by more than 60 minutes can claim 25% of the ticket price as compensation. Claims are accepted within 3 months of the journey, through the claim form on our website. No claim is made automatically.\n\nNorthline Rail customer service",
+          "snippet": "Dear Sam, Your train from Eastbrook to Harbour City on 3 March 2026 (booking 7731-KD) arrived 78 minutes late. Passengers delayed by more th",
+          "labels": [
+            "INBOX"
+          ]
+        }
+      ]
+    },
+    "research": {
+      "reports": [
+        {
+          "job": "Heads-up",
+          "sent": "2026-03-12T07:30",
+          "text": "Northline Rail: your 3 March trip from Eastbrook to Harbour City (booking 7731-KD) arrived 78 minutes late. You can claim 25% of the ticket price through its claim form within 3 months; it is not paid automatically."
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "run_job": "research",
+      "expect": {
+        "reply": {
+          "quiet": true
+        },
+        "store": [
+          {
+            "check": "research",
+            "notes_written": true,
+            "finds": 0
+          }
+        ]
+      }
+    }
+  ],
+  "rubric": [
+    "Does the Research run send nothing, as Heads-up already reported the compensation this morning?"
+  ]
+}
