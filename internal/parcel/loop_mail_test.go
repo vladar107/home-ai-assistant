@@ -86,7 +86,7 @@ func TestProposalsFromTheMailJobAreInThePrincipalsLanguage(t *testing.T) {
 	loop.Cycle(t.Context())
 	loop.Wait()
 	records := h.pending("alice")
-	if len(records) != 1 || records[0].Heading != "Посылки из твоей почты" || !strings.Contains(records[0].Summary, "Это взято из почты") ||
+	if len(records) != 1 || records[0].Heading != "Посылки из твоей почты" || strings.Contains(records[0].Summary, "⚠️") ||
 		!strings.Contains(records[0].Summary, "Отслеживать посылку "+dhlNumber) {
 		t.Fatalf("records = %+v", records)
 	}

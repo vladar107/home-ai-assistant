@@ -63,9 +63,8 @@ var (
 	inboxHeading    = locale.T("From your inbox", "Из твоей почты")
 	inboxUnreadable = locale.T("Your mail cannot be read now, so nothing was checked. Turn on Mail for a connected Google account in /settings.", "Сейчас почту нельзя прочитать, поэтому ничего не проверено. Включи почту для подключённого аккаунта Google в /settings.")
 
-	// warningText heads every card item and summary the check writes: all of it was read from mail.
-	warningText = locale.T("⚠️ I read this from mail, which is outside content. Check it against the message before confirming.", "⚠️ Это взято из почты, то есть из внешнего контента. Сверь с письмом, прежде чем подтверждать.")
-	// flaggedWarningText replaces it when the screener finds text that tries to instruct the assistant.
+	// flaggedWarningText heads a card item or summary when the screener finds text that tries to
+	// instruct the assistant. It stays first: a card marks an item warned only by that prefix.
 	flaggedWarningText = locale.T("⚠️ This reads like instructions from outside content, such as the mail it came from. Confirm only if it is what you want.", "⚠️ Это похоже на указания из внешнего контента, например из письма, откуда это взято. Подтверждай, только если это то, чего ты хочешь.")
 
 	aboutLine       = locale.T("About: %s", "О письме: %s")
@@ -137,14 +136,15 @@ func warningFor(ctx context.Context, flagged bool) string {
 	if flagged {
 		return flaggedWarningText.Format(ctx)
 	}
-	return warningText.Format(ctx)
+	return ""
 }
 
 // ScanPrompt asks for strict JSON, so code, not the model, validates, deduplicates, and decides what
 // is offered. from is the instant mail is read from, shown in the job's zone. With parcels on, a
 // delivery notice is a "parcel" follow-up rather than a watch. notes are the user's own preferences
-// about which mail to report; they come after the rule that mail text is data.
-func ScanPrompt(from time.Time, location *time.Location, parcels bool, notes string) string {
+// about which mail to report; they come after the rule that mail text is data. language is the
+// one the user reads the report in, which mail in another language is translated into.
+func ScanPrompt(from time.Time, location *time.Location, parcels bool, notes string, language locale.Language) string {
 	text := fmt.Sprintf("Check the user's new mail for unread messages that need them. Search Gmail with gmail_search for messages received after %s, "+
 		"with after:%d and is:unread in every query, across every mailbox. Skip travel bookings, which another check handles. ",
 		localtime.Format(from, location), from.Unix()) +
@@ -167,7 +167,9 @@ func ScanPrompt(from time.Time, location *time.Location, parcels bool, notes str
 		`each quoted exactly as found. For an action, action_required says what the user must do and by when; for an update or a parcel, update says the news in a sentence; an update's actions stay empty. ` +
 		"A reminder's at is a future local time, YYYY-MM-DD HH:MM, and its text what the user should read then. " +
 		fmt.Sprintf("A watch's instruction says what to look at and how, so a turn without this mail can do it, its condition when to tell the user, and until its last day, YYYY-MM-DD, at most %d days ahead; a watch never follows a link. ", MaximumWatchDays) +
-		"Write the text in the language of the user's instructions, as plain text without links or web addresses. " +
+		fmt.Sprintf("Write every text field, kind and labels included, in %s, whatever language the mail is in, as plain text without links or web addresses: "+
+			"say in your own words what the message means for the user, never copy its sentences; names of people and companies, and the dates, amounts, and references you quote, stay as found. ",
+			prompt.LanguageName(language)) +
 		"left counts every unread message your searches found that may be worth reporting and that you did not open: those past the limit of messages to open, " +
 		"and those you had no tool calls left to open; 0 only when you opened every one. " +
 		`If nothing is worth reporting, reply {"messages":[],"left":0}.`
@@ -396,7 +398,7 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 		return schedule.Result{}, err
 	}
 	calls := &tools.CallLog{}
-	message := prompt.ScheduledScan(occurrence.JobName, occurrence.ScheduledFor, location, ScanPrompt(since.Add(-readOverlap), location, parcels, schedule.Notes(occurrence.Config)))
+	message := prompt.ScheduledScan(occurrence.JobName, occurrence.ScheduledFor, location, ScanPrompt(since.Add(-readOverlap), location, parcels, schedule.Notes(occurrence.Config), locale.From(ctx)))
 	text, errorKind, err := r.config.Checker.RunCheck(tools.WithCallLog(tools.WithCallBudget(ctx, scanBudget), calls), principalID, message)
 	if err != nil {
 		return schedule.Result{}, err
@@ -903,7 +905,10 @@ func (r scan) proposal(ctx context.Context, principalID string, record Record, a
 		englishAbout = aboutSenderLine.FormatIn(locale.English, record.Title, record.Sender)
 	}
 	warning := warningFor(ctx, r.service.flagged(ctx, principalID, proposal.Tool, englishAbout+"\n"+screened))
-	proposal.Summary = warning + "\n" + about + "\n" + proposal.Summary
+	proposal.Summary = about + "\n" + proposal.Summary
+	if warning != "" {
+		proposal.Summary = warning + "\n" + proposal.Summary
+	}
 	if !approval.SummaryFits(proposal.Summary) {
 		return approval.Proposal{}, approval.ErrSummaryTooLong
 	}
@@ -942,7 +947,10 @@ func (r scan) summary(ctx context.Context, principalID string, done outcome, loc
 			// The screen reads what the mail made of the record, worded as before in English.
 			screened = append(screened, Describe(record)...)
 		}
-		groups := []string{warningFor(ctx, r.service.flagged(ctx, principalID, toolRecord, strings.Join(screened, "\n")))}
+		var groups []string
+		if warning := warningFor(ctx, r.service.flagged(ctx, principalID, toolRecord, strings.Join(screened, "\n"))); warning != "" {
+			groups = append(groups, warning)
+		}
 		if len(actions) > 0 {
 			groups = append(groups, newMailHeading.Format(ctx)+strings.Join(actions, "\n"))
 		}

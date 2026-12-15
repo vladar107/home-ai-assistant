@@ -75,6 +75,15 @@ func TripUpdates(title string, now time.Time, location *time.Location, check str
 	)
 }
 
+// LanguageName is the English name of the language, for a prompt that must say which language
+// to write what the user reads in.
+func LanguageName(language locale.Language) string {
+	if language == locale.Russian {
+		return "Russian"
+	}
+	return "English"
+}
+
 // maximumLanguageSampleRunes bounds the sample of the user's language a turn is shown.
 const maximumLanguageSampleRunes = 300
 

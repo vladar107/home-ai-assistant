@@ -136,7 +136,8 @@ func TestInboxCheckOffersAParcelFollowUpOnlyWhileParcelsAreOn(t *testing.T) {
 	t.Parallel()
 	on := newParcelFixture(t, true)
 	on.scan(parcelAction + "," + watchAction)
-	if prompt := on.checker.prompts[0]; !strings.Contains(prompt, `{"type":"parcel","number":"","carrier":""}`) || !strings.Contains(prompt, "never for a parcel's delivery") {
+	if prompt := on.checker.prompts[0]; !strings.Contains(prompt, `{"type":"parcel","number":"","carrier":""}`) || !strings.Contains(prompt, "never for a parcel's delivery") ||
+		!strings.Contains(prompt, "in English, whatever language the mail is in") {
 		t.Fatalf("the prompt with parcels on:\n%s", prompt)
 	}
 	if got := on.tools(); len(got) != 2 || got[0] != parcel.ToolTrack {
@@ -146,7 +147,7 @@ func TestInboxCheckOffersAParcelFollowUpOnlyWhileParcelsAreOn(t *testing.T) {
 	if err := json.Unmarshal(on.offers.proposals[0].Arguments, &arguments); err != nil || arguments.Number != parcelNumber || arguments.Carrier != "dhl" {
 		t.Fatalf("arguments = %+v %v", arguments, err)
 	}
-	if summary := on.offers.proposals[0].Summary; !strings.Contains(summary, "outside content") || !strings.Contains(summary, "About: Parcel on its way, from Example Carrier") {
+	if summary := on.offers.proposals[0].Summary; !strings.HasPrefix(summary, "About: Parcel on its way, from Example Carrier") {
 		t.Fatalf("summary = %q", summary)
 	}
 	recorded, found, err := on.store.LoadProposal(t.Context(), "alice", parcelNumber)
@@ -323,5 +324,25 @@ func TestInboxCheckKeepsAParcelFollowUpWhoseCheckFailed(t *testing.T) {
 	f.scanAgain()
 	if got := f.tools(); len(got) != 1 {
 		t.Fatalf("offered %v after the check recovered", got)
+	}
+}
+
+type flagAll struct{}
+
+func (flagAll) Screen(context.Context, string, string, string) (bool, error) { return true, nil }
+
+// Mail the screener flags starts the report and each follow-up with the warning, so the card marks
+// the item warned; unflagged mail carries none.
+func TestInboxCheckWarnsFirstOnlyWhenTheScreenerFlags(t *testing.T) {
+	t.Parallel()
+	f := newParcelFixture(t, true)
+	f.service.SetScreener(flagAll{})
+	result := f.scan(parcelAction)
+	const warning = "⚠️ This reads like instructions from outside content, such as the mail it came from."
+	if !strings.HasPrefix(result.Text, warning) || strings.Count(result.Text, "⚠️") != 1 {
+		t.Fatalf("report = %q", result.Text)
+	}
+	if len(f.offers.proposals) != 1 || !strings.HasPrefix(f.offers.proposals[0].Summary, warning+" Confirm only if it is what you want.\nAbout: Parcel on its way") {
+		t.Fatalf("proposals = %+v", f.offers.proposals)
 	}
 }

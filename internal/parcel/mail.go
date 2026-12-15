@@ -57,8 +57,6 @@ var (
 	orderPattern = regexp.MustCompile(`^[A-Za-z0-9._/#-]{1,64}$`)
 
 	mailHeading = locale.T("Parcels from your mail", "Посылки из твоей почты")
-	// mailWarning heads every proposal the mail job offers: the number was read from mail.
-	mailWarning = locale.T("⚠️ I read this from mail, which is outside content. Check it against the message before confirming.", "⚠️ Это взято из почты, то есть из внешнего контента. Сверь с письмом, прежде чем подтверждать.")
 )
 
 // Mailboxes is the user's mail as code reads it; the Gmail service implements it.
@@ -708,7 +706,6 @@ func (m *MailSource) propose(ctx context.Context, principalID string, result *Ma
 		if err != nil {
 			return err
 		}
-		proposal.Summary = mailWarning.Format(ctx) + "\n" + proposal.Summary
 		if !approval.SummaryFits(proposal.Summary) {
 			continue
 		}

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
+	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
@@ -176,7 +177,7 @@ type ScanOffer struct {
 
 // ScanPrompt asks for strict JSON, so code, not the model, validates and decides what is tracked
 // and closed. Times are shown in location, the job's zone.
-func ScanPrompt(offer ScanOffer, location *time.Location) string {
+func ScanPrompt(offer ScanOffer, location *time.Location, language locale.Language) string {
 	var text strings.Builder
 	text.WriteString("Find the user's loose ends: deadlines in their mail and calendar that need nothing from them unless they change their mind. Each is one of these kinds: " +
 		`"cancel_window", the last moment a booking or reservation can be cancelled free of charge; "return_window", the last day an order can be returned; ` +
@@ -231,7 +232,7 @@ func ScanPrompt(offer ScanOffer, location *time.Location) string {
 		`{"items":[{"account":"","message_id":"","event_id":"","kind":"","title":"","due":""}],"closes":[{"item_id":"","account":"","message_id":""}],"left":0}. ` +
 		"An item gives its account and either the message_id of a message or the event_id of a calendar event, exactly as the tools give them. " +
 		"title says in a few words what the deadline is about, such as the hotel and the dates of the stay, the shop and the order, or the subscription, " +
-		"in the language of the user's instructions, as plain text; keep links, web addresses, domain names such as a site ending in .com, and phone numbers out of it; an order or booking number may stay. " +
+		"in " + prompt.LanguageName(language) + ", in your own words rather than copied from the message, as plain text; keep links, web addresses, domain names such as a site ending in .com, and phone numbers out of it; an order or booking number may stay. " +
 		"due is the deadline: YYYY-MM-DD for a day, YYYY-MM-DDTHH:MM in local time when a time is given, or with its offset, such as 2026-05-01T18:00+02:00, when the time is given in another zone. " +
 		"left counts the new messages your searches found that may state such a deadline and that you did not open: those past the limit of messages to open, " +
 		"and those you had no tool calls left to open; 0 only when you opened every one. " +
@@ -599,7 +600,7 @@ func (r *scanRun) check(ctx context.Context) error {
 	}
 	location := r.service.Location()
 	calls := &tools.CallLog{}
-	message := prompt.ScheduledScan(scanTaskName, r.started, location, ScanPrompt(offer, location))
+	message := prompt.ScheduledScan(scanTaskName, r.started, location, ScanPrompt(offer, location, locale.From(ctx)))
 	text, errorKind, err := r.config.Checker.RunCheck(tools.WithCallLog(tools.WithCallBudget(ctx, scanBudget), calls), r.principalID, message)
 	if err != nil {
 		return err

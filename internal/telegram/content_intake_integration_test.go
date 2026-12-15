@@ -315,7 +315,10 @@ func TestInboxCheckOffersOneCardAndWaitsBehindAnUnansweredOne(t *testing.T) {
 	}
 	tab := h.wantFeedTab("Inbox", thread.FeedInbox)
 	text, card := h.nextCard()
-	for _, want := range []string{intake.InboxHeading, "2 changes, confirmed or rejected together:", "I read this from mail, which is outside content",
+	if strings.Contains(text, "outside content") {
+		t.Fatalf("card warns of outside content the screener did not flag:\n%s", text)
+	}
+	for _, want := range []string{intake.InboxHeading, "2 changes, confirmed or rejected together:",
 		"About: Water bill, from Example Sender", "Set a reminder for", "Pay the water bill", "Watch Water bill paid"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("card lacks %q:\n%s", want, text)
@@ -993,7 +996,7 @@ func TestInboxUpdatesAreToldWithoutACardWhileEarlierFollowUpsAreStillOffered(t *
 	h := newInboxHarness(t, harnessOptions{approvalSweep: 100 * time.Millisecond})
 	h.check("on", scanReplyOf(update("m3", "School trip moved", "The school trip moved to 20 October.")))
 	report := h.nextMessage()
-	if len(report.keyboard) != 0 || !strings.Contains(report.text, "I read this from mail, which is outside content") || !strings.Contains(report.text, "Worth knowing:") ||
+	if len(report.keyboard) != 0 || strings.Contains(report.text, "outside content") || !strings.Contains(report.text, "Worth knowing:") ||
 		!strings.Contains(report.text, "School trip moved (notice), from Example Sender") || !strings.Contains(report.text, "News: The school trip moved to 20 October.") ||
 		strings.Contains(report.text, "New mail that needs something from you:") || strings.Contains(report.text, "Act by") || strings.Contains(report.text, "card") {
 		t.Fatalf("report of an update = %+v", report)

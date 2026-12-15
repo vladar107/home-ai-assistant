@@ -198,6 +198,7 @@ plan that links back to the earlier record.
 | 0186 | [Research: a daily background run that finds what no fixed category covers](0186-research-run.md) | done |
 | 0187 | [Act and offer Undo after outside content, gated by the intent check](0187-act-after-outside-content.md) | done |
 | 0188 | [Daily notes: a record of each day's conversations](0188-daily-notes.md) | done |
+| 0189 | [Mail reports without the outside-content heading, in the user's language](0189-mail-reports-without-warning-in-users-language.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

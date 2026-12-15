@@ -49,7 +49,10 @@ func TestInboxCheckReportsAParcelNoticeOnlyWhenItsNumberIsNew(t *testing.T) {
 		if got := f.tools(); len(got) != 1 || got[0] != parcel.ToolTrack {
 			t.Fatalf("offered %v", got)
 		}
-		for _, want := range []string{"outside content", "Worth knowing:", "Parcel on its way (parcel notice), from Example Carrier", "News: It arrives on Thursday.", "on the card above"} {
+		if !strings.HasPrefix(result.Text, "Worth knowing:") {
+			t.Fatalf("the report does not start with the news:\n%s", result.Text)
+		}
+		for _, want := range []string{"Parcel on its way (parcel notice), from Example Carrier", "News: It arrives on Thursday.", "on the card above"} {
 			if !strings.Contains(result.Text, want) {
 				t.Fatalf("summary lacks %q:\n%s", want, result.Text)
 			}

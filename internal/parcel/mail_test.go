@@ -428,7 +428,7 @@ func TestMailOffersATrackableNumberOnOneCard(t *testing.T) {
 	result := h.run()
 	records := h.pending("alice")
 	if result.Proposed != 1 || len(records) != 1 || records[0].Tool != parcel.ToolTrack || records[0].Heading != "Parcels from your mail" ||
-		!strings.Contains(records[0].Summary, "outside content") || !strings.Contains(string(records[0].Arguments), `"carrier":"dhl"`) ||
+		strings.Contains(records[0].Summary, "⚠️") || !strings.Contains(string(records[0].Arguments), `"carrier":"dhl"`) ||
 		records[0].ExpiresAt.Sub(records[0].CreatedAt) != parcel.MailProposalLifetime {
 		t.Fatalf("result %+v, records %+v", result, records)
 	}

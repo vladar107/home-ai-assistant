@@ -16,6 +16,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/intake"
+	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/looseend"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
@@ -1033,5 +1034,23 @@ func TestScanDoesNotOfferADeclinedOrTrackedEventAgainUntilItChanges(t *testing.T
 	}
 	if declined := f.state().CalendarDeclined; len(declined) != 1 {
 		t.Fatalf("declined = %v, want only the changed event's new key", declined)
+	}
+}
+
+// The scan asks for each title in the user's language, so mail in another language is not copied.
+func TestScanAsksForTitlesInTheUsersLanguage(t *testing.T) {
+	t.Parallel()
+	for _, language := range []locale.Language{locale.English, locale.Russian} {
+		f := newScanFixture(t)
+		f.start()
+		f.deliver("m1", "t1", "Grand Hotel <bookings@mail.hotel.example>", "Your stay: free cancellation until 10 December", 48*time.Hour)
+		if err := f.scan.Scan(locale.With(f.t.Context(), language), "alice", f.now); err != nil {
+			t.Fatal(err)
+		}
+		name := map[locale.Language]string{locale.English: "English", locale.Russian: "Russian"}[language]
+		if len(f.model.prompts) != 1 || !strings.Contains(f.model.prompts[0], "in "+name+", in your own words") ||
+			strings.Contains(f.model.prompts[0], "language of the user's instructions") {
+			t.Fatalf("%s prompts = %v", name, f.model.prompts)
+		}
 	}
 }
