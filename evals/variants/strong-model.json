@@ -1,0 +1,4 @@
+{
+  "description": "Plan 0190: the chat model one tier up, on the production prompt and tool set.",
+  "model": "gpt-6.1-sol"
+}
