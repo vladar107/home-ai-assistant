@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/vladar107/home-ai-assistant/internal/modelcatalog"
 	"github.com/vladar107/home-ai-assistant/internal/observability"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/pifixture"
@@ -136,5 +137,37 @@ func TestRunRejectsAnUnknownEffortBeforeStartingPi(t *testing.T) {
 	}
 	if _, err := os.Stat(pifixture.ReportPath(sessionDir(cfg, testPrincipal), "bad-effort")); err == nil {
 		t.Fatal("Pi was started")
+	}
+}
+
+func TestEveryRunSavesTheModelsPiOffers(t *testing.T) {
+	t.Parallel()
+	cfg := config(t)
+	r := newRuntime(t, cfg)
+	catalog := modelcatalog.New(cfg.ProfilesDir, cfg.Provider)
+	if _, err := r.Run(context.Background(), request("offered", "fixture:model"), &eventSink{}); err != nil {
+		t.Fatal(err)
+	}
+	if report := readReport(t, cfg, testPrincipal, "offered"); !slices.Equal(report.Commands, []string{"get_available_models"}) {
+		t.Errorf("commands before the prompt = %v, want get_available_models", report.Commands)
+	}
+	models, err := catalog.Models(context.Background(), testPrincipal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range models {
+		ids = append(ids, m.ID)
+	}
+	if !slices.Equal(ids, []string{"fixture-sol", "fixture-lite"}) {
+		t.Fatalf("saved models = %v, want the provider's two models", ids)
+	}
+
+	result, err := r.Run(context.Background(), request("offered-fail", "fixture:models-fail"), &eventSink{})
+	if err != nil || result.Response != "reply: fixture:models-fail" {
+		t.Fatalf("turn with a failed model list = %q, %v; want its reply", result.Response, err)
+	}
+	if again, err := catalog.Models(context.Background(), testPrincipal); err != nil || len(again) != 2 {
+		t.Errorf("after a failed answer: models = %d, %v; want the earlier list kept", len(again), err)
 	}
 }

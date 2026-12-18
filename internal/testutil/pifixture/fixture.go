@@ -32,7 +32,7 @@ type Report struct {
 	Message     string   `json:"message"`
 	Images      []Image  `json:"images"`
 	// SystemPrompt is the prompt Pi would use: the contents of the --system-prompt file when the
-	// argument names one, as Pi 1.1.0 reads it, and the argument itself otherwise.
+	// argument names one, as Pi 1.10.0 reads it, and the argument itself otherwise.
 	// SystemPromptMode is that file's permission bits, zero when it is not a file.
 	SystemPrompt     string      `json:"system_prompt"`
 	SystemPromptMode os.FileMode `json:"system_prompt_mode"`
@@ -40,6 +40,8 @@ type Report struct {
 	// beside it, both captured while the turn is running because the adapter removes them after.
 	BridgeFiles []string        `json:"bridge_files"`
 	Tools       json.RawMessage `json:"tools"`
+	// Commands are the commands sent before the prompt, in order.
+	Commands []string `json:"commands"`
 	// AbortReceived is rewritten by the retry scenarios once they stop waiting for abort_retry.
 	AbortReceived bool `json:"abort_received"`
 	// Results are the tool results the relay scenario read, as the model would, rewritten after
@@ -64,6 +66,18 @@ type BridgeCall struct {
 type BridgeResult struct {
 	Text    string `json:"text"`
 	IsError bool   `json:"isError"`
+}
+
+// OfferedModels is what the stand-in answers to get_available_models: two models of provider, as
+// Pi describes them, and one of another provider.
+func OfferedModels(provider string) []map[string]any {
+	return []map[string]any{
+		{"id": "fixture-sol", "name": "Fixture Sol", "provider": provider, "reasoning": true, "contextWindow": 500000,
+			"cost": map[string]float64{"input": 2, "output": 10}, "thinkingLevelMap": map[string]any{"off": nil, "minimal": "low"}},
+		{"id": "fixture-lite", "name": "Fixture Lite", "provider": provider, "reasoning": false, "contextWindow": 128000,
+			"cost": map[string]float64{"input": 0.1, "output": 0.5}},
+		{"id": "elsewhere", "name": "Elsewhere", "provider": "other-provider", "reasoning": true},
+	}
 }
 
 func ReportPath(sessionDir, sessionID string) string {
@@ -111,16 +125,24 @@ func run() error {
 		Message string  `json:"message"`
 		Images  []Image `json:"images"`
 	}
-	// One decoder keeps commands sent after the prompt readable from its buffer.
+	// One decoder keeps commands sent after the prompt readable from its buffer. Commands before
+	// the prompt are answered once the prompt shows which scenario runs.
 	commands := json.NewDecoder(os.Stdin)
-	if err := commands.Decode(&prompt); err != nil {
-		return err
-	}
-	if prompt.Type != "prompt" {
-		return fmt.Errorf("unexpected command %q", prompt.Type)
+	var before []string
+	for {
+		if err := commands.Decode(&prompt); err != nil {
+			return err
+		}
+		if prompt.Type == "prompt" {
+			break
+		}
+		if prompt.Type != "get_available_models" {
+			return fmt.Errorf("unexpected command %q", prompt.Type)
+		}
+		before = append(before, prompt.Type)
 	}
 	if prompt.Message == "fixture:stubborn" {
-		signal.Ignore(os.Interrupt)
+		signal.Ignore(syscall.SIGTERM)
 	}
 	directory, err := os.Getwd()
 	if err != nil {
@@ -130,7 +152,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	report := Report{Args: os.Args[1:], Environment: os.Environ(), Directory: directory, PID: os.Getpid(), PromptID: prompt.ID, Message: prompt.Message, Images: prompt.Images}
+	report := Report{Args: os.Args[1:], Environment: os.Environ(), Directory: directory, PID: os.Getpid(), PromptID: prompt.ID, Message: prompt.Message, Images: prompt.Images, Commands: before}
 	report.SystemPrompt = args["--system-prompt"]
 	if info, err := os.Stat(report.SystemPrompt); err == nil && info.Mode().IsRegular() {
 		contents, err := os.ReadFile(report.SystemPrompt)
@@ -356,6 +378,14 @@ func run() error {
 		_, err = io.Copy(io.Discard, os.Stdin)
 		return err
 	}
+	// Pi answers get_available_models with every model it can use, of every provider.
+	for range before {
+		if prompt.Message == "fixture:models-fail" {
+			emit(map[string]any{"type": "response", "command": "get_available_models", "success": false, "error": "registry unavailable"})
+			continue
+		}
+		emit(map[string]any{"type": "response", "command": "get_available_models", "success": true, "data": map[string]any{"models": OfferedModels(args["--provider"])}})
+	}
 	switch prompt.Message {
 	case "fixture:model":
 		// The answering model is the one the command line named, as Pi reports it per message.
@@ -393,7 +423,7 @@ func run() error {
 		emit(map[string]any{"type": "message_end", "message": final})
 		settle()
 	case "fixture:pi-tools":
-		// Pi 1.1.0's own order for a parallel tool batch: turn_start precedes every assistant
+		// Pi 1.10.0's own order for a parallel tool batch: turn_start precedes every assistant
 		// request, and tool ends arrive in completion order before the tool result messages.
 		ack()
 		emit(map[string]string{"type": "agent_start"})
@@ -421,8 +451,9 @@ func run() error {
 		emit(map[string]string{"type": "turn_end"})
 		emit(map[string]string{"type": "agent_end"})
 		settle()
-	case "fixture:pi-retry", "fixture:pi-retry-exhausted", "fixture:pi-retry-busy", "fixture:pi-retry-capacity":
-		// Pi 1.1.0 schedules a retry only after the failed attempt's turn and run end, then
+	case "fixture:pi-retry", "fixture:pi-retry-exhausted", "fixture:pi-retry-busy", "fixture:pi-retry-capacity",
+		"fixture:pi-retry-reset", "fixture:pi-retry-slow-down", "fixture:pi-retry-unavailable", "fixture:pi-retry-524":
+		// Pi 1.10.0 schedules a retry only after the failed attempt's turn and run end, then
 		// sleeps through the backoff before starting a new run.
 		retryText := otherText
 		switch prompt.Message {
@@ -430,6 +461,14 @@ func run() error {
 			retryText = busyText
 		case "fixture:pi-retry-capacity":
 			retryText = capacityText
+		case "fixture:pi-retry-reset":
+			retryText = "read ECONNRESET synthetic-private-text"
+		case "fixture:pi-retry-slow-down":
+			retryText = "slow_down: request rate increased too quickly synthetic-private-text"
+		case "fixture:pi-retry-unavailable":
+			retryText = "The model is temporarily unavailable synthetic-private-text"
+		case "fixture:pi-retry-524":
+			retryText = "524 synthetic-private-text"
 		}
 		ack()
 		emit(map[string]string{"type": "agent_start"})
@@ -674,7 +713,7 @@ func run() error {
 	return err
 }
 
-// recordExchange appends the turn to the session file the way Pi 1.1.0 does: a JSONL file named
+// recordExchange appends the turn to the session file the way Pi 1.10.0 does: a JSONL file named
 // <timestamp>_<session id>.jsonl, resumed only when its header records the same working directory,
 // with the prompt and the answer as message entries chained by parentId. A prompt's images follow
 // its text in the user message's content, as base64 image blocks.

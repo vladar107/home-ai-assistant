@@ -43,7 +43,7 @@ func TestRealPiAcceptsTheRuntimeArguments(t *testing.T) {
 		WebSearchExtension: webSearch,
 	}
 	if cfg.ExpectedVersion == "" {
-		cfg.ExpectedVersion = "1.1.0"
+		cfg.ExpectedVersion = "1.10.0"
 	}
 	r := newRuntime(t, cfg)
 	// A chat turn with a group makes Pi parse a deferred registration, load_tools, and the bridge's

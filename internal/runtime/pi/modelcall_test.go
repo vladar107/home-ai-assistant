@@ -123,8 +123,8 @@ func TestUnansweredModelCallTimesOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, message string }{
 		{"never answers", "fixture:stubborn"},
-		// Pi exits on SIGINT, so its exit may race ctx.Done in the runtime's select.
-		{"exits on interrupt", "fixture:hold"},
+		// Pi exits on SIGTERM, so its exit may race ctx.Done in the runtime's select.
+		{"exits on termination", "fixture:hold"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -164,6 +164,10 @@ func TestPiRetriesStayInsideOneModelCall(t *testing.T) {
 		{"retries exhausted", "fixture:pi-retry-exhausted", "failed", "network", false},
 		{"server busy", "fixture:pi-retry-busy", "completed", "busy", true},
 		{"model at capacity", "fixture:pi-retry-capacity", "completed", "busy", true},
+		{"connection reset", "fixture:pi-retry-reset", "completed", "network", true},
+		{"requests too quickly", "fixture:pi-retry-slow-down", "completed", "rate_limit", true},
+		{"temporarily unavailable", "fixture:pi-retry-unavailable", "completed", "overloaded", true},
+		{"cloudflare timeout status", "fixture:pi-retry-524", "completed", "server_error", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

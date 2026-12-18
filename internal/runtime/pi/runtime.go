@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/modelcatalog"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
@@ -384,7 +386,9 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 		if cmd.Process == nil {
 			return nil
 		}
-		err := cmd.Process.Signal(os.Interrupt)
+		// SIGTERM lets Pi finish saving a refreshed sign-in before it exits; SIGINT ends it at once
+		// and can lose a refresh token the provider already replaced.
+		err := cmd.Process.Signal(syscall.SIGTERM)
 		if errors.Is(err, os.ErrProcessDone) {
 			return nil
 		}
@@ -419,7 +423,13 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 		waitResult <- cmd.Wait()
 	}()
 
-	state := &turnState{toolsEnabled: toolsEnabled, sink: sink, telemetry: r.telemetry, logger: r.logger, principal: request.PrincipalID, effort: effort, kind: processKind(request.Kind), tools: !request.Tools.Empty(), groups: groupNames(request.Tools.Groups)}
+	state := &turnState{toolsEnabled: toolsEnabled, sink: sink, telemetry: r.telemetry, logger: r.logger, principal: request.PrincipalID, effort: effort, kind: processKind(request.Kind), tools: !request.Tools.Empty(), groups: groupNames(request.Tools.Groups), agentDir: filepath.Dir(workDir), provider: r.provider}
+	// The answer is the catalog the picker and the model checks offer, which Pi's own cache file
+	// can lack. Pi gives it while it prepares the prompt, so it arrives before the run settles.
+	if err := json.NewEncoder(stdin).Encode(map[string]string{"type": "get_available_models"}); err != nil {
+		r.stopProcess(cmd, stdin, waitResult)
+		return agentruntime.RunResult{}, fmt.Errorf("send Pi model list request: request could not be written")
+	}
 	prompt := map[string]any{
 		"id":      request.SessionID,
 		"type":    "prompt",
@@ -446,6 +456,15 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 			silence.Reset(r.stallTimeout)
 			if !ok {
 				exited, waitErr := r.stopProcess(cmd, stdin, waitResult)
+				// The scanner reports why it stopped before it closes the stream, and this case
+				// can win the select over that report.
+				select {
+				case err := <-scanErrors:
+					if err != nil {
+						return agentruntime.RunResult{}, fmt.Errorf("read Pi output: invalid event stream")
+					}
+				default:
+				}
 				return agentruntime.RunResult{}, r.exitedEarly(ctx, request.PrincipalID, "read Pi output: event stream ended early", waitErr, exited, stderr)
 			}
 			state.trackModelCall(ctx, event)
@@ -578,7 +597,6 @@ func restrictedEnvironment(binary string) ([]string, error) {
 	return []string{
 		"HOME=" + homeDir,
 		"PATH=" + filepath.Dir(binary),
-		"PI_TELEMETRY=0",
 	}, nil
 }
 
@@ -691,6 +709,7 @@ var retryCategories = []struct{ substring, category string }{
 	{"servers are currently busy", "busy"},
 	{"at capacity", "busy"},
 	{"high demand", "busy"},
+	{"too quickly", "rate_limit"},
 	{"rate limit", "rate_limit"},
 	{"rate_limit", "rate_limit"},
 	{"too many requests", "rate_limit"},
@@ -699,17 +718,28 @@ var retryCategories = []struct{ substring, category string }{
 	{"529", "overloaded"},
 	{"503", "overloaded"},
 	{"service unavailable", "overloaded"},
+	{"temporarily unavailable", "overloaded"},
 	{"timed out", "timeout"},
 	{"timeout", "timeout"},
 	{"500", "server_error"},
 	{"502", "server_error"},
 	{"504", "server_error"},
+	{"520", "server_error"},
+	{"524", "server_error"},
+	{"525", "server_error"},
 	{"server error", "server_error"},
 	{"internal error", "server_error"},
 	{"network", "network"},
 	{"connection", "network"},
 	{"fetch failed", "network"},
 	{"socket", "network"},
+	{"econnreset", "network"},
+	{"econnrefused", "network"},
+	{"etimedout", "network"},
+	{"epipe", "network"},
+	{"stream disconnected", "network"},
+	{"cut short", "network"},
+	{"ended the response", "network"},
 }
 
 func retryCategory(text string) string {
@@ -781,6 +811,9 @@ type turnState struct {
 	completedCalls     int
 	// groups are the turn's deferred tool groups by name.
 	groups map[string]bool
+	// agentDir is the principal's Pi profile, where the models Pi offers are saved.
+	agentDir string
+	provider string
 }
 
 func groupNames(groups []agentruntime.ToolGroup) map[string]bool {
@@ -854,6 +887,37 @@ func (s *turnState) closeModelCall(outcome string) {
 	)
 }
 
+// saveOfferedModels records the provider's models from Pi's answer to get_available_models. A
+// failed answer or save keeps the previous list and never fails the turn.
+func (s *turnState) saveOfferedModels(event rpcEvent) {
+	if !event.Success || s.agentDir == "" {
+		s.logger.Warn("pi.models.unavailable", "principal_id", s.principal)
+		return
+	}
+	var data struct {
+		Models []json.RawMessage `json:"models"`
+	}
+	if err := json.Unmarshal(event.Data, &data); err != nil {
+		s.logger.Warn("pi.models.unreadable", "principal_id", s.principal)
+		return
+	}
+	var offered []json.RawMessage
+	for _, model := range data.Models {
+		var head struct {
+			Provider string `json:"provider"`
+		}
+		if json.Unmarshal(model, &head) == nil && head.Provider == s.provider {
+			offered = append(offered, model)
+		}
+	}
+	if len(offered) == 0 {
+		return
+	}
+	if err := modelcatalog.SaveOffered(s.agentDir, s.provider, offered); err != nil {
+		s.logger.Warn("pi.models.save_failed", "principal_id", s.principal, "error", err)
+	}
+}
+
 func (s *turnState) trackModelCall(ctx context.Context, event rpcEvent) {
 	switch event.Type {
 	case "turn_start":
@@ -883,6 +947,9 @@ func (s *turnState) trackModelCall(ctx context.Context, event rpcEvent) {
 func (s *turnState) consume(ctx context.Context, event rpcEvent) (bool, error) {
 	switch event.Type {
 	case "response":
+		if event.Command == "get_available_models" {
+			s.saveOfferedModels(event)
+		}
 		if event.Command == "prompt" {
 			if !event.Success {
 				return false, fmt.Errorf("Pi runtime rejected the prompt")
@@ -1096,7 +1163,7 @@ func (r *Runtime) stopProcess(cmd *exec.Cmd, stdin io.Closer, waitResult <-chan 
 	case <-time.After(r.stopGrace):
 	}
 	if cmd.Process != nil {
-		_ = cmd.Process.Signal(os.Interrupt)
+		_ = cmd.Process.Signal(syscall.SIGTERM)
 	}
 	select {
 	case err := <-waitResult:

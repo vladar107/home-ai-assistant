@@ -1,5 +1,5 @@
-// Package modelcatalog reads the models a principal can choose from Pi's own cache. Pi refreshes
-// that cache per profile, so the list follows what the subscription offers without a copy here.
+// Package modelcatalog reads the models a principal can choose: the list Pi offered on the
+// principal's last run, saved in the profile, or before any such run Pi's own catalog cache.
 package modelcatalog
 
 import (
@@ -27,6 +27,10 @@ var (
 
 const (
 	storeFileName = "models-store.json"
+	// OfferedFileName holds the models Pi offered on the principal's last run, in the shape of
+	// Pi's store. Pi's store holds only the catalog downloaded from pi.dev, which Pi ignores when
+	// its built-in catalog is newer, so it can miss models Pi offers.
+	OfferedFileName = "home-agent-models.json"
 	// lockStale matches the proper-lockfile setting Pi uses for the store, so a lock either side
 	// abandons is reclaimed by the other after the same interval.
 	lockStale = 30 * time.Second
@@ -102,7 +106,13 @@ func (c *Catalog) Models(ctx context.Context, principalID string) ([]Model, erro
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	path := filepath.Join(c.profilesDir, name, storeFileName)
+	profile := filepath.Join(c.profilesDir, name)
+	if data, err := readStore(filepath.Join(profile, OfferedFileName)); err == nil {
+		if models, err := parse(data, c.provider); err == nil {
+			return models, nil
+		}
+	}
+	path := filepath.Join(profile, storeFileName)
 	release, err := lockStore(ctx, path)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -113,6 +123,35 @@ func (c *Catalog) Models(ctx context.Context, principalID string) ([]Model, erro
 		return nil, ErrUnavailable
 	}
 	return parse(data, c.provider)
+}
+
+// SaveOffered records the models Pi offered the profile's principal on one run, each a Pi model
+// object, under provider. The file is replaced whole, and left alone when it already holds them.
+func SaveOffered(profile, provider string, models []json.RawMessage) error {
+	if len(models) == 0 {
+		return fmt.Errorf("no models to save")
+	}
+	data, err := json.MarshalIndent(map[string]any{provider: map[string]any{"models": models}}, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(profile, OfferedFileName)
+	if current, err := readStore(path); err == nil && string(current) == string(data) {
+		return nil
+	}
+	file, err := os.CreateTemp(profile, OfferedFileName+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // Fallback is what can be offered without a catalog: the models the defaults name, each on the

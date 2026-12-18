@@ -2,11 +2,13 @@ package modelcatalog_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,6 +116,68 @@ func TestModelsAreUnavailableWhenTheCatalogCannotBeUsed(t *testing.T) {
 	catalog, _ := catalogWith(t, store)
 	if _, err := catalog.Models(context.Background(), "../escape"); !errors.Is(err, modelcatalog.ErrUnavailable) {
 		t.Errorf("unsafe principal: error = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestModelsPreferTheListPiOfferedOverItsCache(t *testing.T) {
+	catalog, dir := catalogWith(t, store)
+	profile := filepath.Join(dir, "alice")
+	offered := []json.RawMessage{
+		json.RawMessage(`{"id": "acme-7-sol", "name": "Acme 7 Sol", "provider": "test-provider", "reasoning": true, "contextWindow": 500000, "cost": {"input": 2, "output": 10}, "thinkingLevelMap": {"off": null, "minimal": "low"}}`),
+		json.RawMessage(`{"id": "acme-plain", "name": "Acme Plain", "provider": "test-provider", "reasoning": false}`),
+	}
+	if err := modelcatalog.SaveOffered(profile, "test-provider", offered); err != nil {
+		t.Fatal(err)
+	}
+	models, err := catalog.Models(context.Background(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := []string{models[0].ID, models[1].ID}; len(models) != 2 || !slices.Equal(got, []string{"acme-7-sol", "acme-plain"}) {
+		t.Fatalf("models = %+v, want the offered list", models)
+	}
+	if !slices.Equal(models[0].Efforts, []string{"low", "medium", "high"}) || models[0].ContextWindow != 500000 {
+		t.Errorf("acme-7-sol = %+v, want its levels and context from Pi's model object", models[0])
+	}
+
+	before, err := os.Stat(filepath.Join(profile, modelcatalog.OfferedFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := modelcatalog.SaveOffered(profile, "test-provider", offered); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.Stat(filepath.Join(profile, modelcatalog.OfferedFileName))
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Error("saving the same list rewrote the file")
+	}
+	entries, _ := os.ReadDir(profile)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), modelcatalog.OfferedFileName+".") {
+			t.Errorf("temporary file %s left behind", entry.Name())
+		}
+	}
+	if err := modelcatalog.SaveOffered(profile, "test-provider", nil); err == nil {
+		t.Error("an empty list was saved over the offered models")
+	}
+}
+
+func TestModelsFallBackToPisCacheWhenTheOfferedListIsUnusable(t *testing.T) {
+	for name, contents := range map[string]string{
+		"other provider only": `{"other-provider": {"models": [{"id": "other-1"}]}}`,
+		"partial file":        `{"test-provider": {"models": [`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			catalog, dir := catalogWith(t, store)
+			if err := os.WriteFile(filepath.Join(dir, "alice", modelcatalog.OfferedFileName), []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			models, err := catalog.Models(context.Background(), "alice")
+			if err != nil || len(models) != 6 {
+				t.Fatalf("models = %d, %v; want the six models of Pi's cache", len(models), err)
+			}
+		})
 	}
 }
 

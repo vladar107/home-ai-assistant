@@ -201,6 +201,7 @@ plan that links back to the earlier record.
 | 0189 | [Mail reports without the outside-content heading, in the user's language](0189-mail-reports-without-warning-in-users-language.md) | done |
 | 0190 | [Model tier against prompt and tool-set size](0190-model-tier-and-prompt-size.md) | done |
 | 0191 | [The frontier-tier chat model against prompt size](0191-frontier-chat-model.md) | done |
+| 0192 | [Pi 1.10.0 and the models it offers](0192-pi-1-10.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

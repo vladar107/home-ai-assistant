@@ -149,13 +149,12 @@ func TestProcessConfigurationAndSessionContinuity(t *testing.T) {
 	wantEnvironment := []string{
 		"HOME=" + homeDir,
 		"PATH=" + filepath.Dir(cfg.Binary),
-		"PI_TELEMETRY=0",
 		"PI_CODING_AGENT_DIR=" + agentDir(cfg, testPrincipal),
 	}
 	slices.Sort(wantEnvironment)
 	slices.Sort(report.Environment)
 	if !reflect.DeepEqual(report.Environment, wantEnvironment) {
-		t.Errorf("child environment was not restricted to the authentication home, executable path, telemetry opt-out, and the principal agent directory: %v", report.Environment)
+		t.Errorf("child environment was not restricted to the authentication home, executable path, and the principal agent directory: %v", report.Environment)
 	}
 	if len(report.Files) != 0 {
 		t.Errorf("child working directory contained files: %v", report.Files)

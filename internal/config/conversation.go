@@ -16,7 +16,7 @@ import (
 const (
 	defaultPiBinary             = "pi"
 	defaultPiProvider           = "openai-codex"
-	DefaultPiVersion            = "1.1.0"
+	DefaultPiVersion            = "1.10.0"
 	defaultPiTaskModel          = "gpt-6.1-sol:medium"
 	defaultPiHeadsUpModel       = "gpt-6.1-sol:high"
 	defaultPiResearchModel      = "gpt-6.1-sol:high"
