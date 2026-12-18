@@ -1,0 +1,4 @@
+{
+  "description": "Plan 0191: the chat model at the frontier tier, on the production prompt and tool set.",
+  "model": "gpt-6.3-astra"
+}
