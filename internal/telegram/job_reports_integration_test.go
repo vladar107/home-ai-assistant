@@ -34,9 +34,10 @@ func replyTo(update Update, messageID int64) Update {
 	return update
 }
 
-// A delivered report is kept: the next chat turn is told of it once, by excerpt, even after a
-// restart; a reply to its message quotes it in full; job_reports reads it; and a new conversation
-// starts with the last day's reports. Nothing of it reaches another user.
+// A delivered report is kept: the next chat turn is told of it once, even after a restart, by
+// heading alone when its run read outside content and otherwise by excerpt; a reply to its message
+// quotes it in full; job_reports reads it; and a new conversation starts with the last day's
+// reports. Nothing of it reaches another user.
 func TestJobReportsReachLaterTurns(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -72,9 +73,8 @@ func TestJobReportsReachLaterTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	notice, outside, private := restarted.TurnReports(h.ctx, "alice", conversation.ReportTurn{})
-	if !outside || private || !strings.Contains(notice, `job "Commute" (job id a1b2c3d4e5f60718), Mon 28 Sep 09:00 CEST, report id `+firstID+": The 08:12 train is on time.") ||
-		!strings.HasSuffix(notice, "…") || strings.Contains(notice, "second train") {
-		t.Fatalf("notice after restart = %q private=%v", notice, private)
+	if outside || private || !strings.HasSuffix(notice, `job "Commute" (job id a1b2c3d4e5f60718), Mon 28 Sep 09:00 CEST, report id `+firstID) || strings.Contains(notice, "train") {
+		t.Fatalf("notice after restart = %q outside=%v private=%v", notice, outside, private)
 	}
 
 	if queued, err := h.scheduler.RunNow(h.ctx, "alice", job.ID, ""); err != nil || !queued {
@@ -163,38 +163,46 @@ func TestJobReportsReachLaterTurns(t *testing.T) {
 	h.wantReply(202, 7, "no idea")
 }
 
-// A report marks the conversation it is told in as having read outside content only when its run
-// read some: a run that only read household data leaves the conversation clean, a run that read a
-// web page marks it.
+// A report's text reaches a later turn only when its run read no outside content. A household
+// report comes by excerpt and leaves the conversation clean; a fresh report whose run read a web
+// page comes by heading alone and leaves it clean too, so a write the user asks for there is done at
+// once; a reply to that report quotes it and marks the conversation as having read outside content.
 func TestJobReportMarksConversationOnlyWhenItsRunWasExternal(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	clock := newTestClock(t, mondayMorning)
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: clock})
 	h.provision("alice", "account-alice")
+	book := &noteBook{notes: make(map[string]string)}
+	if err := h.approvals.RegisterExecutor(book); err != nil {
+		t.Fatal(err)
+	}
 	h.start()
+	externalSessions := func() int {
+		return h.countRows(`SELECT count(*) FROM conversation_sessions WHERE principal_id = 'alice' AND external_at IS NOT NULL`)
+	}
 
 	job := h.createJob("alice", "a1b2c3d4e5f60718", "Commute", "0 9 * * *", "Check my trains.")
+	household := "Trains run. " + strings.Repeat("Platform details follow. ", 12) + "The last train is late."
 	clock.Set(t, "2026-09-28T09:00:20+02:00")
 	h.scheduler.Wake()
 	run := receive(t, h.ctx, runtime.calls)
-	run.answer <- agentruntime.RunResult{Response: "Trains run.", Final: "Trains run."}
+	run.answer <- agentruntime.RunResult{Response: household, Final: household}
 	h.nextMessage()
 	h.waitRun(job.ID, schedule.StatusDelivered)
-	if got := h.countRows(`SELECT external FROM job_reports WHERE text = 'Trains run.'`); got != 0 {
-		t.Fatalf("clean report external = %d, want 0", got)
+	if got := h.countRows(`SELECT external FROM job_reports WHERE text = ?`, household); got != 0 {
+		t.Fatalf("household report external = %d, want 0", got)
 	}
 
 	h.push(textUpdate(1, 101, "and now?"))
 	clean := receive(t, h.ctx, runtime.calls)
-	if !strings.Contains(clean.request.Message, "Trains run.") {
+	if !strings.Contains(clean.request.Message, "report id "+h.reportID(household)+": Trains run. Platform details follow.") ||
+		!strings.Contains(clean.request.Message, "…") || strings.Contains(clean.request.Message, "last train") {
 		t.Fatalf("clean turn message = %q", clean.request.Message)
 	}
-	clean.answer <- agentruntime.RunResult{Response: "fine"}
-	h.wantReply(101, 1, "fine")
-	h.waitState(1, "delivered")
-	if count := h.countRows(`SELECT count(*) FROM conversation_sessions WHERE principal_id = 'alice' AND external_at IS NOT NULL`); count != 0 {
-		t.Fatalf("external sessions after a household-only report = %d, want 0", count)
+	h.finishTurn(clean, 1, "fine")
+	if count := externalSessions(); count != 0 {
+		t.Fatalf("external sessions after a household report = %d, want 0", count)
 	}
 
 	if queued, err := h.scheduler.RunNow(h.ctx, "alice", job.ID, ""); err != nil || !queued {
@@ -204,23 +212,39 @@ func TestJobReportMarksConversationOnlyWhenItsRunWasExternal(t *testing.T) {
 	run = receive(t, h.ctx, runtime.calls)
 	tools.RunFrom(run.ctx).MarkExternal("")
 	run.answer <- agentruntime.RunResult{Response: "Strike announced.", Final: "Strike announced."}
-	h.nextMessage()
-	for h.optionalReportID("Strike announced.") == "" {
+	strike := h.nextMessage()
+	strikeID := ""
+	for strikeID == "" {
+		strikeID = h.optionalReportID("Strike announced.")
 	}
 	if got := h.countRows(`SELECT external FROM job_reports WHERE text = 'Strike announced.'`); got != 1 {
 		t.Fatalf("web report external = %d, want 1", got)
 	}
 
-	h.push(textUpdate(2, 101, "anything new?"))
-	marked := receive(t, h.ctx, runtime.calls)
-	if !strings.Contains(marked.request.Message, "Strike announced.") {
-		t.Fatalf("external turn message = %q", marked.request.Message)
+	h.push(textUpdate(2, 101, "save a note to buy bread"))
+	heading := receive(t, h.ctx, runtime.calls)
+	if !strings.Contains(heading.request.Message, `job "Commute" (job id a1b2c3d4e5f60718), Mon 28 Sep 09:00 CEST, report id `+strikeID+"\n") ||
+		strings.Contains(heading.request.Message, "Strike announced.") {
+		t.Fatalf("turn after a web report = %q, want its heading alone", heading.request.Message)
 	}
-	marked.answer <- agentruntime.RunResult{Response: "yes"}
-	h.wantReply(101, 2, "yes")
-	h.waitState(2, "delivered")
-	if count := h.countRows(`SELECT count(*) FROM conversation_sessions WHERE principal_id = 'alice' AND external_at IS NOT NULL`); count != 1 {
-		t.Fatalf("external sessions after a web report = %d, want 1", count)
+	text, err := writeNote(heading.ctx, h, "bread", false)
+	wantDone(t, text, err)
+	h.finishTurn(heading, 2, "saved")
+	if done := h.nextMessage(); !strings.HasPrefix(done.text, "Done:") {
+		t.Fatalf("done message = %+v", done)
+	}
+	if count := externalSessions(); count != 0 {
+		t.Fatalf("external sessions after a web report's heading = %d, want 0", count)
+	}
+
+	h.push(replyTo(textUpdate(3, 101, "will the strike affect me?"), strike.messageID))
+	reply := receive(t, h.ctx, runtime.calls)
+	if !strings.Contains(reply.request.Message, "The user is replying to this report (report id "+strikeID+")") || !strings.Contains(reply.request.Message, "Strike announced.") {
+		t.Fatalf("reply turn message = %q", reply.request.Message)
+	}
+	h.finishTurn(reply, 3, "maybe")
+	if count := externalSessions(); count != 1 {
+		t.Fatalf("external sessions after a reply to a web report = %d, want 1", count)
 	}
 }
 

@@ -420,8 +420,8 @@ func TestTripUpdateReachesTheTripsTabAndTheNextTurnAsOutsideContent(t *testing.T
 	h.waitState(1, "delivered")
 	sessionID, _ := h.requestSession(1)
 	var exposed bool
-	if err := h.db.QueryRowContext(h.ctx, `SELECT exposed_at IS NOT NULL FROM conversation_sessions WHERE id = ?`, sessionID).Scan(&exposed); err != nil || !exposed {
-		t.Fatalf("the conversation told about the update is not marked exposed: %v %v", exposed, err)
+	if err := h.db.QueryRowContext(h.ctx, `SELECT exposed_at IS NOT NULL AND external_at IS NOT NULL FROM conversation_sessions WHERE id = ?`, sessionID).Scan(&exposed); err != nil || !exposed {
+		t.Fatalf("the conversation told about the update is not marked external: %v %v", exposed, err)
 	}
 }
 

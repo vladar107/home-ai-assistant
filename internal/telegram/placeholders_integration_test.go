@@ -463,7 +463,7 @@ func TestPlaceholdersStillResolveEarlierAddressTokens(t *testing.T) {
 }
 
 // A scheduled run reads mail behind tokens and delivers its report with the real values; the next
-// chat turn gets that report in its context with the same tokens.
+// chat turn is told of it by heading and reads it with job_reports behind the same tokens.
 func TestPlaceholdersHideAScheduledReportInTheNextTurn(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, mondayMorning)
@@ -492,8 +492,8 @@ func TestPlaceholdersHideAScheduledReportInTheNextTurn(t *testing.T) {
 	answer := h.talk(4, 101, "fixture:relay job_reports {}")
 	next := h.lastReport(profiles)
 	notice, _, _ := strings.Cut(next.Message, "fixture:relay ")
-	if !strings.Contains(notice, "Landlord mail") || !strings.Contains(notice, landlord) || strings.Contains(next.Message, landlordAddress) {
-		t.Fatalf("the next turn's message = %q, want the report with the sender as %s", next.Message, landlord)
+	if !strings.Contains(notice, "Landlord mail") || strings.Contains(notice, "From:") || strings.Contains(next.Message, landlordAddress) {
+		t.Fatalf("the next turn's message = %q, want the report's heading alone", next.Message)
 	}
 	if listed := next.Results[0]; listed.IsError || !strings.Contains(listed.Text, landlord) || strings.Contains(listed.Text, landlordAddress) {
 		t.Fatalf("job_reports read %+v, want the sender as %s", listed, landlord)

@@ -1130,10 +1130,13 @@ func TestActionAfterOutsideContentIsProposedAndRunsOnlyAfterConfirmation(t *test
 	if string(record.Arguments) != wantArguments {
 		t.Fatalf("arguments = %s, want %s", record.Arguments, wantArguments)
 	}
-	for _, fragment := range []string{"ha_turn_on", "Turns on a device or entity.", "Arguments:\narea: Room\nname: Living \"TV\" <b>\n", "I read outside content in this conversation", "/new"} {
+	for _, fragment := range []string{"ha_turn_on", "Turns on a device or entity.", "Arguments:\narea: Room\nname: Living \"TV\" <b>\n", "I read outside content in this conversation"} {
 		if !strings.Contains(record.Summary, fragment) {
 			t.Fatalf("summary lacks %q:\n%s", fragment, record.Summary)
 		}
+	}
+	if strings.Contains(record.Summary, "/new") {
+		t.Fatalf("summary still sends the user to /new:\n%s", record.Summary)
 	}
 	if strings.Count(record.Summary, "\n") != 4 {
 		t.Fatalf("model-written arguments broke the summary layout:\n%s", record.Summary)

@@ -18,7 +18,7 @@ import (
 const maximumIntentRunes = 80
 
 var (
-	actionSummary    = locale.T("Home Assistant action %s: %s\n%s\nI read outside content in this conversation, so I need your confirmation. /new starts a fresh conversation where home actions run at once.", "Действие Home Assistant %s: %s\n%s\nВ этом разговоре был прочитан внешний контент, поэтому нужно твоё подтверждение. /new начинает новый разговор, где действия по дому выполняются сразу.")
+	actionSummary    = locale.T("Home Assistant action %s: %s\n%s\nI read outside content in this conversation, so I need your confirmation.", "Действие Home Assistant %s: %s\n%s\nВ этом разговоре был прочитан внешний контент, поэтому нужно твоё подтверждение.")
 	argumentsNone    = locale.T("Arguments: none", "Аргументы: нет")
 	argumentsHeading = locale.T("Arguments:", "Аргументы:")
 

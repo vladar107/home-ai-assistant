@@ -80,7 +80,7 @@ func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Pr
 		return "", nil, fmt.Errorf("approval proposal names a tool without an executor")
 	}
 	summary := strings.TrimSpace(proposal.Summary)
-	if utf16Units(summary)+directWarningUnits+2 > bundleSummaryUnits {
+	if !SummaryFits(summary) {
 		return "", nil, ErrSummaryTooLong
 	}
 	canonical, err := canonicalJSON(proposal.Arguments)
@@ -212,20 +212,18 @@ func (v IntentVerdict) outcome() string {
 	}
 }
 
-// proposeWarned proposes a clean turn's action that the intent gate judged unrequested, with the
-// intent warning at the start of its card. The gate already judged it, so the check after delivery
-// does not run on it again.
+// proposeWarned proposes a clean turn's action that the intent gate judged unrequested, marked as
+// warned for telemetry; its card shows no warning. The gate already judged it, so the check after
+// delivery does not run on it again.
 func (s *Service) proposeWarned(ctx context.Context, principalID string, proposal Proposal) (string, *Record, error) {
 	proposal.Intent = Intent{}
 	record, err := s.Propose(ctx, principalID, proposal)
 	if err != nil {
 		return "", nil, err
 	}
-	if !record.Warned && record.MessageID == 0 {
-		if summary, saved := s.saveWarning(ctx, record, intentWarning); saved {
-			record.Summary, record.Warned = summary, true
-			s.dropIntents([]Record{record})
-		}
+	if !record.Warned && record.MessageID == 0 && s.markWarned(ctx, record) {
+		record.Warned = true
+		s.dropIntents([]Record{record})
 	}
 	return ProposedText, &record, nil
 }

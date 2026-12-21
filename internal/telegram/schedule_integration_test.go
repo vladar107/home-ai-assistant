@@ -226,8 +226,9 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 	}
 }
 
-// A report that may retell Notion page content makes the conversation it reaches private, so the
-// guards never keep that conversation's replies; a report that read none leaves it recordable.
+// A report that may retell Notion page content makes the conversation a reply to it reaches
+// private, so the guards never keep that conversation's replies; a report that read none leaves it
+// recordable.
 func TestScheduledReportOfPrivateContentMakesTheNextConversationPrivate(t *testing.T) {
 	t.Parallel()
 	for _, private := range []bool{true, false} {
@@ -252,10 +253,13 @@ func TestScheduledReportOfPrivateContentMakesTheNextConversationPrivate(t *testi
 				}
 			}
 			run.answer <- agentruntime.RunResult{Response: "Groceries is open.", Final: "Groceries is open."}
-			h.wantMessage(101, "<b>Scheduled: Groceries</b>\n\nGroceries is open.")
+			report := h.nextMessage()
+			if report.chatID != 101 || report.text != "<b>Scheduled: Groceries</b>\n\nGroceries is open." {
+				t.Fatalf("report = %+v", report)
+			}
 			h.waitRun(job.ID, schedule.StatusDelivered)
 
-			h.push(textUpdate(1, 101, "what is still open?"))
+			h.push(replyTo(textUpdate(1, 101, "what is still open?"), report.messageID))
 			followUp := receive(t, h.ctx, runtime.calls)
 			if !strings.Contains(followUp.request.Message, "Groceries is open.") {
 				t.Fatalf("follow-up turn message = %q", followUp.request.Message)

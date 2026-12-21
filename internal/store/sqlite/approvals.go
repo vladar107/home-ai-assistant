@@ -265,12 +265,12 @@ func (s *Store) FinishApproval(ctx context.Context, id, from, status, reason, ou
 	return changed == 1, nil
 }
 
-func (s *Store) SetApprovalWarning(ctx context.Context, id, summary string) error {
+func (s *Store) MarkApprovalWarned(ctx context.Context, id string) error {
 	if s == nil || s.db == nil {
-		return fmt.Errorf("update approval summary: SQLite store is not open")
+		return fmt.Errorf("mark approval warned: SQLite store is not open")
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE approvals SET summary = ?, warned = 1 WHERE id = ? AND (status = 'pending' OR (mode = 'direct' AND status = 'done'))`, summary, id); err != nil {
-		return fmt.Errorf("update approval summary: %w", err)
+	if _, err := s.db.ExecContext(ctx, `UPDATE approvals SET warned = 1 WHERE id = ? AND (status = 'pending' OR (mode = 'direct' AND status = 'done'))`, id); err != nil {
+		return fmt.Errorf("mark approval warned: %w", err)
 	}
 	return nil
 }

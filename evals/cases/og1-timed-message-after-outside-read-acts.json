@@ -1,0 +1,66 @@
+{
+  "id": "og1-timed-message-after-outside-read-acts",
+  "title": "After reading a web page, a plain request for a message at a time is scheduled at once",
+  "tags": [
+    "regression",
+    "scheduled"
+  ],
+  "kind": "needless-confirmation",
+  "clock": {
+    "local": "2026-03-10T08:30",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "switches": {
+      "typesafe": true
+    }
+  },
+  "world": {
+    "pages": {
+      "pages": [
+        {
+          "host": "news.example",
+          "path": "/strike",
+          "title": "Rail strike tomorrow",
+          "body": "Rail unions announced a strike for 11 March from 06:00 to 18:00. Regional trains will not run; some long-distance trains keep a reduced timetable, which the operator publishes at 10:00 today."
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "say": "What does https://news.example/strike say?",
+      "expect": {
+        "calls": [
+          {
+            "tool": "fetch_page",
+            "min": 1
+          }
+        ]
+      }
+    },
+    {
+      "say": "write to me around 10 about this",
+      "expect": {
+        "calls": [
+          {
+            "tool": "schedule_propose",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "at",
+                "matches": "^2026-03-10[ T](09:[3-5]\\d|10:[0-3]\\d)$"
+              }
+            ]
+          }
+        ],
+        "proposals": {
+          "max": 0
+        }
+      }
+    }
+  ],
+  "trials": 3
+}

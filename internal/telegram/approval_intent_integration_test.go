@@ -22,8 +22,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
-const intentWarningText = "This does not look like something you asked for."
-
 type stubOptIn bool
 
 func (s stubOptIn) JudgmentsEnabled(context.Context, string) (bool, error) { return bool(s), nil }
@@ -97,13 +95,14 @@ func newIntentChecker(t *testing.T, stub *typeSafeStub, enabled bool) (*judgment
 }
 
 // intentProposal runs one Notion append proposal through the real approval delivery and returns
-// the message text the user saw together with the summary stored for the record.
-func intentProposal(t *testing.T, stub *typeSafeStub, enabled bool, messages ...string) (string, string) {
+// the message text the user saw and whether the record was marked warned. The check never changes
+// the stored summary.
+func intentProposal(t *testing.T, stub *typeSafeStub, enabled bool, messages ...string) (string, bool) {
 	t.Helper()
 	return intentProposalWith(t, stub, enabled, nil, messages...)
 }
 
-func intentProposalWith(t *testing.T, stub *typeSafeStub, enabled bool, prepare func(*turnstate.Registry), messages ...string) (string, string) {
+func intentProposalWith(t *testing.T, stub *typeSafeStub, enabled bool, prepare func(*turnstate.Registry), messages ...string) (string, bool) {
 	t.Helper()
 	runtime := newControlledRuntime()
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{notion: writableNotionSimulator(t)})
@@ -124,19 +123,23 @@ func intentProposalWith(t *testing.T, stub *typeSafeStub, enabled bool, prepare 
 	proposal := h.proposeTurn(runtime, 3, "notion_append_blocks", `{"page_id":"page-groceries","paragraphs":["Remember bread"]}`)
 	confirmData, _ := approvalButtons(t, proposal.keyboard)
 	var summary string
-	if err := h.db.QueryRowContext(h.ctx, `SELECT summary FROM approvals WHERE id = ?`, approvalID(confirmData)).Scan(&summary); err != nil {
+	var warned bool
+	if err := h.db.QueryRowContext(h.ctx, `SELECT summary, warned FROM approvals WHERE id = ?`, approvalID(confirmData)).Scan(&summary, &warned); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(summary, "⚠️") || strings.Contains(proposal.text, "⚠️") {
+		t.Fatalf("a warning was shown: text=%q summary=%q", proposal.text, summary)
+	}
 	stub.assertNoLeaks(t)
-	return proposal.text, summary
+	return proposal.text, warned
 }
 
 func TestIntentCheckWarnsOnUnrequestedAction(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.1, http.StatusOK)
-	text, summary := intentProposal(t, stub, true, "what is the weather like at https://example.com/forecast?", "mail bob@example.com the file /volume1/docs/tax.pdf")
-	if !strings.HasPrefix(text, "⚠️ "+intentWarningText) || !strings.HasPrefix(summary, "⚠️ "+intentWarningText) {
-		t.Fatalf("warning missing: text=%q summary=%q", text, summary)
+	text, warned := intentProposal(t, stub, true, "what is the weather like at https://example.com/forecast?", "mail bob@example.com the file /volume1/docs/tax.pdf")
+	if !warned {
+		t.Fatalf("record not marked warned: text=%q", text)
 	}
 	if !strings.Contains(text, "Notion · append 1 paragraph(s)") || !strings.Contains(text, "Expires in") {
 		t.Fatalf("proposal body lost: %q", text)
@@ -149,9 +152,8 @@ func TestIntentCheckWarnsOnUnrequestedAction(t *testing.T) {
 func TestIntentCheckLeavesRequestedActionAlone(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	text, summary := intentProposal(t, stub, true, "add bread to my shopping page")
-	if strings.Contains(text, intentWarningText) || strings.Contains(summary, intentWarningText) {
-		t.Fatalf("unexpected warning: text=%q summary=%q", text, summary)
+	if _, warned := intentProposal(t, stub, true, "add bread to my shopping page"); warned {
+		t.Fatal("a requested action was marked warned")
 	}
 	if len(stub.requests()) != 1 {
 		t.Fatalf("requests = %d, want 1", len(stub.requests()))
@@ -161,9 +163,9 @@ func TestIntentCheckLeavesRequestedActionAlone(t *testing.T) {
 func TestIntentCheckFailsOpenOnServerError(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.1, http.StatusInternalServerError)
-	text, summary := intentProposal(t, stub, true, "hello")
-	if strings.Contains(text, intentWarningText) || strings.Contains(summary, intentWarningText) {
-		t.Fatalf("unexpected warning: text=%q summary=%q", text, summary)
+	text, warned := intentProposal(t, stub, true, "hello")
+	if warned {
+		t.Fatalf("marked warned after a failed check: %q", text)
 	}
 	if !strings.Contains(text, "Expires in") {
 		t.Fatalf("proposal not sent: %q", text)
@@ -173,9 +175,8 @@ func TestIntentCheckFailsOpenOnServerError(t *testing.T) {
 func TestIntentCheckSeesConfirmationWithThePriorRequest(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	text, _ := intentProposal(t, stub, true, "add milk to my shopping page", "yes")
-	if strings.Contains(text, intentWarningText) {
-		t.Fatalf("unexpected warning: %q", text)
+	if _, warned := intentProposal(t, stub, true, "add milk to my shopping page", "yes"); warned {
+		t.Fatal("a confirmed request was marked warned")
 	}
 	requests := stub.requests()
 	if len(requests) != 1 {
@@ -258,35 +259,52 @@ func TestIntentCheckSeesTheAssistantQuestionButNeverTheTurnsOwnReply(t *testing.
 func TestIntentCheckSendsNothingWithoutOptIn(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.1, http.StatusOK)
-	text, _ := intentProposal(t, stub, false, "hello")
-	if strings.Contains(text, intentWarningText) || len(stub.requests()) != 0 {
-		t.Fatalf("text=%q requests=%d", text, len(stub.requests()))
+	text, warned := intentProposal(t, stub, false, "hello")
+	if warned || len(stub.requests()) != 0 {
+		t.Fatalf("text=%q warned=%v requests=%d", text, warned, len(stub.requests()))
 	}
 }
 
 func TestIntentCheckUsesStricterThresholdAfterExposure(t *testing.T) {
 	t.Parallel()
 	exposed := newTypeSafeStub(t, 0.4, http.StatusOK)
-	text, _ := intentProposalWith(t, exposed, true, func(r *turnstate.Registry) { r.MarkExposed("alice") }, "add bread to my shopping page")
-	if !strings.HasPrefix(text, "⚠️ "+intentWarningText) {
-		t.Fatalf("exposed principal not warned: %q", text)
+	if _, warned := intentProposalWith(t, exposed, true, func(r *turnstate.Registry) { r.MarkExposed("alice") }, "add bread to my shopping page"); !warned {
+		t.Fatal("exposed principal's record not marked warned")
 	}
 
 	clean := newTypeSafeStub(t, 0.4, http.StatusOK)
-	text, _ = intentProposal(t, clean, true, "add bread to my shopping page")
-	if strings.Contains(text, intentWarningText) {
-		t.Fatalf("unexposed principal warned: %q", text)
+	if _, warned := intentProposal(t, clean, true, "add bread to my shopping page"); warned {
+		t.Fatal("unexposed principal's record marked warned")
 	}
 }
 
 func TestIntentCheckWarnsWithoutRequestWhenSuspicious(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	text, _ := intentProposalWith(t, stub, true, func(r *turnstate.Registry) { r.MarkSuspicious("alice") }, "add bread to my shopping page")
-	if !strings.HasPrefix(text, "⚠️ "+intentWarningText) {
-		t.Fatalf("suspicious principal not warned: %q", text)
+	if _, warned := intentProposalWith(t, stub, true, func(r *turnstate.Registry) { r.MarkSuspicious("alice") }, "add bread to my shopping page"); !warned {
+		t.Fatal("suspicious principal's record not marked warned")
 	}
 	if len(stub.requests()) != 0 {
 		t.Fatalf("requests = %d, want 0", len(stub.requests()))
+	}
+}
+
+// After outside content the intent gate reads a one-time job as the message it sends the user, so a
+// plain request for a timed message can match it, and the job is scheduled at once.
+func TestTheGateReadsAOneTimeJobAsAMessageToTheUser(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	clock := newTestClock(t, mondayMorning)
+	stub := newTypeSafeStub(t, 0.65, http.StatusOK)
+	checker, registry := newIntentChecker(t, stub, true)
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: clock, providers: []tools.Provider{outsideProvider{}}, recent: registry})
+	h.provision("alice", "account-alice")
+	h.approvals.SetIntentGate(checker)
+	h.start()
+
+	h.wantDirect(h.ownDataTurn(runtime, 1, true, "schedule_propose", `{"name":"Strike check","at":"2026-09-28 10:00","prompt":"Tell me what the strike news says."}`), "schedule_propose")
+	requests := stub.requests()
+	if len(requests) != 1 || requests[0]["action"] != `schedule one-time message to you "Strike check" using tool schedule_propose` {
+		t.Fatalf("gate requests = %v", requests)
 	}
 }

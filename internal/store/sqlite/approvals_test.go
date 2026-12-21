@@ -97,11 +97,11 @@ func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	if finished, err := store.FinishDirectApproval(ctx, direct.ID, approval.StatusDone, "", "Saved.", "", json.RawMessage(`{"name":"d"}`), now.Add(approval.UndoWindow)); err != nil || !finished {
 		t.Fatalf("finish direct = %v %v", finished, err)
 	}
-	if err := store.SetApprovalWarning(ctx, direct.ID, "Warned"); err != nil {
+	if err := store.MarkApprovalWarned(ctx, direct.ID); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := store.DirectApprovals(ctx, "alice", direct.RequestID)
-	if err != nil || len(listed) != 2 || listed[0].Summary != "Warned" || listed[0].Status != approval.StatusDone || string(listed[0].Undo) != `{"name":"d"}` || listed[0].UndoUntil.IsZero() {
+	if err != nil || len(listed) != 2 || listed[0].Summary != "Direct" || !listed[0].Warned || listed[0].Status != approval.StatusDone || string(listed[0].Undo) != `{"name":"d"}` || listed[0].UndoUntil.IsZero() {
 		t.Fatalf("direct records = %+v %v", listed, err)
 	}
 

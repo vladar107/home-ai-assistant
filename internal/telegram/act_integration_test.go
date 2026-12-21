@@ -384,8 +384,9 @@ func (flagEverything) Mismatch(context.Context, string, string, approval.Intent)
 	return true, nil
 }
 
-// The intent check still runs after a direct action, and its warning reaches the "Done" message.
-func TestDirectActionCarriesTheIntentWarning(t *testing.T) {
+// The intent check still runs after a direct action and marks its record warned, but the "Done"
+// message shows no warning.
+func TestDirectActionShowsNoIntentWarning(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
 	h.approvals.SetIntentChecker(flagEverything{})
@@ -395,8 +396,11 @@ func TestDirectActionCarriesTheIntentWarning(t *testing.T) {
 	wantDone(t, text, err)
 	h.finishTurn(call, 1, "saved")
 	done := h.nextMessage()
-	if !strings.Contains(done.text, approval.DirectIntentWarning) || len(buttonData(done.keyboard)) != 1 {
-		t.Fatalf("done message = %+v, want the warning beside the Undo", done)
+	if strings.Contains(done.text, "⚠️") || !strings.Contains(done.text, "Save the note flagged") || len(buttonData(done.keyboard)) != 1 {
+		t.Fatalf("done message = %+v, want the action and its Undo without a warning", done)
+	}
+	if warned := h.countRows(`SELECT count(*) FROM approvals WHERE warned = 1 AND summary = 'Save the note flagged'`); warned != 1 {
+		t.Fatalf("warned records = %d, want the action's", warned)
 	}
 }
 
@@ -503,8 +507,8 @@ func TestActAfterOutsideContentActsOnlyWhenTheGateJudgesItRequested(t *testing.T
 	}
 }
 
-// In a clean turn a write the gate judges unrequested is proposed with the intent warning on its
-// card instead of done.
+// In a clean turn a write the gate judges unrequested is proposed instead of done, with no warning
+// on its card.
 func TestActProposesACleanWriteTheGateJudgesUnrequested(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -519,8 +523,8 @@ func TestActProposesACleanWriteTheGateJudgesUnrequested(t *testing.T) {
 	}
 	h.finishTurn(call, 1, "proposed")
 	card := h.nextMessage()
-	if !strings.HasPrefix(card.text, approval.IntentWarning) || !strings.Contains(card.text, "Save the note unasked") {
-		t.Fatalf("card = %+v, want the warning before the proposal", card)
+	if strings.Contains(card.text, "⚠️") || !strings.HasPrefix(card.text, "Save the note unasked") {
+		t.Fatalf("card = %+v, want the proposal without a warning", card)
 	}
 	approvalButtons(t, card.keyboard)
 }

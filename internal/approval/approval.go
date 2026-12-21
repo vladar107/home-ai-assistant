@@ -70,8 +70,8 @@ const (
 	DefaultSweepInterval = 30 * time.Second
 	maximumSummaryRunes  = 3000
 	intentCheckTimeout   = 3 * time.Second
-	// IntentWarning and DirectIntentWarning are the English warnings; a proposal's summary starts
-	// with the one in the language of its user at the time it was made.
+	// IntentWarning and DirectIntentWarning are the English warnings a proposal made before plan
+	// 0194 may start with, in the language of its user at the time it was made.
 	IntentWarning       = "⚠️ This does not look like something you asked for. Check it carefully before confirming."
 	DirectIntentWarning = "⚠️ This does not look like something you asked for. Check it, and press Undo if it is wrong."
 	// UndoWindow is how long the owner of a direct action can undo it.
@@ -204,8 +204,8 @@ type Record struct {
 	// user reads Outcome.
 	Outcome     string
 	UserOutcome string
-	// Warned reports that the intent check put a warning at the start of the summary, in the
-	// language the user had then.
+	// Warned reports that the intent check judged the record unrequested. Records made before plan
+	// 0194 also start their summary with the warning, in the language the user had then.
 	Warned    bool
 	ChatID    int64
 	MessageID int64
@@ -382,9 +382,9 @@ type Repository interface {
 	// reply of the chat request in that request's conversation. A request it does not know, such as
 	// an unattended run's or none, records no reply.
 	SetApprovalShownMessage(ctx context.Context, principalID, requestID string, ids []string, chatID, messageID int64, widget WidgetKind) error
-	// SetApprovalWarning replaces the summary of a pending record with one that starts with an
-	// intent warning, and marks the record as warned.
-	SetApprovalWarning(ctx context.Context, id, summary string) error
+	// MarkApprovalWarned marks a pending record, or a done direct one, as one the intent check
+	// judged unrequested, leaving its summary as it is.
+	MarkApprovalWarned(ctx context.Context, id string) error
 	// ExpireApprovals moves every pending record past its expiry, or every pending and confirmed
 	// record when all is set, to expired, or to failed for a confirmed record that had started,
 	// returning the changed records. With all set it also marks a done record whose Undo was running
@@ -487,7 +487,7 @@ type Change struct {
 	// when it ends with a colon.
 	Title string
 	State ChangeState
-	// Warned reports that the intent check warned about the change.
+	// Warned reports that the change's summary starts with a warning, such as the screener's.
 	Warned bool
 	// Outcome is what became of a change that is no longer waiting.
 	Outcome string
@@ -641,8 +641,8 @@ func (s *Service) SetTelemetry(telemetry Telemetry) {
 	s.telemetry = telemetry
 }
 
-// recordStatus counts one lifecycle step. The warning is read from the stored summary so it
-// survives a restart.
+// recordStatus counts one lifecycle step. The intent check's verdict is read from the stored record
+// so it survives a restart.
 func (s *Service) recordStatus(ctx context.Context, record Record, status string) {
 	s.mu.Lock()
 	telemetry := s.telemetry
@@ -970,7 +970,8 @@ func (s *Service) proposalLock(principalID string) *sync.Mutex {
 }
 
 // store joins the record to the turn's bundle or starts a new one, returning the records it
-// replaced. An identical proposal already in the bundle is returned instead of a new record.
+// replaced. An identical proposal already in the bundle is returned instead of a new record. In a
+// conversation the screener flagged, the summary ends with a line that says so.
 func (s *Service) store(ctx context.Context, principalID, tool string, canonical json.RawMessage, hash, summary, title, id string) (Record, []Record, error) {
 	if !SummaryFits(summary) {
 		return Record{}, nil, ErrSummaryTooLong
@@ -981,7 +982,7 @@ func (s *Service) store(ctx context.Context, principalID, tool string, canonical
 	}
 	now := s.now()
 	s.mu.Lock()
-	lifetime, turns := s.lifetime, s.turns
+	lifetime, turns, exposure := s.lifetime, s.turns, s.exposure
 	s.mu.Unlock()
 	record := Record{
 		ID:          id,
@@ -1020,6 +1021,9 @@ func (s *Service) store(ctx context.Context, principalID, tool string, canonical
 		}
 		record.BundleID, record.Position = first.BundleID, bundle[len(bundle)-1].Position+1
 		record.CreatedAt, record.ExpiresAt = first.CreatedAt, first.ExpiresAt
+	}
+	if exposure != nil && exposure.Suspicious(ctx, principalID) {
+		record.Summary += "\n\n" + suspicionLine.In(s.language(ctx, record))
 	}
 	replaced, err := s.repository.CreateApproval(ctx, record)
 	if err != nil {
@@ -1138,8 +1142,9 @@ func (s *Service) checkIntents(ctx context.Context, bundle []Record) {
 	group.Wait()
 }
 
-// checkIntent prepends a warning to a proposal that does not look requested. The intent is used
-// once, so a proposal resent after a failed delivery keeps the summary already stored.
+// checkIntent marks a proposal that does not look requested as warned, which telemetry counts; the
+// user is shown no warning. The intent is used once, so a proposal resent after a failed delivery is
+// not judged again.
 func (s *Service) checkIntent(ctx context.Context, record Record) {
 	s.mu.Lock()
 	checker := s.checker
@@ -1156,25 +1161,19 @@ func (s *Service) checkIntent(ctx context.Context, record Record) {
 		s.logger.WarnContext(ctx, "approval.intent_check.failed", "principal_id", record.PrincipalID, "approval_id", record.ID)
 		return
 	}
-	if !mismatch {
-		return
+	if mismatch {
+		s.markWarned(ctx, record)
 	}
-	warning := intentWarning
-	if record.Mode == ModeDirect {
-		warning = directIntentWarning
-	}
-	s.saveWarning(ctx, record, warning)
 }
 
-// saveWarning stores the record's summary with the intent warning at its start, and returns that
-// summary, or false when it could not be stored.
-func (s *Service) saveWarning(ctx context.Context, record Record, warning locale.Text) (string, bool) {
-	summary := clip.Runes(warning.In(s.language(ctx, record))+"\n\n"+record.Summary, maximumSummaryRunes)
-	if err := s.repository.SetApprovalWarning(ctx, record.ID, summary); err != nil {
+// markWarned records that the intent check judged the record unrequested, and reports whether it
+// was stored.
+func (s *Service) markWarned(ctx context.Context, record Record) bool {
+	if err := s.repository.MarkApprovalWarned(ctx, record.ID); err != nil {
 		s.logger.WarnContext(ctx, "approval.intent_warning.unsaved", "principal_id", record.PrincipalID, "approval_id", record.ID)
-		return "", false
+		return false
 	}
-	return summary, true
+	return true
 }
 
 func (s *Service) dropIntents(bundle []Record) {
@@ -1884,6 +1883,7 @@ var (
 	hoursLeft           = locale.N("%[1]d hour", "%[1]d hours", "%[1]d час", "%[1]d часа", "%[1]d часов")
 	intentWarning       = locale.T("⚠️ This does not look like something you asked for. Check it carefully before confirming.", "⚠️ Похоже, это не по твоей просьбе. Внимательно проверь, прежде чем подтверждать.")
 	directIntentWarning = locale.T("⚠️ This does not look like something you asked for. Check it, and press Undo if it is wrong.", "⚠️ Похоже, это не по твоей просьбе. Проверь и нажми «Отменить», если это ошибка.")
+	suspicionLine       = locale.T("This conversation read text that tried to instruct the assistant.", "В этом разговоре прочитан текст, который пытался давать указания ассистенту.")
 	changeWords         = []struct {
 		state ChangeState
 		key   string
@@ -1997,7 +1997,7 @@ func changesShown(bundle []Record, language locale.Language) Shown {
 func changesOf(bundle []Record, language locale.Language) []Change {
 	changes := make([]Change, len(bundle))
 	for index, record := range bundle {
-		changes[index] = Change{Title: changeTitle(record), State: changeState(record), Text: record.Summary, Warned: record.Warned || strings.HasPrefix(record.Summary, "⚠️ ")}
+		changes[index] = Change{Title: changeTitle(record), State: changeState(record), Text: record.Summary, Warned: flagged(record)}
 		if record.Status != StatusPending {
 			changes[index].Outcome = statusLine(record, bundleOutcomeRunes, language)
 		}
@@ -2028,13 +2028,15 @@ var warningPrefixes = []string{
 	directIntentWarning.In(locale.Russian) + "\n\n",
 }
 
-// warningUnits and directWarningUnits are the longest intent warning, and the longest direct one,
-// in UTF-16 units over the languages, which the room a summary needs is checked against whatever
-// language the warning is written in.
-var (
-	warningUnits       = max(utf16Units(intentWarning.In(locale.English)), utf16Units(intentWarning.In(locale.Russian)))
-	directWarningUnits = max(utf16Units(directIntentWarning.In(locale.English)), utf16Units(directIntentWarning.In(locale.Russian)))
-)
+// suspicionUnits is the longest suspicion line in UTF-16 units over the languages, which the room a
+// summary needs is checked against whatever language the line is written in.
+var suspicionUnits = max(utf16Units(suspicionLine.In(locale.English)), utf16Units(suspicionLine.In(locale.Russian)))
+
+// flagged reports whether a record's summary starts with a warning, such as the screener's for
+// flagged text or the intent warning of a record made before plan 0194, which a list marks.
+func flagged(record Record) bool {
+	return strings.HasPrefix(record.Summary, "⚠️ ")
+}
 
 // withoutWarning drops the intent warning a summary starts with, in either language.
 func withoutWarning(summary string) string {
@@ -2082,14 +2084,14 @@ func withStatus(shown Shown) Shown {
 }
 
 // captionLine names what a bundle proposes in one line: a single proposal by the first line of its
-// summary and more by their number, under the heading of an offered bundle and marked when the intent
-// check warned about any of them. Once anything is resolved it adds what became of them.
+// summary and more by their number, under the heading of an offered bundle and marked when any of
+// their summaries starts with a warning. Once anything is resolved it adds what became of them.
 func captionLine(bundle []Record, language locale.Language) string {
 	line := ChangeCount.FormatIn(language, len(bundle))
 	if len(bundle) == 1 {
 		line = strings.TrimSuffix(summaryLine(bundle[0]), ":")
 	}
-	if slices.ContainsFunc(bundle, func(record Record) bool { return record.Warned }) {
+	if slices.ContainsFunc(bundle, flagged) {
 		line = "⚠️ " + line
 	}
 	if bundle[0].Heading != "" {
@@ -2256,10 +2258,10 @@ func fmtMinutes(duration time.Duration, language locale.Language) string {
 	return minutesLeft.FormatIn(language, minutes)
 }
 
-// SummaryFits reports whether a proposal's summary fits one bundle message with the intent warning,
+// SummaryFits reports whether a proposal's summary fits one bundle message with the suspicion line,
 // so it can be shown whole.
 func SummaryFits(summary string) bool {
-	return utf16Units(strings.TrimSpace(summary))+warningUnits+2 <= bundleSummaryUnits
+	return utf16Units(strings.TrimSpace(summary))+suspicionUnits+2 <= bundleSummaryUnits
 }
 
 // canonicalJSON re-encodes arguments with sorted object keys and no insignificant whitespace so

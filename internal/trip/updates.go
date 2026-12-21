@@ -914,11 +914,6 @@ func (n *UpdateNotices) remember(principalID, title, message string) {
 	n.keep(principalID, fmt.Sprintf("You sent the user this news about their trip %q in its tab, written from mail, web pages, and their calendar:\n%s", title, message))
 }
 
-// rememberFlight keeps a flight status message, whose data comes from the flight status provider.
-func (n *UpdateNotices) rememberFlight(principalID, title, message string) {
-	n.keep(principalID, fmt.Sprintf("You sent the user this flight status about their trip %q in its tab, from AeroDataBox flight data:\n%s", title, message))
-}
-
 func (n *UpdateNotices) keep(principalID, text string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -936,4 +931,25 @@ func (n *UpdateNotices) PendingNotice(principalID string) string {
 	text := strings.Join(n.pending[principalID], "\n\n")
 	delete(n.pending, principalID)
 	return text
+}
+
+// FlightNotices keeps the flight status messages sent since each principal's last turn, so that
+// turn knows of them. Code writes them from the flight status provider's structured data, as it
+// writes flight_status's own result, so the application hands them to the turn as household
+// notices, apart from trip news.
+type FlightNotices struct {
+	notices UpdateNotices
+}
+
+func NewFlightNotices() *FlightNotices {
+	return &FlightNotices{notices: UpdateNotices{pending: make(map[string][]string)}}
+}
+
+func (n *FlightNotices) rememberFlight(principalID, title, message string) {
+	n.notices.keep(principalID, fmt.Sprintf("You sent the user this flight status about their trip %q in its tab, from AeroDataBox flight data:\n%s", title, message))
+}
+
+// PendingNotice returns and forgets the flight messages sent since the principal's last turn.
+func (n *FlightNotices) PendingNotice(principalID string) string {
+	return n.notices.PendingNotice(principalID)
 }

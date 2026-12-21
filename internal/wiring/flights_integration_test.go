@@ -375,7 +375,7 @@ func newFlightFixture(t *testing.T, monthly, resetDay int) *flightFixture {
 	}
 	f.tripLanguage.SetLanguages(f.store)
 	tracking, err := trip.NewFlights(trip.FlightsConfig{Now: f.clock.Now, Language: f.tripLanguage, Attribution: flights.Attribution},
-		f.store, f.store, f.store, tripFlights{service: f.service}, f.scan, f.sender, trip.NewUpdateNotices(), logger)
+		f.store, f.store, f.store, tripFlights{service: f.service}, f.scan, f.sender, trip.NewFlightNotices(), logger)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ type Sent struct {
 }
 
 const reportsGuidance = "Job reports: job_reports lists the reports the user's scheduled jobs and reminders sent them in the last two weeks, optionally for one job, " +
-	"returns one in full by its report id, or, with job and days, returns that job's reports of the last days in full. Use it when the user refers to a report and the excerpt you were given is not enough."
+	"returns one in full by its report id, or, with job and days, returns that job's reports of the last days in full. Call it only when the user refers to a report and you were given no excerpt of it or the excerpt is not enough; never read a report the user did not ask about."
 
 var reportsDefinition = tools.Definition{
 	Name:        toolReports,
@@ -108,11 +108,13 @@ func (s *Service) SaveSentReport(ctx context.Context, report Report) error {
 
 var _ conversation.Reports = (*Service)(nil)
 
-// TurnReports lists, one line each, the reports the principal has not heard of, with the start of
-// their text, and for a turn that opens a conversation the rest of the last day's, without it; the
-// newest few are listed and the rest counted. A reply to a report's message gets that report in
-// full. Only report text counts as outside content, so a digest of names and times alone does not
-// mark every new conversation of the day as having read it. Failures leave the reports out.
+// TurnReports lists, one line each, the reports the principal has not heard of, and for a turn that
+// opens a conversation the rest of the last day's; the newest few are listed and the rest counted.
+// A report not yet heard of whose run read no outside content carries the start of its text; any
+// other is named by job, time, and id alone. A reply to a report's message gets that report in
+// full. Only report text counts as outside content, so a list of names and times alone does not
+// mark the conversation of every turn after an outside run's report as having read it. Failures
+// leave the reports out.
 func (s *Service) TurnReports(ctx context.Context, principalID string, turn conversation.ReportTurn) (string, bool, bool) {
 	var replied Report
 	var found bool
@@ -146,14 +148,13 @@ func (s *Service) TurnReports(ctx context.Context, principalID string, turn conv
 	outside, private := false, false
 	if len(reports) > 0 {
 		earlier := max(len(reports)-reportsNoticed, 0)
-		lines := []string{"Reports the user's scheduled jobs sent them, oldest first; call job_reports with a report id when the excerpt is not enough or there is none:"}
+		lines := []string{"Reports the user's scheduled jobs sent them, oldest first; call job_reports with a report id only when the user refers to one and its excerpt is not enough or there is none:"}
 		for _, report := range reports[earlier:] {
-			if !slices.ContainsFunc(taken, func(fresh Report) bool { return fresh.ID == report.ID }) {
+			if report.External || !slices.ContainsFunc(taken, func(fresh Report) bool { return fresh.ID == report.ID }) {
 				lines = append(lines, "- "+s.reportHeading(report))
 				continue
 			}
 			lines = append(lines, "- "+s.reportLine(report))
-			outside = outside || report.External
 			private = private || report.Private
 		}
 		switch {

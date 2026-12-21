@@ -337,25 +337,24 @@ func TestDirectActionAndUndoKeepTheModelsTextEnglish(t *testing.T) {
 	}
 }
 
-// The warning is written in the language of the moment, and the record's flag, not that wording,
-// says it is there: after the user switches language the proposal still shows its title and its
-// warning, in both directions.
-func TestWarnedProposalKeepsItsTitleAndWarningAfterALanguageSwitch(t *testing.T) {
+// The intent check marks a proposal it judges unrequested as warned and leaves its summary, so the
+// card shows no warning in either language. A record made before plan 0194, whose summary starts
+// with the warning in the language of its moment, keeps its title after a language switch, in both
+// directions.
+func TestWarnedProposalShowsNoWarning(t *testing.T) {
 	t.Parallel()
 	f := newLanguageFixture(t, approval.Config{})
 	ctx := t.Context()
 	f.service.SetIntentChecker(flagEverything{})
 	intent := approval.Intent{Verb: "rename", TargetKind: "note", TargetName: "Groceries"}
-	english, russian := approval.IntentWarning, "⚠️ Похоже, это не по твоей просьбе."
 
 	for _, tc := range []struct {
 		principal, from, to string
-		warning             string
 		then                locale.Language
 		caption             string
 	}{
-		{"alice", "ru", "en", russian, locale.English, "⚠️ 2 changes — rejected"},
-		{"bob", "en", "ru", english, locale.Russian, "⚠️ 2 изменения — отклонено"},
+		{"alice", "ru", "en", locale.English, "2 changes — rejected"},
+		{"bob", "en", "ru", locale.Russian, "2 изменения — отклонено"},
 	} {
 		language, _ := locale.Parse(tc.from)
 		if err := f.store.SaveLanguage(ctx, tc.principal, language); err != nil {
@@ -373,8 +372,8 @@ func TestWarnedProposalKeepsItsTitleAndWarningAfterALanguageSwitch(t *testing.T)
 			t.Fatal(err)
 		}
 		stored, _, err := f.store.LoadApproval(ctx, records[0].ID)
-		if err != nil || !stored.Warned || !strings.HasPrefix(stored.Summary, tc.warning) {
-			t.Fatalf("%s: stored = %+v %v, want a warned summary starting with %q", tc.principal, stored, err, tc.warning)
+		if err != nil || !stored.Warned || stored.Summary != "Rename the note\nto Groceries" {
+			t.Fatalf("%s: stored = %+v %v, want a warned record with its summary unchanged", tc.principal, stored, err)
 		}
 
 		if err := f.store.SaveLanguage(ctx, tc.principal, tc.then); err != nil {
@@ -385,23 +384,27 @@ func TestWarnedProposalKeepsItsTitleAndWarningAfterALanguageSwitch(t *testing.T)
 			t.Fatal(err)
 		}
 		shown := pressed.Shown
-		if shown.Caption != tc.caption || shown.Changes[0].Title != "Rename the note" || !shown.Changes[0].Warned || !strings.Contains(shown.Body, tc.warning) {
+		if shown.Caption != tc.caption || shown.Changes[0].Title != "Rename the note" || shown.Changes[0].Warned || strings.Contains(shown.Body, "⚠️") {
 			t.Fatalf("%s: after the switch = %+v", tc.principal, shown)
 		}
-		if title := approval.TitleOf(stored.Summary); title != "Rename the note" {
-			t.Fatalf("%s: title = %q", tc.principal, title)
+	}
+	for _, old := range []string{approval.IntentWarning, approval.DirectIntentWarning, "⚠️ Похоже, это не по твоей просьбе. Внимательно проверь, прежде чем подтверждать."} {
+		if title := approval.TitleOf(old + "\n\nRename the note\nto Groceries"); title != "Rename the note" {
+			t.Fatalf("title after %q = %q", old, title)
 		}
 	}
 }
 
-// The room a summary needs for the warning does not depend on the language the warning is in.
-func TestSummaryRoomCoversTheLongestWarning(t *testing.T) {
+// The room a summary needs for the suspicion line does not depend on the language the line is in.
+func TestSummaryRoomCoversTheLongestSuspicionLine(t *testing.T) {
 	t.Parallel()
-	if approval.SummaryFits(strings.Repeat("a", 2500)) {
-		t.Fatal("a summary that leaves no room for the warning fits")
+	english := "This conversation read text that tried to instruct the assistant."
+	russian := "В этом разговоре прочитан текст, который пытался давать указания ассистенту."
+	if approval.SummaryFits(strings.Repeat("a", 2500-len([]rune(english))-2)) {
+		t.Fatal("a summary that leaves room for the English line alone fits")
 	}
-	if !approval.SummaryFits(strings.Repeat("a", 2500-len([]rune(approval.IntentWarning))-2)) {
-		t.Fatal("a summary that leaves room for the English warning does not fit")
+	if !approval.SummaryFits(strings.Repeat("a", 2500-len([]rune(russian))-2)) {
+		t.Fatal("a summary that leaves room for the longest line does not fit")
 	}
 	if approval.ProposalChanged.In(locale.English) != approval.ProposalChangedText {
 		t.Fatal("the English answer of a changed proposal differs from its constant")

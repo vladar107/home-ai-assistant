@@ -66,7 +66,7 @@ type changesData struct {
 //
 //	t  the title, which may be shortened
 //	s  the state code, as approval.ChangeState
-//	w  true when the intent check warned about the change
+//	w  true when the change's summary starts with a warning
 //	o  what a done change says beyond its state word, or a failed change's whole line
 //	x  the change's whole text, when every text fits the data
 type changesItem struct {

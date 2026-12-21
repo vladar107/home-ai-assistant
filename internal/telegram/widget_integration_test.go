@@ -1077,9 +1077,9 @@ func TestWidgetCaptionNamesTheProposalInOneLine(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// A proposal the intent check warns about is marked in its caption, which still names the proposal;
-// the warning is the widget's title.
-func TestWidgetCaptionMarksAWarnedProposal(t *testing.T) {
+// A proposal the intent check judges unrequested shows no warning: its caption names it unmarked,
+// and its widget text is the summary alone.
+func TestWidgetShowsNoIntentWarning(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	h := newWidgetHarness(t, runtime, harnessOptions{})
@@ -1089,9 +1089,12 @@ func TestWidgetCaptionMarksAWarnedProposal(t *testing.T) {
 	h.proposeJob(runtime, 1, 0, "Weekly tasks", "List my overdue tasks.")
 	widget := h.nextWidget()
 	data := decodeWidget(t, widget.data)
-	if !strings.HasPrefix(widget.caption, "⚠️ ") || !strings.Contains(widget.caption, `"Weekly tasks"`) || strings.Contains(widget.caption, approval.IntentWarning) ||
-		!strings.HasPrefix(data.Text, approval.IntentWarning+"\n\n") || !strings.Contains(data.Text, "List my overdue tasks.") {
-		t.Fatalf("warned widget = %q, %+v", widget.caption, data)
+	if strings.Contains(widget.caption, "⚠️") || !strings.Contains(widget.caption, `"Weekly tasks"`) ||
+		strings.Contains(data.Text, "⚠️") || !strings.Contains(data.Text, "List my overdue tasks.") {
+		t.Fatalf("widget of a proposal judged unrequested = %q, %+v", widget.caption, data)
+	}
+	if warned := h.countRows(`SELECT count(*) FROM approvals WHERE warned = 1`); warned != 1 {
+		t.Fatalf("warned records = %d, want 1", warned)
 	}
 }
 

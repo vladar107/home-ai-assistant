@@ -221,7 +221,7 @@ type Flights struct {
 	lookup      FlightLookup
 	scan        ScanSwitch
 	sender      Sender
-	notices     *UpdateNotices
+	notices     *FlightNotices
 	language    *Language
 	attribution string
 	logger      *slog.Logger
@@ -233,7 +233,7 @@ type Flights struct {
 	resumeAt time.Time
 }
 
-func NewFlights(cfg FlightsConfig, trips Repository, states FlightLog, sent UpdateLog, lookup FlightLookup, scan ScanSwitch, sender Sender, notices *UpdateNotices, logger *slog.Logger) (*Flights, error) {
+func NewFlights(cfg FlightsConfig, trips Repository, states FlightLog, sent UpdateLog, lookup FlightLookup, scan ScanSwitch, sender Sender, notices *FlightNotices, logger *slog.Logger) (*Flights, error) {
 	switch {
 	case trips == nil || states == nil || sent == nil:
 		return nil, fmt.Errorf("flight tracking repositories are required")

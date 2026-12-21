@@ -806,9 +806,10 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	notices := conversation.Notices{approvals}
 	// Trip updates are written by a model from mail and web pages, so a turn told of one has read
-	// outside content. The loop that sends them is built later.
-	tripUpdateNotices := trip.NewUpdateNotices()
-	notices = append(notices, conversation.OutsideNotice{Notice: tripUpdateNotices})
+	// outside content; flight messages are written by code from the provider's data, so a turn told
+	// of one has not. The loop that sends them is built later.
+	tripUpdateNotices, flightNotices := trip.NewUpdateNotices(), trip.NewFlightNotices()
+	notices = append(notices, conversation.OutsideNotice{Notice: tripUpdateNotices}, flightNotices)
 	if in.AssistantMail != nil && in.AssistantMail.Mailbox.Enabled {
 		// A mail notice shows strangers' names and subjects, so a turn told of one has read outside
 		// content. The mailbox that sends them is built with the connectors.
@@ -998,7 +999,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		// Flight messages are rewritten without their source line, which follows untranslated, so
 		// they go to the tabs as they are.
 		loopConfig.Flights, err = trip.NewFlights(trip.FlightsConfig{Now: in.Core.Now, Language: tripLanguage, Attribution: flights.Attribution},
-			in.Store, in.Store, in.Store, tripFlights{service: a.Flights}, a.tripState, tabs.Trips, tripUpdateNotices, in.Logger)
+			in.Store, in.Store, in.Store, tripFlights{service: a.Flights}, a.tripState, tabs.Trips, flightNotices, in.Logger)
 		if err != nil {
 			return fmt.Errorf("initialize flight tracking: %w", err)
 		}

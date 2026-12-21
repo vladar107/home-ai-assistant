@@ -17,6 +17,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/identity"
+	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
@@ -540,10 +541,10 @@ var (
 	unjudged    = approval.IntentVerdict{}
 )
 
-// The gate decides a direct action: in a clean turn only a judged unrequested action proposes;
-// after outside content only an opted-in, undoable action judged requested acts, and its executor
-// learns it was made after outside content. A record the gate judged is not checked again after
-// delivery.
+// The gate decides a direct action: in a clean turn only a judged unrequested action proposes, marked
+// warned with its summary as it was; after outside content only an opted-in, undoable action judged
+// requested acts, and its executor learns it was made after outside content. A record the gate
+// judged is not checked again after delivery.
 func TestIntentGateDecidesDirectActions(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -591,7 +592,7 @@ func TestIntentGateDecidesDirectActions(t *testing.T) {
 			if record != nil {
 				stored, _, err := f.store.LoadApproval(t.Context(), record.ID)
 				warned := test.name == "clean unrequested proposes"
-				if err != nil || stored.Warned != warned || strings.HasPrefix(stored.Summary, approval.IntentWarning+"\n\nSave the note A") != warned {
+				if err != nil || stored.Warned != warned || stored.Summary != "Save the note A" {
 					t.Fatalf("proposal = %+v %v, want warned %v", stored, err, warned)
 				}
 			}
@@ -641,6 +642,54 @@ func TestASuspiciousConversationProposesAfterOutsideContent(t *testing.T) {
 	}
 	if fmt.Sprint(during.gate.calls()) != fmt.Sprint([]bool{true}) || len(during.undoer.ran()) != 0 {
 		t.Fatalf("gate calls = %v, executor runs = %v, want one outside judgment and no run", during.gate.calls(), during.undoer.ran())
+	}
+}
+
+// A proposal in a conversation the screener flagged ends its summary with a line that says so, in
+// the user's language, even when the summary takes all the room a summary may; one in a conversation
+// that was never flagged has no such line.
+func TestASuspiciousConversationsProposalEndsWithTheSuspicionLine(t *testing.T) {
+	t.Parallel()
+	const line = "This conversation read text that tried to instruct the assistant."
+	longest := strings.Repeat("a", 2500)
+	for !approval.SummaryFits(longest) {
+		longest = longest[1:]
+	}
+	for _, summary := range []string{"Save the note A", longest} {
+		f := newGateFixture(t, requested)
+		f.exposure.external.Store(true)
+		f.exposure.suspicious.Store(true)
+		proposal := gatedProposal(undoTool, true)
+		proposal.Summary = summary
+		text, record, err := f.service.ActRecord(t.Context(), "alice", proposal)
+		if err != nil || text != approval.ProposedText || record == nil {
+			t.Fatalf("result = %q %v %v, want a proposal", text, record, err)
+		}
+		stored, _, err := f.store.LoadApproval(t.Context(), record.ID)
+		if err != nil || stored.Summary != summary+"\n\n"+line {
+			t.Fatalf("stored summary = %q %v, want it to end with the suspicion line", stored.Summary, err)
+		}
+		if len(stored.Summary) > 2500 {
+			t.Fatalf("stored summary takes %d units, more than a bundle message holds", len(stored.Summary))
+		}
+	}
+
+	russian := newGateFixture(t, requested)
+	russian.service.SetLanguages(russian.store)
+	if err := russian.store.SaveLanguage(t.Context(), "alice", locale.Russian); err != nil {
+		t.Fatal(err)
+	}
+	russian.exposure.suspicious.Store(true)
+	record, err := russian.service.Propose(t.Context(), "alice", gatedProposal(undoTool, false))
+	if err != nil || !strings.HasSuffix(record.Summary, "\n\nВ этом разговоре прочитан текст, который пытался давать указания ассистенту.") {
+		t.Fatalf("russian proposal = %+v %v", record, err)
+	}
+
+	clean := newGateFixture(t, requested)
+	clean.exposure.external.Store(true)
+	record, err = clean.service.Propose(t.Context(), "alice", gatedProposal(undoTool, false))
+	if err != nil || record.Summary != "Save the note A" {
+		t.Fatalf("clean proposal = %+v %v, want no suspicion line", record, err)
 	}
 }
 

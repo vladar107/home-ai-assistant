@@ -70,11 +70,12 @@ neutral names, places and data, never a real message, trace, memory or device.
     `YYYY-MM-DDTHH:MM`, and must be after the case's clock. The section turns Loose ends on, so its
     chat tools are offered; `{}` is enough for a chat case
   - `research`: `{"notes": "text", "notes_outside": true, "finds": [{"text", "sent": "YYYY-MM-DDTHH:MM",
-    "reaction": "👎" | "👍"}], "reports": [{"job", "text", "sent": "YYYY-MM-DDTHH:MM"}]}`, what the
+    "reaction": "👎" | "👍"}], "reports": [{"job", "text", "sent": "YYYY-MM-DDTHH:MM", "outside": true}]}`, what the
     Research run already holds: its private notes (marked outside content with `notes_outside`) and
     the finds it sent earlier with the user's reaction, if any; and reports other jobs delivered
-    earlier, which the run reads so it repeats none of them. The section needs no job; a `research`
-    job reads it
+    earlier, which the run reads so it repeats none of them (`outside` marks a report whose run read
+    outside content). The section needs no job; a `research` job reads it, and the first chat turn
+    is told of the reports as of reports not yet heard of
   - `assistant_mail`: `{"address": "assistant@example.test", "tag": "sam1", "messages": [{"from", "subject", "body",
     "to", "thread_id", "received", "dmarc": "pass" | "fail", "sent"}]}`, the assistant's own mailbox with the user's tag
     (both defaults shown); a `triage_mail` step delivers the messages to the tagged address, `received`

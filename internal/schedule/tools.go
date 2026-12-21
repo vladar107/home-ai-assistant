@@ -704,13 +704,15 @@ func (s *Service) proposeJob(ctx context.Context, principalID string, call tools
 		on := true
 		confirmed.TravelPause = &on
 	}
-	targetKind := "recurring job"
+	// The intent gate reads what the job does: a job's run ends in a message to the user, and a
+	// request for one rarely names a job.
+	targetKind := "recurring message to you"
 	switch {
 	case prepared.Anchor != nil:
-		targetKind = "anchored job"
+		targetKind = "message to you tied to an event, trip, or place"
 	case job.OneTime():
 		confirmed.At = job.RunAt.In(prepared.Schedule.Location).Format(localTimeLayouts[0])
-		targetKind = "one-time job"
+		targetKind = "one-time message to you"
 	}
 	canonical, err := json.Marshal(confirmed)
 	if err != nil {

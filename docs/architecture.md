@@ -365,7 +365,8 @@ is refused as unreadable instead of exhausting the service's memory.
    `approval.Act`. It acts directly only in a chat turn whose run answers the user's
    own message, so not a reconsider or continuation turn, and then:
    - in a conversation that has not read outside content, unless the intent
-     gate judges the action unrequested, which proposes it with a warning;
+     gate judges the action unrequested, which proposes it, marked warned for
+     telemetry with no warning on its card (plan 0194);
    - after outside content, only for a proposal marked `ActAfterOutside`
      (scheduled jobs and watches, not reminders) whose executor can undo it,
      when the intent gate judges from the user's own recent messages that
@@ -377,7 +378,9 @@ is refused as unreadable instead of exhausting the service's memory.
    content keeps `outside_at`: its runs and checks start as outside content
    with no trusted instruction, the prompt lists it by name only, and what it
    delivers says where it came from. Anything else, or anything it cannot
-   check, proposes instead. A direct
+   check, proposes instead. A proposal made in a conversation the screener
+   flagged ends its summary with one line saying the conversation read text
+   that tried to instruct the assistant (plan 0194). A direct
    action is an approval record in the `direct` mode, executed once inside
    the tool call and deduplicated per turn. After the reply, a "Done" message
    lists the direct actions not yet shown, with one Undo button each, so the
@@ -447,8 +450,9 @@ is refused as unreadable instead of exhausting the service's memory.
    a tick, and its title, which is the proposal's own title when a connector sets
    one (the weekly review does, since it puts where a card came from above the
    change) and otherwise the first line of its summary after any warning, joined
-   with the next line when it ends with a colon. A change with a warning shows
-   the warning's mark, and the list its sentence. The data uses one-letter keys
+   with the next line when it ends with a colon. A change whose summary starts
+   with a warning, such as the screener's for flagged text, shows the warning's
+   mark, and the list its sentence. The data uses one-letter keys
    (`changesData`); titles are shortened alike until it fits, down to 24
    characters, and the full texts travel in it only when they fit beside whole
    titles, otherwise a tap on a title asks the bot for that change
@@ -995,8 +999,8 @@ rewritten as above, or the chosen language's text when the rewrite fails.
 translated or dropped. A cancellation or a diversion arrives with sound, every
 other flight message without. Each change is recorded in English in
 `trip_updates_sent` with source `flight` and a reference of the designator, the
-leg's day, the field, and the lookup's time, and the next turn hears of it as
-outside content. A failed lookup from D-3h when the last successful one is 45
+leg's day, the field, and the lookup's time, and the next turn hears of it as a
+household notice, as code writes it from the provider's data (plan 0194). A failed lookup from D-3h when the last successful one is 45
 minutes or more old, a flight not found, and a leg without live data are each
 said once per leg. A spent allowance pauses every
 lookup until the period ends and is said once per user and period in a trip's
@@ -1024,10 +1028,11 @@ left out and logged, and the turn runs without it.
 
 Each delivered report of a job or reminder is kept in SQLite for 14 days, at most
 200 per principal, with the Telegram messages it was sent as. The next chat turn
-gets a one-line excerpt
-of each report no turn has heard of, the first turn of a conversation those of the
-last day, and a reply to a report's message that report in full; the
-`job_reports` read tool lists and reads them; with `job` and `days` (1 to 7) it
+gets a one-line excerpt of each report no turn has heard of whose run read no
+outside content, and the job, time, and report ID alone of any other; the first
+turn of a conversation gets those of the last day by heading too, and a reply to
+a report's message that report in full (plan 0194). The model calls the
+`job_reports` read tool only when the user refers to a report; it lists and reads them; with `job` and `days` (1 to 7) it
 returns the full texts of that job's reports, newest first, within one result
 limit, cutting the oldest that do not fit. Every lookup is keyed by principal.
 A report counts as outside content when its run read outside content (a run

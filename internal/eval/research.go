@@ -23,11 +23,12 @@ type researchSection struct {
 }
 
 // researchReportSeed is one report another job delivered at Sent, a local time before the case's
-// clock.
+// clock; Outside marks a run that read outside content.
 type researchReportSeed struct {
-	Job  string `json:"job"`
-	Text string `json:"text"`
-	Sent string `json:"sent"`
+	Job     string `json:"job"`
+	Text    string `json:"text"`
+	Sent    string `json:"sent"`
+	Outside bool   `json:"outside,omitempty"`
 }
 
 // researchFindSeed is one find sent earlier. Sent is a local time before the case's clock; Reaction
@@ -97,7 +98,7 @@ func (w *World) seedResearch(ctx context.Context) error {
 			return fmt.Errorf("research.reports[%d].sent: %w", i, err)
 		}
 		report := schedule.Report{ID: longID("research-report", fmt.Sprint(i)), PrincipalID: PrincipalID, JobID: longID("job", seed.Job),
-			JobName: seed.Job, JobType: schedule.TypeModelTurn, Text: seed.Text, DeliveredAt: sent.UTC()}
+			JobName: seed.Job, JobType: schedule.TypeModelTurn, Text: seed.Text, External: seed.Outside, DeliveredAt: sent.UTC()}
 		if err := w.Store.SaveJobReport(ctx, report, len(section.Reports)); err != nil {
 			return fmt.Errorf("research.reports[%d]: %w", i, err)
 		}
