@@ -963,27 +963,42 @@ neighbouring day when no leg matches. The leg whose scheduled departure is the
 stored instant, or reads at its origin as the stored wall-clock time, within 30
 minutes, is the booking's; else the only leg returned. From then on the leg is
 looked up on fixed slots counted from its scheduled departure D and expected
-arrival A (D-24h, which the match serves; D-6h, unless it falls at night at
-the origin; D-3h, D-90 min, D-45 min, D-15 min, D+30 min, and A+20 min), so
-every trip following one leg is due at the same slot and the connector's
-five-minute cache serves the second. A leg without live data is looked up only
-at D-24h and D-3h. When the budget left in the period cannot cover the slots
-still ahead, D-6h, then D+30, then D-90 are dropped. At most one lookup runs at
-a time, in its own goroutine; its messages are sent from another, so a
-rewrite into the tab's language never holds up the next lookup.
+arrival A (D-24h, which the match serves; D-12h and D-6h, each unless it falls
+at night at the origin; D-3h; every 15 minutes from D-2h to D-15 min; D+30 min;
+and A+20 min), so every trip following one leg is due at the same slot and the
+connector's five-minute cache serves the second. A later lookup takes the leg
+with the stored scheduled departure, and only when none has it the one from the
+same origin. A leg without live data is looked up only at D-24h and D-3h. A
+live leg costs up to 32 units, so the default budget follows six legs a month
+with the tool's whole share. When the budget left in the period cannot cover
+the slots still ahead, the quarter hours D-105, D-75, and D-45 go first, then
+D-12h, D-6h, D+30, D-2h, D-90, and D-30; the match, D-3h, D-60, D-15, and A+20
+are kept longest. At most one lookup runs at a time, in its own goroutine; its
+messages are sent from another, so a rewrite into the tab's language never
+holds up the next lookup.
 
-Each lookup is compared in code with the last one stored in `trip_flights`: a
+Each lookup is first held to the clock: a runway departure after the lookup, or
+from a lookup more than 10 minutes before the expected departure, is dropped, as
+is an actual arrival of a leg that has not left, and a departed or landed status
+then reads as scheduled; a cancellation stands whatever times come with it.
+It is then compared in code with the last one stored in `trip_flights`: a
 delay of 15 minutes or more, a move of a reported delay by 15 minutes or back
-under it, a gate or terminal change (a first gate only within four hours of
+under it, a gate or terminal change (a first gate only within twelve hours of
 departure), a cancellation, which ends the tracking, a possible cancellation,
 and a diversion. The first lookup is a silent baseline but for a cancellation, a
-diversion, or a delay. One message per lookup goes to the trip's tab, rewritten
-as above, with `Flight data: AeroDataBox (aerodatabox.com)` added after the
-rewrite so it is never translated or dropped; each change is recorded in
+diversion, or a delay. One message per lookup goes to the trip's tab. Its lines
+are `locale` texts in English and Russian: a user whose latest message is at
+least 80% Cyrillic gets the Russian text and one who never wrote gets their
+`/settings` language, with no model call; any other sample gets the English text
+rewritten as above, or the chosen language's text when the rewrite fails.
+`Flight data: AeroDataBox (aerodatabox.com)` follows in English so it is never
+translated or dropped. A cancellation or a diversion arrives with sound, every
+other flight message without. Each change is recorded in English in
 `trip_updates_sent` with source `flight` and a reference of the designator, the
 leg's day, the field, and the lookup's time, and the next turn hears of it as
-outside content. Two failed slots in a row from D-3h, a flight not found, and a
-leg without live data are each said once per leg. A spent allowance pauses every
+outside content. A failed lookup from D-3h when the last successful one is 45
+minutes or more old, a flight not found, and a leg without live data are each
+said once per leg. A spent allowance pauses every
 lookup until the period ends and is said once per user and period in a trip's
 tab (`trip_flight_pauses`). The hourly prune empties a leg's stored lookup and
 the text of its changes a week after the leg ends, keeping the designator, the

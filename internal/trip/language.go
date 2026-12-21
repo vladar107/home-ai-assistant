@@ -67,6 +67,7 @@ type Language struct {
 	trips        Repository
 	preferences  locale.Preferences
 	logger       *slog.Logger
+	rewriteLimit time.Duration
 }
 
 var _ LanguageSamples = (*Language)(nil)
@@ -84,7 +85,13 @@ func NewLanguage(destinations Destinations, messages Messages, rewriter Rewriter
 	case logger == nil:
 		return nil, fmt.Errorf("trip language logger is required")
 	}
-	return &Language{destinations: destinations, messages: messages, rewriter: rewriter, trips: trips, logger: logger}, nil
+	return &Language{destinations: destinations, messages: messages, rewriter: rewriter, trips: trips, logger: logger, rewriteLimit: rewriteTimeout}, nil
+}
+
+// SetRewriteLimit changes how long a rewrite may take before the message goes without it; it is
+// thirty seconds unless changed.
+func (l *Language) SetRewriteLimit(limit time.Duration) {
+	l.rewriteLimit = limit
 }
 
 // SetLanguages gives the language each principal chose, which a trip's messages follow when the
@@ -158,10 +165,48 @@ func (l *Language) localize(ctx context.Context, principalID, tripID, text strin
 	if sample == "" && (!byName || locale.From(l.Chosen(ctx, principalID)) != locale.Russian) {
 		return text
 	}
+	rewritten, ok := l.rewrite(ctx, principalID, tripID, text, func(rewriteCtx context.Context) (string, error) {
+		if sample == "" {
+			return named.RewriteAlert(rewriteCtx, principalID, "Russian", text)
+		}
+		return l.rewriter.RewriteAlertLike(rewriteCtx, principalID, sample, text)
+	})
+	if !ok {
+		return text
+	}
+	return rewritten
+}
+
+// written returns a message the code writes in English and Russian in the user's language, with
+// no model call where code can tell it: Russian for a sample mostly in Cyrillic, the chosen
+// language for no sample. Any other sample gets the English text rewritten like it, or the chosen
+// language's text when the rewrite fails, is late, or is unfaithful.
+func (l *Language) written(ctx context.Context, principalID, tripID string, write func(locale.Language) string) string {
+	sample := l.Sample(ctx, principalID, tripID)
+	if sample != "" && mostlyCyrillic(sample) {
+		return write(locale.Russian)
+	}
+	chosen := locale.From(l.Chosen(ctx, principalID))
+	if sample == "" {
+		return write(chosen)
+	}
+	text := write(locale.English)
+	rewritten, ok := l.rewrite(ctx, principalID, tripID, text, func(rewriteCtx context.Context) (string, error) {
+		return l.rewriter.RewriteAlertLike(rewriteCtx, principalID, sample, text)
+	})
+	if !ok {
+		return write(chosen)
+	}
+	return rewritten
+}
+
+// rewrite runs one rewrite of the text within the limit and returns it when it is faithful, and
+// false when it failed, was late, or is unfaithful, which it logs.
+func (l *Language) rewrite(ctx context.Context, principalID, tripID, text string, run func(context.Context) (string, error)) (string, bool) {
 	found, _, err := l.trips.LoadTrip(ctx, principalID, tripID)
 	if err != nil {
 		l.failed(ctx, principalID, tripID, "trip", err)
-		return text
+		return "", false
 	}
 	var references []string
 	for _, booking := range found.Bookings {
@@ -169,20 +214,15 @@ func (l *Language) localize(ctx context.Context, principalID, tripID, text strin
 			references = append(references, booking.Reference)
 		}
 	}
-	rewriteCtx, cancel := context.WithTimeout(ctx, rewriteTimeout)
-	var rewritten string
-	if sample == "" {
-		rewritten, err = named.RewriteAlert(rewriteCtx, principalID, "Russian", text)
-	} else {
-		rewritten, err = l.rewriter.RewriteAlertLike(rewriteCtx, principalID, sample, text)
-	}
+	rewriteCtx, cancel := context.WithTimeout(ctx, l.rewriteLimit)
+	rewritten, err := run(rewriteCtx)
 	late := errors.Is(rewriteCtx.Err(), context.DeadlineExceeded)
 	cancel()
 	rewritten = strings.TrimSpace(rewritten)
 	outcome, reason := "rewritten", ""
 	switch {
 	case ctx.Err() != nil:
-		return text
+		return "", false
 	case late:
 		outcome = "timeout"
 	case err != nil:
@@ -201,10 +241,26 @@ func (l *Language) localize(ctx context.Context, principalID, tripID, text strin
 			attributes = append(attributes, "reason", reason)
 		}
 		l.logger.WarnContext(ctx, "trip.language.rewrite", attributes...)
-		return text
+		return "", false
 	}
 	l.logger.InfoContext(ctx, "trip.language.rewrite", attributes...)
-	return rewritten
+	return rewritten, true
+}
+
+// mostlyCyrillic says whether at least 80% of a text's letters are Cyrillic: plan 0179's ratio
+// without its minimum length, since a sample is often one short question.
+func mostlyCyrillic(text string) bool {
+	letters, cyrillic := 0, 0
+	for _, r := range text {
+		if !unicode.IsLetter(r) {
+			continue
+		}
+		letters++
+		if unicode.Is(unicode.Cyrillic, r) {
+			cyrillic++
+		}
+	}
+	return letters > 0 && cyrillic*5 >= letters*4
 }
 
 var (

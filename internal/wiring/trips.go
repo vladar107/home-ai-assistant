@@ -131,7 +131,7 @@ func (t tripFlights) LookUpFlight(ctx context.Context, designator, day string, a
 	case errors.Is(err, flights.ErrNotFound):
 		return nil, trip.ErrFlightNotFound
 	case errors.As(err, &spent):
-		return nil, &trip.FlightPausedError{Until: spent.Until, Text: flights.PausedText(spent.Until)}
+		return nil, &trip.FlightPausedError{Until: spent.Until}
 	case err != nil:
 		return nil, err
 	}

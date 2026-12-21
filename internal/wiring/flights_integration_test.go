@@ -18,6 +18,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/identity"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
+	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
@@ -41,8 +43,10 @@ type fakeLeg struct {
 	terminal string
 	live     bool
 	divertTo bool
-	// arrivalScheduled replaces the arrival's schedule when set.
-	arrivalScheduled time.Time
+	// departureScheduled and arrivalScheduled replace the leg's schedule when set.
+	departureScheduled time.Time
+	arrivalScheduled   time.Time
+	arrivalRunway      time.Time
 }
 
 // flightProvider stands in for AeroDataBox at its HTTP boundary: it answers lookups of EX123 for
@@ -53,9 +57,14 @@ type flightProvider struct {
 	server *httptest.Server
 	mu     sync.Mutex
 	leg    fakeLeg
+	// others are more legs under the number on the day, answered before leg.
+	others []fakeLeg
 	fail   bool
 	hang   bool
 	asked  []string
+	// now is the fixture's clock, which times each request.
+	now   func() time.Time
+	times []time.Time
 	// arrived hears of each request as it arrives, when set.
 	arrived chan struct{}
 }
@@ -70,7 +79,10 @@ func newFlightProvider(t *testing.T) *flightProvider {
 func (p *flightProvider) serve(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	p.asked = append(p.asked, r.URL.Path+"?"+r.URL.Query().Get("dateLocalRole"))
-	leg, fail, hang, arrived := p.leg, p.fail, p.hang, p.arrived
+	if p.now != nil {
+		p.times = append(p.times, p.now())
+	}
+	leg, others, fail, hang, arrived := p.leg, p.others, p.fail, p.hang, p.arrived
 	p.mu.Unlock()
 	if arrived != nil {
 		arrived <- struct{}{}
@@ -91,7 +103,11 @@ func (p *flightProvider) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	_ = json.NewEncoder(w).Encode([]any{leg.json()})
+	var answer []any
+	for _, other := range others {
+		answer = append(answer, other.json())
+	}
+	_ = json.NewEncoder(w).Encode(append(answer, leg.json()))
 }
 
 func (p *flightProvider) set(change func(*fakeLeg)) {
@@ -118,6 +134,17 @@ func (p *flightProvider) requests() []string {
 	return slices.Clone(p.asked)
 }
 
+// offsets are when each request came, as minutes from the departure.
+func (p *flightProvider) offsets() []int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	offsets := make([]int, 0, len(p.times))
+	for _, at := range p.times {
+		offsets = append(offsets, int(at.Sub(departs).Minutes()))
+	}
+	return offsets
+}
+
 func athens(t *testing.T) *time.Location {
 	location, err := time.LoadLocation("Europe/Athens")
 	if err != nil {
@@ -134,9 +161,13 @@ func (l fakeLeg) json() map[string]any {
 	if l.live {
 		quality = append(quality, "Live")
 	}
+	scheduled := departs
+	if !l.departureScheduled.IsZero() {
+		scheduled = l.departureScheduled
+	}
 	departure := map[string]any{
 		"airport":       map[string]string{"iata": "XAA", "name": "Example City International", "municipalityName": "Example City", "timeZone": "Europe/Lisbon"},
-		"scheduledTime": at(departs), "terminal": l.terminal, "quality": quality,
+		"scheduledTime": at(scheduled), "terminal": l.terminal, "quality": quality,
 	}
 	if l.gate != "" {
 		departure["gate"] = l.gate
@@ -157,6 +188,9 @@ func (l fakeLeg) json() map[string]any {
 	}
 	if !l.arrivalScheduled.IsZero() {
 		arrival["scheduledTime"] = at(l.arrivalScheduled)
+	}
+	if !l.arrivalRunway.IsZero() {
+		arrival["runwayTime"] = at(l.arrivalRunway)
 	}
 	return map[string]any{"number": "EX 123", "status": l.status, "codeshareStatus": "IsOperator", "airline": map[string]string{"name": "Example Air"},
 		"departure": departure, "arrival": arrival}
@@ -192,6 +226,7 @@ func (s *scanSwitch) ScanEnabled(_ context.Context, principalID string) (bool, e
 
 type tabMessage struct {
 	principalID, tripID, text string
+	urgent                    bool
 }
 
 // tabSender records what reaches each trip's tab.
@@ -200,10 +235,10 @@ type tabSender struct {
 	sent []tabMessage
 }
 
-func (s *tabSender) Send(_ context.Context, principalID, tripID, text string) error {
+func (s *tabSender) Send(ctx context.Context, principalID, tripID, text string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sent = append(s.sent, tabMessage{principalID, tripID, text})
+	s.sent = append(s.sent, tabMessage{principalID, tripID, text, notify.From(ctx) == notify.Urgent})
 	return nil
 }
 
@@ -222,6 +257,19 @@ func (s *tabSender) flightTexts(principalID string) []string {
 	return texts
 }
 
+// urgent says which of the principal's flight messages were sent with sound.
+func (s *tabSender) urgent(principalID string) []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var urgent []bool
+	for _, message := range s.sent {
+		if message.principalID == principalID && strings.HasSuffix(message.text, flights.Attribution) {
+			urgent = append(urgent, message.urgent)
+		}
+	}
+	return urgent
+}
+
 // tripLanguage writes every message in the user's language as the 0146 rewrite would: each line
 // marked, its numbers kept. While hold is set it waits until released or the rewrite gives up.
 type tripLanguage struct {
@@ -229,14 +277,32 @@ type tripLanguage struct {
 	hold    chan struct{}
 	waiting chan struct{}
 	once    sync.Once
+	// sample is the user's latest message, none when empty.
+	sample string
+	calls  int
 }
 
 func (l *tripLanguage) LatestMessage(context.Context, string, int64, bool) (string, bool, error) {
-	return "Hoe laat vertrekt mijn vlucht?", true, nil
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sample, l.sample != "", nil
+}
+
+func (l *tripLanguage) setSample(sample string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sample = sample
+}
+
+func (l *tripLanguage) rewrites() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.calls
 }
 
 func (l *tripLanguage) RewriteAlertLike(ctx context.Context, _, _, text string) (string, error) {
 	l.mu.Lock()
+	l.calls++
 	hold, waiting := l.hold, l.waiting
 	l.mu.Unlock()
 	if hold != nil {
@@ -264,15 +330,18 @@ type flightFixture struct {
 	sender   *tabSender
 	scan     *scanSwitch
 	language *tripLanguage
-	switches *integration.Switches
-	service  *flights.Service
-	loop     *trip.Loop
+	// tripLanguage puts the flight messages in the user's language.
+	tripLanguage *trip.Language
+	switches     *integration.Switches
+	service      *flights.Service
+	loop         *trip.Loop
 }
 
 func newFlightFixture(t *testing.T, monthly, resetDay int) *flightFixture {
 	t.Helper()
 	f := &flightFixture{t: t, ctx: t.Context(), clock: &flightClock{now: departs.Add(-48 * time.Hour)}, provider: newFlightProvider(t),
-		path: filepath.Join(t.TempDir(), "home-agent.db"), sender: &tabSender{}, scan: &scanSwitch{off: map[string]bool{}}, language: &tripLanguage{}}
+		path: filepath.Join(t.TempDir(), "home-agent.db"), sender: &tabSender{}, scan: &scanSwitch{off: map[string]bool{}}, language: &tripLanguage{sample: "Hoe laat vertrekt mijn vlucht?"}}
+	f.provider.now = f.clock.Now
 	f.store = testutil.OpenStore(t, f.path)
 	t.Cleanup(func() { _ = f.store.Close() })
 	if err := f.store.BootstrapConfiguredPrincipals(f.ctx, []identity.ConfiguredPrincipal{
@@ -301,11 +370,11 @@ func newFlightFixture(t *testing.T, monthly, resetDay int) *flightFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	language, err := trip.NewLanguage(f.sender, f.language, f.language, f.store, logger)
-	if err != nil {
+	if f.tripLanguage, err = trip.NewLanguage(f.sender, f.language, f.language, f.store, logger); err != nil {
 		t.Fatal(err)
 	}
-	tracking, err := trip.NewFlights(trip.FlightsConfig{Now: f.clock.Now, Language: language, Attribution: flights.Attribution},
+	f.tripLanguage.SetLanguages(f.store)
+	tracking, err := trip.NewFlights(trip.FlightsConfig{Now: f.clock.Now, Language: f.tripLanguage, Attribution: flights.Attribution},
 		f.store, f.store, f.store, tripFlights{service: f.service}, f.scan, f.sender, trip.NewUpdateNotices(), logger)
 	if err != nil {
 		t.Fatal(err)
@@ -367,8 +436,9 @@ func stripped(texts []string) []string {
 	return out
 }
 
-// A leg is looked up eight times from its match to twenty minutes after it lands, never outside
-// its window; the baseline of an on-time flight is silent, and a 45-minute delay is told once, in
+// A leg is looked up thirteen times from its match to twenty minutes after it lands, never outside
+// its window: the match, D−6h (D−12h falls at night at the origin), D−3h, every quarter hour from
+// D−2h to D−15, D+30, and A+20; the baseline of an on-time flight is silent, and a 45-minute delay is told once, in
 // the tab's language with the source line untranslated after it.
 func TestFlightTrackingFollowsALegOnItsSlotsAndTellsADelayOnce(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
@@ -393,7 +463,7 @@ func TestFlightTrackingFollowsALegOnItsSlotsAndTellsADelayOnce(t *testing.T) {
 		}
 	})
 	requests := f.provider.requests()
-	if len(requests) != 8 || requests[0] != "/flights/number/EX123/2026-11-09?Both" || requests[1] != "/flights/number/EX123/2026-11-09?Departure" {
+	if len(requests) != 13 || requests[0] != "/flights/number/EX123/2026-11-09?Both" || requests[1] != "/flights/number/EX123/2026-11-09?Departure" {
 		t.Fatalf("lookups = %v", requests)
 	}
 	texts := f.sender.flightTexts("alice")
@@ -420,7 +490,8 @@ func TestFlightTrackingFollowsALegOnItsSlotsAndTellsADelayOnce(t *testing.T) {
 }
 
 // Each change is told once on the slot that finds it: a gate going B7, B12, B7, B12 gives three
-// lines, then a possible cancellation, a return to on time, and a diversion.
+// lines, then a possible cancellation, a return to on time, and a diversion, which alone arrives
+// with sound.
 func TestFlightTrackingTellsEachChangeOnce(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -453,6 +524,10 @@ func TestFlightTrackingTellsEachChangeOnce(t *testing.T) {
 	}
 	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, want) {
 		t.Fatalf("messages =\n%q\nwant\n%q", got, want)
+	}
+	// Only the diversion sounds.
+	if urgent := f.sender.urgent("alice"); !slices.Equal(urgent, []bool{false, false, false, false, true}) {
+		t.Fatalf("urgent = %v", urgent)
 	}
 }
 
@@ -516,7 +591,8 @@ func TestFlightTrackingLooksAScheduleOnlyLegUpTwice(t *testing.T) {
 	}
 }
 
-// Two failed slots in a row before departure give one line, and failures after it none.
+// A failed lookup from three hours before departure, with the last successful one 45 minutes or
+// more old, gives one line, and failures after it none.
 func TestFlightTrackingSaysOnceWhenItCannotCheck(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -560,19 +636,20 @@ func TestFlightTrackingPausesWhenTheAllowanceIsSpent(t *testing.T) {
 	}
 }
 
-// When the budget left cannot cover the slots still ahead, D−6h goes first, then D+30, then
-// D−90; the match, D−3h, D−45, D−15, and A+20 are kept.
+// When the budget left cannot cover the slots still ahead, the quarter hours D−105, D−75, and D−45
+// go first, then D−12h, D−6h, D+30, D−2h, D−90, and D−30; the match, D−3h, D−60, D−15, and A+20
+// are kept.
 func TestFlightTrackingDropsSlotsWhenTheBudgetIsShort(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	start, _ := flights.NewBudget(340, 1).Period(departs)
-	// 330 units are already spent, so 10 are left: five lookups for the eight slots.
+	// 330 units are already spent, so 10 are left: five lookups for the thirteen slots.
 	if refused, err := f.store.ReserveFlightUnits(f.ctx, start.Format(time.DateOnly), 330, []flights.UnitLimit{{Scope: flights.ScopeAll, Limit: 340}}); err != nil || refused != "" {
 		t.Fatal(refused, err)
 	}
 	f.addTrip("alice", "aaaa0001", departs)
 	f.walk(departs.Add(-38*time.Hour), arrives.Add(time.Hour), nil)
 	if f.provider.count() != 5 {
-		t.Fatalf("lookups = %d, want the match, D-3h, D-45, D-15, and A+20", f.provider.count())
+		t.Fatalf("lookups = %d, want the match, D-3h, D-60, D-15, and A+20", f.provider.count())
 	}
 }
 
@@ -694,5 +771,279 @@ func TestFlightTrackingEndsALegWhoseArrivalKeepsMoving(t *testing.T) {
 	state, _, err := f.store.LoadFlightState(f.ctx, "alice", "aaaa0001", "aaaab001")
 	if err != nil || state.EndedAt.IsZero() || state.EndedAt.After(arrives.Add(12*time.Hour+5*time.Minute)) {
 		t.Fatalf("state = %+v %v", state, err)
+	}
+}
+
+// A gate the provider has at the match is not told then, a day ahead; it is told on the first
+// lookup within twelve hours of departure, D−6h, since D−12h falls at night at the origin.
+func TestFlightTrackingTellsAFirstGateWithinTwelveHours(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.provider.set(func(leg *fakeLeg) { leg.gate = "B7" })
+	f.addTrip("alice", "aaaa0001", departs)
+	f.walk(departs.Add(-38*time.Hour), departs.Add(-6*time.Hour-5*time.Minute), nil)
+	if got := f.sender.flightTexts("alice"); len(got) != 0 {
+		t.Fatalf("messages before D-6h = %q", got)
+	}
+	f.at(departs.Add(-6 * time.Hour))
+	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, []string{"EX123: gate B7, terminal 1."}) {
+		t.Fatalf("messages at D-6h = %q", got)
+	}
+}
+
+// A leg the provider reports as landed before it left, with a landing time from the day before, is
+// still followed as one that has not left: its gate and its delay are told, it is looked up on
+// every slot to D−15, and it ends only after A+20.
+func TestFlightTrackingDoesNotTakeALandingBeforeDepartureAtItsWord(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.provider.set(func(leg *fakeLeg) {
+		leg.status, leg.arrivalRunway, leg.gate, leg.revised = "Arrived", departs.Add(-40*time.Hour), "B7", departs.Add(30*time.Minute)
+	})
+	f.addTrip("alice", "aaaa0001", departs)
+	f.walk(departs.Add(-38*time.Hour), arrives.Add(3*time.Hour), nil)
+	want := []string{
+		"EX123 Example City → Other City: departure delayed 30 min, now 14:10 (was 13:40).",
+		"EX123: gate B7, terminal 1.",
+	}
+	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, want) {
+		t.Fatalf("messages = %q", got)
+	}
+	if f.provider.count() != 13 {
+		t.Fatalf("lookups at %v, want 13", f.provider.offsets())
+	}
+	state, _, err := f.store.LoadFlightState(f.ctx, "alice", "aaaa0001", "aaaab001")
+	if err != nil || state.EndedAt.Before(arrives.Add(20*time.Minute)) {
+		t.Fatalf("state = %+v %v", state, err)
+	}
+}
+
+// A runway departure time still ahead of the lookup is not a departure: the delay and the gate are
+// told. Once the leg really leaves, it ends after A+20 as before.
+func TestFlightTrackingIgnoresARunwayTimeAhead(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.addTrip("alice", "aaaa0001", departs)
+	f.walk(departs.Add(-38*time.Hour), arrives.Add(3*time.Hour), func(at time.Time) {
+		switch {
+		case at.Equal(departs.Add(-3 * time.Hour)):
+			f.provider.set(func(leg *fakeLeg) {
+				leg.runway, leg.revised, leg.gate = departs.Add(5*time.Minute), departs.Add(30*time.Minute), "B7"
+			})
+		case at.Equal(departs.Add(35 * time.Minute)):
+			f.provider.set(func(leg *fakeLeg) { leg.status, leg.runway = "EnRoute", departs.Add(32*time.Minute) })
+		}
+	})
+	want := []string{"EX123 Example City → Other City: departure delayed 30 min, now 14:10 (was 13:40).\nEX123: gate B7, terminal 1."}
+	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, want) {
+		t.Fatalf("messages = %q", got)
+	}
+	state, _, err := f.store.LoadFlightState(f.ctx, "alice", "aaaa0001", "aaaab001")
+	if err != nil || !state.EndedAt.Equal(arrives.Add(20*time.Minute)) || f.provider.count() != 13 {
+		t.Fatalf("state = %+v %v, lookups at %v", state, err, f.provider.offsets())
+	}
+}
+
+// Another flight under the same number from the same origin later that day, answered first and
+// cancelled, is not taken for the stored leg.
+func TestFlightTrackingFollowsTheStoredLegAmongTwo(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.provider.mu.Lock()
+	f.provider.others = []fakeLeg{{status: "Canceled", live: true, terminal: "1", departureScheduled: departs.Add(6 * time.Hour), arrivalScheduled: arrives.Add(6 * time.Hour)}}
+	f.provider.mu.Unlock()
+	f.addTrip("alice", "aaaa0001", departs)
+	f.walk(departs.Add(-38*time.Hour), departs.Add(-3*time.Hour), func(at time.Time) {
+		if at.Equal(departs.Add(-3 * time.Hour)) {
+			f.provider.set(func(leg *fakeLeg) { leg.revised = departs.Add(45 * time.Minute) })
+		}
+	})
+	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, []string{"EX123 Example City → Other City: departure delayed 45 min, now 14:25 (was 13:40)."}) {
+		t.Fatalf("messages = %q", got)
+	}
+}
+
+// An evening flight's D−12h falls in the day at its origin and is looked up too.
+func TestFlightTrackingLooksAnEveningFlightUpTwelveHoursAhead(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	evening := departs.Add(6 * time.Hour)
+	f.provider.set(func(leg *fakeLeg) { leg.departureScheduled, leg.arrivalScheduled = evening, arrives.Add(6*time.Hour) })
+	f.addTrip("alice", "aaaa0001", evening)
+	f.walk(evening.Add(-38*time.Hour), evening.Add(-6*time.Hour-5*time.Minute), nil)
+	if offsets := f.provider.offsets(); !slices.Equal(offsets, []int{(-38*60 + 6*60), (-12*60 + 6*60)}) {
+		t.Fatalf("lookups at %v minutes from the morning departure", offsets)
+	}
+}
+
+// From two hours before departure a lookup runs every quarter hour: a gate the provider has from
+// D−80 is told at D−75, and a cancellation from D−40 at D−30, with sound, which the gate is not.
+func TestFlightTrackingTellsAGateAndACancellationWithinAQuarterHour(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.addTrip("alice", "aaaa0001", departs)
+	f.walk(departs.Add(-38*time.Hour), departs.Add(-15*time.Minute), func(at time.Time) {
+		switch {
+		case at.Equal(departs.Add(-80 * time.Minute)):
+			f.provider.set(func(leg *fakeLeg) { leg.gate = "B7" })
+		case at.Equal(departs.Add(-40 * time.Minute)):
+			f.provider.set(func(leg *fakeLeg) { leg.status = "Canceled" })
+		case at.Equal(departs.Add(-75*time.Minute)) && len(f.sender.flightTexts("alice")) != 0:
+			t.Fatalf("gate told before D-75: %q", f.sender.flightTexts("alice"))
+		case at.Equal(departs.Add(-30*time.Minute)) && len(f.sender.flightTexts("alice")) != 1:
+			t.Fatalf("messages before D-30 = %q", f.sender.flightTexts("alice"))
+		}
+	})
+	want := []string{"EX123: gate B7, terminal 1.", "EX123 is cancelled. Check the airline's app for rebooking."}
+	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, want) {
+		t.Fatalf("messages = %q", got)
+	}
+	if urgent := f.sender.urgent("alice"); !slices.Equal(urgent, []bool{false, true}) {
+		t.Fatalf("urgent = %v", urgent)
+	}
+	if offsets := f.provider.offsets(); offsets[len(offsets)-1] != -30 {
+		t.Fatalf("lookups at %v, want the last at D-30", offsets)
+	}
+}
+
+// Lookups failing from D−100 after a success at D−105 say the flight could not be checked once
+// the last success is 45 minutes old, at D−60, and once only.
+func TestFlightTrackingSaysItCannotCheckByTime(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.addTrip("alice", "aaaa0001", departs)
+	f.walk(departs.Add(-38*time.Hour), departs.Add(45*time.Minute), func(at time.Time) {
+		switch {
+		case at.Equal(departs.Add(-100 * time.Minute)):
+			f.provider.failing(true)
+		case at.Equal(departs.Add(-60*time.Minute)) && len(f.sender.flightTexts("alice")) != 0:
+			t.Fatalf("told before D-60: %q", f.sender.flightTexts("alice"))
+		}
+	})
+	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, []string{"Flight status for EX123 could not be checked; check the airline's app."}) {
+		t.Fatalf("messages = %q", got)
+	}
+}
+
+// A short budget drops the quarter hours D−105, D−75, and D−45 first, then D−12h, D−6h, D+30, D−2h,
+// D−90, and D−30, and keeps the match, D−3h, D−60, D−15, and A+20.
+func TestFlightTrackingDropsSlotsInOrder(t *testing.T) {
+	landed := int(arrives.Add(20 * time.Minute).Sub(departs).Minutes())
+	for _, tc := range []struct {
+		left int
+		want []int
+	}{
+		{20, []int{-38 * 60, -6 * 60, -180, -120, -90, -60, -30, -15, 30, landed}},
+		{16, []int{-38 * 60, -180, -120, -90, -60, -30, -15, landed}},
+		{12, []int{-38 * 60, -180, -60, -30, -15, landed}},
+	} {
+		f := newFlightFixture(t, 340, 1)
+		start, _ := flights.NewBudget(340, 1).Period(departs)
+		if refused, err := f.store.ReserveFlightUnits(f.ctx, start.Format(time.DateOnly), 340-tc.left, []flights.UnitLimit{{Scope: flights.ScopeAll, Limit: 340}}); err != nil || refused != "" {
+			t.Fatal(refused, err)
+		}
+		f.addTrip("alice", "aaaa0001", departs)
+		f.walk(departs.Add(-38*time.Hour), arrives.Add(time.Hour), nil)
+		if got := f.provider.offsets(); !slices.Equal(got, tc.want) {
+			t.Fatalf("with %d units left, lookups at %v, want %v", tc.left, got, tc.want)
+		}
+	}
+}
+
+// russianDelay is the delay and gate message of EX123 at D−3h in Russian.
+const russianDelay = "EX123 Example City → Other City: вылет задерживается на 45 мин, теперь в 14:25 (было 13:40).\nEX123: выход B7, терминал 1."
+
+// delayAndGate makes the provider report a 45-minute delay and gate B7 from D−3h, and walks the leg
+// to D−3h.
+func (f *flightFixture) delayAndGate() {
+	f.t.Helper()
+	f.walk(departs.Add(-38*time.Hour), departs.Add(-3*time.Hour), func(at time.Time) {
+		if at.Equal(departs.Add(-3 * time.Hour)) {
+			f.provider.set(func(leg *fakeLeg) { leg.revised, leg.gate = departs.Add(45*time.Minute), "B7" })
+		}
+	})
+}
+
+// A user whose latest message is mostly Cyrillic, however short, gets every line in Russian with no
+// rewrite; the source line stays English and last, and the sent log keeps the English text.
+func TestFlightMessagesFollowACyrillicSampleWithoutARewrite(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.language.setSample("Когда вылет?")
+	f.addTrip("alice", "aaaa0001", departs)
+	f.delayAndGate()
+	if got := f.sender.flightTexts("alice"); !slices.Equal(got, []string{russianDelay + "\n" + flights.Attribution}) {
+		t.Fatalf("messages = %q", got)
+	}
+	if calls := f.language.rewrites(); calls != 0 {
+		t.Fatalf("rewrites = %d", calls)
+	}
+	sent, err := f.store.ListSentUpdates(f.ctx, "alice", "aaaa0001", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logged []string
+	for _, update := range sent {
+		logged = append(logged, update.Text)
+	}
+	slices.Sort(logged)
+	if want := []string{"EX123 Example City → Other City: departure delayed 45 min, now 14:25 (was 13:40).", "EX123: gate B7, terminal 1."}; !slices.Equal(logged, want) {
+		t.Fatalf("sent log = %q", logged)
+	}
+}
+
+// A user who never wrote gets the language they chose, Russian or English, with no rewrite.
+func TestFlightMessagesWithoutASampleFollowTheChosenLanguage(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	f.language.setSample("")
+	if err := f.store.SaveLanguage(f.ctx, "alice", locale.Russian); err != nil {
+		t.Fatal(err)
+	}
+	f.addTrip("alice", "aaaa0001", departs)
+	f.addTrip("bob", "bbbb0001", departs)
+	f.delayAndGate()
+	if got := f.sender.flightTexts("alice"); !slices.Equal(got, []string{russianDelay + "\n" + flights.Attribution}) {
+		t.Fatalf("alice's messages = %q", got)
+	}
+	english := "EX123 Example City → Other City: departure delayed 45 min, now 14:25 (was 13:40).\nEX123: gate B7, terminal 1."
+	if got := f.sender.flightTexts("bob"); !slices.Equal(got, []string{english + "\n" + flights.Attribution}) {
+		t.Fatalf("bob's messages = %q", got)
+	}
+	if calls := f.language.rewrites(); calls != 0 {
+		t.Fatalf("rewrites = %d", calls)
+	}
+}
+
+// A Latin-script sample gets the rewrite; one that hangs past its limit sends the chosen language's
+// text instead of the English one.
+func TestFlightMessagesFallBackToTheChosenLanguageWhenTheRewriteHangs(t *testing.T) {
+	f := newFlightFixture(t, 340, 1)
+	if err := f.store.SaveLanguage(f.ctx, "alice", locale.Russian); err != nil {
+		t.Fatal(err)
+	}
+	f.tripLanguage.SetRewriteLimit(100 * time.Millisecond)
+	f.language.mu.Lock()
+	f.language.hold, f.language.waiting = make(chan struct{}), make(chan struct{})
+	f.language.mu.Unlock()
+	f.addTrip("alice", "aaaa0001", departs)
+	f.delayAndGate()
+	if got := f.sender.flightTexts("alice"); !slices.Equal(got, []string{russianDelay + "\n" + flights.Attribution}) {
+		t.Fatalf("messages = %q", got)
+	}
+	if calls := f.language.rewrites(); calls != 1 {
+		t.Fatalf("rewrites = %d", calls)
+	}
+}
+
+// The pause line follows the same rule as the flight lines, while the flight tool's refusal stays
+// English for the model.
+func TestFlightPauseLineFollowsTheUsersLanguage(t *testing.T) {
+	f := newFlightFixture(t, 340, 9)
+	start, _ := flights.NewBudget(340, 9).Period(departs.Add(-38 * time.Hour))
+	if refused, err := f.store.ReserveFlightUnits(f.ctx, start.Format(time.DateOnly), 340, []flights.UnitLimit{{Scope: flights.ScopeAll, Limit: 340}}); err != nil || refused != "" {
+		t.Fatal(refused, err)
+	}
+	f.language.setSample("Когда вылет?")
+	f.addTrip("alice", "aaaa0001", departs)
+	f.at(departs.Add(-38 * time.Hour))
+	want := "Отслеживание рейсов приостановлено до пн 9 ноя: бесплатный лимит проверок статуса рейсов на этот месяц исчерпан. Проверь в приложении авиакомпании.\n" + flights.Attribution
+	if got := f.sender.flightTexts("alice"); !slices.Equal(got, []string{want}) {
+		t.Fatalf("messages = %q", got)
+	}
+	_, err := f.service.Lookup(f.ctx, flights.Request{Designator: "EX123", Day: "2026-11-09", Role: flights.RoleDeparture, Purpose: flights.PurposeTool, PrincipalID: "alice"})
+	if err == nil || !strings.HasPrefix(err.Error(), "Flight tracking is paused until Mon 9 Nov") {
+		t.Fatalf("tool refusal = %v", err)
 	}
 }

@@ -218,11 +218,13 @@ borrowed between users.
   checks every trip in that window at once. No separate job is created, and
   each check uses the user's model subscription. With Flight status on too, a
   tracked trip's flights with a flight number are followed on their day of
-  travel, about eight times from a day before departure to just after landing,
-  without a model turn: a delay of 15 minutes or more, a return to on time, a
-  gate or terminal change, a cancellation, or a diversion arrives in the trip's
-  tab as one short message ending with `Flight data: AeroDataBox
-  (aerodatabox.com)`, and an unchanged flight sends nothing. Flight numbers and
+  travel, from a day before departure to just after landing and every quarter
+  hour in the last two hours, without a model turn: a delay of 15 minutes or
+  more, a return to on time, a gate or terminal change, a cancellation, or a
+  diversion arrives in the trip's tab as one short message in the user's
+  language ending with `Flight data: AeroDataBox (aerodatabox.com)`, and an
+  unchanged flight sends nothing. A cancellation or a diversion arrives with
+  sound, every other flight message without. Flight numbers and
   dates go to AeroDataBox through RapidAPI, never a booking reference, name, or
   seat; the household shares a small monthly allowance, and when it is spent
   the user is told once and flights are not followed until it renews.

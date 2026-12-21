@@ -242,7 +242,7 @@ func (l *Loop) startFlight(ctx context.Context, now time.Time) {
 			}
 			// The lookup's state is stored, so what it found is not found again: its messages are
 			// sent even after the loop was told to stop, within a bound.
-			sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flightSendTimeout)
+			sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), l.flights.sendTimeout())
 			defer cancel()
 			l.flights.send(sendCtx, messages)
 		}()

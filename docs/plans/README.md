@@ -202,6 +202,7 @@ plan that links back to the earlier record.
 | 0190 | [Model tier against prompt and tool-set size](0190-model-tier-and-prompt-size.md) | done |
 | 0191 | [The frontier-tier chat model against prompt size](0191-frontier-chat-model.md) | done |
 | 0192 | [Pi 1.10.0 and the models it offers](0192-pi-1-10.md) | done |
+| 0193 | [Flight gates and cancellations as soon as the provider knows them](0193-flight-gates-and-cancellations-sooner.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.
