@@ -205,16 +205,19 @@ borrowed between users.
   traveling" stay silent during a trip, resume by themselves, and are named in
   one notice when the trip starts and one when it ends. `/jobs` and `/watches`
   show and toggle the mark. While the Trips scan is on, each tracked trip is
-  also checked for important news, from three days before it starts until it
-  ends: about twice a day, between 08:00 and 21:00 at home before the trip and
-  in the trip's zone during it, the assistant reads recent mail, searches the
-  web, and the calendar events in the trip's dates are compared in code with
-  the last check. What is new (a changed venue or time, a strike, a moved or
-  cancelled event) arrives in the trip's tab as one short message with a line
-  per item: a calendar change says only what changed, and mail and web items
-  name their source under a header that says they are not verified. Nothing
-  new means no message. The message, like the trip's start and end notices, is
-  in the language of the user's latest message in that tab. *Scan now* also
+  also checked for news that changes it, from three days before it starts
+  until it ends: about twice a day, between 08:00 and 21:00 at home before the
+  trip and in the trip's zone during it, the assistant reads recent mail and
+  searches the web. Only what changes a booking arrives: a cancellation, a
+  new time, venue, gate, or fee in a provider's mail, or a strike, closure, or
+  outage that hits a booking. Weather, general advice, news about other
+  routes, mail the user sent, and forwards are left out, and so are calendar
+  changes, which Google already tells of. What is new arrives in the trip's
+  tab as one short message with a line per item, each naming its source under
+  a header that says it is not verified, and only the next conversation in
+  that tab hears of it. Nothing new means no message. The message, like the
+  trip's start and end notices, is in the language of the user's latest
+  message in that tab. *Scan now* also
   checks every trip in that window at once. No separate job is created, and
   each check uses the user's model subscription. With Flight status on too, a
   tracked trip's flights with a flight number are followed on their day of

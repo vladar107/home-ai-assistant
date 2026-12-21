@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -448,21 +447,16 @@ func (s *Store) LoadUpdateState(ctx context.Context, principalID, tripID string)
 		return trip.UpdateState{}, false, fmt.Errorf("load trip update state: SQLite store is not open")
 	}
 	var state trip.UpdateState
-	var snapshot, missing string
 	var attemptAt, successAt, mailAt sql.NullString
 	err := s.db.QueryRowContext(ctx,
-		`SELECT calendar_snapshot, missing, last_attempt_at, last_success_at, mail_read_at
+		`SELECT last_attempt_at, last_success_at, mail_read_at
 		 FROM trip_update_states WHERE trip_id = ? AND principal_id = ?`, tripID, principalID,
-	).Scan(&snapshot, &missing, &attemptAt, &successAt, &mailAt)
+	).Scan(&attemptAt, &successAt, &mailAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return trip.UpdateState{}, false, nil
 	}
 	if err != nil {
 		return trip.UpdateState{}, false, fmt.Errorf("load trip update state: %w", err)
-	}
-	state.CalendarSnapshot = json.RawMessage(snapshot)
-	if err := json.Unmarshal([]byte(missing), &state.Missing); err != nil {
-		return trip.UpdateState{}, false, fmt.Errorf("parse missing trip events: %w", err)
 	}
 	for target, value := range map[*time.Time]sql.NullString{&state.LastAttemptAt: attemptAt, &state.LastSuccessAt: successAt, &state.MailReadAt: mailAt} {
 		if *target, err = parseOptionalTime(value); err != nil {
@@ -476,20 +470,12 @@ func (s *Store) SaveUpdateState(ctx context.Context, principalID, tripID string,
 	if s == nil || s.db == nil {
 		return fmt.Errorf("save trip update state: SQLite store is not open")
 	}
-	snapshot := string(state.CalendarSnapshot)
-	if snapshot == "" {
-		snapshot = "[]"
-	}
-	missing, err := json.Marshal(append([]string{}, state.Missing...))
-	if err != nil {
-		return fmt.Errorf("encode missing trip events: %w", err)
-	}
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO trip_update_states (trip_id, principal_id, calendar_snapshot, missing, last_attempt_at, last_success_at, mail_read_at)
-		 SELECT id, principal_id, ?, ?, ?, ?, ? FROM trips WHERE id = ? AND principal_id = ?
-		 ON CONFLICT (trip_id) DO UPDATE SET calendar_snapshot = excluded.calendar_snapshot, missing = excluded.missing,
+		`INSERT INTO trip_update_states (trip_id, principal_id, last_attempt_at, last_success_at, mail_read_at)
+		 SELECT id, principal_id, ?, ?, ? FROM trips WHERE id = ? AND principal_id = ?
+		 ON CONFLICT (trip_id) DO UPDATE SET
 		   last_attempt_at = excluded.last_attempt_at, last_success_at = excluded.last_success_at, mail_read_at = excluded.mail_read_at`,
-		snapshot, string(missing), nullableTime(state.LastAttemptAt), nullableTime(state.LastSuccessAt), nullableTime(state.MailReadAt),
+		nullableTime(state.LastAttemptAt), nullableTime(state.LastSuccessAt), nullableTime(state.MailReadAt),
 		tripID, principalID); err != nil {
 		return fmt.Errorf("save trip update state: %w", err)
 	}

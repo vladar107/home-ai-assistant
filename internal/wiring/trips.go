@@ -7,6 +7,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/calendar"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/flights"
+	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/trip"
@@ -23,11 +24,13 @@ func (c tripScanChecker) RunCheck(ctx context.Context, principalID, message stri
 }
 
 // tripScanState tells the Trips scan, the check for trip updates, and trip_list what Google and
-// the web can be read and whether the scan is on, and reads the calendar for the check. google and
-// calendar stay nil until the connector is set up, and while they are nil nothing can be read.
+// the web can be read and whether the scan is on, and reads the mail the check reports. google,
+// gmail, and calendar stay nil until the connector is set up, and while they are nil nothing can be
+// read.
 type tripScanState struct {
 	schedules *schedule.Service
 	google    *google.Service
+	gmail     *gmail.Service
 	calendar  *calendar.Service
 	// web is nil while the web connector is not configured.
 	web turn.WebSearch
@@ -52,24 +55,12 @@ func (s *tripScanState) WebReadable(ctx context.Context, principalID string) (bo
 	return s.web.WebSearchEnabled(ctx, principalID)
 }
 
-// CalendarEvents lists the principal's calendar events between two instants with their own Google
-// accounts, each keyed by its calendar and event ID as a job's calendar anchor is.
-func (s *tripScanState) CalendarEvents(ctx context.Context, principalID string, from, to time.Time, limit int) ([]trip.CalendarEvent, bool, error) {
-	if s.calendar == nil {
-		return nil, false, nil
+// ReadMail reads one message of the principal's mailboxes for the check for trip updates.
+func (s *tripScanState) ReadMail(ctx context.Context, principalID string, ref gmail.MailRef) (gmail.Mail, error) {
+	if s.gmail == nil {
+		return gmail.Mail{}, google.ErrNotConnected
 	}
-	read, complete, err := s.calendar.EventsBetween(ctx, principalID, from, to, limit)
-	if err != nil || !complete {
-		return nil, false, err
-	}
-	events := make([]trip.CalendarEvent, 0, len(read))
-	for _, event := range read {
-		events = append(events, trip.CalendarEvent{
-			Key: event.CalendarID + "/" + event.ID, Title: event.Title, Place: event.Place,
-			StartsAt: event.Start, EndsAt: event.End, AllDay: event.AllDay,
-		})
-	}
-	return events, true, nil
+	return s.gmail.ReadMail(ctx, principalID, ref)
 }
 
 // ScanEnabled is true while the principal's Trips job exists and is enabled.

@@ -49,8 +49,12 @@ func TestReadMailReturnsTheSenderSubjectDateAndTextWithoutLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if mail.From != "ship@example-shop.test" || mail.Subject != "Shipped" || !mail.Received.Equal(received) || mail.Account != work ||
-		!strings.Contains(mail.Text, "Your parcel is on its way.") || strings.Contains(mail.Text, "example.test") {
+		!strings.Contains(mail.Text, "Your parcel is on its way.") || strings.Contains(mail.Text, "example.test") || mail.Sent {
 		t.Fatalf("mail = %+v", mail)
+	}
+	h.sim.AddMailbox(work, googlesim.Message{ID: "m2", ThreadID: "m1", From: work, Subject: "Re: Shipped", Labels: []string{"SENT"}, Received: received, PlainText: "Thanks."})
+	if sent, err := h.service.ReadMail(t.Context(), "principal-1", MailRef{Account: work, ID: "m2"}); err != nil || !sent.Sent {
+		t.Fatalf("a message the owner sent = %+v %v", sent, err)
 	}
 	if _, err := h.service.ReadMail(t.Context(), "principal-1", MailRef{Account: work, ID: "gone"}); !errors.Is(err, ErrMessageGone) {
 		t.Fatalf("a deleted message gave %v", err)

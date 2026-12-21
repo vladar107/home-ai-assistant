@@ -204,6 +204,7 @@ plan that links back to the earlier record.
 | 0192 | [Pi 1.10.0 and the models it offers](0192-pi-1-10.md) | done |
 | 0193 | [Flight gates and cancellations as soon as the provider knows them](0193-flight-gates-and-cancellations-sooner.md) | done |
 | 0194 | [Fewer confirmation cards, and no intent warning on cards](0194-fewer-cards-no-intent-warning.md) | done |
+| 0195 | [Trip news only when it changes the trip](0195-trip-news-only-when-it-changes-the-trip.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

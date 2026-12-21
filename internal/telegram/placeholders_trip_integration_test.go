@@ -7,24 +7,23 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// An event that moves to a street address no listing showed reaches the model's rewrite of the
-// trip update as written, and the user gets the update with the address.
-func TestATripUpdatesNewEventAddressReachesTheRewriteAsWritten(t *testing.T) {
+// A street address no listing showed, in a trip update, reaches the model's rewrite as written, and
+// the user gets the update with the address.
+func TestATripUpdatesNewAddressReachesTheRewriteAsWritten(t *testing.T) {
 	t.Parallel()
 	const address = "Lindenlaan 12, Westfield"
-	h := newTripUpdateHarnessWith(t, harnessOptions{placeholders: true})
-	h.add(h.timed("museum", "Museum visit", "2026-09-30T14:00", "2026-09-30T15:00", ""))
-	h.check(mondayMorning)
+	h := newTripUpdateHarnessWith(t, harnessOptions{placeholders: true, web: true})
 	h.write(1, 0, spanishSample)
 
-	h.replace(h.timed("museum", "Museum visit", "2026-09-30T14:00", "2026-09-30T15:00", address))
-	done := h.begin("2026-09-28T17:00:00+02:00")
+	done := h.begin(mondayMorning)
+	h.wantCheck(spanishSample, disruption("Example Air", "https://example.com/terminal", "The terminal is closed; check-in moves to "+address+"."))
 	call := receive(t, h.ctx, h.runtime.calls)
 	message := call.request.Message
-	if !strings.HasPrefix(message, rewriteOpening) || !strings.Contains(message, "Museum visit: now at Lindenlaan 12\n---") || strings.Contains(message, "⟦address-") {
-		t.Fatalf("rewrite run = %q, want the new place as written", message)
+	if !strings.HasPrefix(message, rewriteOpening) || !strings.Contains(message, "check-in moves to "+address+".\n---") || strings.Contains(message, "⟦address-") {
+		t.Fatalf("rewrite run = %q, want the new address as written", message)
 	}
-	call.answer <- agentruntime.RunResult{Final: "Conference: cambios en el calendario" + updateBullet + "Museum visit: ahora en Lindenlaan 12"}
-	h.wantUpdate("Conference: cambios en el calendario" + updateBullet + "Museum visit: ahora en Lindenlaan 12")
+	spanish := "Conference: noticias, sin verificar" + updateBullet + "Example Air (web): La terminal está cerrada; la facturación pasa a " + address + "."
+	call.answer <- agentruntime.RunResult{Final: spanish}
+	h.wantUpdate(spanish)
 	receive(t, h.ctx, done)
 }

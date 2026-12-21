@@ -81,8 +81,8 @@ func TestTripUpdateStateRoundTrip(t *testing.T) {
 	if _, found, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa"); err != nil || found {
 		t.Fatalf("state before saving = %v %v", found, err)
 	}
-	empty := trip.UpdateState{CalendarSnapshot: []byte("[]"), Missing: []string{}}
-	if err := store.SaveUpdateState(ctx, "alice", "aaaaaaaa", trip.UpdateState{}); err != nil {
+	empty := trip.UpdateState{}
+	if err := store.SaveUpdateState(ctx, "alice", "aaaaaaaa", empty); err != nil {
 		t.Fatal(err)
 	}
 	got, found, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa")
@@ -90,11 +90,9 @@ func TestTripUpdateStateRoundTrip(t *testing.T) {
 		t.Fatalf("empty state = %+v %v %v", got, found, err)
 	}
 	full := trip.UpdateState{
-		CalendarSnapshot: []byte(`[{"id":"ev-1","title":"Dinner","start":"2026-11-03T19:00:00Z"}]`),
-		Missing:          []string{"ev-2", "ev-3"},
-		LastAttemptAt:    tripBase,
-		LastSuccessAt:    tripBase.Add(time.Minute),
-		MailReadAt:       tripBase.Add(-time.Hour),
+		LastAttemptAt: tripBase,
+		LastSuccessAt: tripBase.Add(time.Minute),
+		MailReadAt:    tripBase.Add(-time.Hour),
 	}
 	if err := store.SaveUpdateState(ctx, "alice", "aaaaaaaa", full); err != nil {
 		t.Fatal(err)
@@ -118,13 +116,10 @@ func TestMarkingTripUpdateAttemptKeepsTheRestOfTheState(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, found, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa")
-	if err != nil || !found || !got.LastAttemptAt.Equal(tripBase) || !got.LastSuccessAt.IsZero() || string(got.CalendarSnapshot) != "[]" {
+	if err != nil || !found || !got.LastAttemptAt.Equal(tripBase) || !got.LastSuccessAt.IsZero() {
 		t.Fatalf("state after the first attempt = %+v %v %v", got, found, err)
 	}
-	saved := trip.UpdateState{
-		CalendarSnapshot: []byte(`[{"id":"ev-1"}]`), Missing: []string{"ev-2"},
-		LastAttemptAt: tripBase, LastSuccessAt: tripBase, MailReadAt: tripBase,
-	}
+	saved := trip.UpdateState{LastAttemptAt: tripBase, LastSuccessAt: tripBase, MailReadAt: tripBase}
 	if err := store.SaveUpdateState(ctx, "alice", "aaaaaaaa", saved); err != nil {
 		t.Fatal(err)
 	}
@@ -217,5 +212,31 @@ func TestBookingFlightNumberRoundTripsAndOlderRowsHaveNone(t *testing.T) {
 	loaded, _, err = store.LoadTrip(ctx, "alice", "aaaaaaaa")
 	if err != nil || len(loaded.Bookings) != 2 || loaded.Bookings[0].FlightNumber != "EX123" || loaded.Bookings[1].FlightNumber != "" {
 		t.Fatalf("bookings = %+v %v", loaded.Bookings, err)
+	}
+}
+
+// Migration 082 empties the calendar snapshot and the missing events of every trip's state, and
+// keeps its times.
+func TestMigrationTripUpdateCalendarClearedEmptiesTheSnapshot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := migrateUpTo(t, ctx, "082")
+	exec(t, ctx, db, `INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`)
+	store := &Store{db: db}
+	addTestTrip(t, store, "alice", "aaaaaaaa", tripBase.Add(96*time.Hour))
+	exec(t, ctx, db, `INSERT INTO trip_update_states (trip_id, principal_id, calendar_snapshot, missing, last_attempt_at, mail_read_at)
+		VALUES ('aaaaaaaa', 'alice', '{"version":2,"events":[{"id":"primary/ev-1","title":"Dinner"}]}', '["primary/ev-2"]', '2026-11-01T09:00:00.000Z', '2026-11-01T08:00:00.000Z')`)
+
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot, missing string
+	if err := db.QueryRowContext(ctx, `SELECT calendar_snapshot, missing FROM trip_update_states WHERE trip_id = 'aaaaaaaa'`).Scan(&snapshot, &missing); err != nil ||
+		snapshot != "[]" || missing != "[]" {
+		t.Fatalf("state after migration = %s %s %v", snapshot, missing, err)
+	}
+	if state, found, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa"); err != nil || !found ||
+		!state.LastAttemptAt.Equal(tripBase) || !state.MailReadAt.Equal(tripBase.Add(-time.Hour)) {
+		t.Fatalf("state after migration = %+v %v %v", state, found, err)
 	}
 }

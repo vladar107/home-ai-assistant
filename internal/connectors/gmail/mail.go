@@ -37,12 +37,13 @@ type MailRef struct {
 }
 
 // Mail is one message as code reads it: the sender's address, the subject, when Gmail received it,
-// and its text without links.
+// its text without links, and whether the mailbox's owner sent it.
 type Mail struct {
 	MailRef
 	From    string
 	Subject string
 	Text    string
+	Sent    bool
 }
 
 var mailLink = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
@@ -172,6 +173,6 @@ func (s *Service) ReadMail(ctx context.Context, principalID string, ref MailRef)
 	text = strings.ToValidUTF8(wholeRunes(text[:min(len(text), maximumReadBytes)]), "")
 	return Mail{
 		MailRef: read, From: strings.ToLower(strings.TrimSpace(from)), Subject: header(message.Payload, "Subject"),
-		Text: strings.TrimSpace(mailLink.ReplaceAllString(text, "")),
+		Text: strings.TrimSpace(mailLink.ReplaceAllString(text, "")), Sent: slices.Contains(message.LabelIDs, "SENT"),
 	}, nil
 }

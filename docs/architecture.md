@@ -927,17 +927,26 @@ the active or next trip beside the location line.
 
 While the Trips scan is on, the same loop checks each planned trip for news from
 three days before it starts until it ends (`trip.Updates`). Mail and the web are
-read by a model turn that answers in strict JSON, one sentence per item. The
-calendar is read by code: `trip` declares a `CalendarReader`, which the wiring
-adapts to the calendar connector's `EventsBetween`, and compares the events in
-the trip's dates with a stored snapshot by instant, each keyed by its calendar
-and event ID, so no time zone enters the comparison. A list that is not whole
-(an account or calendar that failed, or more events than its limit) is compared
-with nothing, and a removal is reported only after two whole lists. The
-snapshot carries a version; one taken before code read the calendar only gives a
-new baseline. A change is one line that says what changed, in the trip's zone.
-A turn that fails leaves mail and the web for the next check and does not keep
-the calendar from being compared.
+read by a model turn that answers in strict JSON, one sentence per item, each
+labelled with the number of the booking it affects in the prompt's list (0 for
+the whole trip, a number or a numeric string), its kind (`cancelled`,
+`changed`, `disrupted`, or `other`), and for mail its account (plan 0195). Code
+decides what is sent: a web item only when it cancels or disrupts a booking, a
+mail item when it is cancelled or changes or disrupts a booking, never one of
+kind `other` or none. Each mail item is then read with `gmail.ReadMail` by its
+account and ID; one in no mailbox of the user's or that cannot be read is
+dropped, and one the user sent (the `SENT` label or the mailbox's own address)
+or a forward (a forward prefix on the subject in the common languages, or a
+forwarded-message block in its text) is left out, since someone in the
+conversation already had its news. The `trip.updates.done` line counts items
+stopped by these rules as `filtered` and invalid ones as `dropped`. The check
+reads no calendar, so a principal who can read only the calendar gets none;
+migration 082 emptied the snapshot columns of `trip_update_states`, and
+calendar changes sent before stay in `trip_updates_sent` and are still replayed
+as sent. A turn that fails leaves mail and the web for the next check. The
+message reaches only the next turn in the tab it went to, found with
+`Destinations.TripTab`, as outside content: `trip.UpdateNotices` is a lane
+notice, and without tabs that is the main view.
 
 The updates, the start and end notices, and the scan's update lines are
 rewritten where they are sent (`trip.Language`): the sample is the user's latest
@@ -950,16 +959,15 @@ the original's lines, each with the original's numbers in their order, keeps
 every text the original quotes and every booking reference of the trip that the
 original holds, adds no address, handle, or command the original lacks, fits
 one message, and is at most about twice as long; otherwise, and when the user
-never wrote, the original is sent. The text code writes (headers, calendar
-lines, notices, the scan's line) is English, and that is what
-`trip_updates_sent` stores for a calendar change, because the next check's
-prompt replays it. A mail or web item is written by the check's turn in the
-sample's language and stored as written.
+never wrote, the original is sent. The text code writes (headers, notices,
+the scan's line) is English. A mail or web item is written by the check's turn
+in the sample's language and stored as written, because the next check's prompt
+replays it.
 
 The same loop follows the flights of planned trips (`trip.Flights`), without a
 model turn, while the owner has the Trips scan and the Flight status switch on.
 `trip` declares a `FlightLookup`, which the wiring adapts to the `flights`
-connector, as it does the calendar reader. A flight booking with a number is
+connector. A flight booking with a number is
 first looked up 38 hours before its stored departure: the stored time is not
 trusted as an instant, since `trip_add` reads times in the trip's zone, so the
 lookup asks for its date in that zone at either end, and once more for the
@@ -999,8 +1007,9 @@ rewritten as above, or the chosen language's text when the rewrite fails.
 translated or dropped. A cancellation or a diversion arrives with sound, every
 other flight message without. Each change is recorded in English in
 `trip_updates_sent` with source `flight` and a reference of the designator, the
-leg's day, the field, and the lookup's time, and the next turn hears of it as a
-household notice, as code writes it from the provider's data (plan 0194). A failed lookup from D-3h when the last successful one is 45
+leg's day, the field, and the lookup's time, and the next turn in any tab hears
+of it as a household notice, as code writes it from the provider's data (plan
+0194). A failed lookup from D-3h when the last successful one is 45
 minutes or more old, a flight not found, and a leg without live data are each
 said once per leg. A spent allowance pauses every
 lookup until the period ends and is said once per user and period in a trip's

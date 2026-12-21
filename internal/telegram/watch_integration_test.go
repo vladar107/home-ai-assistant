@@ -369,7 +369,8 @@ func TestAgentWatchChecksInAReadOnlyTurnAndAlertsAsOutsideContent(t *testing.T) 
 }
 
 // A check for news about a trip is a turn of the owner's own subscription. Its message lands in the
-// trip's tab, and the next chat turn is told about it as outside content.
+// trip's tab, and the next chat turn there is told about it as outside content; a turn in the main
+// view or in another tab is told nothing and stays clean.
 func TestTripUpdateReachesTheTripsTabAndTheNextTurnAsOutsideContent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -397,7 +398,7 @@ func TestTripUpdateReachesTheTripsTabAndTheNextTurnAsOutsideContent(t *testing.T
 	if check.request.PrincipalID != "alice" || !strings.Contains(check.request.Message, `news about the user's trip "Example trip"`) || !check.request.WebSearch {
 		t.Fatalf("check turn = %s %v %q", check.request.PrincipalID, check.request.WebSearch, check.request.Message)
 	}
-	reply := `{"updates":[{"source":"web","origin":"Example Times","reference":"https://example.com/strike","text":"Trains to Example City stop on Friday."}]}`
+	reply := `{"updates":[{"source":"web","origin":"Example Times","reference":"https://example.com/strike","booking":1,"kind":"disrupted","text":"Trains to Example City stop on Friday."}]}`
 	check.answer <- agentruntime.RunResult{Response: reply, Final: reply}
 	news := h.nextMessage()
 	if news.threadID != tab || !strings.Contains(news.text, "\u2022 Example Times (web): Trains to Example City stop on Friday.") {
@@ -405,7 +406,29 @@ func TestTripUpdateReachesTheTripsTabAndTheNextTurnAsOutsideContent(t *testing.T
 	}
 	h.assembly.TripLoop.Wait()
 
-	h.push(tabMessage(1, tab, "will the strike affect me?"))
+	other := tab + 100
+	for index, threadID := range []int64{0, other} {
+		updateID := int64(index + 1)
+		if threadID == 0 {
+			h.push(textUpdate(updateID, 101, "what is on today?"))
+		} else {
+			h.push(tabMessage(updateID, threadID, "what is on today?"))
+		}
+		elsewhere := receive(t, h.ctx, runtime.calls)
+		if strings.Contains(elsewhere.request.Message, "news about their trip") || strings.Contains(elsewhere.request.Message, "Trains to Example City") {
+			t.Fatalf("a turn in tab %d was told of the trip news: %q", threadID, elsewhere.request.Message)
+		}
+		elsewhere.answer <- agentruntime.RunResult{Response: "Nothing much."}
+		if answer := h.nextMessage(); answer.threadID != threadID || answer.text != "Nothing much." {
+			t.Fatalf("answer = %+v, want it in tab %d", answer, threadID)
+		}
+		h.waitState(updateID, "delivered")
+	}
+	if count := h.countRows(`SELECT count(*) FROM conversation_sessions WHERE principal_id = 'alice' AND external_at IS NOT NULL`); count != 0 {
+		t.Fatalf("external sessions outside the trip's tab = %d, want 0", count)
+	}
+
+	h.push(tabMessage(3, tab, "will the strike affect me?"))
 	chat := receive(t, h.ctx, runtime.calls)
 	if !strings.Contains(chat.request.Message, `news about their trip "Example trip"`) || !strings.Contains(chat.request.Message, "Trains to Example City stop on Friday.") {
 		t.Fatalf("chat turn message = %q", chat.request.Message)
@@ -417,11 +440,14 @@ func TestTripUpdateReachesTheTripsTabAndTheNextTurnAsOutsideContent(t *testing.T
 	if answer := h.nextMessage(); answer.threadID != tab || answer.text != "Possibly." {
 		t.Fatalf("answer = %+v", answer)
 	}
-	h.waitState(1, "delivered")
-	sessionID, _ := h.requestSession(1)
+	h.waitState(3, "delivered")
+	sessionID, _ := h.requestSession(3)
 	var exposed bool
 	if err := h.db.QueryRowContext(h.ctx, `SELECT exposed_at IS NOT NULL AND external_at IS NOT NULL FROM conversation_sessions WHERE id = ?`, sessionID).Scan(&exposed); err != nil || !exposed {
 		t.Fatalf("the conversation told about the update is not marked external: %v %v", exposed, err)
+	}
+	if count := h.countRows(`SELECT count(*) FROM conversation_sessions WHERE principal_id = 'alice' AND external_at IS NOT NULL`); count != 1 {
+		t.Fatalf("external sessions = %d, want only the trip tab's", count)
 	}
 }
 

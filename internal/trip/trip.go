@@ -6,7 +6,6 @@ package trip
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -172,15 +171,12 @@ type SentUpdate struct {
 	SentAt    time.Time
 }
 
-// UpdateState is what the check for news about one trip remembers between runs. CalendarSnapshot
-// is the JSON of the events from the last complete list, Missing the IDs absent from it, and
-// MailReadAt how far back mail was last read. A zero time means it never happened.
+// UpdateState is what the check for news about one trip remembers between runs. MailReadAt is how
+// far back mail was last read. A zero time means it never happened.
 type UpdateState struct {
-	CalendarSnapshot json.RawMessage
-	Missing          []string
-	LastAttemptAt    time.Time
-	LastSuccessAt    time.Time
-	MailReadAt       time.Time
+	LastAttemptAt time.Time
+	LastSuccessAt time.Time
+	MailReadAt    time.Time
 }
 
 // UpdateLog keeps the news sent for each trip and the check's state; it is the SQLite store. Every

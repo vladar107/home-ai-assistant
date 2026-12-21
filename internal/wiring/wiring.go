@@ -806,9 +806,10 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	notices := conversation.Notices{approvals}
 	// Trip updates are written by a model from mail and web pages, so a turn told of one has read
-	// outside content; flight messages are written by code from the provider's data, so a turn told
-	// of one has not. The loop that sends them is built later.
-	tripUpdateNotices, flightNotices := trip.NewUpdateNotices(), trip.NewFlightNotices()
+	// outside content; only the next turn in the trip's tab is told of it. Flight messages are
+	// written by code from the provider's data, so a turn told of one has not. The loop that sends
+	// them is built later.
+	tripUpdateNotices, flightNotices := trip.NewUpdateNotices(tabs.Trips), trip.NewFlightNotices()
 	notices = append(notices, conversation.OutsideNotice{Notice: tripUpdateNotices}, flightNotices)
 	if in.AssistantMail != nil && in.AssistantMail.Mailbox.Enabled {
 		// A mail notice shows strangers' names and subjects, so a turn told of one has read outside
@@ -982,7 +983,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	tripLanguage.SetLanguages(in.Store)
 	tripSender := tripLanguage.Sender(tabs.Trips)
-	tripUpdates, err := trip.NewUpdates(trip.UpdatesConfig{Zone: a.location, Now: in.Core.Now, Calendar: a.tripState, Language: tripLanguage},
+	tripUpdates, err := trip.NewUpdates(trip.UpdatesConfig{Zone: a.location, Now: in.Core.Now, Language: tripLanguage},
 		in.Store, in.Store, tripScanChecker{engine}, a.tripState, tripSender, tripUpdateNotices, in.Logger)
 	if err != nil {
 		return fmt.Errorf("initialize trip updates: %w", err)
@@ -1159,7 +1160,7 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 				return err
 			}
 		}
-		a.tripState.google, a.tripState.calendar = googleService, calendarService
+		a.tripState.google, a.tripState.gmail, a.tripState.calendar = googleService, gmailService, calendarService
 		a.gmail = gmailService
 		a.Google = googleService
 	}
