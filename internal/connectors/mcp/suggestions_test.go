@@ -344,22 +344,6 @@ func TestRejectedSuggestionSaysToPickTheProjectAgain(t *testing.T) {
 	}
 }
 
-func TestOAuthDisconnectClearsTheProject(t *testing.T) {
-	w := newFlowWorld(t, "auth.example.org")
-	w.server.Suggestions = &config.MCPSuggestions{Tool: "forecast", Title: "title", Details: "details", Project: "project"}
-	w.rebuild(w.server)
-	w.connect("alice")
-	if err := w.store.SaveMCPProject(w.ctx, integration.MCPProject{PrincipalID: "alice", Server: w.server.Name, ProjectID: "p-1", Name: "Ideas"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.service.DisconnectOAuth(w.ctx, "alice", w.server.Name); err != nil {
-		t.Fatal(err)
-	}
-	if _, found, err := w.store.LoadMCPProject(w.ctx, "alice", w.server.Name); err != nil || found {
-		t.Fatalf("alice's project outlived her grant: %v %v", found, err)
-	}
-}
-
 type hookedProjects struct {
 	integration.MCPProjects
 	mu         sync.Mutex

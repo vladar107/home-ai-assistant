@@ -195,39 +195,31 @@ func TestOAuthAKeyEntryRevokesAndRemovesTheGrantItReplaces(t *testing.T) {
 	}
 }
 
-func TestOAuthReconnectHoldsAChallengeToTheMaximum(t *testing.T) {
-	w := newFlowWorld(t, "auth.example.org")
-	w.connect("alice")
+func TestOAuthReconnectAsksForWhatTheServerNowNamesWithinTheMaximum(t *testing.T) {
+	for name, change := range map[string]func(*mcpsim.OAuth){
+		"in a challenge":  func(o *mcpsim.OAuth) { o.Scopes = []string{"write"} },
+		"in its metadata": func(o *mcpsim.OAuth) { o.ScopesSupported = []string{"read", "write"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFlowWorld(t, "auth.example.org")
+			w.connect("alice")
 
-	w.simOAuth.Scopes = []string{"write"}
-	w.sim.EnableOAuth(w.simOAuth)
-	link, err := url.Parse(w.begin("alice"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := link.Query().Get("scope"); got != "read write" {
-		t.Fatalf("the reconnect asks for %q", got)
-	}
+			change(&w.simOAuth)
+			w.sim.EnableOAuth(w.simOAuth)
+			link, err := url.Parse(w.begin("alice"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := link.Query().Get("scope"); got != "read write" {
+				t.Fatalf("the reconnect asks for %q", got)
+			}
 
-	w.simOAuth.Scopes = []string{"admin"}
-	w.sim.EnableOAuth(w.simOAuth)
-	if _, err := w.service.BeginAuthorization(w.ctx, "alice", oauthServer); !errors.Is(err, oauth.ErrScopeExceeded) {
-		t.Fatalf("a reconnect challenged beyond the maximum = %v", err)
-	}
-}
-
-func TestOAuthReconnectAsksForTheScopesTheServerNowNames(t *testing.T) {
-	w := newFlowWorld(t, "auth.example.org")
-	w.connect("alice")
-
-	w.simOAuth.ScopesSupported = []string{"read", "write"}
-	w.sim.EnableOAuth(w.simOAuth)
-	link, err := url.Parse(w.begin("alice"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := link.Query().Get("scope"); got != "read write" {
-		t.Fatalf("the reconnect asks for %q", got)
+			w.simOAuth.Scopes = []string{"admin"}
+			w.sim.EnableOAuth(w.simOAuth)
+			if _, err := w.service.BeginAuthorization(w.ctx, "alice", oauthServer); !errors.Is(err, oauth.ErrScopeExceeded) {
+				t.Fatalf("a reconnect challenged beyond the maximum = %v", err)
+			}
+		})
 	}
 }
 

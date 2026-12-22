@@ -279,6 +279,9 @@ func TestRoutingFollowsTheTagsOnTheMailboxAddress(t *testing.T) {
 	retired := h.deliver("assistant+a0@example.com", googlesim.Message{})
 	elsewhere := h.deliver(mailbox, googlesim.Message{To: "other+a1@example.com, assistant+a1@example.net"})
 	unknown := h.deliver("assistant+zz9@example.com", googlesim.Message{})
+	dotted := h.deliver(mailbox, googlesim.Message{To: "assis.tant+a1@example.com"})
+	extraTag := h.deliver(mailbox, googlesim.Message{To: "assistant+b1+newsletter@example.com"})
+	unknownCharset := h.deliver(mailbox, googlesim.Message{To: "Team: assistant+a1@example.com, =?windows-1252?q?Caf=E9?= <cafe@example.org>;"})
 	h.poll()
 
 	h.expectRoutes(delivered, "alice")
@@ -288,52 +291,16 @@ func TestRoutingFollowsTheTagsOnTheMailboxAddress(t *testing.T) {
 	h.expectRoutes(retired, "alice")
 	h.expectRoutes(elsewhere)
 	h.expectRoutes(unknown)
-	if got := h.metrics.count("routed"); got != 5 {
+	h.expectRoutes(dotted)
+	h.expectRoutes(extraTag, "bob")
+	h.expectRoutes(unknownCharset, "alice")
+	if got := h.metrics.count("routed"); got != 7 {
 		t.Fatalf("routed = %d", got)
 	}
-	if got := h.metrics.count("unrouted"); got != 2 {
+	if got := h.metrics.count("unrouted"); got != 3 {
 		t.Fatalf("unrouted = %d", got)
 	}
 	h.expectQuietLogs()
-}
-
-func TestAReplyToThePlainAddressFollowsTheSentThread(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.start()
-	access := h.sim.Access(mailbox, googlesim.Grant{Mail: true, Send: true})
-	raw := "From: Assistant <assistant@example.com>\r\nReply-To: assistant+b1@example.com\r\nTo: desk@shop.example.org\r\n" +
-		"Subject: Opening hours\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nWhen are you open?\r\n"
-	sent, err := h.gmail.Send(h.ctx, access, []byte(raw), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.store.RecordSent(h.ctx, sent.ID, sent.ThreadID, "bob", time.Now(), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	headers, err := h.gmail.MessageHeaders(h.ctx, access, sent.ID, []string{"Message-ID"})
-	if err != nil || len(headers.HeaderValues("Message-ID")) != 1 {
-		t.Fatalf("sent message headers = %+v %v", headers, err)
-	}
-	messageID := headers.HeaderValues("Message-ID")[0]
-
-	reply := h.deliver(mailbox, googlesim.Message{Subject: "Re: Opening hours", InReplyTo: messageID, References: messageID})
-	stranger := h.deliver(mailbox, googlesim.Message{Subject: "Hello"})
-	h.poll()
-
-	h.expectRoutes(reply, "bob")
-	h.expectRoutes(stranger)
-	if got := h.metrics.count("unrouted"); got != 1 {
-		t.Fatalf("unrouted = %d", got)
-	}
-	// The sent message was recorded at send, so the poller adds nothing for it.
-	if got := h.metrics.count("skipped"); got != 0 {
-		t.Fatalf("skipped = %d", got)
-	}
-	routes, err := h.store.ListMailRoutes(h.ctx, "bob", 10)
-	if err != nil || len(routes) != 2 {
-		t.Fatalf("bob's routes = %+v %v", routes, err)
-	}
 }
 
 func TestSpamIsRoutedAndMarkedAndTrashDraftAndSentAreSkipped(t *testing.T) {
@@ -590,34 +557,6 @@ func TestAnExpiredAccessTokenIsRefreshedOnce(t *testing.T) {
 	}
 }
 
-func TestEverySwitchOffMakesNoGoogleRequests(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.start()
-	for _, principal := range []string{"alice", "bob"} {
-		if err := h.switches.SetEnabled(h.ctx, principal, assistantmail.Switch, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.deliver("assistant+a1@example.com", googlesim.Message{})
-	requests := h.googleRequests()
-	h.poll()
-	if got := h.googleRequests(); got != requests {
-		t.Fatalf("requests while paused = %d, want %d", got, requests)
-	}
-	if got := h.metrics.polls("paused"); got != 1 {
-		t.Fatalf("paused polls = %d", got)
-	}
-
-	if err := h.switches.SetEnabled(h.ctx, "bob", assistantmail.Switch, true); err != nil {
-		t.Fatal(err)
-	}
-	h.poll()
-	if got := h.metrics.count("routed"); got != 1 {
-		t.Fatalf("routed after a switch came on = %d", got)
-	}
-}
-
 func TestAMalformedHeaderDoesNotBlockOtherMessages(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -718,27 +657,6 @@ func TestGmailAddressesMatchWithoutDotsAndOnEitherDomain(t *testing.T) {
 	h.expectRoutes(dotted, "alice")
 	h.expectRoutes(plain, "bob")
 	h.expectRoutes(other)
-}
-
-func TestOtherDomainsMatchExactlyAndTheTagEndsAtTheNextPlus(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.start()
-	dotted := h.deliver(mailbox, googlesim.Message{To: "assis.tant+a1@example.com"})
-	extra := h.deliver(mailbox, googlesim.Message{To: "assistant+b1+newsletter@example.com"})
-	h.poll()
-
-	h.expectRoutes(dotted)
-	h.expectRoutes(extra, "bob")
-}
-
-func TestAGroupWithAnUnknownCharsetStillRoutes(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.start()
-	id := h.deliver(mailbox, googlesim.Message{To: "Team: assistant+a1@example.com, =?windows-1252?q?Caf=E9?= <cafe@example.org>;"})
-	h.poll()
-	h.expectRoutes(id, "alice")
 }
 
 func TestAPollCutOffByShutdownRecordsNoOutcome(t *testing.T) {

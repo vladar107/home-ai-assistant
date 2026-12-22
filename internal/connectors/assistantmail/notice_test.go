@@ -445,7 +445,11 @@ func TestMailFromWhileEverySwitchWasOffIsNotAnnouncedAfterARestart(t *testing.T)
 	h.start()
 	h.setSwitch("alice", false)
 	h.setSwitch("bob", false)
+	requests := h.googleRequests()
 	h.poll()
+	if got := h.googleRequests(); got != requests {
+		t.Fatalf("requests while paused = %d, want %d", got, requests)
+	}
 	if paused := h.metrics.polls("paused"); paused != 1 {
 		t.Fatalf("paused polls = %d", paused)
 	}
@@ -454,6 +458,9 @@ func TestMailFromWhileEverySwitchWasOffIsNotAnnouncedAfterARestart(t *testing.T)
 	h.restart()
 	h.setSwitch("alice", true)
 	h.poll()
+	if routed := h.metrics.count("routed"); routed != 1 {
+		t.Fatalf("routed after a switch came on = %d", routed)
+	}
 	h.expectNotices()
 	if pending := h.pending("alice"); pending != 0 {
 		t.Fatalf("pending = %d", pending)

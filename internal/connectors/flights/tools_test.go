@@ -28,14 +28,15 @@ func TestFlightStatusRendersEachStatusAndNamesTheSource(t *testing.T) {
 	cases := []struct {
 		fixture string
 		want    []string
+		read    func(flights.Leg) bool
 	}{
-		{"on_time.json", []string{"on time\nEX123 Example City (XAA) \u2192 Other City (XBB)", "Departure: scheduled Mon 9 Nov 13:40, expected 13:40, gate B7, terminal 1", "Arrival: scheduled Mon 9 Nov 19:55, expected 19:55, terminal A"}},
-		{"delayed.json", []string{"delayed +45 min\n", "Departure: scheduled Mon 9 Nov 13:40, expected 14:25, gate B12, terminal 2", "expected 20:35"}},
-		{"cancelled.json", []string{"cancelled\n"}},
-		{"diverted.json", []string{"diverted\nEX123 Example City (XAA) \u2192 Third City (XCC)", "actual 13:52"}},
-		{"schedule_only.json", []string{"schedule only, no live data\n"}},
-		{"two_legs.json", []string{"Example City (XAA) \u2192 Other City (XBB)", "Other City (XBB) \u2192 Third City (XCC)", "Departure: scheduled Mon 9 Nov 21:00"}},
-		{"codeshare.json", []string{"EX123 (operated by Example Air) Example City (XAA)"}},
+		{"on_time.json", []string{"on time\nEX123 Example City (XAA) \u2192 Other City (XBB)", "Departure: scheduled Mon 9 Nov 13:40, expected 13:40, gate B7, terminal 1", "Arrival: scheduled Mon 9 Nov 19:55, expected 19:55, terminal A"}, nil},
+		{"delayed.json", []string{"delayed +45 min\n", "Departure: scheduled Mon 9 Nov 13:40, expected 14:25, gate B12, terminal 2", "expected 20:35"}, nil},
+		{"cancelled.json", []string{"cancelled\n"}, nil},
+		{"diverted.json", []string{"diverted\nEX123 Example City (XAA) \u2192 Third City (XCC)", "actual 13:52"}, func(leg flights.Leg) bool { return leg.Departed() }},
+		{"schedule_only.json", []string{"schedule only, no live data\n"}, nil},
+		{"two_legs.json", []string{"Example City (XAA) \u2192 Other City (XBB)", "Other City (XBB) \u2192 Third City (XCC)", "Departure: scheduled Mon 9 Nov 21:00"}, nil},
+		{"codeshare.json", []string{"EX123 (operated by Example Air) Example City (XAA)"}, func(leg flights.Leg) bool { return leg.Designator == "ZZ456" }},
 	}
 	for index, c := range cases {
 		h.fake.answer(reply{status: http.StatusOK, fixture: c.fixture})
@@ -54,6 +55,9 @@ func TestFlightStatusRendersEachStatusAndNamesTheSource(t *testing.T) {
 		}
 		if got := run.Attributed("Per AeroDataBox.com it leaves on time."); got != "Per AeroDataBox.com it leaves on time." {
 			t.Errorf("%s: a reply that names the source = %q", c.fixture, got)
+		}
+		if legs, err := h.lookup("EX123", flights.PurposeTool, "alice"); err != nil || (c.read != nil && !c.read(legs[0])) {
+			t.Errorf("%s: legs = %+v %v", c.fixture, legs, err)
 		}
 		if h.fake.Count() != index+1 {
 			t.Fatalf("%s: requests = %d", c.fixture, h.fake.Count())

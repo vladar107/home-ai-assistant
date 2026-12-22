@@ -180,8 +180,12 @@ func TestScheduleContinuesWeeklyFromTheLatestDateInTableOrder(t *testing.T) {
 	}
 
 	// Rescheduling the latest evening continues from the latest other date, not from itself.
+	before := len(f.proposals.proposals)
 	if result := f.execute("movies_schedule", `{"data_source_id":"ds-films","film":"Старикам тут не место"}`); result.IsError || !strings.Contains(result.Text, "→ 10.10.2026 (Saturday)") {
 		t.Fatalf("reschedule of the latest evening = %+v", result)
+	}
+	if added := len(f.proposals.proposals) - before; added != 1 {
+		t.Fatalf("reschedule made %d proposals, want one", added)
 	}
 
 	f.refuse("movies_schedule", `{"data_source_id":"ds-films","date":"2026-10-31"}`, "date requires film")
@@ -217,6 +221,7 @@ func TestMovieWritesRefuseATableTooLongToRead(t *testing.T) {
 	f.refuse("movies_schedule", `{"data_source_id":"ds-films"}`, "more rows than can be read (over 1000)")
 	f.refuse("movies_schedule", `{"data_source_id":"ds-films","film":"Паразиты","date":"2026-10-31"}`, "more rows than can be read")
 	f.refuse("movies_set_score", `{"data_source_id":"ds-films","film":"Дюна","score":8}`, "more rows than can be read")
+	f.refuse("movies_add", `{"data_source_id":"ds-films","films":["Film A"]}`, "more rows than can be read")
 }
 
 func shareNonMovieDataSource(f *fixture, id, title string) {
@@ -231,6 +236,9 @@ func TestNextMovieFindsTheSharedMovieTableWithoutAnID(t *testing.T) {
 	f := newFixture(t)
 	f.contribute()
 	shareNonMovieDataSource(f, "ds-recipes", "Рецепты")
+	if none := f.execute("movies_next", `{}`); !none.IsError || !strings.Contains(none.Text, "no shared data source looks like the movie table") {
+		t.Fatalf("next movie with no movie table shared = %+v, want the no-table error", none)
+	}
 	shareMovieTable(f)
 	*f.now = time.Date(2026, time.October, 3, 12, 0, 0, 0, f.now.Location())
 
@@ -238,18 +246,6 @@ func TestNextMovieFindsTheSharedMovieTableWithoutAnID(t *testing.T) {
 	found := f.execute("movies_next", `{}`)
 	if want := explicit.Text + "\nThe movie table's data_source_id is ds-films."; explicit.IsError || found.IsError || found.Text != want {
 		t.Fatalf("next movie without an ID = %+v, want the answer of the explicit ID %+v and the table's ID", found, explicit)
-	}
-}
-
-func TestNextMovieWithoutAnIDRefusesWhenNoSharedDataSourceLooksLikeTheMovieTable(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.contribute()
-	shareNonMovieDataSource(f, "ds-recipes", "Рецепты")
-
-	result := f.execute("movies_next", `{}`)
-	if !result.IsError || !strings.Contains(result.Text, "no shared data source looks like the movie table") {
-		t.Fatalf("next movie with no movie table shared = %+v, want the no-table error", result)
 	}
 }
 
@@ -509,18 +505,6 @@ func TestMoviesAddRefusesTablesWithoutClearTurns(t *testing.T) {
 	}
 }
 
-func TestMoviesAddRefusesATableTooLongToRead(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	shareMovieWhoTable(f, movieWhoRows...)
-	f.enableWrites()
-	f.displayNames["alice"] = "Vlad"
-	for index := range 1000 {
-		shareMovieWhoPage(f, fmt.Sprintf("row-extra-%04d", index), movieWhoRow{})
-	}
-	f.refuse("movies_add", movieWhoAdd("Film A"), "more rows than can be read")
-}
-
 func TestMoviesAddCatchesUpToTodayKeepingTheAlternation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -582,18 +566,6 @@ func TestScheduleGivesAFilmItsPickersTurnWithAReservedRowBetween(t *testing.T) {
 	f.proposals.proposals = nil
 	if result := f.execute("movies_schedule", `{"data_source_id":"ds-who","film":"Waiting","date":"2026-10-31"}`); result.IsError || len(f.proposals.proposals) != 1 {
 		t.Fatalf("schedule on a given date = %+v with %d proposals", result, len(f.proposals.proposals))
-	}
-}
-
-func TestScheduleMovesADatedFilmToItsPickersNextTurnAfterTheLatestOtherDate(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	shareMovieWhoTable(f, movieWhoRow{"26.09.2026", "В", "Дюна"}, movieWhoRow{"03.10.2026", "Ким", "Марли и я"}, movieWhoRow{"10.10.2026", "В", "Старикам тут не место"})
-	f.enableWrites()
-
-	result := f.execute("movies_schedule", `{"data_source_id":"ds-who","film":"Старикам тут не место"}`)
-	if result.IsError || !strings.Contains(result.Text, "→ 10.10.2026 (Saturday)") || len(f.proposals.proposals) != 1 {
-		t.Fatalf("reschedule of the latest evening = %+v with %d proposals", result, len(f.proposals.proposals))
 	}
 }
 

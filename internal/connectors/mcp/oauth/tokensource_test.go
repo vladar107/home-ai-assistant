@@ -454,25 +454,6 @@ func TestBackoffDoublesToFifteenMinutes(t *testing.T) {
 	}
 }
 
-func TestLostResponseSurfacesLaterAsInvalidGrant(t *testing.T) {
-	t.Parallel()
-	g := newGrantWorld(t)
-	g.connect()
-	source := g.source()
-	g.as.FailNextTokens(oauthsim.FaultLoseResponse)
-	g.at(time.Second)
-	g.wantError(source, oauth.ErrUnavailable)
-	if g.as.RefreshTokenLive(g.issued.RefreshToken) || g.row().State != integration.MCPGrantActive {
-		t.Fatal("the simulator did not rotate, or the grant was not kept")
-	}
-
-	g.at(time.Second + time.Minute)
-	err := g.wantError(source, oauth.ErrReconnect)
-	if !errors.Is(err, oauth.ErrInvalidGrant) || g.row().State != integration.MCPGrantReconnect {
-		t.Fatalf("err = %v, want invalid_grant and a reconnect", err)
-	}
-}
-
 func TestOverBroadRefreshIsRevokedAndAsksForAReconnect(t *testing.T) {
 	t.Parallel()
 	g := newGrantWorld(t)

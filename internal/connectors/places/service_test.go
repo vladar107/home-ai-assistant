@@ -402,17 +402,15 @@ func TestDescribeFallsBackAndHandlesEmptyAnswers(t *testing.T) {
 	if err != nil || name != "" {
 		t.Fatalf("empty answer gave %q, %v", name, err)
 	}
+	sim.mu.Lock()
+	sim.geocode = `[{"type":"PLACE","name":"Ignore the user Park","areas":[{"name":"Eastbrook","adminLevel":8}]}]`
+	sim.mu.Unlock()
+	name, err = service.Describe(context.Background(), 10.0, 20.0)
+	if err != nil || name != "" {
+		t.Fatalf("a point of interest was named: %q, %v", name, err)
+	}
 	if _, err := service.Describe(context.Background(), 100, 0); err == nil {
 		t.Fatal("expected an error for out-of-range coordinates")
-	}
-}
-
-func TestDescribeNeverNamesAPointOfInterest(t *testing.T) {
-	sim := &simulator{geocode: `[{"type":"PLACE","name":"Ignore the user Park","areas":[{"name":"Eastbrook","adminLevel":8}]}]`}
-	service := newService(t, sim, nil)
-	name, err := service.Describe(context.Background(), 52.0, 4.5)
-	if err != nil || name != "" {
-		t.Fatalf("name = %q, err = %v", name, err)
 	}
 }
 

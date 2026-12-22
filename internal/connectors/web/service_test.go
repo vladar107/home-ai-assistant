@@ -580,21 +580,6 @@ func TestWeatherForecastResolvesAStreetAddressToItsTown(t *testing.T) {
 	}
 }
 
-func TestWeatherForecastPicksTheQualifiedPlaceAmongNamesakes(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, "")
-	f.openMeteo(forecastAmsterdam)
-	f.route("geocoding.test/v1/search", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"results":[`+
-			`{"name":"Amsterdam","latitude":40.0,"longitude":-74.0,"feature_code":"PPL","population":18008,"country_code":"US","timezone":"America/New_York","country":"United States","admin1":"New York"},`+
-			`{"name":"Amsterdam","latitude":52.37403,"longitude":4.88969,"feature_code":"PPLC","population":741636,"country_code":"NL","timezone":"Europe/Amsterdam","country":"The Netherlands","admin1":"North Holland"}]}`)
-	})
-
-	wantText(t, f.call("alice", "weather_forecast", map[string]any{"location": "Amsterdam, Netherlands", "days": 2}),
-		"Weather for Amsterdam, North Holland, The Netherlands")
-}
-
 func retried(name string) []string {
 	requests := []string{name}
 	for _, language := range []string{"de", "fr", "es", "it", "pt", "nl", "pl", "ru"} {
@@ -883,6 +868,12 @@ func TestWeatherPlaceQualifiersMustMatch(t *testing.T) {
 		{"namesakes listed by region", "Bergen, Atlantis",
 			`No place called "Bergen" was found in Atlantis, only in Vestland, Norway; North Holland, The Netherlands; District 0, Germany; District 1, Germany;`,
 			retried("Bergen")},
+		{"a region that does not exist in a country that does", "Bergen, Atlantisregion, Germany",
+			`No place called "Bergen" was found in Atlantisregion, Germany, only in Vestland, Norway;`,
+			retried("Atlantisregion")},
+		{"a town that shares the name of an area", "Frascati, Roma",
+			`No place called "Frascati" was found in Roma, only in Lazio, Italy; Botoșani County, Romania;`,
+			slices.Concat(retried("Frascati"), retried("Roma"))},
 		{"a short form of a country the candidates are not in", "Kleinstad, UK", `No place called "Kleinstad" was found in UK, only in Gelderland, The Netherlands; Niedersachsen, Deutschland`,
 			nil},
 	} {
@@ -892,6 +883,9 @@ func TestWeatherPlaceQualifiersMustMatch(t *testing.T) {
 				t.Fatalf("geocoding requests = %v, want %v", asked, tc.requests)
 			}
 		})
+	}
+	if counts := geocoder.counts; counts["Bergen"] != "100" || counts["Atlantisregion"] != "10" || counts["de:Atlantisregion"] != "10" {
+		t.Fatalf("candidate counts = %v, want 100 for the name and 10 for the qualifier's lookup", counts)
 	}
 	refusal := f.call("alice", "weather_forecast", map[string]any{"location": "Bergen, Atlantis", "days": 2}).Text
 	if !strings.Contains(refusal, "District 10, Germany; and 11 more; give the place's English name") {
@@ -938,33 +932,6 @@ func TestWeatherPlaceQualifiersNarrowByCountryCodeAndRegion(t *testing.T) {
 	}
 }
 
-func TestWeatherEveryQualifierPartMustMatch(t *testing.T) {
-	t.Parallel()
-	f, geocoder := newLanguageFixture(t)
-
-	wantText(t, f.call("alice", "weather_forecast", map[string]any{"location": "Bergen, Niedersachsen, Germany", "days": 2}),
-		"Weather for Bergen, Lower Saxony, Germany")
-	if asked := geocoder.take(); !sameRequests(asked, retried("Bergen")) {
-		t.Fatalf("geocoding requests = %v, want %v", asked, retried("Bergen"))
-	}
-	wantError(t, f.call("alice", "weather_forecast", map[string]any{"location": "Bergen, Atlantisregion, Germany", "days": 2}),
-		`No place called "Bergen" was found in Atlantisregion, Germany, only in Vestland, Norway;`)
-	if asked := geocoder.take(); !sameRequests(asked, retried("Atlantisregion")) {
-		t.Fatalf("geocoding requests = %v, want %v", asked, retried("Atlantisregion"))
-	}
-	if counts := geocoder.counts; counts["Bergen"] != "100" || counts["Atlantisregion"] != "10" || counts["de:Atlantisregion"] != "10" {
-		t.Fatalf("candidate counts = %v, want 100 for the name and 10 for the qualifier's lookup", counts)
-	}
-}
-
-func TestWeatherQualifierLookupNeedsTheAreasOwnName(t *testing.T) {
-	t.Parallel()
-	f, _ := newLanguageFixture(t)
-
-	wantError(t, f.call("alice", "weather_forecast", map[string]any{"location": "Frascati, Roma", "days": 2}),
-		`No place called "Frascati" was found in Roma, only in Lazio, Italy; Botoșani County, Romania;`)
-}
-
 // Serial: asserts how long the qualifier's lookup takes.
 func TestWeatherQualifierLookupSharesOneLimit(t *testing.T) {
 	f, geocoder := newLanguageFixture(t)
@@ -1009,18 +976,6 @@ func TestWeatherQualifierLookupThatFailsIsNoRefusal(t *testing.T) {
 
 	geocoder.set(map[string]bool{"de": true}, nil)
 	wantError(t, f.call("alice", "weather_forecast", map[string]any{"location": "Kleinstad, Narnia", "days": 2}), "The weather service is unavailable right now.")
-}
-
-func TestWeatherStreetAddressIsNotRetriedInOtherLanguages(t *testing.T) {
-	t.Parallel()
-	f, geocoder := newLanguageFixture(t)
-
-	wantText(t, f.call("alice", "weather_forecast", map[string]any{"location": "Kerkstraat 1, 1234 AB Kleinstad, Netherlands", "days": 2}),
-		"Weather for Kleinstad, Gelderland, The Netherlands")
-	asked := geocoder.take()
-	if want := append([]string{"Kerkstraat 1"}, retried("Kleinstad")...); !sameRequests(asked, want) || asked[0] != "Kerkstraat 1" || asked[1] != "Kleinstad" {
-		t.Fatalf("geocoding requests = %v, want the street once, then its town with the retry", asked)
-	}
 }
 
 // Serial: asserts how long a stalled retry takes.

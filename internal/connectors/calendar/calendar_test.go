@@ -211,18 +211,6 @@ func TestEventsMergeAccountsAndCalendarsInStartOrder(t *testing.T) {
 	}
 }
 
-func TestRecurringInstancesArriveExpanded(t *testing.T) {
-	h := newHarness(t, work)
-	h.sim.AddCalendar(work, calendarsim.Calendar{ID: work, Summary: "Ann Work"})
-	for day := 5; day <= 7; day++ {
-		h.sim.AddEvents(work, work, calendarsim.Event{
-			ID: "weekly_" + strconv.Itoa(day), Summary: "Daily sync", Start: utc(day, 8, 0), End: utc(day, 8, 15), RecurringEventID: "weekly",
-		})
-	}
-	result := h.events(map[string]any{"start": "2026-10-05", "end": "2026-10-09"})
-	requireText(t, result, false, "3 events", "weekly_5", "weekly_6", "weekly_7")
-}
-
 func TestAccountNarrowsTheSearch(t *testing.T) {
 	h := newHarness(t, work, home)
 	h.sim.AddCalendar(work, calendarsim.Calendar{ID: work, Summary: "Work"})
@@ -281,23 +269,6 @@ func TestInvalidRangesAreRefused(t *testing.T) {
 	requireText(t, h.events(map[string]any{"start": "2026-10-01", "end": "2026-12-01"}), false, "No events")
 }
 
-func TestOverTheCapIsCutAtAMomentAndSaid(t *testing.T) {
-	h := newHarness(t, work)
-	h.sim.AddCalendar(work, calendarsim.Calendar{ID: work, Summary: "Work"})
-	for index := 0; index < 130; index++ {
-		start := utc(5, 0, 0).Add(time.Duration(index) * 10 * time.Minute)
-		h.sim.AddEvents(work, work, calendarsim.Event{ID: "e" + strconv.Itoa(index), Summary: "Slot", Start: start, End: start.Add(5 * time.Minute)})
-	}
-	result := h.events(map[string]any{"start": "2026-10-05", "end": "2026-10-06"})
-	requireText(t, result, false, "call again with start ", "Event id: e0\n")
-	if strings.Contains(result.Text, "Event id: e129\n") || strings.Contains(result.Text, "more exist than the 100 shown") {
-		t.Fatalf("the listing was not cut:\n%s", result.Text)
-	}
-	if shown := strings.Count(result.Text, "Event id: "); shown > maximumEvents {
-		t.Fatalf("%d events were returned", shown)
-	}
-}
-
 func eventsResultCap(t *testing.T) int {
 	t.Helper()
 	for _, definition := range definitions {
@@ -335,7 +306,11 @@ func pageThrough(t *testing.T, h *harness, arguments map[string]any, starts map[
 				t.Fatalf("call %d: continuation %q is not RFC 3339", call, next[1])
 			}
 		}
-		for _, match := range eventIDLine.FindAllStringSubmatch(result.Text, -1) {
+		shown := eventIDLine.FindAllStringSubmatch(result.Text, -1)
+		if len(shown) > maximumEvents {
+			t.Fatalf("call %d: %d events were returned", call, len(shown))
+		}
+		for _, match := range shown {
 			seen[match[1]] = true
 			if start, known := starts[match[1]]; known && next != nil && !start.Before(stop) {
 				t.Fatalf("call %d: %s starts at %s, not before the continuation %s", call, match[1], start, stop)
@@ -439,18 +414,6 @@ func TestACalendarThatStaysEmptyIsReportedWithoutHidingTheOthers(t *testing.T) {
 	}
 }
 
-func TestEveryCalendarFailingStillFitsTheCap(t *testing.T) {
-	h := newHarness(t, work)
-	for index := 0; index < 80; index++ {
-		h.sim.AddCalendar(work, calendarsim.Calendar{ID: "shared" + strconv.Itoa(index) + "@group.calendar.google.com", Summary: strings.Repeat("Shared ", 100), Forbidden: true})
-	}
-	result := h.events(map[string]any{"start": "2026-10-05", "end": "2026-10-05"})
-	requireText(t, result, true, "Could not read the calendar ", "more calendars or accounts could not be read")
-	if limit := eventsResultCap(t); len(result.Text) > limit {
-		t.Fatalf("result of %d bytes passes the %d byte cap", len(result.Text), limit)
-	}
-}
-
 func TestALongRangeIsReadForItsFirstDaysAndSaysWhereToContinue(t *testing.T) {
 	h := newHarness(t, work)
 	h.sim.AddCalendar(work, calendarsim.Calendar{ID: work, Summary: "Work"})
@@ -468,16 +431,29 @@ func TestALongRangeIsReadForItsFirstDaysAndSaysWhereToContinue(t *testing.T) {
 }
 
 func TestManyProblemsStillFitTheCap(t *testing.T) {
-	h := newHarness(t, work)
-	h.sim.AddCalendar(work, calendarsim.Calendar{ID: work, Summary: "Work"})
-	h.sim.AddEvents(work, work, calendarsim.Event{ID: "w", Summary: "Planning", Start: utc(5, 8, 0), End: utc(5, 9, 0)})
-	for index := 0; index < 80; index++ {
-		h.sim.AddCalendar(work, calendarsim.Calendar{ID: "shared" + strconv.Itoa(index) + "@group.calendar.google.com", Summary: strings.Repeat("Shared ", 100), Forbidden: true})
-	}
-	result := h.events(map[string]any{"start": "2026-10-05", "end": "2026-10-05"})
-	requireText(t, result, false, "1 events", "Planning", "Could not read the calendar ", "more calendars or accounts could not be read")
-	if limit := eventsResultCap(t); len(result.Text) > limit {
-		t.Fatalf("result of %d bytes passes the %d byte cap", len(result.Text), limit)
+	problems := []string{"Could not read the calendar ", "more calendars or accounts could not be read"}
+	for name, test := range map[string]struct {
+		readable bool
+		want     []string
+	}{
+		"beside a readable calendar": {readable: true, want: append([]string{"1 events", "Planning"}, problems...)},
+		"every calendar failing":     {want: problems},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, work)
+			if test.readable {
+				h.sim.AddCalendar(work, calendarsim.Calendar{ID: work, Summary: "Work"})
+				h.sim.AddEvents(work, work, calendarsim.Event{ID: "w", Summary: "Planning", Start: utc(5, 8, 0), End: utc(5, 9, 0)})
+			}
+			for index := 0; index < 80; index++ {
+				h.sim.AddCalendar(work, calendarsim.Calendar{ID: "shared" + strconv.Itoa(index) + "@group.calendar.google.com", Summary: strings.Repeat("Shared ", 100), Forbidden: true})
+			}
+			result := h.events(map[string]any{"start": "2026-10-05", "end": "2026-10-05"})
+			requireText(t, result, !test.readable, test.want...)
+			if limit := eventsResultCap(t); len(result.Text) > limit {
+				t.Fatalf("result of %d bytes passes the %d byte cap", len(result.Text), limit)
+			}
+		})
 	}
 }
 

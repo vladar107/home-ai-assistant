@@ -693,6 +693,9 @@ func TestOAuthDisconnectRemovesTheGrantAndRevokesIt(t *testing.T) {
 		t.Fatalf("call = %+v", got)
 	}
 	held, _ := w.held("alice")
+	if err := w.store.SaveMCPProject(w.ctx, integration.MCPProject{PrincipalID: "alice", Server: oauthServer, ProjectID: "p-1", Name: "Ideas"}); err != nil {
+		t.Fatal(err)
+	}
 
 	removed, err := w.service.Disconnect(w.ctx, "alice", oauthServer)
 	if err != nil || !removed {
@@ -706,6 +709,9 @@ func TestOAuthDisconnectRemovesTheGrantAndRevokesIt(t *testing.T) {
 	}
 	if _, bound, err := w.store.LoadIntegrationConnection(w.ctx, "alice", mcp.IntegrationName(oauthServer)); err != nil || bound {
 		t.Fatalf("the connection record = %v, %v", bound, err)
+	}
+	if _, found, err := w.store.LoadMCPProject(w.ctx, "alice", oauthServer); err != nil || found {
+		t.Fatalf("alice's project outlived her grant: %v %v", found, err)
 	}
 	if w.enabled("alice") {
 		t.Fatal("the server is still on")

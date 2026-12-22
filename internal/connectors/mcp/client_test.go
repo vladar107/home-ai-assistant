@@ -273,21 +273,6 @@ func TestSecondSessionLossFails(t *testing.T) {
 	}
 }
 
-func TestNotFoundWithoutSessionIsNotRenewed(t *testing.T) {
-	sim := mcpsim.New(t)
-	client := newClient(t, sim, mcp.Options{})
-	if err := client.Initialize(testContext(t)); err != nil {
-		t.Fatal(err)
-	}
-	sim.FailNext(http.StatusNotFound)
-	if _, err := client.CallTool(testContext(t), "forecast", nil); !errors.Is(err, mcp.ErrNotFound) {
-		t.Fatalf("got %v", err)
-	}
-	if got := len(sim.RequestsFor("initialize")); got != 1 {
-		t.Fatalf("initialized %d times", got)
-	}
-}
-
 func TestPaginatedToolsList(t *testing.T) {
 	sim := mcpsim.New(t)
 	var tools []mcpsim.Tool
@@ -577,14 +562,15 @@ func TestStatusesMapToClasses(t *testing.T) {
 	cases := []struct {
 		status int
 		want   error
+		class  string
 	}{
-		{http.StatusUnauthorized, mcp.ErrUnauthorized},
-		{http.StatusForbidden, mcp.ErrUnauthorized},
-		{http.StatusNotFound, mcp.ErrNotFound},
-		{http.StatusMethodNotAllowed, mcp.ErrNotFound},
-		{http.StatusBadRequest, mcp.ErrProtocol},
-		{http.StatusInternalServerError, mcp.ErrUnavailable},
-		{http.StatusServiceUnavailable, mcp.ErrUnavailable},
+		{http.StatusUnauthorized, mcp.ErrUnauthorized, "unauthorized"},
+		{http.StatusForbidden, mcp.ErrUnauthorized, "unauthorized"},
+		{http.StatusNotFound, mcp.ErrNotFound, "not_found"},
+		{http.StatusMethodNotAllowed, mcp.ErrNotFound, "not_found"},
+		{http.StatusBadRequest, mcp.ErrProtocol, "protocol"},
+		{http.StatusInternalServerError, mcp.ErrUnavailable, "unavailable"},
+		{http.StatusServiceUnavailable, mcp.ErrUnavailable, "unavailable"},
 	}
 	for _, test := range cases {
 		t.Run(fmt.Sprint(test.status), func(t *testing.T) {
@@ -599,20 +585,13 @@ func TestStatusesMapToClasses(t *testing.T) {
 			if !errors.Is(err, test.want) {
 				t.Fatalf("got %v", err)
 			}
-			if mcp.ClassOf(err) == "unknown" {
-				t.Fatalf("no class for %v", err)
+			if class := mcp.ClassOf(err); class != test.class {
+				t.Fatalf("class %q for %v, want %q", class, err, test.class)
+			}
+			if got := len(sim.RequestsFor("initialize")); got != 1 {
+				t.Fatalf("initialized %d times", got)
 			}
 		})
-	}
-}
-
-func TestWrongCredentialIsUnauthorized(t *testing.T) {
-	sim := mcpsim.New(t)
-	sim.RequireHeader("Authorization", credential)
-	client := newClient(t, sim, mcp.Options{HeaderName: "Authorization", HeaderValue: "Bearer another-key-0123456789"})
-	err := client.Initialize(testContext(t))
-	if !errors.Is(err, mcp.ErrUnauthorized) || mcp.ClassOf(err) != "unauthorized" {
-		t.Fatalf("got %v", err)
 	}
 }
 

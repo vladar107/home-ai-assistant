@@ -196,14 +196,22 @@ func TestAccountAndNormalisedShapesBecomeParcels(t *testing.T) {
 		hub["entry_dhl_b:1234567891"].Carrier != "dhl" {
 		t.Fatalf("bob's parcels = %+v", hub)
 	}
+	// Its timestamp names no zone, so it is in Home Assistant's own.
+	if got, want := hub["entry_gls_b:00000000002"].DeliveredAt, time.Date(2026, 11, 13, 14, 30, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("delivered at = %v, want %v", got, want)
+	}
 }
 
 func TestUnassignedAndUnlistedEntriesAreNeverShown(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, nil)
 	defer func() {
-		for _, entityID := range f.sim.StateReads() {
-			if entityID == "sensor.example_free_delivery" || entityID == "sensor.example_dpd_incoming" {
+		reads := f.sim.StateReads()
+		if len(reads) == 0 {
+			t.Error("nothing was read")
+		}
+		for _, entityID := range reads {
+			if entityID == "sensor.example_free_delivery" || entityID == "sensor.example_dpd_incoming" || entityID == "sensor.example_dhl_nl_parcel" {
 				t.Errorf("%s was fetched", entityID)
 			}
 		}
@@ -633,31 +641,6 @@ func TestUntrackLeavesANumberAnotherUserOrEntryStillHas(t *testing.T) {
 	})
 }
 
-func TestNaiveTimestampsAreInHomeAssistantsZone(t *testing.T) {
-	t.Parallel()
-	f := newParcelFixture(t, nil)
-	got := byKey(f.read("bob"))["entry_gls_b:00000000002"]
-	if want := time.Date(2026, 11, 13, 14, 30, 0, 0, time.UTC); !got.DeliveredAt.Equal(want) {
-		t.Fatalf("delivered at = %v, want %v", got.DeliveredAt, want)
-	}
-}
-
-func TestOnlyAssignedEntriesAreFetched(t *testing.T) {
-	t.Parallel()
-	f := newParcelFixture(t, nil)
-	f.read("alice")
-	f.read("bob")
-	reads := f.sim.StateReads()
-	if len(reads) == 0 {
-		t.Fatal("nothing was read")
-	}
-	for _, entityID := range reads {
-		if entityID == "sensor.example_free_delivery" || entityID == "sensor.example_dpd_incoming" || entityID == "sensor.example_dhl_nl_parcel" {
-			t.Errorf("%s was read", entityID)
-		}
-	}
-}
-
 func TestAnEntryThatDisappearsLosesItsParcels(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, nil)
@@ -777,17 +760,17 @@ func TestParallelReadsAndListsShareOneRead(t *testing.T) {
 	wg.Wait()
 }
 
-func exposeParcelEntity(seed *homesim.Seed) {
+func exposeParcelEntities(seed *homesim.Seed) {
 	for index := range seed.Entities {
-		if seed.Entities[index].EntityID == "sensor.example_account_delivery" {
+		if id := seed.Entities[index].EntityID; id == "sensor.example_account_delivery" || id == "sensor.example_dhl_nl_parcel" {
 			seed.Entities[index].Exposed = true
 		}
 	}
 }
 
-func TestLiveContextListingAParcelEntityLogsOneWarning(t *testing.T) {
+func TestLiveContextListingParcelEntitiesLogsOneWarningEach(t *testing.T) {
 	t.Parallel()
-	f := newParcelFixture(t, exposeParcelEntity)
+	f := newParcelFixture(t, exposeParcelEntities)
 	f.read("alice")
 	for range 2 {
 		if _, err := f.service.Contribute(t.Context(), "alice"); err != nil {
@@ -797,10 +780,12 @@ func TestLiveContextListingAParcelEntityLogsOneWarning(t *testing.T) {
 	f.clock.advance(time.Hour)
 	f.read("alice")
 	logs := f.logs.String()
-	if count := strings.Count(logs, "homeassistant.parcels.exposed_to_assist"); count != 1 {
-		t.Fatalf("warnings = %d in\n%s", count, logs)
+	for _, entityID := range []string{"sensor.example_account_delivery", "sensor.example_dhl_nl_parcel"} {
+		if count := strings.Count(logs, "homeassistant.parcels.exposed_to_assist entity_id="+entityID); count != 1 {
+			t.Fatalf("warnings about %s = %d in\n%s", entityID, count, logs)
+		}
 	}
-	if !strings.Contains(logs, "entity_id=sensor.example_account_delivery") || strings.Contains(logs, "Example account delivery") {
+	if count := strings.Count(logs, "homeassistant.parcels.exposed_to_assist"); count != 2 || strings.Contains(logs, "Example account delivery") {
 		t.Fatalf("the warning names more than the entity: %s", logs)
 	}
 }
@@ -814,24 +799,6 @@ func TestLiveContextWithoutAParcelEntityLogsNoWarning(t *testing.T) {
 	}
 	if strings.Contains(f.logs.String(), "exposed_to_assist") {
 		t.Fatalf("logs = %s", f.logs.String())
-	}
-}
-
-func TestAnyEntityOfAParcelEntryExposedToAssistIsWarnedAbout(t *testing.T) {
-	t.Parallel()
-	f := newParcelFixture(t, func(seed *homesim.Seed) {
-		for index := range seed.Entities {
-			if seed.Entities[index].EntityID == "sensor.example_dhl_nl_parcel" {
-				seed.Entities[index].Exposed = true
-			}
-		}
-	})
-	f.read("alice")
-	if _, err := f.service.Contribute(t.Context(), "alice"); err != nil {
-		t.Fatal(err)
-	}
-	if logs := f.logs.String(); !strings.Contains(logs, "entity_id=sensor.example_dhl_nl_parcel") {
-		t.Fatalf("logs = %s", logs)
 	}
 }
 
@@ -872,36 +839,30 @@ func TestAnAccountPackageKeyedByItsBarcodeCarriesTheNumber(t *testing.T) {
 	}
 }
 
-func TestOutsideTextFromHomeAssistantIsPlainText(t *testing.T) {
-	t.Parallel()
-	f := newParcelFixture(t, nil)
-	f.sim.SetAttributes("sensor.example_dhl_nl_incoming", map[string]any{"parcels": []map[string]any{{
-		"barcode": "JVGL00000000000000009", "status": "in_transit", "sender": "Example\nShop www.shop.example/deal",
-		"pickup_point": "Example\u202ePoint\tvisit https://point.example",
-	}}})
-	got := byKey(f.read("alice"))["entry_dhlnl_a:JVGL00000000000000009"]
-	if got.Sender != "Example Shop" || got.PickupPoint != "Example Point visit" {
-		t.Fatalf("parcel = %+v", got)
-	}
-}
-
 // An account package's name is often only the shop's domain, and a sender is matched by its text.
-func TestADomainShapedNameFromHomeAssistantIsKept(t *testing.T) {
+func TestOutsideTextFromHomeAssistantIsPlainButKeepsADomainShapedName(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, nil)
 	f.sim.SetAttributes("sensor.example_account_delivery", map[string]any{
 		"enroute":   []map[string]any{{"key": "3SEXB98765432-NL-1234AB", "name": "EXAMPLESHOP.NL", "delivered": false}},
 		"delivered": []map[string]any{},
 	})
-	f.sim.SetAttributes("sensor.example_dhl_nl_incoming", map[string]any{"parcels": []map[string]any{{
-		"barcode": "JVGL00000000000000009", "status": "in_transit", "sender": "Shop.Example", "pickup_point": "Point shop.example/",
-	}}})
+	f.sim.SetAttributes("sensor.example_dhl_nl_incoming", map[string]any{"parcels": []map[string]any{
+		{"barcode": "JVGL00000000000000009", "status": "in_transit", "sender": "Shop.Example", "pickup_point": "Point shop.example/"},
+		{
+			"barcode": "JVGL00000000000000008", "status": "in_transit", "sender": "Example\nShop www.shop.example/deal",
+			"pickup_point": "Example\u202ePoint\tvisit https://point.example",
+		},
+	}})
 	parcels := byKey(f.read("alice"))
 	if got := parcels["entry_postnl_a:3SEXB98765432-NL-1234AB"]; got.Title != "EXAMPLESHOP.NL" {
 		t.Fatalf("account package = %+v", got)
 	}
 	if got := parcels["entry_dhlnl_a:JVGL00000000000000009"]; got.Sender != "Shop.Example" || got.PickupPoint != "Point" {
 		t.Fatalf("parcel = %+v", got)
+	}
+	if got := parcels["entry_dhlnl_a:JVGL00000000000000008"]; got.Sender != "Example Shop" || got.PickupPoint != "Example Point visit" {
+		t.Fatalf("parcel with links and control characters = %+v", got)
 	}
 }
 

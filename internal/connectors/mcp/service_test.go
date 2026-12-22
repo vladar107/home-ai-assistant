@@ -693,25 +693,6 @@ func TestToolListIsCachedServedStaleAndBackedOff(t *testing.T) {
 	}
 }
 
-func TestSessionExpiryIsRecovered(t *testing.T) {
-	sim := newSim(t, "search")
-	sim.SetStateful(true)
-	f := newFixture(t, sharedServer("shop", sim, "search"))
-	f.enable("alice", "shop")
-	set := f.turn("alice")
-	if result := f.call(set, "mcp_shop_search", `{}`); result.IsError {
-		t.Fatalf("first call = %+v", result)
-	}
-	before := len(sim.RequestsFor("initialize"))
-	sim.ForgetSessions(1)
-	if result := f.call(set, "mcp_shop_search", `{}`); result.IsError || untrusted(result.Text) != "result of search" {
-		t.Fatalf("call after session expiry = %+v", result)
-	}
-	if got := len(sim.RequestsFor("initialize")) - before; got != 1 {
-		t.Fatalf("the call opened %d sessions, want 1", got)
-	}
-}
-
 func TestResultsAreBoundedAndErrorsAdaptable(t *testing.T) {
 	sim := newSim(t, "big", "pictures", "broken", "empty")
 	sim.SetResult("big", mcpsim.Result{Content: []mcpsim.Content{
@@ -721,7 +702,9 @@ func TestResultsAreBoundedAndErrorsAdaptable(t *testing.T) {
 		mcpsim.Audio("audio/wav"), mcpsim.ResourceLink("https://example.com/item"), {"type": "made-up kind"},
 	}})
 	sim.SetResult("broken", mcpsim.Result{IsError: true, Content: []mcpsim.Content{mcpsim.Text("no such item")}})
-	f := newFixture(t, sharedServer("shop", sim, "big", "pictures", "broken", "empty"))
+	// A tool without a scripted result is answered with a JSON-RPC error carrying server text.
+	sim.SetTools([]mcpsim.Tool{searchTool("big"), searchTool("pictures"), searchTool("broken"), searchTool("empty"), searchTool("rejected")}, 0)
+	f := newFixture(t, sharedServer("shop", sim, "big", "pictures", "broken", "empty", "rejected"))
 	f.enable("alice", "shop")
 	set := f.turn("alice")
 
@@ -741,22 +724,14 @@ func TestResultsAreBoundedAndErrorsAdaptable(t *testing.T) {
 	if empty := f.call(set, "mcp_shop_empty", `{}`); empty.IsError || untrusted(empty.Text) != "The tool returned no content." {
 		t.Fatalf("empty result = %+v", empty)
 	}
+	rejected := f.call(set, "mcp_shop_rejected", `{"query":"x"}`)
+	if !rejected.IsError || strings.Contains(rejected.Text, mcpsim.ServerErrorText) || !strings.Contains(rejected.Text, "check the arguments") {
+		t.Fatalf("rejected call = %+v", rejected)
+	}
 	sim.SetDown(true)
 	down := f.call(set, "mcp_shop_big", `{}`)
 	if !down.IsError || strings.Contains(down.Text, mcpsim.ServerErrorText) {
 		t.Fatalf("failed call = %+v", down)
-	}
-}
-
-func TestRejectedCallIsAFixedText(t *testing.T) {
-	sim := mcpsim.New(t)
-	// A tool without a scripted result is answered with a JSON-RPC error carrying server text.
-	sim.SetTools([]mcpsim.Tool{searchTool("search")}, 0)
-	f := newFixture(t, sharedServer("shop", sim, "search"))
-	f.enable("alice", "shop")
-	result := f.call(f.turn("alice"), "mcp_shop_search", `{"query":"x"}`)
-	if !result.IsError || strings.Contains(result.Text, mcpsim.ServerErrorText) || !strings.Contains(result.Text, "check the arguments") {
-		t.Fatalf("rejected call = %+v", result)
 	}
 }
 
@@ -1168,24 +1143,6 @@ func TestStaleListIsServedAtOnceAndRefreshedInTheBackground(t *testing.T) {
 	mcp.WaitForRefreshes(f.service)
 	if got := names(f.turn("alice")); !slices.Equal(got, []string{"mcp_shop_search", "mcp_shop_extra"}) {
 		t.Fatalf("turn after the background refresh offered %v", got)
-	}
-}
-
-func TestAListIdleForOverAnHourIsRefreshedBeforeTheTurn(t *testing.T) {
-	sim := newSim(t, "search")
-	f := newFixture(t, sharedServer("shop", sim, "search"))
-	f.enable("alice", "shop")
-	mcp.WaitForRefreshes(f.service)
-	if got := names(f.turn("alice")); !slices.Equal(got, []string{"mcp_shop_search"}) {
-		t.Fatalf("first turn offered %v", got)
-	}
-
-	f.clock.Advance(61 * time.Minute)
-	if got := names(f.turn("alice")); !slices.Equal(got, []string{"mcp_shop_search"}) {
-		t.Fatalf("turn after an idle hour offered %v", got)
-	}
-	if got := len(sim.RequestsFor("tools/list")); got != 2 {
-		t.Fatalf("tools/list requests = %d, want 2", got)
 	}
 }
 

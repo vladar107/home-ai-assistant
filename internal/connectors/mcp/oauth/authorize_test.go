@@ -302,27 +302,6 @@ func TestAnotherStateLeavesThePendingAuthorizationUsable(t *testing.T) {
 	}
 }
 
-func TestChallengeScopeBeyondTheMaximumIsRefused(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "")
-	w.config.Scopes = []string{"read", "write"}
-	found, err := w.discover()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = oauth.RequestScopes(found, w.settings.Scopes)
-	if !errors.Is(err, oauth.ErrScopeExceeded) || oauth.ClassOf(err) != oauth.ClassScopeExceeded {
-		t.Fatalf("err = %v (%s), want scope_exceeded", err, oauth.ClassOf(err))
-	}
-	if err.Error() != "this service asks for more access than the household allows" {
-		t.Fatalf("err = %q", err)
-	}
-	var excess *oauth.ScopeError
-	if !errors.As(err, &excess) || !reflect.DeepEqual(excess.Excess, []string{"write"}) {
-		t.Fatalf("excess = %+v, want write", excess)
-	}
-}
-
 func TestRequestWithoutChallengeIsCappedAndAsksForOfflineAccess(t *testing.T) {
 	t.Parallel()
 	f := newFlow(t, func(w *world) {
@@ -403,6 +382,13 @@ func TestRequestScopes(t *testing.T) {
 			got, err := oauth.RequestScopes(c.found, c.max)
 			if !errors.Is(err, c.err) || (c.err == nil && err != nil) {
 				t.Fatalf("err = %v, want %v", err, c.err)
+			}
+			if c.err != nil {
+				var excess *oauth.ScopeError
+				if !errors.As(err, &excess) || !reflect.DeepEqual(excess.Excess, []string{"admin"}) || oauth.ClassOf(err) != oauth.ClassScopeExceeded ||
+					err.Error() != "this service asks for more access than the household allows" {
+					t.Fatalf("err = %q (%s) with excess %+v, want scope_exceeded for admin", err, oauth.ClassOf(err), excess)
+				}
 			}
 			if !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("scopes = %#v, want %#v", got, c.want)

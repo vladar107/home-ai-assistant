@@ -213,37 +213,15 @@ func wantClass(t *testing.T, err, want error) {
 	}
 }
 
-func TestOAuthRequestsCarryTheBearerToken(t *testing.T) {
-	w := newOAuthWorld(t)
-	w.sim.SetStateful(true)
-	client := w.client()
-
-	if _, err := client.ListTools(testContext(t)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.CallTool(testContext(t), "forecast", nil); err != nil {
-		t.Fatal(err)
-	}
-	requests := w.sim.Requests()
-	if got := rpcMethods(requests); !slices.Equal(got, []string{"initialize", "notifications/initialized", "tools/list", "tools/call"}) {
-		t.Fatalf("methods %v", got)
-	}
-	for _, request := range requests {
-		if request.Header.Get("Authorization") != "Bearer "+w.issued.AccessToken {
-			t.Fatalf("%s did not carry the grant's bearer token", request.RPCMethod)
-		}
-	}
-	if w.as.Refreshes() != 0 {
-		t.Fatalf("refreshed %d times", w.as.Refreshes())
-	}
-}
-
 func TestOAuthUnauthorizedRefreshesOnceAndKeepsTheSession(t *testing.T) {
 	w := newOAuthWorld(t)
 	w.sim.SetStateful(true)
 	client := w.client()
 	if _, err := client.ListTools(testContext(t)); err != nil {
 		t.Fatal(err)
+	}
+	if w.as.Refreshes() != 0 {
+		t.Fatalf("refreshed %d times with a live token", w.as.Refreshes())
 	}
 
 	w.as.ExpireAccessTokens()
@@ -274,7 +252,12 @@ func TestOAuthUnauthorizedRefreshesOnceAndKeepsTheSession(t *testing.T) {
 			t.Fatalf("%s left the session", request.RPCMethod)
 		}
 	}
-	if requests[3].Header.Get("Authorization") != "Bearer "+w.issued.AccessToken || requests[4].Header.Get("Authorization") != "Bearer "+refreshed {
+	for _, request := range requests[:4] {
+		if request.Header.Get("Authorization") != "Bearer "+w.issued.AccessToken {
+			t.Fatalf("%s did not carry the grant's bearer token", request.RPCMethod)
+		}
+	}
+	if requests[4].Header.Get("Authorization") != "Bearer "+refreshed {
 		t.Fatal("the retry did not carry the refreshed token")
 	}
 }

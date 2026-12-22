@@ -55,40 +55,6 @@ func TestLookupSendsTheKeyInHeadersAndAsksForNothingBilledExtra(t *testing.T) {
 	}
 }
 
-func TestFixturesReadAsTheirCases(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	day := 0
-	read := func(fixture string) []flights.Leg {
-		t.Helper()
-		h.fake.answer(reply{status: http.StatusOK, fixture: fixture})
-		day++
-		legs, err := h.service.Lookup(t.Context(), flights.Request{Designator: "EX123", Day: fmt.Sprintf("2026-11-%02d", day), Role: flights.RoleBoth})
-		if err != nil {
-			t.Fatalf("%s: %v", fixture, err)
-		}
-		return legs
-	}
-	if leg := read("delayed.json")[0]; leg.Departure.Delay() != 45*time.Minute || leg.Arrival.Delay() != 40*time.Minute || leg.Departure.Gate != "B12" || leg.Departure.Terminal != "2" {
-		t.Errorf("delayed = %+v", leg)
-	}
-	if leg := read("cancelled.json")[0]; leg.Status != flights.StatusCanceled {
-		t.Errorf("cancelled = %+v", leg)
-	}
-	if leg := read("diverted.json")[0]; leg.Status != flights.StatusDiverted || leg.Arrival.Airport.Code != "XCC" || !leg.Departed() {
-		t.Errorf("diverted = %+v", leg)
-	}
-	if leg := read("schedule_only.json")[0]; leg.Live {
-		t.Errorf("schedule only = %+v", leg)
-	}
-	if legs := read("two_legs.json"); len(legs) != 2 || legs[1].Departure.Airport.Code != "XBB" {
-		t.Errorf("two legs = %+v", legs)
-	}
-	if leg := read("codeshare.json")[0]; leg.Codeshare != flights.CodeshareMarketed || leg.Designator != "ZZ456" || leg.Airline != "Example Air" {
-		t.Errorf("codeshare = %+v", leg)
-	}
-}
-
 func TestCacheServesARepeatAndNoContentIsNotFound(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

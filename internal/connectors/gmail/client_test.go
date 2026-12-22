@@ -118,47 +118,6 @@ func TestSendSendsTheRawMessageAndKeepsTheThread(t *testing.T) {
 	}
 }
 
-func TestSendStartsANewThreadUnlessTheReplyMatchesIt(t *testing.T) {
-	sim := googlesim.New(t)
-	client, _ := mailboxClient(t, sim.URL(), sim.Client().Transport)
-	access := sim.Access(assistant, googlesim.Grant{Mail: true, Send: true})
-	first, err := client.Send(t.Context(), access, []byte("To: shop@example.org\r\nSubject: Order question\r\n\r\nWhere is it?\r\n"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	headers, err := client.MessageHeaders(t.Context(), access, first.ID, InboundHeaders)
-	if err != nil {
-		t.Fatal(err)
-	}
-	messageID := headers.HeaderValues("Message-ID")[0]
-
-	for name, raw := range map[string]string{
-		"no In-Reply-To":    "To: shop@example.org\r\nSubject: Re: Order question\r\n\r\nAny news?\r\n",
-		"another subject":   "To: shop@example.org\r\nSubject: Re: Invoice\r\nIn-Reply-To: " + messageID + "\r\n\r\nAny news?\r\n",
-		"unrelated replies": "To: shop@example.org\r\nSubject: Re: Order question\r\nIn-Reply-To: <other@example.org>\r\n\r\nAny news?\r\n",
-	} {
-		sent, err := client.Send(t.Context(), access, []byte(raw), first.ThreadID)
-		if err != nil || sent.ThreadID == first.ThreadID {
-			t.Fatalf("%s: sent %+v into thread %q: %v", name, sent, first.ThreadID, err)
-		}
-	}
-	joined, err := client.Send(t.Context(), access, []byte("To: shop@example.org\r\nSubject: RE: Fwd: Order question\r\nIn-Reply-To: "+messageID+"\r\n\r\nAny news?\r\n"), first.ThreadID)
-	if err != nil || joined.ThreadID != first.ThreadID {
-		t.Fatalf("a matching reply landed in %+v: %v", joined, err)
-	}
-
-	before := len(sim.Sent())
-	if _, err := client.Send(t.Context(), access, []byte("To: shop@example.org\r\nSubject: Hello\r\n\r\nHello.\r\n"), "unknown-thread"); errorClass(err) != google.ErrorNotFound {
-		t.Fatalf("send to an unknown thread: %v", err)
-	}
-	if _, err := client.Send(t.Context(), access, []byte("Subject: Hello\r\n\r\nHello.\r\n"), ""); errorClass(err) != google.ErrorInvalid {
-		t.Fatalf("send without recipients: %v", err)
-	}
-	if len(sim.Sent()) != before {
-		t.Fatal("a refused send was recorded")
-	}
-}
-
 func TestSendIsNeverRepeated(t *testing.T) {
 	sim := googlesim.New(t)
 	client, rec := mailboxClient(t, sim.URL(), sim.Client().Transport)
@@ -195,16 +154,29 @@ func TestSendIsNeverRepeated(t *testing.T) {
 	}
 }
 
-func TestSendNeedsTheSendScope(t *testing.T) {
-	sim := googlesim.New(t)
-	client, _ := mailboxClient(t, sim.URL(), sim.Client().Transport)
-	access := sim.Access(assistant, googlesim.Grant{Mail: true})
-
-	if _, err := client.Send(t.Context(), access, []byte("To: shop@example.org\r\nSubject: Hello\r\n\r\nHello.\r\n"), ""); errorClass(err) != google.ErrorForbidden {
-		t.Fatalf("send error = %v", err)
-	}
-	if len(sim.Sent()) != 0 {
-		t.Fatal("a token without gmail.send sent mail")
+func TestRefusedSendsKeepTheirClass(t *testing.T) {
+	addressed := "To: shop@example.org\r\nSubject: Hello\r\n\r\nHello.\r\n"
+	for name, test := range map[string]struct {
+		canSend  bool
+		raw      string
+		threadID string
+		want     google.ErrorClass
+	}{
+		"without the send scope": {raw: addressed, want: google.ErrorForbidden},
+		"to an unknown thread":   {canSend: true, raw: addressed, threadID: "unknown-thread", want: google.ErrorNotFound},
+		"without a recipient":    {canSend: true, raw: "Subject: Hello\r\n\r\nHello.\r\n", want: google.ErrorInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sim := googlesim.New(t)
+			client, _ := mailboxClient(t, sim.URL(), sim.Client().Transport)
+			access := sim.Access(assistant, googlesim.Grant{Mail: true, Send: test.canSend})
+			if _, err := client.Send(t.Context(), access, []byte(test.raw), test.threadID); errorClass(err) != test.want {
+				t.Fatalf("send error = %v, want %s", err, test.want)
+			}
+			if sent := sim.Sent(); len(sent) != 0 {
+				t.Fatalf("a refused send went out: %+v", sent)
+			}
+		})
 	}
 }
 

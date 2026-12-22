@@ -11,17 +11,19 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
 )
 
-func TestWeatherCardUsesTheUsersLanguageWhenTheModelGivesNone(t *testing.T) {
+func TestWeatherCardWordsTheTileInTheUsersOrTheAskedLanguageAndUnit(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		language locale.Language
 		given    string
+		windUnit string
 		tile     string
 	}{
-		{"russian user", locale.Russian, "", `the tile reads "6.0 мм · порывы 52 км/ч"`},
-		{"english user", locale.English, "", `the tile reads "6.0 mm · gusts 52 km/h"`},
-		{"model asks for english", locale.Russian, "en", `the tile reads "6.0 mm · gusts 52 km/h"`},
+		{"russian user", locale.Russian, "", "", `the tile reads "6.0 мм · порывы 52 км/ч"`},
+		{"english user", locale.English, "", "", `the tile reads "6.0 mm · gusts 52 km/h"`},
+		{"model asks for english", locale.Russian, "en", "", `the tile reads "6.0 mm · gusts 52 km/h"`},
+		{"model asks for knots", locale.English, "", "kn", `6.0 mm precipitation, gusts up to 28 kn; the tile reads "6.0 mm · gusts 28 kn"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -36,6 +38,9 @@ func TestWeatherCardUsesTheUsersLanguageWhenTheModelGivesNone(t *testing.T) {
 			}
 			if test.given != "" {
 				arguments["language"] = test.given
+			}
+			if test.windUnit != "" {
+				arguments["wind_unit"] = test.windUnit
 			}
 			result := f.callInTurn(turn, arguments)
 			wantText(t, result, test.tile, "Mon 28 Sep, 10:00 to 16:00")

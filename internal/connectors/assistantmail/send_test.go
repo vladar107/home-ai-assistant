@@ -504,6 +504,13 @@ func TestAReplyJoinsTheThreadAndItsAnswerRoutesBack(t *testing.T) {
 	if routed := h.routes(answer); !slices.Equal(routed, []string{"alice"}) {
 		t.Fatalf("the answer routed to %v", routed)
 	}
+	// The sent message was recorded at send, so the poller adds nothing for it.
+	if skipped, recovered := h.metrics.count("skipped"), h.metrics.count("sent"); skipped != 0 || recovered != 0 {
+		t.Fatalf("skipped %d, recovered as sent %d", skipped, recovered)
+	}
+	if routes, err := h.store.ListMailRoutes(h.ctx, "alice", 10); err != nil || len(routes) != 3 {
+		t.Fatalf("alice's routes = %+v %v", routes, err)
+	}
 	h.expectQuietLogs()
 }
 

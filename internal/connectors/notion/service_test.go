@@ -376,38 +376,6 @@ func TestSimpleTableRowsAreReadThroughTheirBlockID(t *testing.T) {
 	}
 }
 
-func TestDataSourceIDIsQueriedWithoutADatabaseLookup(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.sim.ShareDataSource(token, notionsim.DataSource{
-		ID: "ds-movies", Title: "Movie nights", URL: "https://notion.so/ds-movies",
-		Properties: map[string]any{"Name": notionsim.SchemaProperty("title")},
-	})
-	f.sim.SharePage(token, notionsim.Page{
-		ID: "row-dune", Title: "Dune", URL: "https://notion.so/row-dune", LastEdited: "2026-09-01T00:00:00.000Z",
-		DataSourceID: "ds-movies", Properties: map[string]any{"Name": notionsim.TitleProperty("Dune")},
-	})
-	f.contribute()
-
-	rows := f.execute("notion_query_data_source", `{"data_source_id":"ds-movies"}`)
-	if rows.IsError || !strings.Contains(rows.Text, "Dune") {
-		t.Fatalf("direct query = %+v", rows)
-	}
-	if queries := f.requests("/v1/data_sources/ds-movies/query"); len(queries) != 1 {
-		t.Fatalf("data source queries = %d, want one", len(queries))
-	}
-	for _, request := range f.sim.Requests() {
-		if strings.HasPrefix(request.Path, "/v1/databases/") {
-			t.Fatalf("a data source ID must not trigger a database lookup: %s", request.Path)
-		}
-	}
-
-	missing := f.execute("notion_query_data_source", `{"data_source_id":"ds-unknown"}`)
-	if !missing.IsError || strings.Contains(missing.Text, "synthetic-notion-error-text") {
-		t.Fatalf("unknown ID = %+v", missing)
-	}
-}
-
 func TestDatabaseWithSeveralDataSourcesAsksWhichOne(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -673,12 +641,24 @@ func TestQueryResultsStateTheirOrder(t *testing.T) {
 	f.contribute()
 
 	unsorted := f.execute("notion_query_data_source", `{"data_source_id":"ds-movies"}`)
-	if unsorted.IsError || !strings.HasPrefix(unsorted.Text, "Data source entries (API order, not the view's order; query with sorts for a defined order): 1 result(s)") {
+	if unsorted.IsError || !strings.HasPrefix(unsorted.Text, "Data source entries (API order, not the view's order; query with sorts for a defined order): 1 result(s)") || !strings.Contains(unsorted.Text, "Dune") {
 		t.Fatalf("unsorted query = %+v", unsorted)
+	}
+	if queries := f.requests("/v1/data_sources/ds-movies/query"); len(queries) != 1 {
+		t.Fatalf("data source queries = %d, want one", len(queries))
+	}
+	for _, request := range f.sim.Requests() {
+		if strings.HasPrefix(request.Path, "/v1/databases/") {
+			t.Fatalf("a data source ID must not trigger a database lookup: %s", request.Path)
+		}
 	}
 	sorted := f.execute("notion_query_data_source", `{"data_source_id":"ds-movies","sorts":[{"property":"Date","direction":"ascending"},{"timestamp":"created_time","direction":"descending"}]}`)
 	if sorted.IsError || !strings.HasPrefix(sorted.Text, "Data source entries (sorted by Date ascending, then created time descending): 1 result(s)") {
 		t.Fatalf("sorted query = %+v", sorted)
+	}
+	missing := f.execute("notion_query_data_source", `{"data_source_id":"ds-unknown"}`)
+	if !missing.IsError || strings.Contains(missing.Text, "synthetic-notion-error-text") {
+		t.Fatalf("unknown ID = %+v", missing)
 	}
 }
 

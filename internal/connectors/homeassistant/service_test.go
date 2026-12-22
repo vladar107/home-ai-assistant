@@ -970,29 +970,32 @@ func TestConfirmedActionIsRefusedWhileTheHomeIsOff(t *testing.T) {
 	}
 }
 
-func TestHomeAssistantBeingDownOffersNothingWithoutFailingTheTurn(t *testing.T) {
+func TestUnreachableOrRefusingHomeAssistantOffersNothingWithoutFailingTheTurn(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, newSimulator(livingTV))
-	f.server.Close()
-
-	set, err := f.broker.ToolsFor(t.Context(), "alice")
-	if err != nil {
-		t.Fatalf("a down Home Assistant failed the turn: %v", err)
-	}
-	if !set.Empty() {
-		t.Fatalf("tools = %v, want none", toolNames(set))
-	}
-	if _, err := f.broker.ReadOnlyToolsFor(t.Context(), "alice"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestARefusedTokenOffersNothing(t *testing.T) {
-	t.Parallel()
-	f := newFixtureWithToken(t, newSimulator(livingTV), "not-the-household-token")
-	set, err := f.broker.ToolsFor(t.Context(), "alice")
-	if err != nil || !set.Empty() {
-		t.Fatalf("tools = %v %v, want none", toolNames(set), err)
+	for name, fixtureOf := range map[string]func(*testing.T) *fixture{
+		"down": func(t *testing.T) *fixture {
+			f := newFixture(t, newSimulator(livingTV))
+			f.server.Close()
+			return f
+		},
+		"refusing the token": func(t *testing.T) *fixture {
+			return newFixtureWithToken(t, newSimulator(livingTV), "not-the-household-token")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := fixtureOf(t)
+			set, err := f.broker.ToolsFor(t.Context(), "alice")
+			if err != nil {
+				t.Fatalf("Home Assistant failed the turn: %v", err)
+			}
+			if !set.Empty() {
+				t.Fatalf("tools = %v, want none", toolNames(set))
+			}
+			if _, err := f.broker.ReadOnlyToolsFor(t.Context(), "alice"); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -1270,104 +1273,71 @@ func TestScriptLabelledAssistantReadIsAReadAndRunsAtOnceInAnExposedConversation(
 	}
 }
 
-func TestUnlabelledScriptIsStillProposedInAnExposedConversation(t *testing.T) {
+func TestScriptsNotLabelledOnlyAsReadsStayWritesInAnExposedConversation(t *testing.T) {
 	t.Parallel()
-	sim := newSimulator(livingTV)
-	sim.labelScripts()
-	f := newFixture(t, sim)
-	f.service.SetExposure(&externalFlag{external: true})
-	set := f.toolSet()
+	for _, test := range []struct{ name, tool, script string }{
+		{"unlabelled", "ha_water_plants", "script__water_plants"},
+		{"unlabelled but named like a read", "ha_get_coffee", "script__get_coffee"},
+		{"labelled both read and confirm", "ha_empty_bins", "script__empty_bins"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			sim := newSimulator(livingTV)
+			sim.labelScripts()
+			f := newFixture(t, sim)
+			f.service.SetExposure(&externalFlag{external: true})
+			set := f.toolSet()
 
-	if definition := definitionOf(t, set, "ha_water_plants"); !strings.Contains(definition.Description, "Runs at once") {
-		t.Fatalf("definition = %+v", definition)
-	}
-	result := f.call(set, "ha_water_plants", map[string]any{})
-	if result.IsError || !strings.Contains(result.Text, approval.ProposedText) {
-		t.Fatalf("result = %+v", result)
-	}
-	if calls := scriptCalls(sim, "script__water_plants"); len(calls) != 0 {
-		t.Fatalf("calls before confirmation = %+v", calls)
-	}
-	record, found := f.pending()
-	if !found || !strings.Contains(record.Summary, "Arguments: none") {
-		t.Fatalf("pending = %+v %v", record, found)
-	}
-}
-
-func TestUnlabelledScriptNamedLikeAReadStaysAWrite(t *testing.T) {
-	t.Parallel()
-	sim := newSimulator(livingTV)
-	sim.labelScripts()
-	f := newFixture(t, sim)
-	f.service.SetExposure(&externalFlag{external: true})
-	set := f.toolSet()
-
-	if definition := definitionOf(t, set, "ha_get_coffee"); !strings.Contains(definition.Description, "Runs at once") {
-		t.Fatalf("definition = %+v", definition)
-	}
-	readOnly, err := f.broker.ReadOnlyToolsFor(t.Context(), "alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantTools(t, readOnly, []string{"ha_get_items", "ha_get_live_context"}, "ha_get_coffee")
-	result := f.call(set, "ha_get_coffee", map[string]any{})
-	if result.IsError || !strings.Contains(result.Text, approval.ProposedText) {
-		t.Fatalf("result = %+v", result)
-	}
-	if calls := scriptCalls(sim, "script__get_coffee"); len(calls) != 0 {
-		t.Fatalf("calls before confirmation = %+v", calls)
-	}
-}
-
-func TestScriptLabelledBothReadAndConfirmStaysAWrite(t *testing.T) {
-	t.Parallel()
-	sim := newSimulator(livingTV)
-	sim.labelScripts()
-	f := newFixture(t, sim)
-	f.service.SetExposure(&externalFlag{external: true})
-	set := f.toolSet()
-
-	if definition := definitionOf(t, set, "ha_empty_bins"); !strings.Contains(definition.Description, "Runs at once") {
-		t.Fatalf("definition = %+v", definition)
-	}
-	result := f.call(set, "ha_empty_bins", map[string]any{})
-	if result.IsError || !strings.Contains(result.Text, approval.ProposedText) {
-		t.Fatalf("result = %+v", result)
-	}
-	if calls := scriptCalls(sim, "script__empty_bins"); len(calls) != 0 {
-		t.Fatalf("calls before confirmation = %+v", calls)
-	}
-}
-
-func TestScriptWithBothLabelsStaysAWriteBeforeItHasAState(t *testing.T) {
-	t.Parallel()
-	sim := newSimulator(livingTV)
-	sim.labelScripts()
-	sim.set(func(s *simulator) {
-		s.states = slices.DeleteFunc(s.states, func(state map[string]any) bool { return state["entity_id"] == "script.empty_bins" })
-	})
-	f := newFixture(t, sim)
-
-	if definition := definitionOf(t, f.toolSet(), "ha_empty_bins"); !strings.Contains(definition.Description, "Runs at once") {
-		t.Fatalf("definition = %+v", definition)
-	}
-}
-
-func TestRenamedReadLabelNoLongerMakesAScriptARead(t *testing.T) {
-	t.Parallel()
-	sim := newSimulator(livingTV)
-	sim.labelScripts()
-	sim.set(func(s *simulator) {
-		for _, label := range s.labels {
-			if label["label_id"] == "assistant_read" {
-				label["name"] = "Reports"
+			if definition := definitionOf(t, set, test.tool); !strings.Contains(definition.Description, "Runs at once") {
+				t.Fatalf("definition = %+v", definition)
 			}
-		}
-	})
-	f := newFixture(t, sim)
+			readOnly, err := f.broker.ReadOnlyToolsFor(t.Context(), "alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTools(t, readOnly, []string{"ha_get_items", "ha_get_live_context"}, test.tool)
+			result := f.call(set, test.tool, map[string]any{})
+			if result.IsError || !strings.Contains(result.Text, approval.ProposedText) {
+				t.Fatalf("result = %+v", result)
+			}
+			if calls := scriptCalls(sim, test.script); len(calls) != 0 {
+				t.Fatalf("calls before confirmation = %+v", calls)
+			}
+			record, found := f.pending()
+			if !found || !strings.Contains(record.Summary, "Arguments: none") {
+				t.Fatalf("pending = %+v %v", record, found)
+			}
+		})
+	}
+}
 
-	if definition := definitionOf(t, f.toolSet(), "ha_report_status"); !strings.Contains(definition.Description, "Runs at once") {
-		t.Fatalf("definition = %+v", definition)
+func TestReadLabelThatIsRenamedOrJoinedByConfirmMakesNoRead(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, tool string
+		change     func(*simulator)
+	}{
+		{"renamed", "ha_report_status", func(s *simulator) {
+			for _, label := range s.labels {
+				if label["label_id"] == "assistant_read" {
+					label["name"] = "Reports"
+				}
+			}
+		}},
+		{"with the confirm label, before the script has a state", "ha_empty_bins", func(s *simulator) {
+			s.states = slices.DeleteFunc(s.states, func(state map[string]any) bool { return state["entity_id"] == "script.empty_bins" })
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			sim := newSimulator(livingTV)
+			sim.labelScripts()
+			sim.set(test.change)
+			f := newFixture(t, sim)
+			if definition := definitionOf(t, f.toolSet(), test.tool); !strings.Contains(definition.Description, "Runs at once") {
+				t.Fatalf("definition = %+v", definition)
+			}
+		})
 	}
 }
 

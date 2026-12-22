@@ -188,6 +188,14 @@ func TestWeatherCardStagesTheDayForTheTurn(t *testing.T) {
 	if !strings.Contains(f.logs.String(), "web.card.staged") {
 		t.Fatalf("logs lack the staging event:\n%s", f.logs.String())
 	}
+
+	f.setWeb("alice", false)
+	if set := f.toolSet("alice"); !set.Empty() {
+		t.Fatalf("tools with web access off = %v", toolNames(set))
+	}
+	if got := toolNames(f.toolSet("bob")); !slices.Contains(got, "weather_card") {
+		t.Fatalf("bob's tools = %v", got)
+	}
 }
 
 func TestWeatherCardAggregatesLegsInRussian(t *testing.T) {
@@ -404,18 +412,6 @@ func TestAReplyCarriesOneImage(t *testing.T) {
 	wantError(t, f.callWith(chartFirst, "chart", prices), refusal)
 	if !bytes.Equal(staged(), drawn) {
 		t.Fatal("a refused image replaced the chart")
-	}
-}
-
-func TestWeatherCardFollowsTheWebSwitch(t *testing.T) {
-	t.Parallel()
-	f, _ := newCardFixture(t)
-	f.setWeb("alice", false)
-	if set := f.toolSet("alice"); !set.Empty() {
-		t.Fatalf("tools with web access off = %v", toolNames(set))
-	}
-	if got := toolNames(f.toolSet("bob")); !slices.Contains(got, "weather_card") {
-		t.Fatalf("bob's tools = %v", got)
 	}
 }
 
@@ -678,20 +674,4 @@ func TestWeatherCardTrainRefusals(t *testing.T) {
 	if _, found, err := box.Card("alice", turn); err != nil || found {
 		t.Fatalf("a refused call staged a card: %v %v", found, err)
 	}
-}
-
-func TestWeatherCardPrintsWindInTheAskedUnit(t *testing.T) {
-	t.Parallel()
-	f, box := newCardFixture(t)
-	f.openMeteoDay()
-	turn := outbox.ScheduledTurn(turnID)
-
-	result := f.callInTurn(turn, map[string]any{
-		"title":     "Mon 28.09 · Amsterdam",
-		"summary":   "Rain and gusts in the afternoon.",
-		"wind_unit": "kn",
-		"legs":      []map[string]any{{"label": "Day", "place": "Amsterdam", "date": "2026-09-28", "from_hour": 10, "to_hour": 16}},
-	})
-	wantText(t, result, `6.0 mm precipitation, gusts up to 28 kn; the tile reads "6.0 mm · gusts 28 kn".`)
-	stagedCard(t, box, turn)
 }

@@ -307,7 +307,9 @@ func TestBobSeesOnlyHisOwnRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bob has no writable root, so saving is never offered to him; browsing, reading and sending are.
-	if got := names(contribution); len(got) != 5 {
+	got := names(contribution)
+	slices.Sort(got)
+	if want := []string{"nas_list_files", "nas_list_folders", "nas_read_file", "nas_search_files", "nas_send_file"}; !slices.Equal(got, want) {
 		t.Fatalf("bob's tools = %+v", got)
 	}
 	result, err := f.service.Execute(f.ctx, "bob", tools.Call{Name: "nas_list_files", Arguments: json.RawMessage(`{"path":"inbox"}`)})
@@ -763,28 +765,6 @@ func TestSaveToASharedFolderSaysSo(t *testing.T) {
 	}
 }
 
-func TestSaveIntoAnExistingHomeFolder(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, withWritableHome)
-	f.write(f.home, "Documents/readme.txt", "x")
-	f.files.add("alice", "att1", "scan.pdf", []byte("scanned bytes"))
-	f.enableSaving()
-
-	if result := f.execute("nas_save_attachment", `{"attachment_id":"att1","folder":"home/Documents"}`); result.IsError {
-		t.Fatalf("proposal = %+v", result)
-	}
-	proposal := f.proposal()
-	if !strings.Contains(proposal.Summary, "as home/Documents/scan.pdf") || strings.Contains(proposal.Summary, "Creates the folder") {
-		t.Fatalf("summary = %q", proposal.Summary)
-	}
-	if _, err := f.confirm(proposal); err != nil {
-		t.Fatal(err)
-	}
-	if content, found := f.read(f.home, "Documents/scan.pdf"); !found || content != "scanned bytes" {
-		t.Fatalf("saved file = %q %v", content, found)
-	}
-}
-
 func TestSaveIntoAMissingHomeFolderIsRefusedBeforeAnyProposal(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, withWritableHome)
@@ -815,7 +795,7 @@ func TestSaveUsesTheCaseFoundOnDisk(t *testing.T) {
 		t.Fatalf("proposal = %+v", result)
 	}
 	proposal := f.proposal()
-	if !strings.Contains(proposal.Summary, "as home/Docs/scan.pdf") || !strings.Contains(string(proposal.Arguments), "home/Docs/scan.pdf") {
+	if !strings.Contains(proposal.Summary, "as home/Docs/scan.pdf") || strings.Contains(proposal.Summary, "Creates the folder") || !strings.Contains(string(proposal.Arguments), "home/Docs/scan.pdf") {
 		t.Fatalf("proposal = %+v", proposal)
 	}
 	if _, err := f.confirm(proposal); err != nil {
@@ -825,8 +805,8 @@ func TestSaveUsesTheCaseFoundOnDisk(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Name() != "Docs" {
 		t.Fatalf("home entries = %v %v", entries, err)
 	}
-	if _, found := f.read(f.home, "Docs/scan.pdf"); !found {
-		t.Fatal("file was not saved under the case on disk")
+	if content, found := f.read(f.home, "Docs/scan.pdf"); !found || content != "scanned bytes" {
+		t.Fatalf("file saved under the case on disk = %q %v", content, found)
 	}
 }
 

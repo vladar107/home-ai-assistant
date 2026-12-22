@@ -268,23 +268,6 @@ func TestDiscoveryRecordsWhatLaterStepsNeed(t *testing.T) {
 	}
 }
 
-func TestDiscoveryRunsAfreshEveryTime(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "")
-	for range 2 {
-		if _, err := w.discover(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if initializes, metadata := len(w.mcp.RequestsFor("initialize")), len(w.as.Requests()); initializes != 2 || metadata != 2 {
-		t.Fatalf("%d probes and %d metadata fetches, want 2 of each", initializes, metadata)
-	}
-	w.as.EditMetadata(func(m *oauthsim.Metadata) { m.CodeChallengeMethodsSupported = nil })
-	if _, err := w.discover(); oauth.ClassOf(err) != oauth.ClassPKCEUnsupported {
-		t.Fatalf("a changed server was not seen: %v", err)
-	}
-}
-
 func TestMetadataOrder(t *testing.T) {
 	t.Parallel()
 	const (

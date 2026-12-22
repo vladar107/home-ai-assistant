@@ -162,30 +162,6 @@ func needs(reasons map[string]string) func(*triageRun) (string, string, error) {
 	}
 }
 
-func TestATriagedMessageThatNeedsNothingStaysSilent(t *testing.T) {
-	t.Parallel()
-	h, checker := newTriageHarness(t)
-	h.start()
-	h.deliver("assistant+a1@example.com", googlesim.Message{From: "Alice <alice@example.net>", Subject: "test"})
-	h.poll()
-
-	h.expectNotices()
-	if pending := h.pending("alice"); pending != 0 {
-		t.Fatalf("pending after a silent triage = %d", pending)
-	}
-	if runs, silentRuns := len(checker.ran()), h.metrics.triages("silent"); runs != 1 || silentRuns != 1 {
-		t.Fatalf("runs %d, silent %d", runs, silentRuns)
-	}
-	if told := h.notices.PendingNotice("alice"); told != "" {
-		t.Fatalf("turn notice without a notice: %q", told)
-	}
-	h.poll()
-	if runs := len(checker.ran()); runs != 1 {
-		t.Fatalf("settled mail was triaged again: %d runs", runs)
-	}
-	h.expectQuietLogs()
-}
-
 func TestANoticeListsOnlyWhatNeedsTheUserFromSeparateThreadRuns(t *testing.T) {
 	t.Parallel()
 	h, checker := newTriageHarness(t)
@@ -260,6 +236,14 @@ func TestTriageDropsIdsOutsideTheThreadsNewMail(t *testing.T) {
 	if silentRuns := h.metrics.triages("silent"); silentRuns != 3 {
 		t.Fatalf("silent runs = %d", silentRuns)
 	}
+	if told := h.notices.PendingNotice("alice"); told != "" {
+		t.Fatalf("turn notice without a notice: %q", told)
+	}
+	h.poll()
+	if runs := len(checker.ran()); runs != 3 {
+		t.Fatalf("settled mail was triaged again: %d runs", runs)
+	}
+	h.expectQuietLogs()
 }
 
 func TestAnUnverifiedSenderIsListedWhateverTriageSays(t *testing.T) {
