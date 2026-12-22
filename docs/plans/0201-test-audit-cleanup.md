@@ -1,6 +1,6 @@
 # 0201 — Test audit cleanup
 
-Status: `in-progress`
+Status: `done`
 
 ## Context
 
@@ -23,6 +23,10 @@ how fast the machine is, and the gaps found are closed. No behaviour loses its o
   only it held moves into the covering test first.
 - Listed deletions that touch authorization, outside content, private data, or per-user cascades stay,
   even where another test looks equivalent.
+- Six proposed changes were dropped while implementing, because no other test noticed the break or
+  the test guards per-user access, outside content, or per-user data; the simulator's token options
+  keep only the omitted scope. The lists below leave them out.
+- The intent check's behaviour on a server error stays tested through Telegram, where it alone is seen.
 - Tests that wait a fixed time for "nothing happened" wait for a later known event instead.
 
 ## Approach
@@ -108,15 +112,11 @@ Files without a directory are in `internal/telegram`; `_it` stands for `_integra
 - `settings_it:124 TestRemovedConnectionCommandsGetHelp (fix)` (11 lines): The three commands are now ordinary unknown commands. help_it:36 TestHelpListsTheRegisteredCommands asserts the full help reply to /unknown; high
 - `trips_it:162 TestTripMessagesAreSilentUnlessUrgent` (17 lines): tripmailwatch_it:13 TestBookingMailReachesTheTripsTabAtNight asserts a silent "changed" message and an audible "cancelled" one through the real path; high
 - `tripupdates_it:209 TestACalendarChangeSendsNoTripNews` (22 lines): Tests a removed feature. No non-test Go file in store/sqlite or trip mentions calendar_snapshot, and migration 082 clears it. trip/updates_integration_test.go:492 checks the prompt has no calendar parts; medium
-- `review_it:628 TestWeeklyReviewIgnoresAnOldBacklogPart` (19 lines): Only a reply in the old format has a "backlog" part. Delete it together with the tolerated `Backlog` field in memory/review.go:493, or keep both; medium
 - `schedule_model_it:87 TestHeadsUpFallsBackWhenItsDefaultIsNotOffered` (19 lines): schedule_model_it:62 TestScheduledRunsUseTheJobModel covers the Heads-up default, plus fallback and its log for a retired model. schedule/modelturn.go runModel uses one fallback path for both; medium
 - `schedule_language_it:174 TestEnglishUserKeepsScheduleOutcomes` (21 lines): schedule_it:119 (English "Next:" and "First run"), conversation_language_it:55 (English Done and "Undone."). Lost: the direct check that outcome equals user_outcome; medium
-- `outside_origin_it:37 TestRemindersAreSetAtOnceAndUndone` (28 lines): schedule/reminder_exposure_test.go:203 TestReminderIsSetAtOnceAndUndone (set, id, undo) and reminder_it:448 TestReminderAfterOutsideContentNeedsConfirmation. Lost: undo of a reminder through the real approvals service, and the OutsideAt zero check; medium
-- `services_it:241 TestServicesOAuthEntryIsOfferedAndWaitsForASignIn` (39 lines): services_oauth_rows_it:58 (page "Needs connecting"), mcp_oauth_it:197 (switch on without a grant offers no tools and does not reach the server). Lost: the Services button for a user who sees only the OAuth entry; medium
 - `triptake_it:493 TestADeletedTakenTabIsReplaced` (27 lines): triptabs_it:359 TestADeletedTripTabIsMadeAgainWithAFreshSummary (gone tab) and triptake_it:691 TestNewAndCloseInATakenTab (a taken tab that disappears is replaced). Covered only by the two together; medium
 - `widget_it:524 TestWidgetTapContinuesInTheProposalsTab` (23 lines): changes_widget_it:550 TestChangesWidgetKeepTapContinuesInItsTabAndWorksWithWidgetsOff has the same tab 50, quote and continuation asserts, for a changes widget rather than a single proposal; medium
 - `widget_it:1017 TestWidgetShowsNoIntentWarning (fix)` (18 lines): approval/language_test.go:330 TestWarnedProposalShowsNoWarning checks warned=1 and no warning in caption or body. It checks a bundle after a press, not the first send of one proposal, so keep this test if that matters; medium
-- `turn_language_it:37 TestUsageLimitTurnRepliesInRussian` (14 lines): conversation_provider_test.go:45 (quota path) and turn_language_it:17 (the other reply in the same turn/engine.go function, in Russian). locale/catalog_test.go:17 checks that the catalog is complete; medium
 
 #### Merge
 
@@ -217,7 +217,6 @@ Files without a directory are in `internal/telegram`; `_it` stands for `_integra
 - `internal/store/sqlite/approvals_test.go:16 (same test, touched by 1 fix commit)` (0 lines): asserts the whole direct-approval, undo and restart lifecycle inside a migration test; move that into its own test, drop nothing; medium
 - `internal/parcel/tracker_test.go:727 TestParcelsOffStopsEverythingAndOnEditsTheCardsBack` (3 lines): the wall-clock check `time.Since(begin) > time.Second` can flake on a loaded machine; drop only that; medium
 - `internal/trip/scan_integration_test.go:303 TestScanNamesThreeContiguousCalendarWindows (touched by 1 fix commit)` (10 lines): the "spans 60 days" part checks dates written in the test itself, so it cannot fail; keep the prompt check; high
-- `internal/store/sqlite/reply_feedback_test.go:111 TestReplyFeedbackGoesWithTheReplyRecords` (9 lines): the `DELETE FROM principals` half cannot occur; keep the session half (DeleteClosedConversations does delete sessions); medium
 
 ### Connectors
 
@@ -295,12 +294,10 @@ Paths are relative to `internal`.
 - `wiring/flights_integration_test.go:560 TestFlightTrackingSaysOnceWhenItCannotCheck` (11 lines): :847 TestFlightTrackingSaysItCannotCheckByTime (same single message; only the outage start differs, D-6h against D-100m); medium
 - `approval/direct_test.go:181 TestCardWhoseRecordingFailsStaysUnrecorded` (27 lines): :274 TestSplitBundleWhoseSecondPartFailsToRecordIsResentFromThatPart (lost: MessageID==0 is only implied there); medium
 - `routes/language_integration_test.go:132 TestRouteEnglishTextsStayTheSame` (21 lines): routes/routes_integration_test.go:561 TestRouteUpdatesShowOnlyWhatChanges (summaries) and language_integration_test.go:105 (undo text); lost: UserText equals Text for English; medium
-- `runtime/pi/model_test.go:72 TestResumedSessionIsGivenTheFlagsAgain` (22 lines): runtime/pi/model_test.go TestEveryRunNamesModelAndEffort (near line 31); lost: the resumed-session case itself; medium
 - `judgment/client_test.go:200 TestHintQuestionGivesTheTabRequestAsAnExample` (27 lines): pins instruction wording; answer path is in conversation/hint_integration_test.go:248; lost: criteria carry the tool description (move it if wanted); medium
 - `testutil/oauthsim/simulator_test.go:332 TestDiscoveryVariants` (38 lines): connectors/mcp/oauth/discovery_test.go:288 TestMetadataOrder, :159 TestDiscoveryFindsTheProtectedResourceMetadata; high
 - `testutil/oauthsim/simulator_test.go:440 TestTokenFaults` (35 lines): connectors/mcp/oauth/exchange_test.go:86 TestTokenEndpointFailures, :256 TestLowercaseBearerIsAccepted; tokensource_test.go:374 (Retry-After); high
 - `testutil/oauthsim/simulator_test.go:475 TestTokenEndpointHangsAndHangsUp` (33 lines): connectors/mcp/oauth/tokensource_test.go:374 TestUnavailableRefreshKeepsTheGrantAndBacksOff, :457 TestLostResponseSurfacesLaterAsInvalidGrant; high
-- `testutil/oauthsim/simulator_test.go:508 TestTokenResponseOptions` (19 lines): connectors/mcp/oauth/exchange_test.go:21 and :72, tokensource_test.go:322, connectors/mcp/oauth_test.go:241; SetAccessTokenLifetime (testutil/oauthsim/token.go:123) has no other caller, so remove the setter too; medium
 - `testutil/oauthsim/simulator_test.go:527 TestRevocation` (39 lines): connectors/mcp/oauth/exchange_test.go:218 TestRevocationFailuresAreClasses, :132, :21; lost: an unknown token answers 200; medium
 - `testutil/oauthsim/simulator_test.go:643 TestCertificateAuthorityVerifiesTheServer` (25 lines): the TLS connector tests trust this CA (e.g. discovery_test.go:56 ExtraRoots) and fail if it is wrong; the last check tests Go's own TLS; medium
 - `testutil/mcpsim/oauth_test.go:119 TestProtectedResourceMetadataVariants, with helper list` (79 lines): connectors/mcp/oauth/discovery_test.go:159, :330 TestDiscoveryFailures, :375 TestDiscoveryRefusals; medium

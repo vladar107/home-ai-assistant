@@ -210,7 +210,7 @@ plan that links back to the earlier record.
 | 0198 | [Booking mail reaches the trip within minutes](0198-booking-mail-reaches-the-trip-within-minutes.md) | done |
 | 0199 | [Pi's model list at startup](0199-model-list-at-startup.md) | done |
 | 0200 | [Code cleanup](0200-code-cleanup.md) | done |
-| 0201 | [Test audit cleanup](0201-test-audit-cleanup.md) | in-progress |
+| 0201 | [Test audit cleanup](0201-test-audit-cleanup.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.
