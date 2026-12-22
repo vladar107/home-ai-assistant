@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
+	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
 
 var dailyNow = time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC)
@@ -98,10 +99,7 @@ func newDailyFixture(t *testing.T) *dailyFixture {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "assistant.sqlite")
-	store, err := sqlite.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testutil.OpenStore(t, path)
 	t.Cleanup(func() { _ = store.Close() })
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=foreign_keys(1)")
 	if err != nil {

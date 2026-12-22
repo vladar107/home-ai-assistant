@@ -215,6 +215,7 @@ func (f *placesFixture) count(query string, arguments ...any) int {
 }
 
 func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
+	t.Parallel()
 	f := newPlacesFixture(t)
 	if result := f.call("alice", "place_save", `{"name":"Gym"}`); !result.IsError || !strings.Contains(result.Text, "shared no location") {
 		t.Fatalf("place_save without a location = %+v", result)
@@ -316,6 +317,7 @@ func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
 }
 
 func TestPlaceTriggersSayTheyNeedALiveShare(t *testing.T) {
+	t.Parallel()
 	f := newPlacesFixture(t)
 	pin := f.at("alice", 0)
 	pin.Source, pin.LiveMessageID = userlocation.SourcePin, 0
@@ -345,6 +347,7 @@ func TestPlaceTriggersSayTheyNeedALiveShare(t *testing.T) {
 }
 
 func TestAPlacesPointIsKeptOnlyInPlaces(t *testing.T) {
+	t.Parallel()
 	f := newPlacesFixture(t)
 	f.messages["alice"] += 10
 	if _, err := f.locations.Share(t.Context(), userlocation.Fix{PrincipalID: "alice", Latitude: 12.3456789, Longitude: 23.4567891, Accuracy: 10,
@@ -400,6 +403,7 @@ func TestAPlacesPointIsKeptOnlyInPlaces(t *testing.T) {
 }
 
 func TestConfirmingAPlaceTriggerAfterItsPlaceIsDeletedIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newPlacesFixture(t)
 	f.share("alice", 0)
 	if result := f.call("alice", "place_save", `{"name":"Gym"}`); result.IsError {
@@ -448,6 +452,7 @@ func TestConfirmingAPlaceTriggerAfterItsPlaceIsDeletedIsRefused(t *testing.T) {
 }
 
 func TestAPlaceWatchKeepsItsWindowMuteAndTravelPause(t *testing.T) {
+	t.Parallel()
 	f := newPlacesFixture(t)
 	f.share("alice", 0)
 	if result := f.call("alice", "place_save", `{"name":"Gym"}`); result.IsError {

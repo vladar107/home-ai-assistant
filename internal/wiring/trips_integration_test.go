@@ -28,6 +28,7 @@ func (idleChecker) RunCheck(context.Context, string, string) (string, string, er
 }
 
 func TestTripListSaysWhenTheScanIsOff(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dataDir := t.TempDir()
 	store := testutil.OpenStore(t, filepath.Join(dataDir, "state", "assistant.sqlite"))
