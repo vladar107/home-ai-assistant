@@ -915,6 +915,13 @@ out. A card is sent once, when the trip is first found; if the send fails the
 suggested trip is deleted so the next scan offers it again. A trip the user
 tracked appears, with its text quoted, in `trip_list` and the turn line.
 
+A later find updates the known trip that shares a fingerprint. The flights of one
+ticket share a reference, and only one booking on it keeps the fingerprint, so
+flights are paired with the known ones on that reference by flight number, then
+by the nearest start; one left over is added. Where the times leave doubt the find
+is added rather than allowed to overwrite: a return found on its own, the second
+leg of a connection, or a flight days after the known one had left.
+
 Each planned booking with a future check-in has an ordinary one-time `reminder`
 job whose ID is derived from the trip and booking, so syncing is idempotent;
 `trip` reaches the scheduler through a narrow `Reminders` interface and imports

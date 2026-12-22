@@ -1,6 +1,7 @@
 package trip
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -27,6 +29,12 @@ const (
 	pruneAfter      = 30 * 24 * time.Hour
 	// How far ahead the scheduler accepts a one-time reminder.
 	reminderHorizon = 365 * 24 * time.Hour
+
+	oneJourney = 24 * time.Hour
+	// A missed or cancelled flight is rebooked soon after; later than this it was flown.
+	flownRebooking = 48 * time.Hour
+	// A flight moved by less keeps the check-in time from the stronger source.
+	anotherDeparture = 12 * time.Hour
 
 	turnDateLayout = "Mon 2006-01-02"
 )
@@ -348,9 +356,10 @@ func (s *Service) Suggest(ctx context.Context, principalID string, draft Draft) 
 		}
 		for _, booking := range match.Bookings {
 			foreign[booking.Fingerprint] = true
+			foreign[flightKey(booking)] = true
 		}
 	}
-	next, added, text := mergeTrip(*target, normalized, foreign)
+	next, added, text := mergeTrip(*target, normalized, foreign, s.now())
 	if text != "" {
 		return rejected(text), nil
 	}
@@ -365,15 +374,22 @@ func (s *Service) Suggest(ctx context.Context, principalID string, draft Draft) 
 	return result, err
 }
 
-// Bookings without a fingerprint match by kind, title, and start; a matched one keeps its own
-// check-in when none was found.
-func mergeTrip(known Trip, found Draft, foreign map[string]bool) (Trip, []Booking, string) {
+// Flights with a reference are paired by pairFlights. Other bookings without a fingerprint match by
+// kind, title, and start; a matched one keeps its own check-in when none was found.
+func mergeTrip(known Trip, found Draft, foreign map[string]bool, now time.Time) (Trip, []Booking, string) {
 	next := known
 	next.Bookings = append([]Booking(nil), known.Bookings...)
+	pairs := pairFlights(known, found.Bookings, foreign, now)
 	var added []Booking
-	for _, booking := range found.Bookings {
-		index := -1
+	for foundIndex, booking := range found.Bookings {
+		index, key := -1, flightKey(booking)
+		if position, paired := pairs[foundIndex]; paired {
+			index = position
+		}
 		for position, existing := range next.Bookings {
+			if key != "" {
+				break
+			}
 			if booking.Fingerprint != "" && existing.Fingerprint == booking.Fingerprint ||
 				booking.Fingerprint == "" && existing.Fingerprint == "" && existing.Kind == booking.Kind &&
 					strings.EqualFold(existing.Title, booking.Title) && existing.StartsAt.Equal(booking.StartsAt) {
@@ -384,6 +400,12 @@ func mergeTrip(known Trip, found Draft, foreign map[string]bool) (Trip, []Bookin
 		switch {
 		case index >= 0:
 			existing := &next.Bookings[index]
+			if rebooked(*existing, booking) {
+				existing.Title = booking.Title
+			}
+			if key != "" && (rebooked(*existing, booking) || apart(*existing, booking) >= anotherDeparture) {
+				existing.CheckInAt, existing.CheckInSource = booking.CheckInAt, booking.CheckInSource
+			}
 			existing.StartsAt = booking.StartsAt
 			if booking.FlightNumber != "" {
 				existing.FlightNumber = booking.FlightNumber
@@ -391,7 +413,7 @@ func mergeTrip(known Trip, found Draft, foreign map[string]bool) (Trip, []Bookin
 			if !booking.CheckInAt.IsZero() && (existing.CheckInAt.IsZero() || sourceRank(booking.CheckInSource) >= sourceRank(existing.CheckInSource)) {
 				existing.CheckInAt, existing.CheckInSource = booking.CheckInAt, booking.CheckInSource
 			}
-		case booking.Fingerprint != "" && foreign[booking.Fingerprint]:
+		case booking.Fingerprint != "" && foreign[booking.Fingerprint], key != "" && foreign[key]:
 		default:
 			if len(next.Bookings) >= MaximumBookings {
 				return Trip{}, nil, fmt.Sprintf("A trip holds at most %d bookings.", MaximumBookings)
@@ -401,11 +423,128 @@ func mergeTrip(known Trip, found Draft, foreign map[string]bool) (Trip, []Bookin
 			added = append(added, booking)
 		}
 	}
+	dedupeFingerprints(next.Bookings)
 	next.StartsAt, next.EndsAt = earliest(known.StartsAt, found.StartsAt), latest(known.EndsAt, found.EndsAt)
 	for _, booking := range next.Bookings {
 		next.StartsAt, next.EndsAt = earliest(next.StartsAt, booking.StartsAt), latest(next.EndsAt, booking.StartsAt)
 	}
 	return next, added, ""
+}
+
+type flightPair struct {
+	found, known int
+	sameNumber   bool
+	apart        time.Duration
+}
+
+func (p flightPair) exact() bool { return p.sameNumber || p.apart == 0 }
+
+// Maps found flights to the known ones they update. Flights of one ticket share a reference, so it
+// alone does not tell them apart.
+func pairFlights(known Trip, found []Booking, foreign map[string]bool, now time.Time) map[int]int {
+	var candidates []flightPair
+	for foundIndex, booking := range found {
+		key := flightKey(booking)
+		if key == "" {
+			continue
+		}
+		exactOnly := foreign[key] || fillsEmptyHalf(known, booking)
+		for knownIndex, existing := range known.Bookings {
+			if flightKey(existing) != key {
+				continue
+			}
+			candidate := flightPair{
+				found: foundIndex, known: knownIndex, apart: apart(booking, existing),
+				sameNumber: booking.FlightNumber != "" && booking.FlightNumber == existing.FlightNumber,
+			}
+			flown := existing.StartsAt.Before(now) && candidate.apart > flownRebooking
+			if candidate.exact() || !exactOnly && !flown {
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].sameNumber != candidates[j].sameNumber {
+			return candidates[i].sameNumber
+		}
+		return candidates[i].apart < candidates[j].apart
+	})
+	pairs, taken := map[int]int{}, map[int]bool{}
+	var moved []flightPair
+	for _, candidate := range candidates {
+		if _, paired := pairs[candidate.found]; paired || taken[candidate.known] {
+			continue
+		}
+		if !candidate.exact() {
+			if anotherLeg(known, found, pairs, candidate) {
+				continue
+			}
+			moved = append(moved, candidate)
+		}
+		pairs[candidate.found], taken[candidate.known] = candidate.known, true
+	}
+	// The nearest start can cross an outbound flight with its return when both moved. Both sides hold
+	// the same keys, so sorting by key first keeps each pair on its reference.
+	inOrder := func(a, b Booking) int {
+		return cmp.Or(strings.Compare(flightKey(a), flightKey(b)), a.StartsAt.Compare(b.StartsAt))
+	}
+	var foundOrder, knownOrder []int
+	for _, pair := range moved {
+		foundOrder, knownOrder = append(foundOrder, pair.found), append(knownOrder, pair.known)
+	}
+	slices.SortStableFunc(foundOrder, func(a, b int) int { return inOrder(found[a], found[b]) })
+	slices.SortStableFunc(knownOrder, func(a, b int) int { return inOrder(known.Bookings[a], known.Bookings[b]) })
+	for index, position := range foundOrder {
+		pairs[position] = knownOrder[index]
+	}
+	return pairs
+}
+
+// A connection's second leg, whose nearest known flight went to the first, must not replace a
+// flight of another day.
+func anotherLeg(known Trip, found []Booking, pairs map[int]int, candidate flightPair) bool {
+	if candidate.apart <= oneJourney {
+		return false
+	}
+	leg := found[candidate.found]
+	for foundIndex, knownIndex := range pairs {
+		if flightKey(found[foundIndex]) == flightKey(leg) && apart(found[foundIndex], leg) < oneJourney && apart(known.Bookings[knownIndex], leg) < candidate.apart {
+			return true
+		}
+	}
+	return false
+}
+
+// A return found on its own must not replace a lone outbound flight. A start well outside the known
+// trip means the trip itself moved, so it fills nothing.
+func fillsEmptyHalf(known Trip, found Booking) bool {
+	at := found.StartsAt
+	if at.Before(known.StartsAt.Add(-oneJourney)) || at.After(known.EndsAt.Add(oneJourney)) {
+		return false
+	}
+	middle := known.StartsAt.Add(known.EndsAt.Sub(known.StartsAt) / 2)
+	for _, booking := range known.Bookings {
+		if flightKey(booking) == flightKey(found) && (apart(booking, found) <= oneJourney || booking.StartsAt.After(middle) == at.After(middle)) {
+			return false
+		}
+	}
+	return true
+}
+
+func apart(a, b Booking) time.Duration { return a.StartsAt.Sub(b.StartsAt).Abs() }
+
+// Another number at the same start is the same flight under a partner's code.
+func rebooked(before, after Booking) bool {
+	return before.FlightNumber != "" && after.FlightNumber != "" && before.FlightNumber != after.FlightNumber && !before.StartsAt.Equal(after.StartsAt)
+}
+
+// Empty for anything but a flight with a reference. It stands in for the fingerprint, which only
+// one booking on a reference keeps.
+func flightKey(booking Booking) string {
+	if booking.Kind != KindFlight || booking.Reference == "" {
+		return ""
+	}
+	return fingerprint(SourceMail, booking)
 }
 
 // A weaker find must never replace a check-in time from a stronger source.

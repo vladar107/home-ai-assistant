@@ -257,6 +257,32 @@ func TestScanSaysOnceWhatChangedOnATrackedTrip(t *testing.T) {
 	}
 }
 
+func TestScanNamesTheRebookedFlight(t *testing.T) {
+	t.Parallel()
+	s := newScanFixture(t)
+	roundTrip := func(title, number string, day int) map[string]any {
+		found := scanTripJSON("Example trip", "ABC123", 10, 15)
+		outbound := found["bookings"].([]map[string]any)[0]
+		outbound["flight_number"] = "EX1"
+		found["bookings"] = []map[string]any{outbound, {
+			"kind": "flight", "title": title, "reference": "ABC123", "flight_number": number, "starts_at": instant(days(day)),
+		}}
+		return found
+	}
+	s.checker.text = scanReplyJSON(t, roundTrip("Return", "EX2", 15))
+	s.run()
+	if result, err := s.trips.Track(t.Context(), "alice", s.recorded.cards[0].ID); err != nil || result.Rejection != "" {
+		t.Fatalf("track: %v %q", err, result.Rejection)
+	}
+
+	s.checker.text = scanReplyJSON(t, roundTrip("New return", "EX9", 14))
+	s.run()
+	s.run()
+	if len(s.recorded.lines) != 1 || !strings.Contains(s.recorded.lines[0], "Rebooked: EX9 instead of EX2") || strings.Contains(s.recorded.lines[0], "Added") {
+		t.Fatalf("lines = %q", s.recorded.lines)
+	}
+}
+
 func TestFailedCardIsRetriedAndReported(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)

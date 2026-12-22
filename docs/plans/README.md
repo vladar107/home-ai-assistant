@@ -211,6 +211,7 @@ plan that links back to the earlier record.
 | 0199 | [Pi's model list at startup](0199-model-list-at-startup.md) | done |
 | 0200 | [Code cleanup](0200-code-cleanup.md) | done |
 | 0201 | [Test audit cleanup](0201-test-audit-cleanup.md) | done |
+| 0202 | [Flights that share a booking reference](0202-flights-that-share-a-reference.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

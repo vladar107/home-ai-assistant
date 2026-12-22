@@ -374,6 +374,169 @@ func TestSharedReferenceKeepsOneFingerprint(t *testing.T) {
 	}
 }
 
+func flight(title, number string, startsAt, checkIn time.Time, source string) trip.Booking {
+	b := booking(trip.KindFlight, title, "ABC123", startsAt, checkIn)
+	b.FlightNumber, b.CheckInSource = number, source
+	return b
+}
+
+func TestSuggestUpdatesTheRebookedFlightOfASharedReference(t *testing.T) {
+	t.Parallel()
+	outbound := flight("Outbound", "EX1", days(3), days(2), trip.CheckInStated)
+	homeward := flight("Return", "EX2", days(8), days(7), trip.CheckInStated)
+	earlier := flight("New return", "EX9", days(7), days(6), trip.CheckInDefault)
+	later := flight("New return", "EX9", days(10), days(9), trip.CheckInDefault)
+	moved := flight("Return", "EX2", days(4), days(3), trip.CheckInStated)
+	whole := flight("New outbound", "EX9", days(20), days(19), trip.CheckInDefault)
+	wholeSameNumber := flight("Outbound", "EX1", days(20), days(19), trip.CheckInStated)
+
+	plain := func(number string, startsAt time.Time) trip.Booking {
+		return flight("Flight "+number, number, startsAt, time.Time{}, "")
+	}
+	first, last := plain("EX1", days(3)), plain("EX2", days(13))
+	sameDay := mailTrip(3, 4, first)
+	sameDay.EndsAt = days(3).Add(3 * time.Hour)
+	leg, secondLeg := plain("EX7", days(3).Add(time.Hour)), plain("EX8", days(3).Add(5*time.Hour))
+	stated := flight("Return", "EX2", days(13), days(12), trip.CheckInStated)
+	unnumbered := flight("Return", "", days(13), days(12), trip.CheckInStated)
+	twoDaysEarlier := flight("Return", "EX2", days(11), days(10), trip.CheckInDefault)
+	hourLater := flight("Return", "EX2", days(13).Add(time.Hour), days(12).Add(time.Hour), trip.CheckInDefault)
+	hourLaterStated := hourLater
+	hourLaterStated.CheckInAt, hourLaterStated.CheckInSource = stated.CheckInAt, stated.CheckInSource
+
+	on := func(reference string, b trip.Booking) trip.Booking {
+		b.Reference = reference
+		return b
+	}
+
+	for name, test := range map[string]struct {
+		known, found trip.Draft
+		want         []trip.Booking
+		now          time.Time
+	}{
+		"return rebooked, found with the outbound":                  {mailTrip(3, 8, outbound, homeward), mailTrip(3, 8, outbound, earlier), []trip.Booking{outbound, earlier}, start},
+		"return rebooked, found before the outbound":                {mailTrip(3, 8, outbound, homeward), mailTrip(3, 8, earlier, outbound), []trip.Booking{outbound, earlier}, start},
+		"return rebooked, found alone":                              {mailTrip(3, 8, outbound, homeward), mailTrip(7, 8, earlier), []trip.Booking{outbound, earlier}, start},
+		"return rebooked past the trip, found alone":                {mailTrip(3, 8, outbound, homeward), mailTrip(9, 10, later), []trip.Booking{outbound, later}, start},
+		"same number moved next to the other flight":                {mailTrip(3, 8, outbound, homeward), mailTrip(3, 8, moved), []trip.Booking{outbound, moved}, start},
+		"return found alone for a lone outbound":                    {mailTrip(3, 8, outbound), mailTrip(7, 8, homeward), []trip.Booking{outbound, homeward}, start},
+		"whole trip moved, flight rebooked":                         {mailTrip(3, 8, outbound), mailTrip(20, 25, whole), []trip.Booking{whole}, start},
+		"whole trip moved, flight keeps its number":                 {mailTrip(3, 8, outbound), mailTrip(20, 25, wholeSameNumber), []trip.Booking{wholeSameNumber}, start},
+		"lone flight rebooked later the same day":                   {sameDay, mailTrip(3, 4, plain("EX9", days(3).Add(6*time.Hour))), []trip.Booking{plain("EX9", days(3).Add(6*time.Hour))}, start},
+		"outbound rebooked to a connection":                         {mailTrip(3, 13, first, last), mailTrip(3, 4, leg, secondLeg), []trip.Booking{leg, last, secondLeg}, start},
+		"second leg added to the outbound":                          {mailTrip(3, 13, first, last), mailTrip(3, 4, first, secondLeg), []trip.Booking{first, last, secondLeg}, start},
+		"same number moved by days takes the weaker check-in":       {mailTrip(3, 13, stated), mailTrip(3, 13, twoDaysEarlier), []trip.Booking{twoDaysEarlier}, start},
+		"unnumbered flight moved by days takes the weaker check-in": {mailTrip(3, 13, unnumbered), mailTrip(3, 13, twoDaysEarlier), []trip.Booking{twoDaysEarlier}, start},
+		"same number moved by an hour keeps the stated check-in":    {mailTrip(3, 13, stated), mailTrip(3, 14, hourLater), []trip.Booking{hourLaterStated}, start},
+		"flown outbound is left alone":                              {mailTrip(3, 13, first, last), mailTrip(7, 8, plain("EX9", days(7))), []trip.Booking{first, plain("EX9", days(7))}, days(6)},
+		"missed outbound rebooked the same day":                     {mailTrip(3, 13, first, last), mailTrip(3, 4, plain("EX9", days(3).Add(6*time.Hour))), []trip.Booking{plain("EX9", days(3).Add(6*time.Hour)), last}, days(3).Add(2 * time.Hour)},
+		"return found beside a flight on another reference":         {mailTrip(3, 13, first, on("OTHER1", plain("ZZ5", days(10)))), mailTrip(12, 13, last), []trip.Booking{first, on("OTHER1", plain("ZZ5", days(10))), last}, start},
+		"both flights moved":                                        {mailTrip(3, 13, first, last), mailTrip(9, 19, plain("EX3", days(9)), plain("EX4", days(19))), []trip.Booking{plain("EX3", days(9)), plain("EX4", days(19))}, start},
+		"flights on different references never swap": {
+			mailTrip(3, 13, on("AAA111", plain("EX1", days(3))), on("BBB222", plain("EX2", days(3).Add(time.Hour)))),
+			mailTrip(3, 13, on("AAA111", plain("EX5", days(4).Add(6*time.Hour))), on("BBB222", plain("EX6", days(4)))),
+			[]trip.Booking{on("AAA111", plain("EX5", days(4).Add(6*time.Hour))), on("BBB222", plain("EX6", days(4)))}, start,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			suggested, err := f.trips.Suggest(t.Context(), "alice", test.known)
+			if err != nil || suggested.Outcome != trip.OutcomeNew {
+				t.Fatalf("suggest = %+v, %v", suggested, err)
+			}
+			tracked, err := f.trips.Track(t.Context(), "alice", suggested.Trip.ID)
+			if err != nil || tracked.Rejection != "" {
+				t.Fatalf("track = %+v, %v", tracked, err)
+			}
+
+			f.clock.Set(test.now)
+			result, err := f.trips.Suggest(t.Context(), "alice", test.found)
+			if err != nil || result.Outcome != trip.OutcomeUpdated || result.Trip.ID != tracked.Trip.ID {
+				t.Fatalf("find = %+v, %v", result, err)
+			}
+			if got, want := len(result.Added), len(test.want)-len(test.known.Bookings); got != want {
+				t.Errorf("added = %d, want %d", got, want)
+			}
+			stored, _, err := f.trips.Trip(t.Context(), "alice", tracked.Trip.ID)
+			if err != nil || len(stored.Bookings) != len(test.want) {
+				t.Fatalf("stored = %+v, %v, want %d bookings", stored.Bookings, err, len(test.want))
+			}
+			reminders := f.reminders("alice")
+			for index, want := range test.want {
+				got := stored.Bookings[index]
+				if index < len(test.known.Bookings) && got.ID != tracked.Trip.Bookings[index].ID {
+					t.Errorf("booking %d changed its ID", index)
+				}
+				if got.Title != want.Title || got.Reference != want.Reference || got.FlightNumber != want.FlightNumber || !got.StartsAt.Equal(want.StartsAt) ||
+					!got.CheckInAt.Equal(want.CheckInAt) || got.CheckInSource != want.CheckInSource {
+					t.Errorf("booking %d = %+v, want %+v", index, got, want)
+				}
+				if at := reminders[trip.ReminderID(stored.ID, got.ID)].RunAt; !at.Equal(want.CheckInAt) {
+					t.Errorf("reminder %d at %v, want %v", index, at, want.CheckInAt)
+				}
+			}
+
+			if again, err := f.trips.Suggest(t.Context(), "alice", test.found); err != nil || again.Outcome != trip.OutcomeKnown {
+				t.Errorf("repeat = %+v, %v", again, err)
+			}
+		})
+	}
+}
+
+func TestPartnerCodeAtTheSameStartKeepsTitleAndCheckIn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	planned := f.add(draft(3, 8, flight("Outbound", "EX1", days(3), days(2), trip.CheckInStated)))
+	partner := flight("Partner flight", "EX701", days(3), days(2).Add(5*time.Hour), trip.CheckInDefault)
+	if _, err := f.trips.Suggest(t.Context(), "alice", mailTrip(3, 8, partner)); err != nil {
+		t.Fatal(err)
+	}
+	stored, _, err := f.trips.Trip(t.Context(), "alice", planned.ID)
+	if err != nil || len(stored.Bookings) != 1 {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	if got := stored.Bookings[0]; got.Title != "Outbound" || !got.CheckInAt.Equal(days(2)) || got.CheckInSource != trip.CheckInStated {
+		t.Fatalf("flight = %+v", got)
+	}
+}
+
+func TestFlightOnAReferenceOfAnotherTripStaysThere(t *testing.T) {
+	t.Parallel()
+	outbound := flight("Outbound", "EX1", days(3), time.Time{}, "")
+	homeward := flight("Return", "EX2", days(8), time.Time{}, "")
+	rebooked := flight("New return", "EX9", days(7), time.Time{}, "")
+	hotel := booking(trip.KindHotel, "Example Hotel", "HOTEL9", days(4), time.Time{})
+
+	for name, test := range map[string]struct {
+		other, known trip.Draft
+		found        trip.Draft
+	}{
+		"different flight": {draft(5, 9, outbound), draft(3, 8, hotel, homeward), mailTrip(3, 8, hotel, rebooked)},
+		"no flight":        {draft(5, 9, outbound), draft(3, 8, hotel), mailTrip(3, 8, hotel, rebooked)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			before := []trip.Trip{f.add(test.other), f.add(test.known)}
+			if result, err := f.trips.Suggest(t.Context(), "alice", test.found); err != nil || result.Rejection != "" || len(result.Added) != 0 {
+				t.Errorf("find = %+v, %v", result, err)
+			}
+			for _, want := range before {
+				got, _, err := f.trips.Trip(t.Context(), "alice", want.ID)
+				if err != nil || len(got.Bookings) != len(want.Bookings) {
+					t.Fatalf("bookings = %+v, %v, want %+v", got.Bookings, err, want.Bookings)
+				}
+				for index, kept := range want.Bookings {
+					if b := got.Bookings[index]; b.Title != kept.Title || b.FlightNumber != kept.FlightNumber || !b.StartsAt.Equal(kept.StartsAt) {
+						t.Errorf("booking = %+v, want %+v", b, kept)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestTravelingIsHalfOpenOnPlannedTrips(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
