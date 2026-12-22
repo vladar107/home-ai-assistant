@@ -495,10 +495,9 @@ func TestARetriedDeliveryReusesItsAssessment(t *testing.T) {
 		t.Fatalf("retried send = %+v", retried)
 	}
 	h.waitEventOutcome(reply.ID, events.OutcomeDelivered)
-	select {
-	case call := <-runtime.calls:
-		t.Fatalf("the retry assessed the event again: %+v", call.request)
-	case <-time.After(100 * time.Millisecond):
+	h.stop()
+	if again := len(runtime.calls); again != 0 {
+		t.Fatalf("the retry assessed the event %d more times", again)
 	}
 }
 

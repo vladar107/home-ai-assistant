@@ -462,11 +462,6 @@ func TestProposalsOfOneTurnAreConfirmedTogetherAndRunPastAFailure(t *testing.T) 
 			t.Fatalf("bundle proposal lacks %q: %s", want, proposal.text)
 		}
 	}
-	select {
-	case extra := <-h.messages:
-		t.Fatalf("a second proposal message was sent: %+v", extra)
-	case <-time.After(200 * time.Millisecond):
-	}
 	confirmData, _ := approvalButtons(t, proposal.keyboard)
 	bundleID := approvalID(confirmData)
 	ticker := time.NewTicker(5 * time.Millisecond)

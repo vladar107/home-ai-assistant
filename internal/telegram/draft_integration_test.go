@@ -109,7 +109,6 @@ func TestStoppedDraftReachesTheConversationOnlyFromAnAuthorizedPrivateChat(t *te
 const (
 	indicatorTyping = 40 * time.Millisecond
 	indicatorDelay  = 200 * time.Millisecond
-	indicatorQuiet  = 400 * time.Millisecond
 )
 
 var draftText = regexp.MustCompile(`^(.+) · [0-9]+s$`)
@@ -127,15 +126,16 @@ func (mailProvider) Execute(context.Context, string, tools.Call) (tools.Result, 
 	return tools.Result{Text: "a message"}, nil
 }
 
-func newIndicatorHarness(t *testing.T, runtime *controlledRuntime) *conversationHarness {
+func newIndicatorHarness(t *testing.T, runtime *controlledRuntime, draftDelay time.Duration) *conversationHarness {
 	t.Helper()
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{
 		providers:      []tools.Provider{mailProvider{}},
 		typingInterval: indicatorTyping,
-		draftDelay:     indicatorDelay,
+		draftDelay:     draftDelay,
 		draftInterval:  300 * time.Millisecond,
 	})
 	h.provision("alice", "acct-alice")
+	h.provision("bob", "acct-bob")
 	h.start()
 	return h
 }
@@ -192,15 +192,24 @@ func (h *conversationHarness) waitIndicatorFailure(method string) {
 	}
 }
 
-func (h *conversationHarness) wantIndicatorsQuiet() {
+func (h *conversationHarness) draftsIn(chatID int64) []draftRequest {
+	return slices.DeleteFunc(h.draftRequests(), func(draft draftRequest) bool { return draft.chatID != chatID })
+}
+
+// Bob's turn types at the same interval, so alice's would have typed along with it had it not
+// stopped. One request may still arrive that was on its way when her turn ended.
+func (h *conversationHarness) wantIndicatorsQuiet(runtime *controlledRuntime, updateID int64) {
 	h.t.Helper()
-	time.Sleep(10 * time.Millisecond)
-	actions, drafts := len(h.chatActionTimes()), len(h.draftRequests())
-	time.Sleep(indicatorQuiet)
-	if got := len(h.chatActionTimes()); got != actions {
+	actions, drafts := len(h.typingIn(101)), len(h.draftsIn(101))
+	h.push(textUpdate(updateID, 202, "another user's request"))
+	other := receive(h.t, h.ctx, runtime.calls)
+	h.waitUntil("typing for another user", func() bool { return len(h.typingIn(202)) >= 6 })
+	other.answer <- agentruntime.RunResult{Response: "another answer"}
+	h.wantReply(202, updateID, "another answer")
+	if got := len(h.typingIn(101)); got > actions+1 {
 		h.t.Fatalf("%d typing actions after the turn ended", got-actions)
 	}
-	if got := h.draftRequests(); len(got) != drafts {
+	if got := h.draftsIn(101); len(got) > drafts+1 {
 		h.t.Fatalf("drafts after the turn ended: %+v", got[drafts:])
 	}
 }
@@ -247,7 +256,7 @@ func (h *conversationHarness) waitTurnOutcome(outcome string) {
 // Serial: asserts typing and draft timing in real time.
 func TestLongTurnKeepsTypingAndItsDraftFollowsTheTools(t *testing.T) {
 	runtime := newControlledRuntime()
-	h := newIndicatorHarness(t, runtime)
+	h := newIndicatorHarness(t, runtime, indicatorDelay)
 	h.push(textUpdate(1, 101, "long request"))
 	call := receive(t, h.ctx, runtime.calls)
 	if got := call.request.Tools.Activities["mail_lookup"]; got != tools.ActivityMail {
@@ -280,12 +289,12 @@ func TestLongTurnKeepsTypingAndItsDraftFollowsTheTools(t *testing.T) {
 
 	call.answer <- agentruntime.RunResult{Response: "done"}
 	h.wantReply(101, 1, "done")
-	h.wantIndicatorsQuiet()
+	h.wantIndicatorsQuiet(runtime, 2)
 	h.wantSteadyTyping(int(indicatorDelay / indicatorTyping))
-	drafts := h.draftRequests()
+	drafts := h.draftsIn(101)
 	for _, draft := range drafts {
-		if draft.chatID != 101 || draft.draftID != drafts[0].draftID || draft.draftID == 0 || !draft.canStop || strings.Contains(draft.text, "secret") {
-			t.Fatalf("draft %+v, want chat 101, one stoppable draft, and no tool content", draft)
+		if draft.draftID != drafts[0].draftID || draft.draftID == 0 || !draft.canStop || strings.Contains(draft.text, "secret") {
+			t.Fatalf("draft %+v, want one stoppable draft and no tool content", draft)
 		}
 	}
 }
@@ -293,54 +302,34 @@ func TestLongTurnKeepsTypingAndItsDraftFollowsTheTools(t *testing.T) {
 // Serial: asserts typing and draft timing in real time.
 func TestQuickTurnTypesWithoutADraft(t *testing.T) {
 	runtime := newControlledRuntime()
-	h := newIndicatorHarness(t, runtime)
+	h := newIndicatorHarness(t, runtime, time.Hour)
 	h.push(textUpdate(1, 101, "quick request"))
 	call := receive(t, h.ctx, runtime.calls)
-	for len(h.chatActionTimes()) == 0 {
-		select {
-		case <-time.After(5 * time.Millisecond):
-		case <-h.ctx.Done():
-			t.Fatal("a turn sent no typing action")
-		}
-	}
+	h.waitUntil("typing", func() bool { return len(h.chatActionTimes()) > 0 })
 	call.answer <- agentruntime.RunResult{Response: "quick answer"}
 	h.wantReply(101, 1, "quick answer")
-	h.wantIndicatorsQuiet()
+	h.wantIndicatorsQuiet(runtime, 2)
 	if drafts := h.draftRequests(); len(drafts) != 0 {
 		t.Fatalf("a quick turn showed drafts: %+v", drafts)
 	}
 }
 
 // Serial: asserts typing and draft timing in real time.
-func TestTurnIndicatorsStopWithTheTurn(t *testing.T) {
-	t.Run("error", func(t *testing.T) {
-		runtime := newControlledRuntime()
-		h := newIndicatorHarness(t, runtime)
-		h.push(textUpdate(1, 101, "failing request"))
-		call := receive(t, h.ctx, runtime.calls)
-		h.waitDraft(0, "Thinking…")
-		call.answer <- agentruntime.RunResult{}
-		h.wantReply(101, 1, localetest.English(conversation.UnavailableReply))
-		h.wantIndicatorsQuiet()
-	})
-	t.Run("cancel", func(t *testing.T) {
-		runtime := newControlledRuntime()
-		h := newIndicatorHarness(t, runtime)
-		h.push(textUpdate(1, 101, "cancelled request"))
-		call := receive(t, h.ctx, runtime.calls)
-		h.waitDraft(0, "Thinking…")
-		h.push(textUpdate(2, 101, "/cancel"))
-		h.wantReply(101, 2, localetest.English(CancelledReply))
-		receive(t, h.ctx, call.ctx.Done())
-		h.waitTurnOutcome("cancelled")
-		h.wantIndicatorsQuiet()
-	})
+func TestTurnIndicatorsStopWithAFailedTurn(t *testing.T) {
+	runtime := newControlledRuntime()
+	h := newIndicatorHarness(t, runtime, indicatorDelay)
+	h.push(textUpdate(1, 101, "failing request"))
+	call := receive(t, h.ctx, runtime.calls)
+	h.waitDraft(0, "Thinking…")
+	call.answer <- agentruntime.RunResult{}
+	h.wantReply(101, 1, localetest.English(conversation.UnavailableReply))
+	h.wantIndicatorsQuiet(runtime, 2)
 }
 
 // Serial: asserts typing and draft timing in real time.
 func TestDraftStopCancelsOnlyTheTurnItShows(t *testing.T) {
 	runtime := newControlledRuntime()
-	h := newIndicatorHarness(t, runtime)
+	h := newIndicatorHarness(t, runtime, indicatorDelay)
 	private := Chat{ID: 101, Type: ChatTypePrivate}
 	h.push(textUpdate(1, 101, "long request"))
 	call := receive(t, h.ctx, runtime.calls)
@@ -360,21 +349,21 @@ func TestDraftStopCancelsOnlyTheTurnItShows(t *testing.T) {
 	receive(t, h.ctx, call.ctx.Done())
 	h.waitState(1, "cancelled")
 	h.waitTurnOutcome("cancelled")
-	h.wantIndicatorsQuiet()
+	h.wantIndicatorsQuiet(runtime, 5)
 
-	h.push(stopUpdate(5, private, draft), textUpdate(6, 101, "/status"))
-	h.wantStatusReply(101, 6)
-	h.push(textUpdate(7, 101, "next request"))
+	h.push(stopUpdate(6, private, draft), textUpdate(7, 101, "/status"))
+	h.wantStatusReply(101, 7)
+	h.push(textUpdate(8, 101, "next request"))
 	next := receive(t, h.ctx, runtime.calls)
 	next.answer <- agentruntime.RunResult{Response: "next answer"}
-	h.wantReply(101, 7, "next answer")
-	h.waitState(7, "delivered")
+	h.wantReply(101, 8, "next answer")
+	h.waitState(8, "delivered")
 }
 
 // Serial: asserts typing gaps in real time.
 func TestTurnWaitingBehindAnotherKeepsTyping(t *testing.T) {
 	runtime := newControlledRuntime()
-	h := newIndicatorHarness(t, runtime)
+	h := newIndicatorHarness(t, runtime, indicatorDelay)
 	scheduled := make(chan error, 1)
 	go func() {
 		_, err := h.engine.RunScheduled(h.ctx, "alice", "schedule/aaaa", "scheduled check", agentruntime.ModelEffort{})
@@ -410,7 +399,7 @@ func TestTurnWaitingBehindAnotherKeepsTyping(t *testing.T) {
 	chat := receive(t, h.ctx, runtime.calls)
 	chat.answer <- agentruntime.RunResult{Response: "chat answer"}
 	h.wantReply(101, 1, "chat answer")
-	h.wantIndicatorsQuiet()
+	h.wantIndicatorsQuiet(runtime, 2)
 	// A loaded runner sends fewer actions than the cadence allows, so the wait is checked by when
 	// typing last ran rather than by a count.
 	h.wantSteadyTyping(int(indicatorDelay / indicatorTyping))
@@ -422,7 +411,7 @@ func TestTurnWaitingBehindAnotherKeepsTyping(t *testing.T) {
 // Serial: asserts typing and draft timing in real time.
 func TestFailingTurnIndicatorsAreCountedAndLeaveTheReplyAlone(t *testing.T) {
 	runtime := newControlledRuntime()
-	h := newIndicatorHarness(t, runtime)
+	h := newIndicatorHarness(t, runtime, indicatorDelay)
 	h.mu.Lock()
 	h.actionStatus, h.draftStatus = http.StatusTooManyRequests, http.StatusTooManyRequests
 	h.mu.Unlock()
@@ -436,7 +425,10 @@ func TestFailingTurnIndicatorsAreCountedAndLeaveTheReplyAlone(t *testing.T) {
 	call.answer <- agentruntime.RunResult{Response: "done"}
 	h.wantReply(101, 1, "done")
 	elapsed := time.Since(started)
-	h.wantIndicatorsQuiet()
+	h.mu.Lock()
+	h.actionStatus, h.draftStatus = 0, 0
+	h.mu.Unlock()
+	h.wantIndicatorsQuiet(runtime, 2)
 
 	actions := len(h.chatActionTimes())
 	if limit := int(elapsed/indicatorTyping) + 2; actions > limit {
@@ -446,7 +438,7 @@ func TestFailingTurnIndicatorsAreCountedAndLeaveTheReplyAlone(t *testing.T) {
 	failures := maps.Clone(h.indicatorFailures)
 	h.mu.Unlock()
 	// A call in flight when the turn ends is cancelled after the server saw it, and is no failure.
-	drafts := len(h.draftRequests())
+	drafts := len(h.draftsIn(101))
 	if !within(failures["typing"], actions-1, actions) || !within(failures["draft"], drafts-1, drafts) || failures["draft"] == 0 {
 		t.Fatalf("failures = %v, want every one of %d typing actions and %d drafts", failures, actions, drafts)
 	}

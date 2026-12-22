@@ -315,7 +315,7 @@ type conversationHarness struct {
 	editReason        string
 	deleteStatus      int
 	drafts            []draftRequest
-	chatActions       []time.Time
+	chatActions       map[int64][]time.Time
 	actionStatus      int
 	draftStatus       int
 	indicatorFailures map[string]int
@@ -392,7 +392,7 @@ func newConversationHarnessWithOptions(t *testing.T, runtime agentruntime.AgentR
 	h := &conversationHarness{
 		t: t, updates: make(chan []Update, 20), messages: make(chan sentMessage, 100), documents: make(chan sentDocument, 20), photos: make(chan sentPhoto, 20), edits: make(chan editedMessage, 100),
 		answers: make(chan callbackAnswer, 100), deletes: make(chan deletedMessage, 100), offsets: make(chan int64, 100), registrations: make(chan commandRegistration, 10),
-		turns: make(chan turnOutcome, 20), logs: &lockedBuffer{}, files: make(map[string]testFile), indicatorFailures: make(map[string]int),
+		turns: make(chan turnOutcome, 20), logs: &lockedBuffer{}, files: make(map[string]testFile), chatActions: make(map[int64][]time.Time), indicatorFailures: make(map[string]int),
 		reactionCounts: make(map[string]int), feedbackCounts: make(map[string]int), tabs: newTabSimulator(options.topics),
 		widgets: newWidgetSimulator(), languages: options.languages, extraDeps: options.deps,
 	}
@@ -857,12 +857,13 @@ func (h *conversationHarness) serveHTTP(w http.ResponseWriter, r *http.Request) 
 		}
 		result = FileReference{FileID: r.Form.Get("file_id"), FilePath: file.path, FileSize: int64(len(file.data))}
 	case "sendChatAction":
-		if r.Form.Get("chat_id") == "" || r.Form.Get("action") != "typing" {
+		chatID, err := strconv.ParseInt(r.Form.Get("chat_id"), 10, 64)
+		if err != nil || r.Form.Get("action") != "typing" {
 			h.t.Errorf("sendChatAction needs a chat and the typing action: %q %q", r.Form.Get("chat_id"), r.Form.Get("action"))
 			return
 		}
 		h.mu.Lock()
-		h.chatActions = append(h.chatActions, time.Now())
+		h.chatActions[chatID] = append(h.chatActions[chatID], time.Now())
 		status := h.actionStatus
 		h.mu.Unlock()
 		if status != 0 {
@@ -1250,10 +1251,12 @@ func (h *conversationHarness) recordIndicatorFailure(method string) {
 	h.indicatorFailures[method]++
 }
 
-func (h *conversationHarness) chatActionTimes() []time.Time {
+func (h *conversationHarness) chatActionTimes() []time.Time { return h.typingIn(101) }
+
+func (h *conversationHarness) typingIn(chatID int64) []time.Time {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return slices.Clone(h.chatActions)
+	return slices.Clone(h.chatActions[chatID])
 }
 
 func (h *conversationHarness) draftRequests() []draftRequest {

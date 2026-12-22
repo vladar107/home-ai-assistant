@@ -45,7 +45,8 @@ func (h *conversationHarness) proposeLongBatch(runtime *controlledRuntime, updat
 		messages = append(messages, message)
 		covered += strings.Count(message.text, "Job ")
 	}
-	h.expectNoMessage(100 * time.Millisecond)
+	h.waitUntil("the batch's messages sent", func() bool { return strings.Contains(h.logs.String(), "approval.proposal.sent") })
+	h.wantNoMessage()
 	return messages
 }
 
@@ -111,6 +112,13 @@ func (h *conversationHarness) expectNoEdit(wait time.Duration) {
 	}
 }
 
+func (h *conversationHarness) wantNoEdit() {
+	h.t.Helper()
+	if count := len(h.edits); count != 0 {
+		h.t.Fatalf("%d more messages were edited, want none", count)
+	}
+}
+
 func TestLongBatchIsSentAcrossMessagesAndConfirmedTogether(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -136,7 +144,8 @@ func TestLongBatchIsSentAcrossMessagesAndConfirmedTogether(t *testing.T) {
 	if edit.messageID != last.messageID || len(edit.keyboard) != 0 || !strings.Contains(edit.text, "Scheduled for") {
 		t.Fatalf("button message after confirm = %+v", edit)
 	}
-	h.expectNoEdit(100 * time.Millisecond)
+	h.waitOffset(3)
+	h.wantNoEdit()
 	h.continueTurn(runtime, 2)
 	if count := h.countRows(`SELECT count(*) FROM scheduled_jobs`); count != 10 {
 		t.Fatalf("jobs after confirm = %d, want 10", count)
@@ -170,7 +179,8 @@ func TestLongBatchRejectionEditsTheButtonMessageOnly(t *testing.T) {
 	if edit.messageID != last.messageID || len(edit.keyboard) != 0 || !strings.Contains(edit.text, "Rejected; nothing was written.") {
 		t.Fatalf("button message after reject = %+v", edit)
 	}
-	h.expectNoEdit(100 * time.Millisecond)
+	h.waitOffset(3)
+	h.wantNoEdit()
 	if count := h.countRows(`SELECT count(*) FROM approvals WHERE status = ?`, approval.StatusRejected); count != 6 {
 		t.Fatalf("rejected approvals = %d, want 6", count)
 	}
@@ -196,7 +206,18 @@ func TestLongBatchExpiryEditsTheButtonMessageOnly(t *testing.T) {
 	if edit.messageID != last.messageID || len(edit.keyboard) != 0 || !strings.Contains(edit.text, "Expired; nothing was written.") {
 		t.Fatalf("button message after expiry = %+v", edit)
 	}
-	h.expectNoEdit(300 * time.Millisecond)
+
+	// The next sweep's edit comes after every edit of the one that expired the batch.
+	if _, err := h.approvals.Offer(h.ctx, "alice", 101, 0, "Weekly review", time.Hour, []approval.Proposal{{
+		Tool: "schedule_propose", Arguments: json.RawMessage(`{}`), Summary: "Schedule the review",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	later := h.nextMessage()
+	h.expirePendingApprovals(later.messageID)
+	if next := h.nextEdit(); next.messageID != later.messageID {
+		t.Fatalf("an earlier message was edited: %+v", next)
+	}
 }
 
 func TestProposeAllRecordsNothingWhenTheTurnsBundleCannotHoldIt(t *testing.T) {

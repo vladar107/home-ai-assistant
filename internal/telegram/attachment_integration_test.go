@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
@@ -345,7 +346,9 @@ func TestMediaThatDoesNotShareATurn(t *testing.T) {
 func TestThePollerStopsWaitingForMorePhotos(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{deps: func(_ *conversationHarness, deps *Dependencies) {
+		deps.MediaQuiet = 300 * time.Millisecond
+	}})
 	h.provision("alice", "acct-alice")
 	for id := int64(1); id <= 8; id++ {
 		h.push(h.photo(id, 101, ""))

@@ -57,39 +57,11 @@ func TestFlightMessageReachesTheNextTurnAsAHouseholdNotice(t *testing.T) {
 		t.Fatalf("create the Trips job: %v %v", created, err)
 	}
 
-	// Checks for news and scans the walk starts find nothing.
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case call := <-runtime.calls:
-				call.answer <- agentruntime.RunResult{Response: `{"updates":[]}`, Final: `{"updates":[]}`}
-			case <-stop:
-				return
-			}
-		}
-	}()
-	told := false
-	for at := departs.Add(-40 * time.Hour); !told && at.Before(departs); at = at.Add(10 * time.Minute) {
-		clock.Set(t, at.Format(time.RFC3339))
-		for range 2 {
-			h.assembly.TripLoop.Cycle(h.ctx)
-			h.assembly.TripLoop.Wait()
-		}
-		for drained := false; !drained; {
-			select {
-			case message := <-h.messages:
-				told = told || message.threadID == tab && strings.Contains(message.text, "EX123")
-			default:
-				drained = true
-			}
-		}
-	}
-	close(stop)
-	<-stopped
-	if !told {
-		t.Fatal("no flight message reached the trip's tab")
+	clock.Set(t, departs.Add(-38*time.Hour).Format(time.RFC3339))
+	h.assembly.TripLoop.Cycle(h.ctx)
+	h.assembly.TripLoop.Wait()
+	for message := h.nextMessage(); message.threadID != tab || !strings.Contains(message.text, "EX123"); {
+		message = h.nextMessage()
 	}
 
 	h.push(textUpdate(1, 101, "is my flight on time?"))
