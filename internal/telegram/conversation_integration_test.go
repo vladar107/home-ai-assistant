@@ -287,6 +287,9 @@ type harnessOptions struct {
 	assistantMailToken string
 	// placeholders hides personal values from the model, as HOME_AGENT_PLACEHOLDERS does.
 	placeholders bool
+	// modelLists refreshes the connected principals' model lists at startup, as the application's
+	// runtime does; nil refreshes none.
+	modelLists wiring.ModelLists
 	// looseEndScanner is the scan the Loose ends job runs after its nudges.
 	looseEndScanner looseend.Scanner
 }
@@ -562,7 +565,7 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 	}
 	in := wiring.Inputs{
 		Store: h.store, Logger: logger, Telemetry: &integrationTelemetry{Telemetry: cmp.Or(options.telemetry, observability.Noop()), h: h},
-		Runtime: runtime, SessionFiles: sessionFiles,
+		Runtime: runtime, SessionFiles: sessionFiles, ModelLists: options.modelLists,
 		Chat: h.client, Reminders: ReminderSender{Client: h.client}, Alerts: WatchAlertSender{Client: h.client},
 		TaskMessages: TaskMessenger{Client: h.client}, LooseEnds: func(looseEnds *looseend.Service) looseend.Nudger {
 			return LooseEndNudger{Client: h.client, Chats: h.store, LooseEnds: looseEnds}

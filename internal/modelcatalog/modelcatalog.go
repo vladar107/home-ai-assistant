@@ -1,5 +1,5 @@
-// Package modelcatalog reads the models a principal can choose: the list Pi offered on the
-// principal's last run, saved in the profile, or before any such run Pi's own catalog cache.
+// Package modelcatalog reads the models a principal can choose: the list Pi last offered
+// the principal, saved in the profile, or before any such list Pi's own catalog cache.
 package modelcatalog
 
 import (
@@ -27,9 +27,9 @@ var (
 
 const (
 	storeFileName = "models-store.json"
-	// OfferedFileName holds the models Pi offered on the principal's last run, in the shape of
-	// Pi's store. Pi's store holds only the catalog downloaded from pi.dev, which Pi ignores when
-	// its built-in catalog is newer, so it can miss models Pi offers.
+	// OfferedFileName holds the models Pi offered when last asked, at startup or on a run, in the
+	// shape of Pi's store. Pi's store holds only the catalog downloaded from pi.dev, which Pi
+	// ignores when its built-in catalog is newer, so it can miss models Pi offers.
 	OfferedFileName = "home-agent-models.json"
 	// lockStale matches the proper-lockfile setting Pi uses for the store, so a lock either side
 	// abandons is reclaimed by the other after the same interval.
@@ -125,8 +125,8 @@ func (c *Catalog) Models(ctx context.Context, principalID string) ([]Model, erro
 	return parse(data, c.provider)
 }
 
-// SaveOffered records the models Pi offered the profile's principal on one run, each a Pi model
-// object, under provider. The file is replaced whole, and left alone when it already holds them.
+// SaveOffered records the models Pi offered the profile's principal, each a Pi model object,
+// under provider. The file is replaced whole, and left alone when it already holds them.
 func SaveOffered(profile, provider string, models []json.RawMessage) error {
 	if len(models) == 0 {
 		return fmt.Errorf("no models to save")

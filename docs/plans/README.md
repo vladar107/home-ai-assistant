@@ -208,6 +208,7 @@ plan that links back to the earlier record.
 | 0196 | [Photos sent together are one turn, and no cap on files per conversation](0196-photos-sent-together-are-one-turn.md) | done |
 | 0197 | [Eval support for the trip news check](0197-eval-support-for-trip-news.md) | done |
 | 0198 | [Booking mail reaches the trip within minutes](0198-booking-mail-reaches-the-trip-within-minutes.md) | done |
+| 0199 | [Pi's model list at startup](0199-model-list-at-startup.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

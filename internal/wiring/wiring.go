@@ -158,6 +158,9 @@ type Inputs struct {
 	SessionFiles history.Directories
 	// Sessions removes old runtime sessions of finished runs; nil keeps them.
 	Sessions schedule.SessionPruner
+	// ModelLists refreshes each connected principal's model list once at startup; nil leaves each
+	// list to the principal's next run.
+	ModelLists ModelLists
 
 	Chat         Chat
 	Reminders    schedule.ReminderDeliverer
@@ -340,6 +343,7 @@ type Assembly struct {
 	gmail        *gmail.Service
 	watchKinds   map[string]bool
 	outcomes     *toolOutcomeLog
+	modelLists   *modelListRefresh
 	// mailNotices keeps the assistant mailbox's notices for each principal's next turn; nil
 	// without the mailbox.
 	mailNotices *assistantmail.Notices
@@ -416,6 +420,9 @@ func (a *Assembly) Steps() []Step {
 	}
 	if a.Events != nil {
 		steps = append(steps, Step{Name: "inbound events", Start: a.Events.Start, Shutdown: a.Events.Shutdown})
+	}
+	if a.modelLists != nil {
+		steps = append(steps, Step{Name: "model lists", Start: a.modelLists.Start, Shutdown: a.modelLists.Shutdown})
 	}
 	return steps
 }
@@ -512,6 +519,9 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	a.Switches = switches
 	a.Models = modelcatalog.New(in.Core.Connection.ProfilesDir, in.Core.Connection.Provider)
+	if in.ModelLists != nil {
+		a.modelLists = &modelListRefresh{lists: in.ModelLists, connections: connections, principals: a.principals, logger: in.Logger}
+	}
 	a.ChatModel, a.TaskModel = in.Core.ChatModel, in.Core.TaskModel
 	broker, err := tools.NewBroker(in.Logger)
 	if err != nil {

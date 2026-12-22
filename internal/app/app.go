@@ -310,6 +310,7 @@ func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, config
 		Runtime:      runtime,
 		SessionFiles: runtime,
 		Sessions:     runtime.SessionPruner(a.store),
+		ModelLists:   runtime,
 		Chat:         client,
 		Reminders:    telegram.ReminderSender{Client: client},
 		Alerts:       telegram.WatchAlertSender{Client: client},

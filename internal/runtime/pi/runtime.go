@@ -34,6 +34,17 @@ const (
 	systemPromptFile    = "system-prompt.md"
 )
 
+// lockdownFlags keep Pi from loading anything of its own beside what the command line names.
+var lockdownFlags = []string{
+	"--no-extensions",
+	"--no-mcp",
+	"--no-skills",
+	"--no-prompt-templates",
+	"--no-themes",
+	"--no-context-files",
+	"--no-approve",
+}
+
 type Config struct {
 	Binary     string
 	NodeBinary string
@@ -285,15 +296,7 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 	if request.WebSearch {
 		args = append(args, "--extension", r.webSearchExtension)
 	}
-	args = append(args,
-		"--no-extensions",
-		"--no-mcp",
-		"--no-skills",
-		"--no-prompt-templates",
-		"--no-themes",
-		"--no-context-files",
-		"--no-approve",
-	)
+	args = append(args, lockdownFlags...)
 	chosen := r.model
 	if request.Model != "" {
 		chosen = agentruntime.ModelEffort{Model: request.Model, Effort: request.Effort}
@@ -374,8 +377,21 @@ func writeSystemPrompt(turnDir, prompt string) (string, error) {
 	return path, nil
 }
 
-// attempt runs one Pi process for the turn.
-func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink, args, environment []string, workDir string, toolsEnabled bool, effort string) (agentruntime.RunResult, error) {
+// piProcess is a running Pi in RPC mode.
+type piProcess struct {
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdout     *os.File
+	stderr     *tailBuffer
+	events     chan rpcEvent
+	scanErrors chan error
+	waitResult chan error
+	done       chan struct{}
+}
+
+// startProcess starts Pi and the reading of its events, each at most limit bytes long. The caller
+// ends the process with stopProcess and then calls release.
+func (r *Runtime) startProcess(ctx context.Context, args, environment []string, workDir string, limit int) (*piProcess, error) {
 	cmd := exec.CommandContext(ctx, r.binary, args...)
 	cmd.Dir = workDir
 	cmd.Env = environment
@@ -397,31 +413,49 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return agentruntime.RunResult{}, fmt.Errorf("open Pi input: %w", err)
+		return nil, fmt.Errorf("open Pi input: %w", err)
 	}
 	// Wait closes the reader of a StdoutPipe as soon as the process exits, which can cut off output
 	// that was not read yet and fails the read; owning the pipe lets the reader end at EOF.
 	stdout, stdoutWriter, err := os.Pipe()
 	if err != nil {
-		return agentruntime.RunResult{}, fmt.Errorf("open Pi output: %w", err)
+		return nil, fmt.Errorf("open Pi output: %w", err)
 	}
-	defer stdout.Close()
 	cmd.Stdout = stdoutWriter
 	err = cmd.Start()
 	_ = stdoutWriter.Close()
 	if err != nil {
-		return agentruntime.RunResult{}, fmt.Errorf("start Pi runtime: executable could not be started")
+		_ = stdout.Close()
+		return nil, fmt.Errorf("start Pi runtime: executable could not be started")
 	}
 
-	events := make(chan rpcEvent, 64)
-	scanErrors := make(chan error, 1)
-	done := make(chan struct{})
-	defer close(done)
-	go scanEvents(stdout, eventLimit(request.Images), events, scanErrors, done)
-	waitResult := make(chan error, 1)
+	process := &piProcess{
+		cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr,
+		events: make(chan rpcEvent, 64), scanErrors: make(chan error, 1),
+		waitResult: make(chan error, 1), done: make(chan struct{}),
+	}
+	go scanEvents(stdout, limit, process.events, process.scanErrors, process.done)
 	go func() {
-		waitResult <- cmd.Wait()
+		process.waitResult <- cmd.Wait()
 	}()
+	return process, nil
+}
+
+// release ends the reading of events.
+func (p *piProcess) release() {
+	close(p.done)
+	_ = p.stdout.Close()
+}
+
+// attempt runs one Pi process for the turn.
+func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink, args, environment []string, workDir string, toolsEnabled bool, effort string) (agentruntime.RunResult, error) {
+	process, err := r.startProcess(ctx, args, environment, workDir, eventLimit(request.Images))
+	if err != nil {
+		return agentruntime.RunResult{}, err
+	}
+	defer process.release()
+	cmd, stdin, stderr := process.cmd, process.stdin, process.stderr
+	events, scanErrors, waitResult := process.events, process.scanErrors, process.waitResult
 
 	state := &turnState{toolsEnabled: toolsEnabled, sink: sink, telemetry: r.telemetry, logger: r.logger, principal: request.PrincipalID, effort: effort, kind: processKind(request.Kind), tools: !request.Tools.Empty(), groups: groupNames(request.Tools.Groups), agentDir: filepath.Dir(workDir), provider: r.provider}
 	// The answer is the catalog the picker and the model checks offer, which Pi's own cache file
@@ -904,21 +938,10 @@ func (s *turnState) saveOfferedModels(event rpcEvent) {
 		s.logger.Warn("pi.models.unavailable", "principal_id", s.principal)
 		return
 	}
-	var data struct {
-		Models []json.RawMessage `json:"models"`
-	}
-	if err := json.Unmarshal(event.Data, &data); err != nil {
+	offered, err := offeredModels(event, s.provider)
+	if err != nil {
 		s.logger.Warn("pi.models.unreadable", "principal_id", s.principal)
 		return
-	}
-	var offered []json.RawMessage
-	for _, model := range data.Models {
-		var head struct {
-			Provider string `json:"provider"`
-		}
-		if json.Unmarshal(model, &head) == nil && head.Provider == s.provider {
-			offered = append(offered, model)
-		}
 	}
 	if len(offered) == 0 {
 		return

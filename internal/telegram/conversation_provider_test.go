@@ -23,12 +23,17 @@ func TestMain(m *testing.M) {
 
 func newFixtureRuntime(t *testing.T, profilesDir string) *pi.Runtime {
 	t.Helper()
+	return newFixtureRuntimeOf(t, profilesDir, "fixture-provider")
+}
+
+func newFixtureRuntimeOf(t *testing.T, profilesDir, provider string) *pi.Runtime {
+	t.Helper()
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	runtime, err := pi.New(t.Context(), pi.Config{
-		Binary: binary, Provider: "fixture-provider", Model: agentruntime.ModelEffort{Model: "fixture-model", Effort: "low"},
+		Binary: binary, Provider: provider, Model: agentruntime.ModelEffort{Model: "fixture-model", Effort: "low"},
 		ExpectedVersion: pifixture.Version, ProfilesDir: profilesDir, StopGrace: 500 * time.Millisecond,
 	})
 	if err != nil {

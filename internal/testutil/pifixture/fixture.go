@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -84,6 +85,33 @@ func ReportPath(sessionDir, sessionID string) string {
 	return filepath.Join(sessionDir, sessionID+".fixture.json")
 }
 
+// What the stand-in does when it is asked for its models without a session, instead of answering
+// with OfferedModels. SetModelsScenario selects one.
+const (
+	ModelsFail    = "fail"
+	ModelsExit    = "exit"
+	ModelsNone    = "none"
+	ModelsGarbage = "garbage"
+	// ModelsSilent never answers and outlives its closed input, so only a signal ends it.
+	ModelsSilent = "silent"
+)
+
+const (
+	modelsScenarioFile = "fixture-models-scenario"
+	modelsReportFile   = "models.fixture.json"
+)
+
+// SetModelsScenario selects the scenario of a run without a session, which has no message to
+// select it by, for the principal of agentDir.
+func SetModelsScenario(agentDir, scenario string) error {
+	return os.WriteFile(filepath.Join(agentDir, modelsScenarioFile), []byte(scenario), 0o600)
+}
+
+// ModelsReportPath is where a run without a session leaves its report.
+func ModelsReportPath(agentDir string) string {
+	return filepath.Join(agentDir, modelsReportFile)
+}
+
 // RunIfRequested dispatches before testing parses flags in the child test binary.
 func RunIfRequested() {
 	// syscall.Exit skips the race detector's one-second sleep in os.Exit; the trade-off is that a
@@ -118,6 +146,9 @@ func run() error {
 				extensions = append(extensions, os.Args[i])
 			}
 		}
+	}
+	if slices.Contains(os.Args, "--no-session") {
+		return runWithoutSession(args)
 	}
 	var prompt struct {
 		ID      string  `json:"id"`
@@ -729,6 +760,72 @@ func userContent(message string, images []Image) any {
 		blocks = append(blocks, image)
 	}
 	return blocks
+}
+
+// runWithoutSession answers each get_available_models as it arrives, as Pi does, and ends with its
+// input. The report is written before the answer, so it is there once the answer is.
+func runWithoutSession(args map[string]string) error {
+	if args["--provider"] != "" && args["--model"] == "" {
+		return fmt.Errorf("--provider requires --model")
+	}
+	agentDir := os.Getenv("PI_CODING_AGENT_DIR")
+	scenario, err := os.ReadFile(filepath.Join(agentDir, modelsScenarioFile))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	directory, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	report := Report{Args: os.Args[1:], Environment: os.Environ(), Directory: directory, PID: os.Getpid()}
+	commands, answers := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	for {
+		var command struct {
+			Type string `json:"type"`
+		}
+		if err := commands.Decode(&command); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		report.Commands = append(report.Commands, command.Type)
+		data, err := json.Marshal(report)
+		if err != nil {
+			return err
+		}
+		path := ModelsReportPath(agentDir)
+		if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+			return err
+		}
+		if err := os.Rename(path+".tmp", path); err != nil {
+			return err
+		}
+		if command.Type != "get_available_models" {
+			return fmt.Errorf("unexpected command %q", command.Type)
+		}
+		models := OfferedModels(args["--provider"])
+		switch string(scenario) {
+		case ModelsFail:
+			if err := answers.Encode(map[string]any{"type": "response", "command": command.Type, "success": false, "error": "registry unavailable synthetic-private-text"}); err != nil {
+				return err
+			}
+			continue
+		case ModelsExit:
+			return fmt.Errorf("synthetic startup failure")
+		case ModelsGarbage:
+			fmt.Println("not-json synthetic-private-text")
+			continue
+		case ModelsSilent:
+			for {
+				time.Sleep(time.Hour)
+			}
+		case ModelsNone:
+			models = slices.DeleteFunc(models, func(model map[string]any) bool { return model["provider"] == args["--provider"] })
+		}
+		if err := answers.Encode(map[string]any{"type": "response", "command": command.Type, "success": true, "data": map[string]any{"models": models}}); err != nil {
+			return err
+		}
+	}
 }
 
 // recordExchange appends the turn to the session file the way Pi 1.10.0 does: a JSONL file named
