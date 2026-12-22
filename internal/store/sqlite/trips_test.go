@@ -240,3 +240,68 @@ func TestMigrationTripUpdateCalendarClearedEmptiesTheSnapshot(t *testing.T) {
 		t.Fatalf("state after migration = %+v %v %v", state, found, err)
 	}
 }
+
+// The regular check and the watch for booking mail share a row, and neither writes the other's part.
+func TestTheMailWatchAndTheRegularCheckKeepEachOthersState(t *testing.T) {
+	t.Parallel()
+	store, ctx := openTestStore(t)
+	addTestTrip(t, store, "alice", "aaaaaaaa", tripBase.Add(96*time.Hour))
+	load := func(want trip.UpdateState) {
+		t.Helper()
+		if got, found, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa"); err != nil || !found || !reflect.DeepEqual(got, want) {
+			t.Fatalf("state = %+v %v %v, want %+v", got, found, err, want)
+		}
+	}
+	watched := []trip.WatchedMail{
+		{ID: "msg-1", Received: tripBase.Add(-2 * time.Minute), Turn: tripBase, Done: true},
+		{ID: "msg-2", Received: tripBase.Add(-time.Minute), Failures: 1},
+	}
+	if err := store.SaveMailWatch(ctx, "alice", "aaaaaaaa", tripBase, watched); err != nil {
+		t.Fatal(err)
+	}
+	want := trip.UpdateState{MailWatchedAt: tripBase, WatchedMail: watched}
+	load(want)
+
+	regular := trip.UpdateState{LastAttemptAt: tripBase.Add(time.Hour), LastSuccessAt: tripBase.Add(time.Hour), MailReadAt: tripBase.Add(time.Hour)}
+	if err := store.SaveUpdateState(ctx, "alice", "aaaaaaaa", regular); err != nil {
+		t.Fatal(err)
+	}
+	want.LastAttemptAt, want.LastSuccessAt, want.MailReadAt = regular.LastAttemptAt, regular.LastSuccessAt, regular.MailReadAt
+	load(want)
+	want.LastAttemptAt = tripBase.Add(2 * time.Hour)
+	if err := store.MarkUpdateAttempt(ctx, "alice", "aaaaaaaa", want.LastAttemptAt); err != nil {
+		t.Fatal(err)
+	}
+	load(want)
+
+	if err := store.SaveMailWatch(ctx, "alice", "aaaaaaaa", tripBase.Add(3*time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa")
+	if err != nil || len(got.WatchedMail) != 0 || !got.MailWatchedAt.Equal(tripBase.Add(3*time.Hour)) ||
+		!got.LastAttemptAt.Equal(want.LastAttemptAt) || !got.LastSuccessAt.Equal(want.LastSuccessAt) || !got.MailReadAt.Equal(want.MailReadAt) {
+		t.Fatalf("state after the second watch = %+v %v", got, err)
+	}
+}
+
+func TestTheMailWatchBelongsToTheTripsOwner(t *testing.T) {
+	t.Parallel()
+	store, ctx := openTestStore(t)
+	addTestTrip(t, store, "alice", "aaaaaaaa", tripBase.Add(96*time.Hour))
+	if err := store.SaveMailWatch(ctx, "bob", "aaaaaaaa", tripBase, []trip.WatchedMail{{ID: "msg-bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	if states := tableRows(t, store, "trip_update_states"); states != 0 {
+		t.Fatalf("another principal created %d states", states)
+	}
+	if err := store.SaveMailWatch(ctx, "alice", "aaaaaaaa", tripBase, []trip.WatchedMail{{ID: "msg-alice"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveMailWatch(ctx, "bob", "aaaaaaaa", tripBase.Add(time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa")
+	if err != nil || !got.MailWatchedAt.Equal(tripBase) || len(got.WatchedMail) != 1 || got.WatchedMail[0].ID != "msg-alice" {
+		t.Fatalf("another principal changed the state: %+v %v", got, err)
+	}
+}

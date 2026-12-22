@@ -172,11 +172,25 @@ type SentUpdate struct {
 }
 
 // UpdateState is what the check for news about one trip remembers between runs. MailReadAt is how
-// far back mail was last read. A zero time means it never happened.
+// far back mail was last read. MailWatchedAt is how far the watch for booking mail has searched,
+// and WatchedMail the messages it looked at that still matter. A zero time means it never happened.
 type UpdateState struct {
 	LastAttemptAt time.Time
 	LastSuccessAt time.Time
 	MailReadAt    time.Time
+	MailWatchedAt time.Time
+	WatchedMail   []WatchedMail
+}
+
+// WatchedMail is a message the watch for booking mail looked at. Turn is when a model turn last
+// read it, zero for a message that started none, Failures how often reading it failed, and Done
+// that it is not looked at again.
+type WatchedMail struct {
+	ID       string    `json:"id"`
+	Received time.Time `json:"received"`
+	Turn     time.Time `json:"turn,omitzero"`
+	Failures int       `json:"failures,omitempty"`
+	Done     bool      `json:"done,omitempty"`
 }
 
 // UpdateLog keeps the news sent for each trip and the check's state; it is the SQLite store. Every
@@ -189,8 +203,11 @@ type UpdateLog interface {
 	ListSentUpdates(ctx context.Context, principalID, tripID string, limit int) ([]SentUpdate, error)
 	// LoadUpdateState returns the trip's state; false means none was saved.
 	LoadUpdateState(ctx context.Context, principalID, tripID string) (UpdateState, bool, error)
-	// SaveUpdateState replaces the trip's whole state.
+	// SaveUpdateState replaces the trip's state other than what the watch for booking mail keeps.
 	SaveUpdateState(ctx context.Context, principalID, tripID string, state UpdateState) error
+	// SaveMailWatch replaces only what the watch for booking mail keeps, creating the trip's state
+	// when it has none.
+	SaveMailWatch(ctx context.Context, principalID, tripID string, watchedAt time.Time, watched []WatchedMail) error
 	// MarkUpdateAttempt sets only the trip's last attempt time, creating its state when it has none.
 	MarkUpdateAttempt(ctx context.Context, principalID, tripID string, at time.Time) error
 }

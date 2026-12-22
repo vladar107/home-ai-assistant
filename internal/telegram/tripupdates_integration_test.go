@@ -41,6 +41,7 @@ func (r tripUpdateRuntime) Run(ctx context.Context, request agentruntime.RunRequ
 type tripUpdateHarness struct {
 	*tripTabHarness
 	calendar *calendarsim.Simulator
+	mail     *googlesim.Simulator
 	sessions string
 	written  map[string][]string
 	planned  trip.Trip
@@ -88,7 +89,7 @@ func newTripUpdateHarnessWith(t *testing.T, options harnessOptions) *tripUpdateH
 	}
 	h := &tripUpdateHarness{
 		tripTabHarness: &tripTabHarness{conversationHarness: base, runtime: runtime.controlledRuntime, clock: clock, trips: base.trips, notifier: base.tripNotifier},
-		calendar:       calendar, sessions: runtime.dir, written: make(map[string][]string),
+		calendar:       calendar, mail: sim, sessions: runtime.dir, written: make(map[string][]string),
 	}
 	now := clock.Now()
 	h.planned = h.addTripFrom(trip.Draft{

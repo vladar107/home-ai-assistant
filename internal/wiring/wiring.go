@@ -983,7 +983,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	tripLanguage.SetLanguages(in.Store)
 	tripSender := tripLanguage.Sender(tabs.Trips)
-	tripUpdates, err := trip.NewUpdates(trip.UpdatesConfig{Zone: a.location, Now: in.Core.Now, Language: tripLanguage},
+	tripUpdates, err := trip.NewUpdates(trip.UpdatesConfig{Zone: a.location, Now: in.Core.Now, Language: tripLanguage, Scans: a.tripState, Arrived: parcelExtractor{engine}},
 		in.Store, in.Store, tripScanChecker{engine}, a.tripState, tripSender, tripUpdateNotices, in.Logger)
 	if err != nil {
 		return fmt.Errorf("initialize trip updates: %w", err)

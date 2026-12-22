@@ -1121,6 +1121,33 @@ func (s *Service) RunNow(ctx context.Context, principalID, jobID, trigger string
 	return true, nil
 }
 
+// RunSoon queues one unattended run of the principal's enabled job now, unless one is queued already;
+// a run under way may have read its sources before the reason for this one. Unlike RunNow's, it stays silent when it has nothing to report.
+func (s *Service) RunSoon(ctx context.Context, principalID, jobID string) error {
+	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, jobID)
+	if err != nil || !found || !job.Enabled {
+		return err
+	}
+	queued, err := s.repository.ScheduledRuns(ctx, StatusQueued)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(queued, func(run Run) bool { return run.PrincipalID == principalID && run.JobID == jobID }) {
+		return nil
+	}
+	id, err := newRunID()
+	if err != nil {
+		return err
+	}
+	if err := s.repository.QueueScheduledRun(ctx, Run{
+		ID: id, JobID: job.ID, PrincipalID: principalID, ScheduledFor: s.now(), Status: StatusQueued,
+	}); err != nil {
+		return err
+	}
+	s.Wake()
+	return nil
+}
+
 // Busy is true while the principal's job has a run queued or running.
 func (s *Service) Busy(ctx context.Context, principalID, jobID string) (bool, error) {
 	runs, err := s.repository.ScheduledRuns(ctx, StatusQueued, StatusRunning)

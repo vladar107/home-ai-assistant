@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -447,21 +448,28 @@ func (s *Store) LoadUpdateState(ctx context.Context, principalID, tripID string)
 		return trip.UpdateState{}, false, fmt.Errorf("load trip update state: SQLite store is not open")
 	}
 	var state trip.UpdateState
-	var attemptAt, successAt, mailAt sql.NullString
+	var attemptAt, successAt, mailAt, watchedAt sql.NullString
+	var watched string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT last_attempt_at, last_success_at, mail_read_at
+		`SELECT last_attempt_at, last_success_at, mail_read_at, mail_watched_at, mail_watched
 		 FROM trip_update_states WHERE trip_id = ? AND principal_id = ?`, tripID, principalID,
-	).Scan(&attemptAt, &successAt, &mailAt)
+	).Scan(&attemptAt, &successAt, &mailAt, &watchedAt, &watched)
 	if errors.Is(err, sql.ErrNoRows) {
 		return trip.UpdateState{}, false, nil
 	}
 	if err != nil {
 		return trip.UpdateState{}, false, fmt.Errorf("load trip update state: %w", err)
 	}
-	for target, value := range map[*time.Time]sql.NullString{&state.LastAttemptAt: attemptAt, &state.LastSuccessAt: successAt, &state.MailReadAt: mailAt} {
+	for target, value := range map[*time.Time]sql.NullString{&state.LastAttemptAt: attemptAt, &state.LastSuccessAt: successAt, &state.MailReadAt: mailAt, &state.MailWatchedAt: watchedAt} {
 		if *target, err = parseOptionalTime(value); err != nil {
 			return trip.UpdateState{}, false, err
 		}
+	}
+	if err := json.Unmarshal([]byte(watched), &state.WatchedMail); err != nil {
+		return trip.UpdateState{}, false, fmt.Errorf("decode watched trip mail: %w", err)
+	}
+	if len(state.WatchedMail) == 0 {
+		state.WatchedMail = nil
 	}
 	return state, true, nil
 }
@@ -478,6 +486,27 @@ func (s *Store) SaveUpdateState(ctx context.Context, principalID, tripID string,
 		nullableTime(state.LastAttemptAt), nullableTime(state.LastSuccessAt), nullableTime(state.MailReadAt),
 		tripID, principalID); err != nil {
 		return fmt.Errorf("save trip update state: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) SaveMailWatch(ctx context.Context, principalID, tripID string, watchedAt time.Time, watched []trip.WatchedMail) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("save trip mail watch: SQLite store is not open")
+	}
+	if watched == nil {
+		watched = []trip.WatchedMail{}
+	}
+	encoded, err := json.Marshal(watched)
+	if err != nil {
+		return fmt.Errorf("encode watched trip mail: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO trip_update_states (trip_id, principal_id, mail_watched_at, mail_watched)
+		 SELECT id, principal_id, ?, ? FROM trips WHERE id = ? AND principal_id = ?
+		 ON CONFLICT (trip_id) DO UPDATE SET mail_watched_at = excluded.mail_watched_at, mail_watched = excluded.mail_watched`,
+		nullableTime(watchedAt), string(encoded), tripID, principalID); err != nil {
+		return fmt.Errorf("save trip mail watch: %w", err)
 	}
 	return nil
 }

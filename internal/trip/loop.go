@@ -249,8 +249,9 @@ func (l *Loop) startFlight(ctx context.Context, now time.Time) {
 	}()
 }
 
-// startCheck starts the check for news about the trip that is due, in its own goroutine so the
-// notices of later cycles are not held up by a model turn. At most one runs at a time.
+// startCheck starts the check for news or the search for booking mail that is due, in its own
+// goroutine so the notices of later cycles are not held up by a model turn. At most one runs at a
+// time.
 func (l *Loop) startCheck(ctx context.Context, now time.Time) {
 	if l.updates == nil || ctx.Err() != nil {
 		return
@@ -265,20 +266,8 @@ func (l *Loop) startCheck(ctx context.Context, now time.Time) {
 			return
 		}
 	}
-	item, found, err := l.updates.due(ctx, now)
-	if err != nil {
-		if ctx.Err() == nil {
-			l.logger.WarnContext(ctx, "trip.loop.failed", "stage", "updates_due", "error", err)
-		}
-		return
-	}
+	run, item, found := l.nextCheck(ctx, now)
 	if !found {
-		return
-	}
-	if err := l.updates.begin(ctx, item, now); err != nil {
-		if ctx.Err() == nil {
-			l.logger.WarnContext(ctx, "trip.loop.failed", "stage", "updates_attempt", "trip_id", item.ID, "error", err)
-		}
 		return
 	}
 	done := make(chan struct{})
@@ -287,8 +276,35 @@ func (l *Loop) startCheck(ctx context.Context, now time.Time) {
 	l.checkMu.Unlock()
 	go func() {
 		defer close(done)
-		l.updates.check(ctx, item, now)
+		run(ctx, item, now)
 	}()
+}
+
+// nextCheck returns what the slot runs now: the check for news that is owed, recorded as begun, or
+// without one the search for booking mail that is.
+func (l *Loop) nextCheck(ctx context.Context, now time.Time) (func(context.Context, Trip, time.Time), Trip, bool) {
+	failed := func(stage, tripID string, err error) {
+		if ctx.Err() == nil {
+			l.logger.WarnContext(ctx, "trip.loop.failed", "stage", stage, "trip_id", tripID, "error", err)
+		}
+	}
+	item, found, err := l.updates.due(ctx, now)
+	if err != nil {
+		failed("updates_due", "", err)
+		return nil, Trip{}, false
+	}
+	if found {
+		if err := l.updates.begin(ctx, item, now); err != nil {
+			failed("updates_attempt", item.ID, err)
+			return nil, Trip{}, false
+		}
+		return func(ctx context.Context, item Trip, now time.Time) { l.updates.check(ctx, item, now, nil) }, item, true
+	}
+	if item, found, err = l.updates.watchDue(ctx, now); err != nil {
+		failed("mail_watch_due", "", err)
+		return nil, Trip{}, false
+	}
+	return l.updates.watch, item, found
 }
 
 // Wait returns once the running check for news and flight lookup, if any, have ended, and the

@@ -63,6 +63,19 @@ func (s *tripScanState) ReadMail(ctx context.Context, principalID string, ref gm
 	return s.gmail.ReadMail(ctx, principalID, ref)
 }
 
+// SearchMail searches the principal's mailboxes for the watch for booking mail.
+func (s *tripScanState) SearchMail(ctx context.Context, principalID, query string, limit int) ([]gmail.MailRef, error) {
+	if s.gmail == nil {
+		return nil, google.ErrNotConnected
+	}
+	return s.gmail.SearchMail(ctx, principalID, query, limit)
+}
+
+// RequestScan queues one unattended run of the principal's Trips job.
+func (s *tripScanState) RequestScan(ctx context.Context, principalID string) error {
+	return s.schedules.RunSoon(ctx, principalID, schedule.TripsJobID(principalID))
+}
+
 // ScanEnabled is true while the principal's Trips job exists and is enabled.
 func (s *tripScanState) ScanEnabled(ctx context.Context, principalID string) (bool, error) {
 	jobs, err := s.schedules.Jobs(ctx, principalID)

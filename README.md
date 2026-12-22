@@ -217,7 +217,11 @@ borrowed between users.
   a header that says it is not verified, and only the next conversation in
   that tab hears of it. Nothing new means no message. The message, like the
   trip's start and end notices, is in the language of the user's latest
-  message in that tab. *Scan now* also
+  message in that tab. Between those checks, mail that names a
+  booking's reference or flight number is noticed within about 15 minutes, day
+  and night, and read at once; without such mail this uses no model turn. A
+  cancelled booking arrives with sound, other news without, and a changed or
+  cancelled flight also starts a Trips scan. *Scan now* also
   checks every trip in that window at once. No separate job is created, and
   each check uses the user's model subscription. With Flight status on too, a
   tracked trip's flights with a flight number are followed on their day of

@@ -142,6 +142,11 @@ func (a *updateAccess) read() []string {
 	return append([]string(nil), a.reads...)
 }
 
+// SearchMail is not reached by a check without the watch for booking mail; watchedMailbox searches.
+func (a *updateAccess) SearchMail(context.Context, string, string, int) ([]gmail.MailRef, error) {
+	return nil, nil
+}
+
 func (a *updateAccess) WebReadable(context.Context, string) (bool, error) {
 	return !a.webOff.Load(), nil
 }

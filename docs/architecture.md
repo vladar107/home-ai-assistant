@@ -952,6 +952,22 @@ message reaches only the next turn in the tab it went to, found with
 `Destinations.TripTab`, as outside content: `trip.UpdateNotices` is a lane
 notice, and without tabs that is the main view.
 
+Between those checks code watches the mail for each such trip, day and night
+(`internal/trip/mailwatch.go`, plan 0198). Every 15 minutes, in the slot of the
+check and only when no check is owed, it searches Gmail for the bookings'
+references and flight numbers after the trip's stored horizon, with a
+five-minute overlap and without promotions and sent mail. New messages that are
+not forwards or the user's own are quoted to one `RunExtract` turn, which has no
+tools, and its reply goes through the same rules. This leaves the regular
+check's time and mail horizon alone. At most five messages share a turn and a
+trip gets six turns in 24 hours; `trip.mail_watch.capped` logs mail left to the
+regular check. When no turn answers or the send fails the mail is kept, and the
+searches back off to every two hours, outside the count of six; an unreadable message or reply is tried
+twice. `trip_update_states` keeps the horizon (`mail_watched_at`) and the
+messages looked at (`mail_watched`). News from any check that cancels a booking
+by mail is sent with sound, and mail that cancels or changes a flight queues one unattended
+Trips scan (`schedule.Service.RunSoon`).
+
 The updates, the start and end notices, and the scan's update lines are
 rewritten where they are sent (`trip.Language`): the sample is the user's latest
 message in the tab the message goes to, else in any tab, read from the session
