@@ -306,7 +306,7 @@ func TestTheBotsOwnAndForwardedMessagesKeepTheConversationLanguage(t *testing.T)
 	if want := prompt.ConversationLanguageHeld("ru") + "\n\n" + prompt.Forwarded; !strings.HasPrefix(forwarded.request.Message, want) {
 		t.Fatalf("forwarded turn = %q, want it to start with %q", forwarded.request.Message, want)
 	}
-	if refused := toolCaller(t, forwarded)(languageTool, `{"language":"en"}`); !refused.IsError {
+	if refused := toolCaller(t, forwarded)(languageTool, `{"language":"en"}`); !refused.IsError || !strings.Contains(refused.Text, "does not answer the user's own message") {
 		t.Fatalf("%s for a forwarded message = %+v, want it refused", languageTool, refused)
 	}
 	h.finishTurn(forwarded, 3, "Это пересланное письмо с просьбой прислать счёт.")
