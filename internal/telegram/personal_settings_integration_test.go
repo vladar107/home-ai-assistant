@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,9 @@ const (
 	personalEmail         = "Jane.Doe@example.com"
 	personalAddress       = "Jane Example\nSamplestraat 12 B\n1234 ab Westfield"
 )
+
+// Matches the whole number in any format, because a clock can show four digits of it.
+var wholePersonalPhone = regexp.MustCompile(`(?:^|\D)(?:(?:00)?44[ ().-]*0?[ ().-]*|0)?20(?:[ )-]*7946[ -]*0958|\.7946\.0958)(?:\D|$)`)
 
 func personalPage() string { return "accounts." + personalSectionPrefix }
 
@@ -313,7 +317,7 @@ func TestPersonalDetailNeverReachesTheFixture(t *testing.T) {
 		t.Fatalf("app_help = %q", help)
 	}
 	_, runtimeID := h.activeSession("alice")
-	if _, files := sessionFiles(t, profiles, "alice", runtimeID); strings.Contains(files, "7946") || strings.Contains(files, "my-phone") {
+	if _, files := sessionFiles(t, profiles, "alice", runtimeID); wholePersonalPhone.MatchString(files) || strings.Contains(files, "my-phone") {
 		t.Fatalf("the session files hold the detail:\n%s", files)
 	}
 }
