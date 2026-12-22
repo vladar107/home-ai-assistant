@@ -35,7 +35,7 @@ const (
 	strongPopulation = 100_000
 	// Bounds the name's language retry, and separately a qualifier's whole lookup, English and
 	// retry together.
-	lookupTimeout = 5 * time.Second
+	defaultLookupTimeout = 5 * time.Second
 	// A name's extra lookups are paid once a day.
 	geocodeLifetime = 24 * time.Hour
 	// Bounded because the names come from the model.
@@ -455,10 +455,10 @@ type languageAnswers struct {
 	failure error
 }
 
-// Running out of lookupTimeout only fails the languages still waiting. ctx itself ending is an
+// Running out of the lookup timeout only fails the languages still waiting. ctx itself ending is an
 // error, so a tool past its own deadline never takes a partial answer for a whole one.
 func (s *Service) askLanguages(ctx context.Context, name string, count int) (languageAnswers, error) {
-	retryCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	retryCtx, cancel := context.WithTimeout(ctx, s.lookupTimeout)
 	defer cancel()
 	answers := make([][]place, len(retryLanguages))
 	failures := make([]error, len(retryLanguages))
@@ -769,7 +769,7 @@ func keepCandidates(lists [][]place, keep func(place) bool) [][]place {
 // The retry languages know names such as "Deutschland" that English does not. A town, or an area of
 // another name such as Romania for Roma, is no area.
 func (s *Service) lookupArea(ctx context.Context, principalID, qualifier string) (area, bool, error) {
-	lookupCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	lookupCtx, cancel := context.WithTimeout(ctx, s.lookupTimeout)
 	defer cancel()
 	names := func(answer []place) bool {
 		return len(answer) > 0 && answer[0].area() && sameAreaName(answer[0].Name, qualifier)

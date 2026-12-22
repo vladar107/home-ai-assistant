@@ -77,7 +77,7 @@ type usageEntry struct {
 
 // Failures are not cached.
 func (c *Client) Usage(ctx context.Context, principalID string) (Usage, error) {
-	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
+	ctx, cancel := context.WithTimeout(ctx, c.usageTimeout)
 	defer cancel()
 
 	credential, err := c.credentials.CurrentCredential(ctx, principalID)

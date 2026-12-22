@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -121,7 +122,7 @@ func statusTurnLine(ctx context.Context, turn conversation.LaneTurn) string {
 }
 
 func (m *ModelCommand) statusUsageLines(ctx context.Context, principalID string) []string {
-	ctx, cancel := context.WithTimeout(ctx, statusUsageTimeout)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(m.UsageTimeout, statusUsageTimeout))
 	defer cancel()
 	usage, err := m.Usage.Usage(ctx, principalID)
 	switch {

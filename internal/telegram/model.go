@@ -72,6 +72,8 @@ type ModelCommand struct {
 	Catalog modelcatalog.Reader
 	// Usage is optional; without it no model is marked unavailable.
 	Usage chatgpt.UsageReader
+	// Zero means statusUsageTimeout.
+	UsageTimeout time.Duration
 	// Offered when the principal's catalog cannot be read.
 	ChatDefault agentruntime.ModelEffort
 	TaskDefault agentruntime.ModelEffort

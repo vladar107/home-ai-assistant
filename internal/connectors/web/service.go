@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -38,6 +39,8 @@ type Config struct {
 	Dial     DialFunc
 	// nil means time.Now.
 	Now func() time.Time
+	// Zero means defaultLookupTimeout.
+	LookupTimeout time.Duration
 	// Bounds an hourly forecast's date for coordinates, which come without a zone of their own; nil
 	// means UTC.
 	Location *time.Location
@@ -66,6 +69,8 @@ type Service struct {
 	telemetry    Telemetry
 	exposure     ExposureChecker
 	places       SavedPlaces
+
+	lookupTimeout time.Duration
 
 	geocodeMu sync.Mutex
 	geocoded  map[string]geocodeEntry
@@ -138,17 +143,18 @@ func NewService(cfg Config, switches integration.SwitchReader, logger *slog.Logg
 		location = time.UTC
 	}
 	return &Service{
-		now:          now,
-		location:     location,
-		cards:        cfg.Cards,
-		trains:       cfg.Trains,
-		guard:        guard,
-		switches:     switches,
-		weatherHome:  home,
-		geocodingURL: geocoding,
-		forecastURL:  forecast,
-		logger:       logger,
-		geocoded:     make(map[string]geocodeEntry),
+		now:           now,
+		location:      location,
+		cards:         cfg.Cards,
+		trains:        cfg.Trains,
+		guard:         guard,
+		switches:      switches,
+		weatherHome:   home,
+		geocodingURL:  geocoding,
+		forecastURL:   forecast,
+		logger:        logger,
+		lookupTimeout: cmp.Or(cfg.LookupTimeout, defaultLookupTimeout),
+		geocoded:      make(map[string]geocodeEntry),
 	}, nil
 }
 

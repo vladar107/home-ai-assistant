@@ -69,8 +69,9 @@ type Client struct {
 	credentials Credentials
 	now         func() time.Time
 
-	usageMu    sync.Mutex
-	usageCache map[string]usageEntry
+	usageTimeout time.Duration
+	usageMu      sync.Mutex
+	usageCache   map[string]usageEntry
 }
 
 func New(cfg Config, credentials Credentials) (*Client, error) {
@@ -86,7 +87,7 @@ func New(cfg Config, credentials Credentials) (*Client, error) {
 		// Callers bound each request with their context; image generation alone can take a minute.
 		httpClient = &http.Client{Timeout: 3 * time.Minute}
 	}
-	return &Client{baseURL: baseURL, httpClient: httpClient, credentials: credentials, now: time.Now, usageCache: make(map[string]usageEntry)}, nil
+	return &Client{baseURL: baseURL, httpClient: httpClient, credentials: credentials, now: time.Now, usageTimeout: usageTimeout, usageCache: make(map[string]usageEntry)}, nil
 }
 
 func normalizeBaseURL(value string) (string, error) {
