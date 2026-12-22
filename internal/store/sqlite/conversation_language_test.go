@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"path/filepath"
 	"testing"
 
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
@@ -80,48 +78,18 @@ func TestConversationLanguageStartsFromTheChoiceAndKeepsTheLastFixedOne(t *testi
 func TestMigrationConversationLanguageLeavesEarlierConversationsEmpty(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "073" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-11-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := migrateUpTo(t, ctx, "073")
 	const (
 		sessionID = "11111111-1111-4111-8111-111111111111"
 		requestID = "33333333-3333-4333-8333-333333333333"
 	)
-	for _, statement := range []string{
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO principal_languages (principal_id, language) VALUES ('alice', 'ru')`,
-		`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id) VALUES ('` + sessionID + `', 'alice', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')`,
+		`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id) VALUES ('`+sessionID+`', 'alice', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')`,
 		`INSERT INTO conversation_requests (id, bot_user_id, telegram_update_id, telegram_message_id, principal_id, chat_id, session_id, message)
-		 VALUES ('` + requestID + `', 999, 7, 1007, 'alice', 101, '` + sessionID + `', 'hello')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+		 VALUES ('`+requestID+`', 999, 7, 1007, 'alice', 101, '`+sessionID+`', 'hello')`,
+	)
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}

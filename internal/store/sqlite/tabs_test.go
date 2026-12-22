@@ -3,7 +3,6 @@ package sqlite
 import (
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,58 +13,27 @@ import (
 func TestMigrationTabsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "032" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-10-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := migrateUpTo(t, ctx, "032")
 	const (
 		closedID  = "11111111-1111-4111-8111-111111111111"
 		tabID     = "22222222-2222-4222-8222-222222222222"
 		requestID = "33333333-3333-4333-8333-333333333333"
 	)
-	for _, statement := range []string{
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id, status, close_reason, created_at, updated_at, closed_at)
-		 VALUES ('` + closedID + `', 'alice', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'closed', 'switched',
+		 VALUES ('`+closedID+`', 'alice', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'closed', 'switched',
 		         '2026-10-01T10:00:00.000Z', '2026-10-02T10:00:00.000Z', '2026-10-02T10:00:00.000Z')`,
 		`INSERT INTO conversation_sessions (id, principal_id, runtime_session_id, created_at, updated_at, exposed_at, external_at, private_at, thread_id)
-		 VALUES ('` + tabID + `', 'alice', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '2026-10-03T10:00:00.000Z', '2026-10-03T10:00:00.000Z',
+		 VALUES ('`+tabID+`', 'alice', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '2026-10-03T10:00:00.000Z', '2026-10-03T10:00:00.000Z',
 		         '2026-10-03T10:30:00.000Z', '2026-10-03T10:30:00.000Z', '2026-10-03T10:40:00.000Z', 7)`,
 		`INSERT INTO conversation_requests (id, bot_user_id, telegram_update_id, telegram_message_id, principal_id, chat_id, session_id, message, created_at, reply_to_message_id, thread_id)
-		 VALUES ('` + requestID + `', 999, 7, 1007, 'alice', 101, '` + tabID + `', 'queued text', '2026-10-03T11:00:00.000Z', 900, 7)`,
+		 VALUES ('`+requestID+`', 999, 7, 1007, 'alice', 101, '`+tabID+`', 'queued text', '2026-10-03T11:00:00.000Z', 900, 7)`,
 		`INSERT INTO conversation_attachments (id, principal_id, session_id, request_id, position, kind, file_name, mime_type, size_bytes)
-		 VALUES ('abcdefgh', 'alice', '` + tabID + `', '` + requestID + `', 0, 'file', 'notes.txt', 'text/plain', 12)`,
-		`INSERT INTO conversation_reply_messages (principal_id, telegram_message_id, session_id, request_id) VALUES ('alice', 900, '` + closedID + `', 'earlier')`,
+		 VALUES ('abcdefgh', 'alice', '`+tabID+`', '`+requestID+`', 0, 'file', 'notes.txt', 'text/plain', 12)`,
+		`INSERT INTO conversation_reply_messages (principal_id, telegram_message_id, session_id, request_id) VALUES ('alice', 900, '`+closedID+`', 'earlier')`,
 		`INSERT INTO reply_feedback (principal_id, telegram_message_id, class, emoji) VALUES ('alice', 900, 'positive', '👍')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
@@ -96,53 +64,19 @@ func TestMigrationTabsKeepsExistingRows(t *testing.T) {
 		 VALUES ('44444444-4444-4444-8444-444444444444', 'alice', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 7)`); err == nil {
 		t.Fatal("a second active conversation was accepted in the same tab")
 	}
-	var foreignKeyProblems int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&foreignKeyProblems); err != nil || foreignKeyProblems != 0 {
-		t.Fatalf("foreign key check = %d %v", foreignKeyProblems, err)
-	}
+	foreignKeysHold(t, ctx, db)
 }
 
 func TestMigrationExistingTabNamesKeepsTabsAlreadyOpen(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "036" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-10-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []string{
+	db := migrateUpTo(t, ctx, "036")
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO telegram_tabs (principal_id, thread_id, name, named_by) VALUES ('alice', 1, 'Opened without a name', 'bot')`,
 		`INSERT INTO telegram_tabs (principal_id, thread_id, name, named_by) VALUES ('alice', 2, 'Named by Alice', 'user')`,
 		`INSERT INTO telegram_tabs (principal_id, thread_id, name, named_by, subject) VALUES ('alice', 3, 'Reports', 'fixed', 'feed:reports')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)

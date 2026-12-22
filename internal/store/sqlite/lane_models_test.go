@@ -1,52 +1,17 @@
 package sqlite
 
-import (
-	"database/sql"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestMigrationModelChoiceKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "041" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-10-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []string{
+	db := migrateUpTo(t, ctx, "041")
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO tasks (id, principal_id, chat_id, request_message_id, title, brief, session_id, status, attempts, created_at, updated_at)
 		 VALUES ('0123456789abcdef', 'alice', 101, 5, 'Compare', 'Compare two options', '01234567-89ab-cdef-0123-456789abcdef', 'queued', 0,
 		         '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)

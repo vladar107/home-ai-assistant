@@ -1,10 +1,8 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -94,42 +92,12 @@ func TestJobReportsAreKeptPerPrincipal(t *testing.T) {
 func TestMigrationJobReportExternalKeepsExistingReportsExternal(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "028" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-09-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []string{
+	db := migrateUpTo(t, ctx, "028")
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO job_reports (id, principal_id, job_id, job_name, job_type, text, delivered_at)
 		 VALUES ('aaaaaaaaaaaaaaa1', 'alice', 'a1b2c3d4e5f60718', 'Digest', 'model_turn', 'old report', '2026-09-01T10:00:00.000Z')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}

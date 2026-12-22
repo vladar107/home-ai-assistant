@@ -1,11 +1,9 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -233,45 +231,14 @@ func TestPruneRemovesFinishedOneTimeJobsOnly(t *testing.T) {
 func TestMigrationOneTimeJobsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "011" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-09-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []string{
+	db := migrateUpTo(t, ctx, "011")
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO scheduled_jobs (id, principal_id, name, job_type, cron, zone, config, enabled, next_run_at, created_at, updated_at)
 		 VALUES ('0123456789abcdef', 'alice', 'Digest', 'model.turn', '0 9 * * *', 'Europe/Amsterdam', '{"prompt":"x"}', 0, '2026-10-05T07:00:00.000Z', '2026-09-01T00:00:00.000Z', '2026-09-02T00:00:00.000Z')`,
 		`INSERT INTO schedule_runs (id, job_id, principal_id, scheduled_for, status, reply, created_at, updated_at)
 		 VALUES ('1111111111111111', '0123456789abcdef', 'alice', '2026-10-04T07:00:00.000Z', 'ready', 'report', '2026-10-04T07:00:00.000Z', '2026-10-04T07:00:05.000Z')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
@@ -295,10 +262,7 @@ func TestMigrationOneTimeJobsKeepsExistingRows(t *testing.T) {
 	if created, err := store.CreateScheduledJob(ctx, oneTimeJob("fedcba9876543210", "alice", due), 5); err != nil || !created {
 		t.Fatalf("one-time job after migration = %v %v", created, err)
 	}
-	var foreignKeyProblems int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&foreignKeyProblems); err != nil || foreignKeyProblems != 0 {
-		t.Fatalf("foreign key check = %d %v", foreignKeyProblems, err)
-	}
+	foreignKeysHold(t, ctx, db)
 }
 
 func TestUpdateScheduledJobRefusesAStaleRead(t *testing.T) {

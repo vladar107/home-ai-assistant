@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,47 +14,17 @@ import (
 func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "027" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-09-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := migrateUpTo(t, ctx, "027")
 	hash := "0000000000000000000000000000000000000000000000000000000000000000"
-	for _, statement := range []string{
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO approvals (id, bundle_id, position, principal_id, tool, arguments, arguments_hash, summary, status, chat_id, message_id, created_at, expires_at)
-		 VALUES ('aaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaa', 0, 'alice', 'note_write', '{"name":"a"}', '` + hash + `', 'First', 'pending', 101, 7, '2026-09-01T10:00:00.000Z', '2099-09-01T10:10:00.000Z')`,
+		 VALUES ('aaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaa', 0, 'alice', 'note_write', '{"name":"a"}', '`+hash+`', 'First', 'pending', 101, 7, '2026-09-01T10:00:00.000Z', '2099-09-01T10:10:00.000Z')`,
 		`INSERT INTO approvals (id, bundle_id, position, principal_id, tool, arguments, arguments_hash, summary, status, chat_id, message_id, created_at, expires_at)
-		 VALUES ('bbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaa', 1, 'alice', 'note_write', '{"name":"b"}', '` + hash + `', 'Second', 'pending', 101, 7, '2026-09-01T10:00:00.000Z', '2099-09-01T10:10:00.000Z')`,
+		 VALUES ('bbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaa', 1, 'alice', 'note_write', '{"name":"b"}', '`+hash+`', 'Second', 'pending', 101, 7, '2026-09-01T10:00:00.000Z', '2099-09-01T10:10:00.000Z')`,
 		`INSERT INTO approvals (id, bundle_id, position, principal_id, tool, arguments, arguments_hash, summary, status, outcome, created_at, expires_at, started_at, finished_at)
-		 VALUES ('cccccccccccccccc', 'cccccccccccccccc', 0, 'alice', 'note_write', '{}', '` + hash + `', 'Third', 'executed', 'Saved.', '2026-08-01T10:00:00.000Z', '2026-08-01T10:10:00.000Z', '2026-08-01T10:01:00.000Z', '2026-08-01T10:01:01.000Z')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+		 VALUES ('cccccccccccccccc', 'cccccccccccccccc', 0, 'alice', 'note_write', '{}', '`+hash+`', 'Third', 'executed', 'Saved.', '2026-08-01T10:00:00.000Z', '2026-08-01T10:10:00.000Z', '2026-08-01T10:01:00.000Z', '2026-08-01T10:01:01.000Z')`,
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
@@ -72,8 +40,24 @@ func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	if err != nil || !found || executed.Status != approval.StatusExecuted || executed.Outcome != "Saved." || executed.StartedAt.IsZero() || executed.FinishedAt.IsZero() {
 		t.Fatalf("executed after migration = %+v %v %v", executed, found, err)
 	}
+	foreignKeysHold(t, ctx, db)
+}
 
+func TestDirectApprovalsAreFinishedSweptAndUndoneBesidePendingOnes(t *testing.T) {
+	t.Parallel()
+	store, ctx := openTestStore(t)
 	now := time.Now()
+	hash := "0000000000000000000000000000000000000000000000000000000000000000"
+	var offered []approval.Record
+	for position, id := range []string{"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"} {
+		offered = append(offered, approval.Record{
+			ID: id, BundleID: "aaaaaaaaaaaaaaaa", Position: position, PrincipalID: "alice", Tool: "note_write", Arguments: json.RawMessage(`{}`), Hash: hash,
+			Summary: "Change " + id, Status: approval.StatusPending, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+		})
+	}
+	if _, err := store.CreateApprovals(ctx, offered); err != nil {
+		t.Fatal(err)
+	}
 	direct := approval.Record{
 		ID: "dddddddddddddddd", PrincipalID: "alice", Tool: "note_write", Arguments: json.RawMessage(`{"name":"d"}`), Hash: hash,
 		Summary: "Direct", CreatedAt: now, ExpiresAt: now.Add(approval.UndoWindow), RequestID: "33333333-3333-4333-8333-333333333333",
@@ -147,10 +131,7 @@ func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	if undone, _, err := store.LoadApproval(ctx, direct.ID); err != nil || undone.Status != approval.StatusUndone || undone.Reason != "" || undone.Outcome != "Removed." || !undone.FinishedAt.Equal(finished.FinishedAt) {
 		t.Fatalf("undone record = %+v %v", undone, err)
 	}
-	var foreignKeyProblems int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&foreignKeyProblems); err != nil || foreignKeyProblems != 0 {
-		t.Fatalf("foreign key check = %d %v", foreignKeyProblems, err)
-	}
+	foreignKeysHold(t, ctx, store.db)
 }
 
 func TestMigrationApprovalWidgetsKeepsExistingRows(t *testing.T) {

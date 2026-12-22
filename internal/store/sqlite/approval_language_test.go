@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"path/filepath"
 	"testing"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
@@ -11,33 +9,7 @@ import (
 func TestMigrationApprovalLanguageFlagsExistingWarnedRecords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "062" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-09-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := migrateUpTo(t, ctx, "062")
 	hash := "0000000000000000000000000000000000000000000000000000000000000000"
 	if _, err := db.ExecContext(ctx, `INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`); err != nil {
 		t.Fatal(err)

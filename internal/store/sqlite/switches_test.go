@@ -1,10 +1,8 @@
 package sqlite
 
 import (
-	"database/sql"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/bus"
@@ -21,44 +19,13 @@ import (
 func TestMigrationIntegrationSwitchesKeepsEachUsersState(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "040" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-10-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := migrateUpTo(t, ctx, "040")
 	connection := `INSERT INTO integration_connections (principal_id, integration, token_kind, workspace_id, workspace_name, bot_name, writes_enabled)
 		VALUES (?, ?, ?, ?, ?, '', ?)`
-	for _, statement := range []string{
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO principals (id, display_name) VALUES ('bob', 'Bob')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 	for _, row := range [][]any{
 		{"alice", "ns", "internal", "ns-trains-off", "Trains off", 0},
 		{"alice", "grafana", "internal", "grafana-off", "Grafana off", 0},

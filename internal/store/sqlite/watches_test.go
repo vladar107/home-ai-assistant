@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,35 +10,8 @@ import (
 func TestMigrationHomeWatchesKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "022" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-09-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []string{
+	db := migrateUpTo(t, ctx, "022")
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO watches (id, principal_id, kind, config, enabled, muted_on, created_at, updated_at)
 		 VALUES ('0123456789abcdef', 'alice', 'departure', '{"kind":"departure","language":"Russian"}', 0, '2026-10-05', '2026-09-01T00:00:00.000Z', '2026-09-02T00:00:00.000Z')`,
@@ -48,11 +19,7 @@ func TestMigrationHomeWatchesKeepsExistingRows(t *testing.T) {
 		 VALUES ('0123456789abcdef', 'alice', '2026-10-05', 'cancelled', 1, 3, 0, 0, '2026-10-05T06:20:00.000Z', '2026-10-05T06:20:00.000Z')`,
 		`INSERT INTO watch_alerts (id, watch_id, principal_id, occurrence, sequence, type, text, status, expires_at, created_at, updated_at)
 		 VALUES ('1111111111111111', '0123456789abcdef', 'alice', '2026-10-05', 3, 'alert', 'cancelled', 'ready', '2026-10-05T06:42:00.000Z', '2026-10-05T06:20:00.000Z', '2026-10-05T06:20:00.000Z')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
@@ -107,44 +74,14 @@ func TestMigrationHomeWatchesKeepsExistingRows(t *testing.T) {
 		t.Fatalf("state before the first window = %v %v", found, err)
 	}
 
-	var foreignKeyProblems int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&foreignKeyProblems); err != nil || foreignKeyProblems != 0 {
-		t.Fatalf("foreign key check = %d %v", foreignKeyProblems, err)
-	}
+	foreignKeysHold(t, ctx, db)
 }
 
 func TestMigrationAgentWatchesKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", dataSourceName(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, createMigrationsTable); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.name >= "025" {
-			break
-		}
-		if _, err := db.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("apply %s: %v", m.name, err)
-		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)`, m.version, m.name, m.checksum, "2026-09-01T00:00:00Z"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []string{
+	db := migrateUpTo(t, ctx, "025")
+	exec(t, ctx, db,
 		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`,
 		`INSERT INTO watches (id, principal_id, kind, config, enabled, muted_on, created_at, updated_at)
 		 VALUES ('0123456789abcdef', 'alice', 'departure', '{"kind":"departure","language":"Russian"}', 0, '2026-10-05', '2026-09-01T00:00:00.000Z', '2026-09-02T00:00:00.000Z')`,
@@ -156,11 +93,7 @@ func TestMigrationAgentWatchesKeepsExistingRows(t *testing.T) {
 		 VALUES ('1111111111111111', '0123456789abcdef', 'alice', '2026-10-05', 3, 'alert', 'cancelled', 'ready', '2026-10-05T06:42:00.000Z', '2026-10-05T06:20:00.000Z', '2026-10-05T06:20:00.000Z')`,
 		`INSERT INTO watch_alerts (id, watch_id, principal_id, occurrence, sequence, type, text, status, reason, expires_at, created_at, updated_at, finished_at)
 		 VALUES ('2222222222222222', 'fedcba9876543210', 'alice', '2026-10-05', 7, 'alert', NULL, 'dropped', 'muted', '2026-10-05T06:50:00.000Z', '2026-10-05T06:20:00.000Z', '2026-10-05T06:21:00.000Z', '2026-10-05T06:21:00.000Z')`,
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
@@ -211,8 +144,5 @@ func TestMigrationAgentWatchesKeepsExistingRows(t *testing.T) {
 		t.Fatalf("alerts with the agent's = %+v %v", alerts, err)
 	}
 
-	var foreignKeyProblems int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&foreignKeyProblems); err != nil || foreignKeyProblems != 0 {
-		t.Fatalf("foreign key check = %d %v", foreignKeyProblems, err)
-	}
+	foreignKeysHold(t, ctx, db)
 }

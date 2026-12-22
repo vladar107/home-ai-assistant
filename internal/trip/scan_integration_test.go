@@ -283,25 +283,9 @@ func TestScanNamesThreeContiguousCalendarWindows(t *testing.T) {
 	if result := s.run(); !result.Quiet {
 		t.Fatalf("result = %+v", result)
 	}
-	windows := [][2]string{
-		{"2026-11-08", "2027-01-06"},
-		{"2027-01-07", "2027-03-07"},
-		{"2027-03-08", "2027-05-06"},
-	}
-	for _, window := range windows {
-		from, err := time.Parse(time.DateOnly, window[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		to, err := time.Parse(time.DateOnly, window[1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if days := int(to.Sub(from)/(24*time.Hour)) + 1; days != 60 {
-			t.Fatalf("window %s to %s spans %d days", window[0], window[1], days)
-		}
-		if !strings.Contains(s.checker.messages[0], window[0]+" to "+window[1]) {
-			t.Fatalf("the prompt does not name the window %s to %s: %q", window[0], window[1], s.checker.messages[0])
+	for _, window := range []string{"2026-11-08 to 2027-01-06", "2027-01-07 to 2027-03-07", "2027-03-08 to 2027-05-06"} {
+		if !strings.Contains(s.checker.messages[0], window) {
+			t.Fatalf("the prompt does not name the window %s: %q", window, s.checker.messages[0])
 		}
 	}
 }

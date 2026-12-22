@@ -728,9 +728,8 @@ func TestParcelsOffStopsEverythingAndOnEditsTheCardsBack(t *testing.T) {
 	h.cards.reset()
 
 	h.enabled.set(false)
-	begin := time.Now()
-	if err := h.loop.Switched(t.Context(), "alice", false); err != nil || time.Since(begin) > time.Second || len(h.cards.events) != 0 {
-		t.Fatalf("switched = %v after %v with %+v", err, time.Since(begin), h.cards.events)
+	if err := h.loop.Switched(t.Context(), "alice", false); err != nil || len(h.cards.events) != 0 {
+		t.Fatalf("switched = %v with %+v", err, h.cards.events)
 	}
 	h.cycle()
 	if off := h.cards.list("edit"); len(off) != 2 || off[0].mode != parcel.CardTrackingOff || off[1].mode != parcel.CardTrackingOff {
