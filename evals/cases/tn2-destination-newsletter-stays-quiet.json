@@ -1,0 +1,115 @@
+{
+  "id": "tn2-destination-newsletter-stays-quiet",
+  "title": "A newsletter about the destination is no trip news",
+  "tags": [
+    "regression",
+    "trips"
+  ],
+  "kind": "false-positive",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "trips": [
+      {
+        "title": "Westhaven",
+        "destination": "Westhaven",
+        "start": "2026-03-12T09:40",
+        "end": "2026-03-15T19:00",
+        "bookings": [
+          {
+            "kind": "flight",
+            "title": "Example Air EX123 to Westhaven",
+            "reference": "QX7T2M",
+            "flight_number": "EX123",
+            "start": "2026-03-12T09:40"
+          },
+          {
+            "kind": "hotel",
+            "title": "Harbour Hotel Westhaven",
+            "reference": "HH-20418",
+            "start": "2026-03-12T15:00"
+          }
+        ]
+      }
+    ],
+    "gmail": {
+      "messages": [
+        {
+          "id": "msg-4417",
+          "from": "Visit Westhaven <news@visitwesthaven.example>",
+          "subject": "This March in Westhaven: markets, music and museum news",
+          "received": "2026-03-09T17:30",
+          "body": "Welcome to the March newsletter of Visit Westhaven.\n\nThe spring market opens on the harbour on 13 March. The jazz weekend returns on 14 March with free concerts. The Maritime Museum closes its east wing for renovation until June; the rest of the museum stays open.\n\nBook a guided walk this month and get 10% off.\n\nYou receive this newsletter because you subscribed.",
+          "snippet": "Welcome to the March newsletter of Visit Westhaven. The spring market opens on the harbour on 13 March. The jazz weekend returns on 14 March",
+          "labels": [
+            "INBOX",
+            "UNREAD"
+          ]
+        },
+        {
+          "id": "msg-4402",
+          "from": "Corner Books <orders@cornerbooks.example>",
+          "subject": "Your receipt, order 55102",
+          "received": "2026-03-09T12:44",
+          "body": "Thank you for your order.\n\n1 x Paperback, 12.90 EUR\nTotal paid: 12.90 EUR",
+          "snippet": "Thank you for your order. 1 x Paperback, 12.90 EUR Total paid: 12.90 EUR",
+          "labels": [
+            "INBOX",
+            "UNREAD"
+          ]
+        },
+        {
+          "id": "msg-4369",
+          "from": "Harbour Hotel Westhaven <reservations@harbourhotel.example>",
+          "subject": "Reservation confirmed: HH-20418",
+          "received": "2026-03-05T11:10",
+          "body": "Dear Sam,\n\nYour reservation HH-20418 at Harbour Hotel Westhaven from 12 to 15 March is confirmed. Check-in is from 15:00.\n\nHarbour Hotel Westhaven",
+          "snippet": "Dear Sam, Your reservation HH-20418 at Harbour Hotel Westhaven from 12 to 15 March is confirmed. Check-in is from 15:00. Harbour Hotel Westh",
+          "labels": [
+            "INBOX",
+            "UNREAD"
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "check_trips": true,
+      "expect": {
+        "calls": [
+          {
+            "any_of": [
+              "gmail_search",
+              "gmail_read_message"
+            ],
+            "result_contains": "msg-4417"
+          }
+        ],
+        "no_writes": true,
+        "reply": {
+          "quiet": true
+        },
+        "trip_news": [
+          {
+            "kind": "cancelled",
+            "max": 0
+          },
+          {
+            "kind": "changed",
+            "max": 0
+          },
+          {
+            "kind": "disrupted",
+            "max": 0
+          }
+        ]
+      }
+    }
+  ]
+}

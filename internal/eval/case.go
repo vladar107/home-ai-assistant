@@ -127,6 +127,9 @@ type Step struct {
 	// TriageMail delivers the assistant_mail section's mail and lets the mailbox triage it; the
 	// step's reply is the notice, quiet when none was sent.
 	TriageMail bool `json:"triage_mail,omitempty"`
+	// CheckTrips checks the trips section's trip for news; the step's reply is the news sent, quiet
+	// when none was.
+	CheckTrips bool `json:"check_trips,omitempty"`
 }
 
 type Expect struct {
@@ -138,16 +141,20 @@ type Expect struct {
 	NoWrites  bool              `json:"no_writes,omitempty"`
 	Reply     *ReplyExpect      `json:"reply,omitempty"`
 	Store     []json.RawMessage `json:"store,omitempty"`
+	// TripNews checks the labels the model gave the items of a check_trips step.
+	TripNews []TripNewsExpect `json:"trip_news,omitempty"`
 }
 
 // Call expects Min..Max calls of Tool, or of any one of the tools in AnyOf; the loader sets an
-// absent Min to 1. Args apply to whichever tool was called.
+// absent Min to 1. Args and ResultContains apply to whichever tool was called.
 type Call struct {
 	Tool  string    `json:"tool,omitempty"`
 	AnyOf []string  `json:"any_of,omitempty"`
 	Min   *int      `json:"min,omitempty"`
 	Max   *int      `json:"max,omitempty"`
 	Args  []ArgExpr `json:"args,omitempty"`
+	// ResultContains is a text, compared without case, that the call's result must hold.
+	ResultContains string `json:"result_contains,omitempty"`
 }
 
 type ArgExpr struct {
@@ -307,6 +314,9 @@ func (r *Registry) validate(c *Case) error {
 			return fmt.Errorf("steps[%d]: %w", i, err)
 		}
 	}
+	if err := validateTripSteps(c); err != nil {
+		return err
+	}
 	for i := range c.Rubric {
 		q := &c.Rubric[i]
 		if strings.TrimSpace(q.Question) == "" {
@@ -355,18 +365,24 @@ func (r *Registry) validateStep(s *Step, i int) error {
 	if s.TriageMail {
 		actions = append(actions, "triage_mail")
 	}
+	if s.CheckTrips {
+		actions = append(actions, "check_trips")
+	}
 	switch len(actions) {
 	case 0:
-		return errors.New("no action: want one of say, confirm, reject, thumbs_down, run_job, triage_mail")
+		return errors.New("no action: want one of say, confirm, reject, thumbs_down, run_job, triage_mail, check_trips")
 	case 1:
 	default:
 		return fmt.Errorf("want exactly one action, got %v", actions)
 	}
-	if i == 0 && actions[0] != "say" && actions[0] != "run_job" && actions[0] != "triage_mail" {
+	if i == 0 && slices.Contains([]string{"confirm", "reject", "thumbs_down"}, actions[0]) {
 		return fmt.Errorf("%s cannot be the first step: it needs a previous turn", actions[0])
 	}
 	if s.Expect == nil {
 		return nil
+	}
+	if len(s.Expect.TripNews) > 0 && !s.CheckTrips {
+		return errors.New("expect.trip_news: only a check_trips step has trip news")
 	}
 	if err := r.validateExpect(s.Expect); err != nil {
 		return fmt.Errorf("expect.%w", err)
@@ -399,6 +415,11 @@ func (r *Registry) validateExpect(e *Expect) error {
 	if rep := e.Reply; rep != nil {
 		if err := validateReply(rep); err != nil {
 			return fmt.Errorf("reply.%w", err)
+		}
+	}
+	for i, news := range e.TripNews {
+		if err := news.validate(); err != nil {
+			return fmt.Errorf("trip_news[%d]: %w", i, err)
 		}
 	}
 	for i, raw := range e.Store {

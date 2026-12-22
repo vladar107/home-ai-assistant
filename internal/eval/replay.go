@@ -211,6 +211,6 @@ func turnRecord(step CassetteStep) TurnRecord {
 	return TurnRecord{
 		Kind: step.Kind, Message: step.Message, Reply: step.Reply, Quiet: step.Quiet, Proposals: step.Proposals,
 		Resolved: step.Resolved, Reconsider: step.Reconsider, ToolCalls: step.ToolCalls, Usage: step.Usage,
-		Tokens: step.Tokens, Model: step.Model,
+		Tokens: step.Tokens, Model: step.Model, TripNews: step.TripNews,
 	}
 }

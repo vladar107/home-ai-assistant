@@ -545,6 +545,7 @@ type CassetteStep struct {
 	// cassette recorded before they were kept has none.
 	Done       []string                 `json:"done,omitempty"`
 	Quiet      bool                     `json:"quiet,omitempty"`
+	TripNews   *TripNews                `json:"trip_news,omitempty"`
 	Reconsider string                   `json:"reconsider,omitempty"`
 	Usage      agentruntime.Usage       `json:"usage"`
 	Tokens     agentruntime.TokenCounts `json:"tokens"`
@@ -568,7 +569,7 @@ func (r *runner) cassetteStep(index int, step Step, record TurnRecord, playErr e
 	out := CassetteStep{
 		Index: index, Step: step, Kind: record.Kind, Message: record.Message, ToolCalls: record.ToolCalls,
 		Proposals: record.Proposals, Resolved: record.Resolved, Reply: record.Reply, Done: record.Captured.Direct, Quiet: record.Quiet,
-		Reconsider: record.Reconsider, Usage: record.Usage, Tokens: record.Tokens, Model: record.Model,
+		Reconsider: record.Reconsider, Usage: record.Usage, Tokens: record.Tokens, Model: record.Model, TripNews: record.TripNews,
 	}
 	if playErr != nil {
 		out.Error = clipError(playErr)

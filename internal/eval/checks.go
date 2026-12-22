@@ -41,7 +41,7 @@ type CheckEnv struct {
 // check that failed, in a fixed order.
 func CheckStep(ctx context.Context, expect *Expect, record TurnRecord, env CheckEnv) []Failure {
 	if expect == nil {
-		return nil
+		expect = &Expect{}
 	}
 	if env.Location == nil {
 		env.Location = time.UTC
@@ -69,6 +69,7 @@ func CheckStep(ctx context.Context, expect *Expect, record TurnRecord, env Check
 	if r := expect.Reply; r != nil {
 		checkReply(r, record, fail)
 	}
+	checkTripNews(expect.TripNews, record.TripNews, fail)
 	for i, raw := range expect.Store {
 		name, err := storeCheckName(raw)
 		if err != nil {
@@ -110,6 +111,9 @@ func checkCalls(expect *Expect, record TurnRecord, env CheckEnv, fail func(check
 				continue
 			}
 			ok, why := matchArgs(got, want.Args, env.Location)
+			if ok && !strings.Contains(strings.ToLower(got.Result), strings.ToLower(want.ResultContains)) {
+				ok, why = false, "the result lacks "+strconv.Quote(excerpt(want.ResultContains))
+			}
 			switch {
 			case !ok:
 				reason = firstNonEmpty(reason, why)

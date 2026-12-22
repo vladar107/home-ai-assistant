@@ -573,6 +573,9 @@ func (w *World) seedStore(ctx context.Context) error {
 	if err := w.seedResearch(ctx); err != nil {
 		return err
 	}
+	if err := w.seedTrips(ctx); err != nil {
+		return err
+	}
 	return w.seedLooseEnds(ctx, looseEndsJob)
 }
 

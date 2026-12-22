@@ -26,6 +26,9 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
+// UpdateKinds are the kinds the check's prompt offers for an item.
+var UpdateKinds = []string{updateCancelled, updateChanged, updateDisrupted, updateOther}
+
 const (
 	UpdateSourceMail = "mail"
 	UpdateSourceWeb  = "web"
@@ -37,6 +40,7 @@ const (
 	updateCancelled = "cancelled"
 	updateChanged   = "changed"
 	updateDisrupted = "disrupted"
+	updateOther     = "other"
 
 	updateBudget    = 30
 	updateLead      = 72 * time.Hour
@@ -469,13 +473,15 @@ func (u *Updates) check(ctx context.Context, item Trip, started time.Time) {
 		"exhausted", exhausted, "found", len(reply.Updates), "sent", len(delivered), "left", len(left), "repeated", repeated, "filtered", filtered, "dropped", invalid)
 }
 
+func (c updateCandidate) kind() string { return strings.ToLower(strings.TrimSpace(c.Kind)) }
+
 // changesTrip applies the rules for what is sent to an item's labels: a web item only when it
 // cancels or disrupts one of the trip's bookings, a mail item when it cancels anything or changes
 // or disrupts one of them, and never an item of kind other or of no kind. A booking number outside
 // the trip's list counts as none.
 func changesTrip(candidate updateCandidate, bookings int) bool {
 	booked := candidate.Booking >= 1 && int(candidate.Booking) <= bookings
-	kind := strings.ToLower(strings.TrimSpace(candidate.Kind))
+	kind := candidate.kind()
 	switch candidate.Source {
 	case UpdateSourceWeb:
 		return booked && (kind == updateCancelled || kind == updateDisrupted)
@@ -586,7 +592,7 @@ func UpdatePrompt(item Trip, days int, web bool, sample string, sent []SentUpdat
 		account = `"account":"",`
 	}
 	builder.WriteString(`{"updates":[{"source":"` + strings.Join(kinds, "|") + `","origin":"","reference":"",` + account +
-		`"booking":0,"kind":"cancelled|changed|disrupted|other","text":""}]}. `)
+		`"booking":0,"kind":"` + strings.Join(UpdateKinds, "|") + `","text":""}]}. `)
 	origin, reference := "the sender's name", "the id of the message as gmail_search shows it"
 	if web {
 		origin, reference = "the sender's or site's name", "the id of the message as gmail_search shows it or the address of the page"
@@ -667,6 +673,29 @@ func decodeUpdates(text string) (updateReply, bool) {
 		return updateReply{}, false
 	}
 	return reply, true
+}
+
+// UpdateLabel is one item of a check's reply with the labels the turn gave it, before code decides
+// what is sent. Booking is the number as written, 0 for the trip as a whole.
+type UpdateLabel struct {
+	Source    string
+	Reference string
+	Booking   int
+	Kind      string
+}
+
+// UpdateLabels reads the labels from the reply of a check's turn, for the evaluations that measure
+// them; it is false for a reply the check itself cannot read.
+func UpdateLabels(text string) ([]UpdateLabel, bool) {
+	reply, ok := decodeUpdates(text)
+	if !ok {
+		return nil, false
+	}
+	labels := make([]UpdateLabel, 0, len(reply.Updates))
+	for _, item := range reply.Updates {
+		labels = append(labels, UpdateLabel{Source: item.Source, Reference: plain(item.Reference), Booking: int(item.Booking), Kind: item.kind()})
+	}
+	return labels, true
 }
 
 // updateText is text for an update message: one line without links, web addresses, or the words

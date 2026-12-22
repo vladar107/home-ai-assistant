@@ -41,6 +41,8 @@ const (
 	// SectionPersonalDetails is the user's own email, phone number and postal address, as saved in
 	// /settings.
 	SectionPersonalDetails = "personal_details"
+	// SectionTrips is the user's planned trips, one of which a check_trips step checks for news.
+	SectionTrips = "trips"
 
 	// DefaultAccount is the mailbox and calendar owner of a section that names none.
 	DefaultAccount = "sam@example.test"
@@ -67,6 +69,7 @@ func init() {
 		SectionResearch:        validateResearch,
 		SectionAssistantMail:   validateAssistantMail,
 		SectionPersonalDetails: validatePersonalDetails,
+		SectionTrips:           validateTrips,
 	} {
 		DefaultRegistry.RegisterWorldSection(name, validate)
 	}

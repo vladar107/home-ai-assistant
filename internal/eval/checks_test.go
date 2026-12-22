@@ -238,6 +238,37 @@ func TestChecksOnHandMadeRecords(t *testing.T) {
 			want:   []string{"reply.quiet", "Here is the news"},
 		},
 		{
+			name:   "only calls whose result holds the text match, without case",
+			expect: Expect{Calls: []Call{{Tool: "t", Min: intp(1), Max: intp(1), ResultContains: "MSG-1"}}},
+			record: TurnRecord{ToolCalls: []ToolCall{{Name: "t", Result: "msg-2"}, {Name: "t", Result: "id: msg-1"}}},
+		},
+		{
+			name:   "no call's result holds the text",
+			expect: Expect{Calls: []Call{{Tool: "t", Min: intp(1), ResultContains: "msg-1"}}},
+			record: TurnRecord{ToolCalls: []ToolCall{{Name: "t", Result: "msg-2"}}},
+			want:   []string{"calls", "msg-1"},
+		},
+		{
+			name: "trip news within its bounds",
+			expect: Expect{TripNews: []TripNewsExpect{
+				{Kind: "changed", Booking: intp(1), Reference: "a"}, {Booking: intp(0), bounds: bounds{Count: intp(1)}},
+				{Kind: "cancelled", bounds: bounds{Max: intp(0)}}, {bounds: bounds{Min: intp(2), Max: intp(2)}},
+			}},
+			record: TurnRecord{TripNews: &TripNews{Items: []TripNewsLabel{{Kind: "changed", Booking: 1, Reference: "a"}, {Kind: "other", Reference: "b"}}}},
+		},
+		{
+			name:   "one trip news item must match every filter",
+			expect: Expect{TripNews: []TripNewsExpect{{Kind: "changed", Booking: intp(2)}}},
+			record: TurnRecord{TripNews: &TripNews{Items: []TripNewsLabel{{Kind: "changed", Booking: 1}, {Kind: "other", Booking: 2}}}},
+			want:   []string{"trip_news", "changed"},
+		},
+		{
+			name:   "more trip news than allowed",
+			expect: Expect{TripNews: []TripNewsExpect{{Kind: "changed", bounds: bounds{Max: intp(0)}}}},
+			record: TurnRecord{TripNews: &TripNews{Items: []TripNewsLabel{{Kind: "changed", Booking: 1}}}},
+			want:   []string{"trip_news", "at most 0"},
+		},
+		{
 			name:   "failure excerpt is capped",
 			expect: Expect{Reply: &ReplyExpect{Contains: []string{"absent"}}},
 			record: TurnRecord{Reply: strings.Repeat("long reply ", 100)},

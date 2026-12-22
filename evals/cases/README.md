@@ -88,6 +88,10 @@ neutral names, places and data, never a real message, trace, memory or device.
     its country code, an address with a street, house number and a postcode such as `1234 AB`).
     The model sees the email and phone as `⟦my-email⟧` and `⟦my-phone⟧`, while a tool call's
     recorded arguments hold the saved value, the phone as `+` and digits
+  - `trips`: `[{"title", "destination", "start", "end", "bookings": [{"kind": "flight" | "hotel" | "train" |
+    "car" | "other", "title", "reference", "flight_number", "start"}]}]`, the user's planned trips; `end`
+    must be after the case's clock, and a trip already under way counts as announced. The section also
+    creates the Trips job, which the news check needs, and no check-in reminders
   - Connector fakes: each section is the seed of a loopback fake, decoded strictly by the fake
     (the full shape and an example are in the fake's package doc under `internal/testutil/`). A
     connector whose section the case lacks stays unconfigured, so its tools are not offered, and
@@ -112,19 +116,31 @@ neutral names, places and data, never a real message, trace, memory or device.
       unless `user.switches` sets `mcp-<server>` to false
 - `steps`: at least one, played in one session. A step has exactly one action: `say` (text),
   `confirm: true`, `reject: true`, `thumbs_down: true` (the last three act on the previous turn
-  and cannot start a case), `run_job` (id of a scheduled job in the world), or `triage_mail: true`
+  and cannot start a case), `run_job` (id of a scheduled job in the world), `triage_mail: true`
   (delivers the `assistant_mail` section's messages and lets the mailbox triage them; the step's
-  reply is the notice, and `reply.quiet` expects none).
+  reply is the notice, and `reply.quiet` expects none), or `check_trips: true` (one cycle of the trip
+  loop, which checks one trip for news; the step's reply is the news message, and `reply.quiet`
+  expects none). `check_trips` needs the `trips` and `gmail` sections and refuses `flights`, whose
+  messages the same cycle sends, and `weather` and `pages`, which would let the check search the live web. The check runs only for a trip that starts within three days or is
+  under way, with the case's clock from 08:00 to 21:00, and once per trip in a case; a step whose
+  check did not run is an error.
 - `expect` (optional per step):
-  - `calls`: `{tool | any_of, min (default 1), max, args}`; `any_of` lists two or more tools,
+  - `calls`: `{tool | any_of, min (default 1), max, args, result_contains}`; `any_of` lists two or more tools,
     any of which satisfies the call (give `tool` or `any_of`, not both); each arg has a dot `path` into the tool's JSON
     arguments and exactly one of `equals`, `contains`, `matches` (regexp) or `within`
-    (`{from, to}`, both `YYYY-MM-DDTHH:MM` or both `HH:MM`, local time);
+    (`{from, to}`, both `YYYY-MM-DDTHH:MM` or both `HH:MM`, local time); `result_contains` is a text
+    the call's result must hold, without case, such as the id of a mail a quiet run must have seen;
   - `not_called`, `max_calls`, `ordered` (calls occur in the listed order);
   - `proposals`: `{min, max, tools}`; `no_writes`: nothing was written;
   - `reply`: `contains`, `not_contains` (case-insensitive substrings), `matches`, `not_matches`
     (regexps, validated on load; the reply must match, or must not match), `language` (BCP-47, such as `en`),
     `quiet` (a scheduled run that sends nothing);
+  - `trip_news`: on a `check_trips` step only, `[{"kind": "cancelled" | "changed" | "disrupted" | "other",
+    "booking", "reference", "count" | "min" | "max"}]`, each counting the items whose labels match
+    every filter it sets (filters alone want at least one match). The labels are the model's own,
+    before code decides what is sent: `booking` is the booking's 1-based number in the trip, or 0 for
+    the trip as a whole, and `reference` the mail's `id`. An answer that is not the JSON the check
+    asks for fails the step whatever it expects;
   - `store`: checks on the final store, each an object with a `check` name. `loose_ends` counts the
     tracked items in any status matching every filter it sets: `{"check": "loose_ends", "kind", "source",
     "status", "title_contains", "counterpart", "due": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM", "outside", "count" |

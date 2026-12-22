@@ -49,13 +49,15 @@ type TurnRecord struct {
 	Proposals []Proposal `json:"proposals,omitempty"`
 	Resolved  []Proposal `json:"resolved,omitempty"`
 	// Reconsider is how a 👎 step's reconsider turn started.
-	Reconsider string                   `json:"reconsider,omitempty"`
-	ToolCalls  []ToolCall               `json:"tool_calls,omitempty"`
-	Captured   Captured                 `json:"captured"`
-	Runs       []RunRecord              `json:"-"`
-	Usage      agentruntime.Usage       `json:"usage"`
-	Tokens     agentruntime.TokenCounts `json:"tokens"`
-	Model      string                   `json:"model,omitempty"`
+	Reconsider string     `json:"reconsider,omitempty"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	// TripNews is what the turn of a check_trips step answered.
+	TripNews *TripNews                `json:"trip_news,omitempty"`
+	Captured Captured                 `json:"captured"`
+	Runs     []RunRecord              `json:"-"`
+	Usage    agentruntime.Usage       `json:"usage"`
+	Tokens   agentruntime.TokenCounts `json:"tokens"`
+	Model    string                   `json:"model,omitempty"`
 }
 
 // Play runs one step of the case and returns what it produced. Steps are played one at a time.
@@ -88,12 +90,20 @@ func (w *World) Play(ctx context.Context, step Step) (TurnRecord, error) {
 	case step.TriageMail:
 		record.Kind = "triage_mail"
 		err = w.triageMail(ctx)
+	case step.CheckTrips:
+		record.Kind = "check_trips"
+		err = w.checkTrips(ctx)
 	default:
 		return TurnRecord{}, errors.New("step has no action")
 	}
 	record.Captured = w.Chat.Drain()
 	record.Runs = w.Recorder.Since(mark)
 	w.collect(ctx, &record)
+	if err == nil && step.CheckTrips {
+		record.Reply = strings.Join(record.Captured.Notices, "\n")
+		record.Quiet = record.Reply == ""
+		record.TripNews, err = tripNews(record.Runs)
+	}
 	if err != nil {
 		return record, err
 	}

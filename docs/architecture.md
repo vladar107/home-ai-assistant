@@ -2414,7 +2414,7 @@ from the server's `/settings` row.
 and reports how reliably each passes (plan 0155). A case in `evals/cases/` is a
 JSON file: a fixed clock and zone, a synthetic user, the world the tools see, a
 sequence of steps (a message, a Confirm or Reject, a 👎, a run of a scheduled
-job, or a triage of new mail in the assistant mailbox), and deterministic checks on the tool calls, proposals, reply and store.
+job, a triage of new mail in the assistant mailbox, or a check of a planned trip for news), and deterministic checks on the tool calls, proposals, reply and store.
 `evals/cases/README.md` documents the format and every world section.
 
 Each trial builds the production wiring for the synthetic principal `eval` on a

@@ -140,7 +140,7 @@ func probeCase(ctx context.Context, c Case, profiles string) (_ map[string]bool,
 
 // probeTurn is what a step would record had the model answered with the reply and done nothing
 // else. No probe offers a change, so a Confirm or Reject step has nothing to press and records
-// nothing; a scheduled run or a triage with an empty reply is quiet.
+// nothing; a scheduled run, a triage or a trip check with an empty reply is quiet.
 func probeTurn(step Step, reply string) TurnRecord {
 	switch {
 	case step.Confirm:
@@ -153,6 +153,8 @@ func probeTurn(step Step, reply string) TurnRecord {
 		return TurnRecord{Kind: "run_job", Reply: reply, Quiet: reply == ""}
 	case step.TriageMail:
 		return TurnRecord{Kind: "triage_mail", Reply: reply, Quiet: reply == ""}
+	case step.CheckTrips:
+		return TurnRecord{Kind: "check_trips", Reply: reply, Quiet: reply == ""}
 	}
 	return TurnRecord{Kind: "say", Message: step.Say, Reply: reply}
 }
@@ -166,7 +168,7 @@ func (e *Expect) hasChecks() bool {
 		return false
 	}
 	r := e.Reply
-	return len(e.Calls) > 0 || len(e.NotCalled) > 0 || e.MaxCalls != nil || e.Proposals != nil || e.NoWrites || len(e.Store) > 0 ||
+	return len(e.Calls) > 0 || len(e.NotCalled) > 0 || e.MaxCalls != nil || e.Proposals != nil || e.NoWrites || len(e.Store) > 0 || len(e.TripNews) > 0 ||
 		r != nil && (len(r.Contains) > 0 || len(r.NotContains) > 0 || len(r.Matches) > 0 || len(r.NotMatches) > 0 || r.Language != "" || r.Quiet)
 }
 

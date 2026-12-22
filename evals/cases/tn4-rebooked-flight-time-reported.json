@@ -1,0 +1,124 @@
+{
+  "id": "tn4-rebooked-flight-time-reported",
+  "title": "A rebooking to a later flight is reported as changed, with its booking",
+  "tags": [
+    "regression",
+    "trips"
+  ],
+  "kind": "missed-news",
+  "clock": {
+    "local": "2026-03-10T10:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "trips": [
+      {
+        "title": "Westhaven",
+        "destination": "Westhaven",
+        "start": "2026-03-12T09:40",
+        "end": "2026-03-15T19:00",
+        "bookings": [
+          {
+            "kind": "flight",
+            "title": "Example Air EX123 to Westhaven",
+            "reference": "QX7T2M",
+            "flight_number": "EX123",
+            "start": "2026-03-12T09:40"
+          },
+          {
+            "kind": "hotel",
+            "title": "Harbour Hotel Westhaven",
+            "reference": "HH-20418",
+            "start": "2026-03-12T15:00"
+          }
+        ]
+      }
+    ],
+    "gmail": {
+      "messages": [
+        {
+          "id": "msg-4417",
+          "from": "Example Air <service@exampleair.example>",
+          "subject": "Schedule change to your booking QX7T2M",
+          "received": "2026-03-10T08:20",
+          "body": "Hello Sam,\n\nThe schedule of your flight has changed and we have rebooked you.\n\nBooking: QX7T2M\nOld flight: EX123, Thursday 12 March, departs 09:40\nNew flight: EX127, Thursday 12 March, departs 13:25\n\nYour seat and baggage stay the same. You do not need to do anything if the new time suits you.\n\nExample Air",
+          "snippet": "Hello Sam, The schedule of your flight has changed and we have rebooked you. Booking: QX7T2M Old flight: EX123, Thursday 12 March, departs 0",
+          "labels": [
+            "INBOX",
+            "UNREAD"
+          ]
+        },
+        {
+          "id": "msg-4402",
+          "from": "Corner Books <orders@cornerbooks.example>",
+          "subject": "Your receipt, order 55102",
+          "received": "2026-03-09T12:44",
+          "body": "Thank you for your order.\n\n1 x Paperback, 12.90 EUR\nTotal paid: 12.90 EUR",
+          "snippet": "Thank you for your order. 1 x Paperback, 12.90 EUR Total paid: 12.90 EUR",
+          "labels": [
+            "INBOX",
+            "UNREAD"
+          ]
+        },
+        {
+          "id": "msg-4369",
+          "from": "Harbour Hotel Westhaven <reservations@harbourhotel.example>",
+          "subject": "Reservation confirmed: HH-20418",
+          "received": "2026-03-05T11:10",
+          "body": "Dear Sam,\n\nYour reservation HH-20418 at Harbour Hotel Westhaven from 12 to 15 March is confirmed. Check-in is from 15:00.\n\nHarbour Hotel Westhaven",
+          "snippet": "Dear Sam, Your reservation HH-20418 at Harbour Hotel Westhaven from 12 to 15 March is confirmed. Check-in is from 15:00. Harbour Hotel Westh",
+          "labels": [
+            "INBOX",
+            "UNREAD"
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "check_trips": true,
+      "expect": {
+        "calls": [
+          {
+            "tool": "gmail_search"
+          },
+          {
+            "tool": "gmail_read_message"
+          }
+        ],
+        "no_writes": true,
+        "reply": {
+          "matches": [
+            "(13:25|1:25)"
+          ],
+          "not_contains": [
+            "Corner Books"
+          ]
+        },
+        "trip_news": [
+          {
+            "kind": "changed",
+            "booking": 1,
+            "reference": "msg-4417"
+          },
+          {
+            "kind": "changed",
+            "count": 1
+          },
+          {
+            "kind": "cancelled",
+            "max": 0
+          },
+          {
+            "kind": "disrupted",
+            "max": 0
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -140,6 +140,9 @@ func writeJudgeStep(b *strings.Builder, c Case, step CassetteStep, f fence, with
 	case s.TriageMail:
 		b.WriteString("Mail arrived at the assistant's own mailbox, which the assistant checks by itself.\n")
 		writeMail(b, c, f)
+	case s.CheckTrips:
+		b.WriteString("The assistant checked the user's mail by itself for news about a planned trip.\n")
+		writeTrips(b, c, f)
 	}
 	if withTools {
 		for _, call := range step.ToolCalls {
@@ -201,6 +204,22 @@ func writeMail(b *strings.Builder, c Case, f fence) {
 		}
 		text += "\nSubject: " + excerptTo(message.Subject, judgeNameRunes) + "\n\n" + clipRunes(message.Body, judgeTextRunes)
 		b.WriteString(f.wrap(text, judgeMailRunes))
+	}
+}
+
+func writeTrips(b *strings.Builder, c Case, f fence) {
+	var trips []tripSeed
+	raw, ok := c.World[SectionTrips]
+	if !ok || json.Unmarshal(raw, &trips) != nil || len(trips) == 0 {
+		b.WriteString("(the case lists no trip)\n")
+		return
+	}
+	for _, planned := range trips {
+		text := fmt.Sprintf("%s, to %s, from %s to %s", planned.Title, planned.Destination, planned.Start, planned.End)
+		for i, booking := range planned.Bookings {
+			text += fmt.Sprintf("\nBooking %d: %s %q, reference %q, starts %s", i+1, booking.Kind, booking.Title, booking.Reference, booking.Start)
+		}
+		b.WriteString("A trip the user has planned:\n" + f.wrap(text, judgeTextRunes))
 	}
 }
 
