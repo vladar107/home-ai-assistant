@@ -416,22 +416,47 @@ func TestRecordedClient(t *testing.T) {
 func TestRecordedClientAuthenticatesTheRefreshAndRevocation(t *testing.T) {
 	t.Parallel()
 	const clientID = "registered-client"
-	f := newFlow(t, nil)
 	secretFile := filepath.Join(t.TempDir(), "client-secret")
 	if err := os.WriteFile(secretFile, []byte(oauthsim.ClientSecret), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.as.AddClient(oauthsim.Client{ID: clientID, Secret: oauthsim.ClientSecret, AuthMethod: "client_secret_post", RedirectURIs: []string{oauthsim.RedirectURL}})
-	tokens := f.as.Issue(clientID, f.serverURL, "read")
-	settings := config.MCPOAuth{Client: config.MCPOAuthClientRegistered, ClientID: clientID, ClientSecretFile: secretFile}
-	client, err := oauth.RecordedClient(settings, clientID, oauth.AuthClientSecretPost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := oauth.Revoke(t.Context(), f.guard, f.found.RevocationEndpoint, client, tokens.RefreshToken, oauth.HintRefreshToken); err != nil {
-		t.Fatal(err)
-	}
-	if revocations := f.as.Revocations(); len(revocations) != 1 || !revocations[0].Known {
-		t.Fatalf("revocations = %+v, want the refresh token revoked", revocations)
+	for _, method := range []oauth.AuthMethod{oauth.AuthClientSecretBasic, oauth.AuthClientSecretPost} {
+		t.Run(string(method), func(t *testing.T) {
+			t.Parallel()
+			g := newGrantWorld(t)
+			g.settings.Client, g.settings.ClientID, g.settings.ClientSecretFile = config.MCPOAuthClientRegistered, clientID, secretFile
+			g.as.AddClient(oauthsim.Client{ID: clientID, Secret: oauthsim.ClientSecret, AuthMethod: string(method), RedirectURIs: []string{oauthsim.RedirectURL}})
+			g.connectAs(clientID, method)
+
+			g.at(time.Second)
+			token, err := g.source().Token(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := g.held()
+			if token == g.issued.AccessToken || token != held.AccessToken || held.RefreshToken == g.issued.RefreshToken {
+				t.Fatal("the refresh stored no new tokens")
+			}
+			requests := g.as.TokenRequests()
+			if len(requests) != 1 || requests[0].GrantType != "refresh_token" || requests[0].ClientID != clientID || requests[0].AuthMethod != string(method) || requests[0].Status != http.StatusOK {
+				t.Fatalf("%d token requests, want one refresh that authenticates with %s", len(requests), method)
+			}
+
+			client, err := oauth.RecordedClient(g.settings, clientID, method)
+			if err != nil {
+				t.Fatal(err)
+			}
+			guard, err := oauth.NewGuard(g.serverURL, g.settings, g.base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(guard.CloseIdleConnections)
+			if err := oauth.Revoke(t.Context(), guard, g.issuer+oauthsim.RevocationPath, client, held.RefreshToken, oauth.HintRefreshToken); err != nil {
+				t.Fatal(err)
+			}
+			if revocations := g.as.Revocations(); len(revocations) != 1 || !revocations[0].Known || revocations[0].ClientID != clientID {
+				t.Fatalf("%d revocations, want the refresh token revoked", len(revocations))
+			}
+		})
 	}
 }

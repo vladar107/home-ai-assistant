@@ -112,14 +112,19 @@ func newGrantWorld(t *testing.T) *grantWorld {
 
 func (g *grantWorld) connect() {
 	g.t.Helper()
-	g.issued = g.as.Issue(oauthsim.ClientID, g.resource, "read")
+	g.connectAs(oauthsim.ClientID, oauth.AuthNone)
+}
+
+func (g *grantWorld) connectAs(clientID string, method oauth.AuthMethod) {
+	g.t.Helper()
+	g.issued = g.as.Issue(clientID, g.resource, "read")
 	err := g.store.SaveMCPGrant(g.t.Context(), integration.MCPGrant{
 		PrincipalID:        grantPrincipal,
 		Server:             grantServer,
 		Resource:           g.resource,
 		Issuer:             g.issuer,
-		ClientID:           oauthsim.ClientID,
-		ClientAuthMethod:   string(oauth.AuthNone),
+		ClientID:           clientID,
+		ClientAuthMethod:   string(method),
 		Scopes:             []string{"read"},
 		TokenEndpoint:      g.issuer + oauthsim.TokenPath,
 		RevocationEndpoint: g.issuer + oauthsim.RevocationPath,
