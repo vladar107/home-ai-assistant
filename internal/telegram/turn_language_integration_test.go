@@ -10,6 +10,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -64,6 +65,12 @@ func TestBackgroundTaskCardReadsInRussian(t *testing.T) {
 		t.Fatalf("status = %q", status.text)
 	}
 	run := receive(t, h.ctx, runtime.calls)
+	if !strings.Contains(run.request.Message, unattendedRussianLine) || strings.Contains(chat.request.Message, "Interface language") {
+		t.Fatalf("task message = %q, chat message = %q", run.request.Message, chat.request.Message)
+	}
+	if strings.Contains(prompt.System(true, "", false), "Interface language") {
+		t.Fatal("the system prompt names the interface language")
+	}
 	if cyrillic.MatchString(run.request.Message) {
 		t.Fatalf("the task's message to the model carries Russian: %q", run.request.Message)
 	}

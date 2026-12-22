@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/chatgpt"
-	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
@@ -304,22 +303,6 @@ func TestModelOffersOnlyTheDefaultsWithoutACatalog(t *testing.T) {
 	}
 	if ran := h.say(runtime, 4, 0); ran != (agentruntime.ModelEffort{Model: "gpt-6.1-sol", Effort: "medium"}) {
 		t.Fatalf("turn ran on %v", ran)
-	}
-}
-
-func TestModelIsInTheMenuAndHelp(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{topics: true})
-	h.provision("alice", "acct-alice")
-	h.start()
-	registration := receive(t, h.ctx, h.registrations)
-	receive(t, h.ctx, h.registrations)
-	if !slices.Contains(registration.commands, BotCommand{Command: "model", Description: localetest.English(ModelCommandDescription)}) {
-		t.Fatalf("menu = %+v", registration.commands)
-	}
-	if help := h.modelCommand(1, "/help").text; !strings.Contains(help, "\n/model: "+localetest.English(ModelCommandDescription)) {
-		t.Fatalf("help = %s", help)
 	}
 }
 

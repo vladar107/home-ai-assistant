@@ -81,27 +81,6 @@ func TestScheduledTurnIsToldTheChosenLanguageAndItsNoticesReadInIt(t *testing.T)
 	}
 }
 
-func TestBackgroundTaskMessageIsToldTheChosenLanguage(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{tasks: testTasks(), languages: true})
-	h.provision("alice", "account-alice")
-	h.start()
-	if err := h.store.SaveLanguage(h.ctx, "alice", locale.Russian); err != nil {
-		t.Fatal(err)
-	}
-
-	chat, status, _ := h.startTask(runtime, 1, "Mail", "Go through my mail and list what needs action.")
-	run := receive(t, h.ctx, runtime.calls)
-	if !strings.Contains(run.request.Message, unattendedRussianLine) || strings.Contains(chat.request.Message, "Interface language") {
-		t.Fatalf("task message = %q, chat message = %q", run.request.Message, chat.request.Message)
-	}
-	if strings.Contains(prompt.System(true, "", false), "Interface language") {
-		t.Fatal("the system prompt names the interface language")
-	}
-	h.wantStatusEdit(status, "Работаю над: Mail", true)
-}
-
 func TestWatchAlertOfARussianUserIsRewrittenIntoRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

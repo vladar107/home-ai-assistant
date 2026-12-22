@@ -212,22 +212,30 @@ func TestParcelListIsUntrustedAndMakesTheNextTrackAProposalAndShowsOnlyTheUsersO
 
 func TestParcelTrackWithoutAnAssignedEntryIsFollowedByMail(t *testing.T) {
 	t.Parallel()
-	w := newParcelWiring(t, parcelAssignments)
-	call := w.startTurn(1, 202)
-	if text := w.track(call, "1234567892"); !strings.Contains(text, "followed through their mail") {
-		t.Fatalf("result = %q", text)
+	for name, outside := range map[string]bool{"asked in chat": false, "after outside content": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newParcelWiring(t, parcelAssignments)
+			call := w.startTurn(1, 202)
+			if outside {
+				executeTool(t, w.ctx, call.request.Tools, "outside_read", `{}`)
+			}
+			if text := w.track(call, "1234567892"); !strings.Contains(text, "followed through their mail") || strings.Contains(text, approval.ProposedText) {
+				t.Fatalf("result = %q", text)
+			}
+			if calls := w.serviceCalls(); len(calls) != 0 {
+				t.Fatalf("an entry of someone else was written to: %v", calls)
+			}
+			held, err := w.store.ListParcels(w.ctx, "bob")
+			if err != nil || len(held) != 1 || held[0].Source != parcel.SourceMail || held[0].Carrier != "dhl" || held[0].Number != "1234567892" {
+				t.Fatalf("bob's parcels = %+v %v", held, err)
+			}
+			if other, _ := w.store.ListParcels(w.ctx, "alice"); len(other) != 0 {
+				t.Fatalf("alice's parcels = %+v", other)
+			}
+			w.finish(call, 1, 202, "following it")
+		})
 	}
-	if calls := w.serviceCalls(); len(calls) != 0 {
-		t.Fatalf("an entry of someone else was written to: %v", calls)
-	}
-	held, err := w.store.ListParcels(w.ctx, "bob")
-	if err != nil || len(held) != 1 || held[0].Source != parcel.SourceMail || held[0].Carrier != "dhl" || held[0].Number != "1234567892" {
-		t.Fatalf("bob's parcels = %+v %v", held, err)
-	}
-	if other, _ := w.store.ListParcels(w.ctx, "alice"); len(other) != 0 {
-		t.Fatalf("alice's parcels = %+v", other)
-	}
-	w.finish(call, 1, 202, "following it")
 }
 
 func TestParcelSourcesNamingOneEntryTwiceOrAStrangerStopStartup(t *testing.T) {
@@ -294,6 +302,20 @@ func TestParcelsRestoredFromAnExportGetNewCardsUnderTheSilentBaseline(t *testing
 	}
 	if tracking, err := w.store.LoadTracking(w.ctx, "alice"); err != nil || !tracking.BaselinedAt.IsZero() {
 		t.Fatalf("tracking after a restore = %+v %v, want a baseline due", tracking, err)
+	}
+
+	w.cycle()
+	carded, ok := w.parcelOf("alice", "3SABCD1234567")
+	if !ok || carded.CardMessage == 0 {
+		t.Fatalf("restored parcel after a cycle = %+v %v", carded, ok)
+	}
+	for {
+		if message := w.nextMessage(); message.messageID == carded.CardMessage {
+			if !message.silent {
+				t.Fatalf("the restored card = %+v, want it silent", message)
+			}
+			break
+		}
 	}
 }
 

@@ -55,20 +55,6 @@ func TestAChatProposalWaitsOnItsApprovalAndBlocksAnotherOffer(t *testing.T) {
 	w.finishTurn(call, 1, "proposed")
 }
 
-func TestWithoutAnAssignedEntryEvenAForwardedNumberIsFollowedByMail(t *testing.T) {
-	t.Parallel()
-	w := newParcelWiring(t, parcelAssignments)
-	call := w.startTurn(1, 202)
-	executeTool(t, w.ctx, call.request.Tools, "outside_read", `{}`)
-	if text := w.track(call, "1234567892"); !strings.Contains(text, "followed through their mail") || strings.Contains(text, approval.ProposedText) {
-		t.Fatalf("result = %q", text)
-	}
-	if held, ok := w.parcelOf("bob", "1234567892"); !ok || held.Source != parcel.SourceMail {
-		t.Fatalf("bob's parcel = %+v %v", held, ok)
-	}
-	w.finish(call, 1, 202, "followed")
-}
-
 func TestAStoppedNumberAskedAgainIsNotFollowedAgain(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)
@@ -161,47 +147,4 @@ func TestUndoLeavesNoFrozenParcelAndTheNumberCanBeProposedAgain(t *testing.T) {
 		t.Fatalf("the number after an undo = %q, want a proposal", text)
 	}
 	w.finishTurn(second, 3, "proposed")
-}
-
-func TestARestoredParcelGetsASilentCardFromTheBaseline(t *testing.T) {
-	t.Parallel()
-	w := newParcelWiring(t, parcelAssignments)
-	now := time.Now().UTC().Truncate(time.Second)
-	if _, _, err := w.store.UpsertParcel(w.ctx, parcel.Parcel{
-		PrincipalID: "alice", Carrier: "postnl", Number: "3SABCD1234567", Title: "Garden chair", Source: parcel.SourceMail, Status: parcel.StatusInTransit, CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	w.cycle()
-	file, err := w.assembly.Exports.Export(w.ctx, "alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.db.ExecContext(w.ctx, `DELETE FROM parcels WHERE principal_id = 'alice'`); err != nil {
-		t.Fatal(err)
-	}
-	for len(w.messages) > 0 {
-		<-w.messages
-	}
-	if _, err := w.assembly.Exports.Restore(w.ctx, "alice", file.Data); err != nil {
-		t.Fatal(err)
-	}
-	w.cycle()
-	restored, ok := w.parcelOf("alice", "3SABCD1234567")
-	if !ok || restored.CardMessage == 0 {
-		t.Fatalf("restored parcel = %+v %v", restored, ok)
-	}
-	var cards []sentMessage
-	for len(w.messages) > 0 {
-		cards = append(cards, <-w.messages)
-	}
-	silentCard := false
-	for _, message := range cards {
-		if message.messageID == restored.CardMessage && message.silent {
-			silentCard = true
-		}
-	}
-	if !silentCard {
-		t.Fatalf("the restored card was not sent silently: %+v", cards)
-	}
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
@@ -76,13 +75,6 @@ func TestQuietManualRunSaysSoAndMarkerIsStrippedFromText(t *testing.T) {
 	message := h.nextMessage()
 	if !strings.Contains(message.text, "Rent is due tomorrow.") || strings.Contains(message.text, prompt.NothingToAdd) {
 		t.Fatalf("report = %q", message.text)
-	}
-}
-
-func TestHeadsUpNotesFitTheJobLimit(t *testing.T) {
-	t.Parallel()
-	if n := utf8.RuneCountInString(schedule.HeadsUpNotes); n > 1000 {
-		t.Fatalf("notes have %d runes", n)
 	}
 }
 

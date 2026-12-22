@@ -74,26 +74,35 @@ func TestSilentOfferIsSentWithoutANotification(t *testing.T) {
 
 func TestSilentOfferResentBySweepIsSilent(t *testing.T) {
 	t.Parallel()
-	t.Run("widget", func(t *testing.T) {
-		t.Parallel()
-		h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
-		h.mu.Lock()
-		h.widgets.sendStatus = http.StatusInternalServerError
-		h.mu.Unlock()
-		records, err := h.offerSilently(outcomeProposal(t, "Track the parcel A", "Tracked.", false))
-		if err == nil {
-			t.Fatal("an offer whose widget failed was delivered")
-		}
-		if h.countRows(`SELECT count(*) FROM approvals WHERE id = ? AND message_id IS NULL AND silent = 1`, records[0].ID) != 1 {
-			t.Fatal("the failed offer is not stored as silent and undelivered")
-		}
-		h.mu.Lock()
-		h.widgets.sendStatus = 0
-		h.mu.Unlock()
-		if widget := h.nextWidget(); !widget.silent {
-			t.Fatalf("resent widget = %+v, want it silent", widget)
-		}
-	})
+	for name, offer := range map[string]func(*conversationHarness, approval.Proposal) ([]approval.Record, error){
+		"widget": func(h *conversationHarness, proposal approval.Proposal) ([]approval.Record, error) {
+			return h.offerSilently(proposal)
+		},
+		"routine offer": func(h *conversationHarness, proposal approval.Proposal) ([]approval.Record, error) {
+			return h.approvals.Offer(notify.With(h.ctx, notify.Routine), "alice", 101, 0, "Weekly review", 10*time.Minute, []approval.Proposal{proposal})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
+			h.mu.Lock()
+			h.widgets.sendStatus = http.StatusInternalServerError
+			h.mu.Unlock()
+			records, err := offer(h, outcomeProposal(t, "Track the parcel A", "Tracked.", false))
+			if err == nil {
+				t.Fatal("an offer whose widget failed was delivered")
+			}
+			if h.countRows(`SELECT count(*) FROM approvals WHERE id = ? AND message_id IS NULL AND silent = 1`, records[0].ID) != 1 {
+				t.Fatal("the failed offer is not stored as silent and undelivered")
+			}
+			h.mu.Lock()
+			h.widgets.sendStatus = 0
+			h.mu.Unlock()
+			if widget := h.nextWidget(); !widget.silent {
+				t.Fatalf("resent widget = %+v, want it silent", widget)
+			}
+		})
+	}
 	t.Run("text", func(t *testing.T) {
 		t.Parallel()
 		h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
@@ -115,27 +124,6 @@ func TestSilentOfferResentBySweepIsSilent(t *testing.T) {
 			t.Fatalf("resent last message = %+v, want it silent with the buttons", last)
 		}
 	})
-}
-
-func TestRoutineOfferIsStoredSilentAndResentSilently(t *testing.T) {
-	t.Parallel()
-	h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
-	h.mu.Lock()
-	h.widgets.sendStatus = http.StatusInternalServerError
-	h.mu.Unlock()
-	records, err := h.approvals.Offer(notify.With(h.ctx, notify.Routine), "alice", 101, 0, "Weekly review", 10*time.Minute, []approval.Proposal{outcomeProposal(t, "Save the note A", "Saved.", false)})
-	if err == nil {
-		t.Fatal("an offer whose widget failed was delivered")
-	}
-	if h.countRows(`SELECT count(*) FROM approvals WHERE id = ? AND message_id IS NULL AND silent = 1`, records[0].ID) != 1 {
-		t.Fatal("the routine offer is not stored as silent and undelivered")
-	}
-	h.mu.Lock()
-	h.widgets.sendStatus = 0
-	h.mu.Unlock()
-	if widget := h.nextWidget(); !widget.silent {
-		t.Fatalf("resent widget = %+v, want it silent", widget)
-	}
 }
 
 func TestProposalsNotOfferedSilentlyNotify(t *testing.T) {

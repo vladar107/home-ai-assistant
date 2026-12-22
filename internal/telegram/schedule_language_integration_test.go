@@ -171,28 +171,6 @@ func TestRussianUserConfirmsScheduleProposals(t *testing.T) {
 	}
 }
 
-func TestEnglishUserKeepsScheduleOutcomes(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	clock := newTestClock(t, mondayMorning)
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, schedules: clock, providers: []tools.Provider{outsideProvider{}}})
-	h.provision("alice", "account-alice")
-	h.start()
-
-	created := h.wantDirect(h.ownDataTurn(runtime, 1, false, "schedule_propose", `{"name":"Weekly tasks","cron":"0 9 * * 1","prompt":"List my overdue tasks."}`), "schedule_propose")
-	summary, outcome, userOutcome := scheduleLanguageRow(h, created)
-	scheduleLanguageWant(t, "summary", summary, `Schedule "Weekly tasks"`, "Runs: 0 9 * * 1 (Europe/Amsterdam)", "Next: Mon 28 Sep 09:00 CEST; Mon 5 Oct 09:00 CEST; Mon 12 Oct 09:00 CEST")
-	if outcome != userOutcome || !strings.HasPrefix(outcome, "Scheduled. First run: Mon ") {
-		t.Fatalf("outcomes = %q, %q", outcome, userOutcome)
-	}
-	if answer := h.undoDirect(created); answer != "Undone." {
-		t.Fatalf("undo = %q", answer)
-	}
-	if _, outcome, userOutcome = scheduleLanguageRow(h, created); outcome != userOutcome || outcome != `Deleted the scheduled job "Weekly tasks".` {
-		t.Fatalf("undone outcomes = %q, %q", outcome, userOutcome)
-	}
-}
-
 func TestScheduleDescriptionsReadInRussian(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {

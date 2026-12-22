@@ -173,4 +173,7 @@ func TestRefusedMessagesReadInRussian(t *testing.T) {
 	h.push(textUpdate(4, 101, strings.Repeat("a", 4097)))
 	invalid := h.nextMessage().text
 	wantRussian(t, invalid, "Не удалось принять это сообщение. В сообщении может быть не больше 4096 символов")
+
+	h.push(pinUpdate(5, 101, time.Now(), 52.16612, 4.48105))
+	h.wantReply(101, 5, "Передача местоположения на этом ассистенте не включена.")
 }

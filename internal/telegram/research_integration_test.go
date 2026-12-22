@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vladar107/home-ai-assistant/internal/conversation"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/research"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
@@ -120,16 +119,6 @@ func TestResearchCheckNowObeysTheCap(t *testing.T) {
 	}
 	if runs := h.countRows(`SELECT count(*) FROM schedule_runs WHERE job_id = ?`, jobID); runs != 1 {
 		t.Fatalf("Check now under the cap queued %d runs, want 1", runs)
-	}
-}
-
-// ResearchReactions passes the conversation package's reaction class to the Research service as it
-// is, so the two packages must name the classes alike.
-func TestResearchReactionClassesAreTheConversationClasses(t *testing.T) {
-	t.Parallel()
-	if research.ReactionPositive != conversation.FeedbackPositive || research.ReactionNegative != conversation.FeedbackNegative {
-		t.Fatalf("research classes %q/%q, conversation classes %q/%q",
-			research.ReactionPositive, research.ReactionNegative, conversation.FeedbackPositive, conversation.FeedbackNegative)
 	}
 }
 

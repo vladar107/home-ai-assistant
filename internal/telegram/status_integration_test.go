@@ -95,6 +95,11 @@ func TestStatusShowsModelTaskModelLastTurnAndUsage(t *testing.T) {
 	if after := h.status(3); !strings.Contains(after, "Last turn: answered by gpt-test, 120 input and 30 output tokens (80 read from cache).") {
 		t.Fatalf("/status after a turn:\n%s", after)
 	}
+
+	h.push(textUpdate(4, 101, "/usage"))
+	if reply := h.nextMessage().text; !strings.HasPrefix(reply, "Subscription usage (plus plan):") || !strings.Contains(reply, "5-hour: 42% used") || strings.Contains(reply, "Model here") {
+		t.Fatalf("/usage = %q", reply)
+	}
 }
 
 func TestStatusNotesAStaleChoiceAndATaskFallback(t *testing.T) {
@@ -158,34 +163,5 @@ func TestStatusGivesUpOnASlowUsageRead(t *testing.T) {
 	h, _ := newStatusHarness(t, usage, nil)
 	if reply := h.status(1); !strings.HasSuffix(reply, localetest.English(statusUsageUnavailableLine)) {
 		t.Fatalf("/status = %s", reply)
-	}
-}
-
-func TestPrivacyAndHelpMentionTheModelCommandAndUsageRead(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{})
-	h.provision("alice", "acct-alice")
-	h.start()
-	h.push(textUpdate(1, 101, "/privacy"))
-	if reply := h.nextMessage().text; !strings.Contains(reply, localetest.English(modelUsagePrivacyLine)) {
-		t.Fatalf("/privacy lacks the usage line:\n%s", reply)
-	}
-
-	h.push(textUpdate(2, 101, "how do I pick a model?"))
-	call := receive(t, h.ctx, runtime.calls)
-	if help := h.callTool(call, "app_help", `{"topic":"model"}`); help.IsError || !strings.Contains(help.Text, "/model") || !strings.Contains(help.Text, localetest.English(ModelCommandLine)) {
-		t.Fatalf("model help = %+v", help)
-	}
-	call.answer <- agentruntime.RunResult{Response: "Use /model."}
-	h.wantReply(101, 2, "Use /model.")
-}
-
-func TestUsageShowsTheSubscriptionUsageAlone(t *testing.T) {
-	t.Parallel()
-	h, _ := newStatusHarness(t, successfulUsage(), nil)
-	h.push(textUpdate(1, 101, "/usage"))
-	if reply := h.nextMessage().text; !strings.HasPrefix(reply, "Subscription usage (plus plan):") || !strings.Contains(reply, "5-hour: 42% used") || strings.Contains(reply, "Model here") {
-		t.Fatalf("/usage = %q", reply)
 	}
 }

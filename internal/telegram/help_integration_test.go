@@ -44,8 +44,10 @@ func TestHelpListsTheRegisteredCommands(t *testing.T) {
 		want += "\n/" + command.Command + ": " + command.Description
 	}
 	want += "\n\n" + localetest.English(HelpConversationLine)
-	if !strings.Contains(want, "\n/jobs: ") {
-		t.Fatalf("registered commands = %+v, want /jobs among them", registration.commands)
+	for _, line := range []string{"\n/jobs: ", "\n/memory: ", "\n/model: " + localetest.English(ModelCommandDescription)} {
+		if !strings.Contains(want, line) {
+			t.Fatalf("registered commands = %+v, want %q among them", registration.commands, line)
+		}
 	}
 	h.push(textUpdate(1, 101, "/help"), textUpdate(2, 101, "/unknown"))
 	h.wantReply(101, 1, want)
@@ -92,6 +94,9 @@ func TestAppHelpShowsTheSettingsPagesTheUserSees(t *testing.T) {
 	}
 	if search := help("web_search"); search.IsError || !strings.Contains(search.Text, "each query is checked") || !strings.Contains(search.Text, "Confirm and Reject") {
 		t.Fatalf("web search help = %+v", search)
+	}
+	if model := help("model"); model.IsError || !strings.Contains(model.Text, "/model") || !strings.Contains(model.Text, localetest.English(ModelCommandLine)) {
+		t.Fatalf("model help = %+v", model)
 	}
 	if missing := help("buses"); !missing.IsError || !strings.Contains(missing.Text, "topic must be one of") {
 		t.Fatalf("help on a section the user does not have = %+v", missing)

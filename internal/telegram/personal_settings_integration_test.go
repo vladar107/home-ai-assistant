@@ -201,27 +201,17 @@ func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 	if want := "The phone number needs its country code"; !strings.HasPrefix(cases[2].want, want) {
 		t.Fatalf("the country code hint = %q", cases[2].want)
 	}
-}
 
-func TestPersonalDetailIntakeTakesTheCorrectionAfterInvalidInput(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "acct-alice")
-	h.start()
-
-	h.requestSettings(1, 101)
-	h.openSettingsPage(2, 101, settingsMessageID(1), personalPage())
-	h.setPersonal(3, 101, settingsMessageID(1), personal.Phone, personalPhoneNational)
+	h.setPersonal(next+3, 101, settingsMessageID(next+1), personal.Phone, personalPhoneNational)
 	h.wantMessage(101, personalInvalid(personalHints[1].hint))
-	h.push(textUpdate(5, 101, personalPhone))
-	h.wantDeleted(101, 5)
+	h.push(textUpdate(next+5, 101, personalPhone))
+	h.wantDeleted(101, next+5)
 	h.wantMessage(101, personalSaved(personal.Phone, "•••58"))
-	h.assertNothingReachedTheModel(runtime, 6)
+	h.assertNothingReachedTheModel(runtime, next+6)
 	if details, err := h.store.PersonalDetails(h.ctx, "alice"); err != nil || details.Phone != "+442079460958" {
-		t.Fatalf("details = %+v, %v", details, err)
+		t.Fatalf("details after the correction = %+v, %v", details, err)
 	}
-	if message := h.askTurn(runtime, 6, 101, "thanks"); message != "thanks" {
+	if message := h.askTurn(runtime, next+6, 101, "thanks"); message != "thanks" {
 		t.Fatalf("the turn after the saved detail got %q", message)
 	}
 }

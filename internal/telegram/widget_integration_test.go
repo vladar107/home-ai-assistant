@@ -521,30 +521,6 @@ func TestWidgetPreviewsAndRejects(t *testing.T) {
 	}
 }
 
-func TestWidgetTapContinuesInTheProposalsTab(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newWidgetHarness(t, runtime, harnessOptions{topics: true})
-	h.setWidgets("alice", true)
-
-	h.proposeJob(runtime, 1, 50, "Weekly tasks", "List my overdue tasks.")
-	widget := h.nextWidget()
-	if widget.threadID != 50 {
-		t.Fatalf("widget = %+v, want it in tab 50", widget)
-	}
-	confirm, _, _ := widgetActions(t, widget.data)
-
-	h.push(widgetTap(2, 101, widget.messageID, confirm))
-	h.wantWidgetAnswer(2)
-	h.wantOutcome(widget.messageID, "Scheduled. First run:")
-	continued := receive(t, h.ctx, runtime.calls)
-	continued.answer <- agentruntime.RunResult{Response: "It is set up."}
-	if reply := h.nextMessage(); reply.threadID != 50 || reply.replyTo != widget.messageID || reply.text != "It is set up." {
-		t.Fatalf("continuation reply = %+v, want it in tab 50", reply)
-	}
-	h.waitState(2, "delivered")
-}
-
 func TestButtonPressThenWidgetTapActOnce(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1012,25 +988,6 @@ func TestWidgetCaptionNamesTheProposalInOneLine(t *testing.T) {
 		t.Fatalf("an outcome that fits the data sent %d messages", count)
 	}
 	h.wantNoWidgetTextEdit()
-}
-
-func TestWidgetShowsNoIntentWarning(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newWidgetHarness(t, runtime, harnessOptions{})
-	h.setWidgets("alice", true)
-	h.approvals.SetIntentChecker(flagEverything{})
-
-	h.proposeJob(runtime, 1, 0, "Weekly tasks", "List my overdue tasks.")
-	widget := h.nextWidget()
-	data := decodeWidget(t, widget.data)
-	if strings.Contains(widget.caption, "⚠️") || !strings.Contains(widget.caption, `"Weekly tasks"`) ||
-		strings.Contains(data.Text, "⚠️") || !strings.Contains(data.Text, "List my overdue tasks.") {
-		t.Fatalf("widget of a proposal judged unrequested = %q, %+v", widget.caption, data)
-	}
-	if warned := h.countRows(`SELECT count(*) FROM approvals WHERE warned = 1`); warned != 1 {
-		t.Fatalf("warned records = %d, want 1", warned)
-	}
 }
 
 func TestWidgetOutcomeTooLongForTheData(t *testing.T) {

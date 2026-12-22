@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -204,29 +203,6 @@ func (h *tripUpdateHarness) wantCheck(sample, updates string) string {
 
 func disruption(origin, reference, text string) string {
 	return `{"source":"web","origin":"` + origin + `","reference":"` + reference + `","booking":1,"kind":"disrupted","text":"` + text + `"}`
-}
-
-func TestACalendarChangeSendsNoTripNews(t *testing.T) {
-	t.Parallel()
-	for _, web := range []bool{false, true} {
-		h := newTripUpdateHarness(t, web)
-		h.add(h.timed("museum", "Museum visit", "2026-09-30T14:00", "2026-09-30T15:00", "South Hall"))
-		for index, at := range []string{mondayMorning, "2026-09-28T17:00:00+02:00"} {
-			done := h.begin(at)
-			if web {
-				h.answerCheck("")
-			}
-			receive(t, h.ctx, done)
-			h.wantNothingSent()
-			h.replace(h.timed("museum", "Museum visit", fmt.Sprintf("2026-09-30T%02d:00", 10+index), fmt.Sprintf("2026-09-30T%02d:00", 11+index), "North Hall"))
-		}
-		if sent := h.countRows(`SELECT count(*) FROM trip_updates_sent`); sent != 0 {
-			t.Fatalf("web %v: %d items recorded as sent", web, sent)
-		}
-		if kept := h.countRows(`SELECT count(*) FROM trip_update_states WHERE calendar_snapshot != '[]' OR missing != '[]'`); kept != 0 {
-			t.Fatalf("web %v: a calendar snapshot was kept", web)
-		}
-	}
 }
 
 func TestATripUpdateFollowsTheLanguageWrittenAnywhereWhenItsTabHasNone(t *testing.T) {

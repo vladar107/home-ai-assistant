@@ -12,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/runtime/pi"
-	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/pifixture"
 )
 
@@ -182,24 +181,4 @@ func TestWebAccessSwitchControlsSearchAndWebTools(t *testing.T) {
 	h.wantReply(101, 16, "reply: hello after new")
 	h.waitState(16, "delivered")
 	assertWebTurn(t, latestReport(t, profiles, "alice"), extension)
-}
-
-func TestScheduledTurnCarriesWebAccess(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	clock := newTestClock(t, mondayMorning)
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: clock, web: true})
-	h.provision("alice", "account-alice")
-	h.start()
-	job := h.createJob("alice", "00000000000000ee", "Weather", "0 9 * * *", "Weather and news.")
-
-	clock.Set(t, "2026-09-28T09:00:05+02:00")
-	h.scheduler.Wake()
-	run := receive(t, h.ctx, runtime.calls)
-	if names := toolNames(run.request.Tools); !run.request.WebSearch || !slices.Contains(names, "fetch_page") || !slices.Contains(names, "weather_forecast") {
-		t.Fatalf("scheduled turn: web search %v, tools %v", run.request.WebSearch, names)
-	}
-	run.answer <- agentruntime.RunResult{Response: "Sunny.", Final: "Sunny."}
-	h.wantMessage(101, "<b>Scheduled: Weather</b>\n\nSunny.")
-	h.waitRun(job.ID, schedule.StatusDelivered)
 }

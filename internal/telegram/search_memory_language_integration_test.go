@@ -11,6 +11,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
@@ -100,22 +101,25 @@ func TestMemoryMergeOutcomesReadInRussian(t *testing.T) {
 	if outcome != "Merged." || userOutcome != "Объединено." {
 		t.Fatalf("stored outcome = %q, user outcome = %q", outcome, userOutcome)
 	}
-}
 
-func TestStaleMemoryMergeReadsInRussian(t *testing.T) {
-	t.Parallel()
-	h := newSearchmemReviewHarness(t)
-	review := h.reviewNow(11)
-	if err := h.store.SaveLanguage(h.ctx, "alice", locale.Russian); err != nil {
+	h.waitRun(schedule.ReviewJobID("alice"), schedule.StatusDelivered)
+	h.seedMemory("alice", "aaaaaaa3", memory.KindInstruction, "Use 24-hour times.")
+	// A run the user asks for is the occurrence of its press's time, so the next one needs a later time.
+	h.clock.Set(t, "2026-09-28T08:05:00+02:00")
+	h.ruPress(13, 101, h.settings, "memory:review_now")
+	review = receive(t, h.ctx, h.runtime.calls)
+	answer(t, review, []map[string]any{{"action": "merge_instructions", "ids": []string{"aaaaaaa1", "aaaaaaa3"}, "text": "Answer briefly with 24-hour times."}}, nil)
+	card = h.nextMessage()
+	if card.threadID != reports || !strings.HasPrefix(card.text, "Еженедельный обзор\n\n") {
+		t.Fatalf("second review card = %+v, want it in Russian in tab %d", card, reports)
+	}
+	if report := h.nextMessage(); report.threadID != reports {
+		t.Fatalf("second review report = %+v, want it in tab %d", report, reports)
+	}
+	if _, err := h.store.ReplaceMemory(h.ctx, "alice", "aaaaaaa3", "Use metric units.", memory.SourceModel, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	answer(t, review, []map[string]any{{"action": "merge_instructions", "ids": []string{"aaaaaaa1", "aaaaaaa2"}, "text": "Answer briefly and keep it short."}}, nil)
-	reports := h.wantFeedTab("Reports", thread.FeedReports)
-	card := h.reviewCard(reports, "1 proposal to confirm or reject.")
-	if _, err := h.store.ReplaceMemory(h.ctx, "alice", "aaaaaaa2", "Use 24-hour times.", memory.SourceModel, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if edit := h.confirmReview(12, card); !strings.Contains(edit, "Не удалось. Одна из этих инструкций с тех пор изменилась, ничего не изменено.") {
+	if edit := h.confirmReview(14, card); !strings.Contains(edit, "Не удалось. Одна из этих инструкций с тех пор изменилась, ничего не изменено.") {
 		t.Fatalf("stale merge after Confirm = %s", edit)
 	}
 }

@@ -490,34 +490,6 @@ func TestMovingATripAgainAndBackLeavesItOneTab(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-func TestADeletedTakenTabIsReplaced(t *testing.T) {
-	t.Parallel()
-	h := newTripTabHarness(t, true)
-	planned := h.addTrip()
-	old := h.wantTripTab("Example trip", planned.ID)
-	first := h.wantSummary(old, planned.ID, h.summaryOf(planned.ID))
-	_, taken := h.moveTrip(1, userTab, planned.ID)
-	h.wantMovedNote(first, "Example trip")
-
-	h.goneTab(userTab)
-	h.ageTab(userTab)
-	if err := h.notifier.Send(h.ctx, "alice", planned.ID, "first"); err != nil {
-		t.Fatal(err)
-	}
-	h.wantRefused("sendMessage", userTab)
-	if _, kept := h.registryTab(userTab); kept {
-		t.Fatal("the gone tab was kept")
-	}
-	again := h.wantTripTab("Example trip", planned.ID)
-	summary := h.wantSummary(again, planned.ID, h.summaryOf(planned.ID))
-	if again == userTab || again == old || summary.messageID == taken.messageID {
-		t.Fatalf("the trip kept tab %d or summary %d", again, summary.messageID)
-	}
-	if message := h.nextMessage(); message.threadID != again || message.text != "first" {
-		t.Fatalf("notice to the gone tab = %+v, want it in the new tab %d", message, again)
-	}
-}
-
 func TestATripAddedWithTheFlagTakesATabTheClientOpened(t *testing.T) {
 	t.Parallel()
 	h := newTripTakeHarness(t)

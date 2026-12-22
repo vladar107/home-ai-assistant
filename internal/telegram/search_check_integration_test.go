@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -315,6 +316,9 @@ func TestScheduledRunDeniesWhatAChatTurnWouldHold(t *testing.T) {
 	run := receive(t, h.ctx, runtime.calls)
 	if !run.request.WebSearch || run.request.SearchCheck == nil {
 		t.Fatalf("scheduled run has no search check: %+v", run.request)
+	}
+	if names := toolNames(run.request.Tools); !slices.Contains(names, "fetch_page") || !slices.Contains(names, "weather_forecast") {
+		t.Fatalf("scheduled run tools = %v", names)
 	}
 	wantDecision(t, "before outside content", run.request.SearchCheck(run.ctx, heldQuery), agentruntime.SearchAllow, "clean")
 	if _, err := run.request.Tools.Executor.Execute(run.ctx, agentruntime.ToolCall{Name: "read_outside", Arguments: json.RawMessage(`{}`)}); err != nil {

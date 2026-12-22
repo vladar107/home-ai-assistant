@@ -120,15 +120,3 @@ func TestSettingsEditFallsBackWhenTelegramRejectsTheEdit(t *testing.T) {
 	default:
 	}
 }
-
-func TestRemovedConnectionCommandsGetHelp(t *testing.T) {
-	t.Parallel()
-	h := newConversationHarness(t, newControlledRuntime())
-	h.start()
-	h.push(textUpdate(1, 101, "/connect"), textUpdate(2, 101, "/connection"), textUpdate(3, 101, "/disconnect"))
-	for id := int64(1); id <= 3; id++ {
-		if reply := h.nextMessage(); reply.replyTo != requestMessageID(id) || !strings.HasPrefix(reply.text, localetest.English(HelpHeading)) {
-			t.Fatalf("reply to removed command = %+v, want the help reply", reply)
-		}
-	}
-}

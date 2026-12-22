@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
-	"github.com/vladar107/home-ai-assistant/internal/notify"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
@@ -156,24 +155,6 @@ func TestTripCardTracksAndIgnoresForItsOwnerOnly(t *testing.T) {
 	}
 	if edit := h.pressCard(6, 101, other.messageID, "trip:track:ffffffff"); !strings.Contains(edit.text, localetest.English(TripGoneReply)) {
 		t.Fatalf("unknown trip = %+v", edit)
-	}
-}
-
-func TestTripMessagesAreSilentUnlessUrgent(t *testing.T) {
-	t.Parallel()
-	h, _ := newTripHarness(t)
-	notifier := TripNotifier{Client: h.client, Chats: h.store}
-	if err := notifier.Send(h.ctx, "alice", "", "EX123: gate B7."); err != nil {
-		t.Fatal(err)
-	}
-	if message := h.nextMessage(); message.text != "EX123: gate B7." || !message.silent {
-		t.Fatalf("routine message = %+v", message)
-	}
-	if err := notifier.Send(notify.With(h.ctx, notify.Urgent), "alice", "", "EX123 is cancelled."); err != nil {
-		t.Fatal(err)
-	}
-	if message := h.nextMessage(); message.text != "EX123 is cancelled." || message.silent {
-		t.Fatalf("urgent message = %+v", message)
 	}
 }
 

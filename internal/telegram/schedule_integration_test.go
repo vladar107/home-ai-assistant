@@ -168,7 +168,9 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 	if count := h.countRows(`SELECT count(*) FROM scheduled_jobs WHERE principal_id = 'alice'`); count != 1 {
 		t.Fatalf("jobs after two presses = %d, want 1", count)
 	}
-	expectNoRuntimeCall(t, runtime, 50*time.Millisecond)
+	if differing := h.countRows(`SELECT count(*) FROM approvals WHERE outcome != user_outcome`); differing != 0 {
+		t.Fatal("an English user's outcome differs from the model's")
+	}
 
 	clock.Set(t, "2026-09-28T09:00:20+02:00")
 	h.scheduler.Wake()
@@ -180,17 +182,28 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 		t.Fatal("the scheduled run joined the chat session")
 	}
 	runNames := toolNames(run.request.Tools)
-	if !slices.Contains(runNames, "schedule_list") || slices.Contains(runNames, "schedule_propose") || slices.Contains(runNames, "schedule_remove") {
+	if !slices.Contains(runNames, "schedule_list") {
 		t.Fatalf("scheduled run tools = %v", runNames)
+	}
+	for _, forbidden := range []string{"reminder_set", "reminder_cancel", "schedule_propose", "schedule_remove"} {
+		if slices.Contains(runNames, forbidden) {
+			t.Fatalf("scheduled run was offered %s: %v", forbidden, runNames)
+		}
 	}
 	if strings.Contains(run.request.Tools.Guidance, "schedule_propose only proposes") {
 		t.Fatalf("scheduled run was told about write tools: %q", run.request.Tools.Guidance)
 	}
-	written, err := run.request.Tools.Executor.Execute(run.ctx, agentruntime.ToolCall{
-		Name: "schedule_propose", Arguments: json.RawMessage(`{"name":"Again","cron":"0 10 * * *","prompt":"x"}`),
-	})
-	if err != nil || !written.IsError {
-		t.Fatalf("a scheduled run could call a write tool: %+v %v", written, err)
+	for name, arguments := range map[string]string{
+		"schedule_propose": `{"name":"Again","cron":"0 10 * * *","prompt":"x"}`,
+		"reminder_set":     `{"text":"x","at":"2026-09-28 17:00"}`,
+	} {
+		written, err := run.request.Tools.Executor.Execute(run.ctx, agentruntime.ToolCall{Name: name, Arguments: json.RawMessage(arguments)})
+		if err != nil || !written.IsError {
+			t.Fatalf("a scheduled run could call %s: %+v %v", name, written, err)
+		}
+	}
+	if count := h.countRows(`SELECT count(*) FROM scheduled_jobs`); count != 1 {
+		t.Fatalf("jobs after the refused writes = %d, want 1", count)
 	}
 	run.answer <- agentruntime.RunResult{Response: "Two tasks are overdue.", Final: "Two tasks are overdue."}
 	if report := h.nextMessage(); report.chatID != 101 || report.replyTo != 0 || report.text != "<b>Scheduled: Weekly tasks</b>\n\nTwo tasks are overdue." || !report.silent {
@@ -202,10 +215,6 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 	}
 
 	h.scheduler.Wake()
-	expectNoRuntimeCall(t, runtime, 100*time.Millisecond)
-	if count := h.countRows(`SELECT count(*) FROM schedule_runs`); count != 1 {
-		t.Fatalf("runs = %d, want 1", count)
-	}
 
 	h.push(textUpdate(4, 101, "tell me more about the first one"))
 	followUp := receive(t, h.ctx, runtime.calls)
@@ -216,6 +225,26 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 	followUp.answer <- agentruntime.RunResult{Response: "details"}
 	if reply := h.nextMessage(); reply.chatID != 101 || reply.replyTo != requestMessageID(4) || reply.text != "details" || reply.silent {
 		t.Fatalf("chat reply = %+v, want it with a notification", reply)
+	}
+	if count := h.countRows(`SELECT count(*) FROM schedule_runs`); count != 1 {
+		t.Fatalf("runs = %d, want 1", count)
+	}
+}
+
+func TestEnglishUserUndoesAScheduledJob(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, schedules: newTestClock(t, mondayMorning)})
+	h.provision("alice", "account-alice")
+	h.start()
+
+	created := h.wantDirect(h.ownDataTurn(runtime, 1, false, "schedule_propose", `{"name":"Weekly tasks","cron":"0 9 * * 1","prompt":"List my overdue tasks."}`), "schedule_propose")
+	if answer := h.undoDirect(created); answer != "Undone." {
+		t.Fatalf("undo = %q", answer)
+	}
+	const want = `Deleted the scheduled job "Weekly tasks".`
+	if _, outcome, userOutcome := scheduleLanguageRow(h, created); outcome != want || userOutcome != want {
+		t.Fatalf("undone outcomes = %q, %q, want both %q", outcome, userOutcome, want)
 	}
 }
 

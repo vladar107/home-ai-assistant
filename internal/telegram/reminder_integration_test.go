@@ -329,42 +329,6 @@ func TestOneTimeJobMissedForTooLongIsReportedNotRun(t *testing.T) {
 	}
 }
 
-func TestScheduledTurnIsNotOfferedReminderTools(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	clock := newTestClock(t, mondayMorning)
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: clock})
-	h.provision("alice", "account-alice")
-	h.start()
-	job := h.createJob("alice", "a1b2c3d4e5f60718", "Daily digest", "30 7 * * *", "Summarise my day.")
-
-	h.push(callbackUpdate(1, 101, settingsMessageID(1), "jobs:run:"+job.ID))
-	h.wantAnswer(1)
-	h.nextEdit()
-	h.wantMessage(101, "Running it now; the report will arrive here.")
-	run := receive(t, h.ctx, runtime.calls)
-	names := toolNames(run.request.Tools)
-	if !slices.Contains(names, "schedule_list") {
-		t.Fatalf("scheduled run tools = %v", names)
-	}
-	for _, forbidden := range []string{"reminder_set", "reminder_cancel", "schedule_propose", "schedule_remove"} {
-		if slices.Contains(names, forbidden) {
-			t.Fatalf("scheduled run was offered %s: %v", forbidden, names)
-		}
-	}
-	written, err := run.request.Tools.Executor.Execute(run.ctx, agentruntime.ToolCall{
-		Name: "reminder_set", Arguments: json.RawMessage(`{"text":"x","at":"2026-09-28 17:00"}`),
-	})
-	if err != nil || !written.IsError {
-		t.Fatalf("a scheduled run set a reminder: %+v %v", written, err)
-	}
-	if count := h.countRows(`SELECT count(*) FROM scheduled_jobs WHERE job_type = ?`, schedule.TypeReminder); count != 0 {
-		t.Fatalf("reminders created by a scheduled run = %d", count)
-	}
-	run.answer <- agentruntime.RunResult{Response: "Quiet day.", Final: "Quiet day."}
-	h.wantMessage(101, "<b>Scheduled: Daily digest</b>\n\nQuiet day.")
-}
-
 func TestJobsPagingStaysWithinTelegramLimitsAndKeepsPage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

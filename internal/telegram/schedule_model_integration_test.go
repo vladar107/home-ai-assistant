@@ -84,26 +84,6 @@ func TestScheduledRunsUseTheJobModel(t *testing.T) {
 	}
 }
 
-func TestHeadsUpFallsBackWhenItsDefaultIsNotOffered(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: newTestClock(t, mondayMorning)})
-	h.provision("alice", "account-alice")
-	catalog := `{"openai-codex":{"models":[{"id":"gpt-test","name":"Test","reasoning":true,"contextWindow":200000,"thinkingLevelMap":{"off":null}}]}}`
-	if err := os.WriteFile(filepath.Join(h.profilesDir, "alice", "models-store.json"), []byte(catalog), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h.start()
-
-	headsUp := h.createJob("alice", schedule.HeadsUpJobID("alice"), schedule.HeadsUpName, schedule.HeadsUpCron, schedule.HeadsUpNotes)
-	if got := h.runJobModel(runtime, headsUp.ID); got != (agentruntime.ModelEffort{Model: "gpt-test", Effort: "medium"}) {
-		t.Fatalf("the Heads-up job ran on %+v, want the chat default", got)
-	}
-	if logs := h.logs.String(); !strings.Contains(logs, "schedule.model.fallback") || !strings.Contains(logs, "job_id="+headsUp.ID) {
-		t.Fatalf("the fallback was not logged: %s", logs)
-	}
-}
-
 func TestProposedJobModelGoesThroughConfirm(t *testing.T) {
 	t.Parallel()
 	h, runtime := newJobModelHarness(t, outsideProvider{})

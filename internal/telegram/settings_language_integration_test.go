@@ -32,6 +32,8 @@ var settingsPageWords = map[string][]string{
 	"root":     {"strict", "local"},
 }
 
+var settingsButtonWords = map[string][]string{"language": {"English"}}
+
 func wantRussianPage(t *testing.T, what, text string, allowed ...string) {
 	t.Helper()
 	text = html.UnescapeString(text)
@@ -85,8 +87,9 @@ func (h *conversationHarness) chooseRussian(principal string) {
 }
 
 type settingsPage struct {
-	text string
-	data []string
+	text     string
+	data     []string
+	keyboard InlineKeyboard
 }
 
 func (h *conversationHarness) walkSettings(userID int64, update *int64, title string) map[string]settingsPage {
@@ -105,7 +108,7 @@ func (h *conversationHarness) walkSettings(userID int64, update *int64, title st
 	h.push(textUpdate(*update, userID, "/settings"))
 	overview := h.nextMessage()
 	messageID := settingsMessageID(*update)
-	pages := map[string]settingsPage{"root": {text: overview.text, data: buttonData(overview.keyboard)}}
+	pages := map[string]settingsPage{"root": {text: overview.text, data: buttonData(overview.keyboard), keyboard: overview.keyboard}}
 	pending := slices.Clone(pages["root"].data)
 	for len(pending) > 0 {
 		data := pending[0]
@@ -118,7 +121,7 @@ func (h *conversationHarness) walkSettings(userID int64, update *int64, title st
 			continue
 		}
 		edit := press(data, messageID)
-		pages[page] = settingsPage{text: edit.text, data: buttonData(edit.keyboard)}
+		pages[page] = settingsPage{text: edit.text, data: buttonData(edit.keyboard), keyboard: edit.keyboard}
 		pending = append(pending, pages[page].data...)
 	}
 	return pages
@@ -153,6 +156,10 @@ func TestEverySettingsPageReadsInRussianWithTheSameButtons(t *testing.T) {
 			t.Fatalf("page %q: callback data %v in Russian, %v in English", id, page.data, other.data)
 		}
 		wantRussianPage(t, "page "+id, page.text, settingsPageWords[id]...)
+		wantRussianPageButtons(t, "page "+id, page.keyboard, append(settingsButtonWords[id], settingsPageWords[id]...)...)
+		if id != "root" && !slices.Contains(buttonLabels(page.keyboard), "‹ Назад") {
+			t.Fatalf("page %s has no Russian Back button: %v", id, buttonLabels(page.keyboard))
+		}
 	}
 	if !strings.Contains(russian["root"].text, "Язык: русский") || !strings.Contains(russian["tools"].text, "Разбор почты: выключен") ||
 		!strings.Contains(russian["tools"].text, "Оповещения: выключены") || !strings.Contains(russian["events"].text, "Источники событий позволяют") ||
@@ -162,25 +169,6 @@ func TestEverySettingsPageReadsInRussianWithTheSameButtons(t *testing.T) {
 	}
 	if !strings.HasPrefix(english["tools"].text, "Settings › Everyday tools") || strings.Contains(english["root"].text, "Язык: русский") {
 		t.Fatalf("the English user's pages = %v", english)
-	}
-}
-
-func TestRussianSettingsPagesKeepTheirButtonsInRussian(t *testing.T) {
-	t.Parallel()
-	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{
-		languages: true, schedules: newTestClock(t, mondayMorning), nasRoots: nasRootsFor(t, true), web: true, ns: nsGateway(t),
-	})
-	h.chooseRussian("alice")
-	h.provision("alice", "acct-alice")
-	h.start()
-	overview := h.ruSettings(1, 101)
-	wantRussianPageButtons(t, "overview", overview.keyboard)
-	for i, page := range []string{"model", "home", "tools", "memory", "widgets"} {
-		edit := h.ruPress(int64(2+i), 101, settingsMessageID(1), settingsNavPrefix+":"+page)
-		wantRussianPageButtons(t, "page "+page, edit.keyboard)
-		if !slices.Contains(buttonLabels(edit.keyboard), "‹ Назад") {
-			t.Fatalf("page %s has no Russian Back button: %v", page, buttonLabels(edit.keyboard))
-		}
 	}
 }
 
@@ -570,14 +558,4 @@ func TestLocationPageReadsInRussian(t *testing.T) {
 	if overview := h.ruPress(6, 101, messageID, "nav:root"); !strings.Contains(overview.text, "Местоположение: не передано") {
 		t.Fatalf("overview = %q", overview.text)
 	}
-}
-
-func TestLocationSharingRefusalsReadInRussian(t *testing.T) {
-	t.Parallel()
-	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true})
-	h.chooseRussian("alice")
-	h.provision("alice", "acct-alice")
-	h.start()
-	h.push(pinUpdate(1, 101, time.Now(), 52.16612, 4.48105))
-	h.wantReply(101, 1, "Передача местоположения на этом ассистенте не включена.")
 }

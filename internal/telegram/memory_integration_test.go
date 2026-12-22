@@ -528,17 +528,3 @@ func TestScheduledRunDeliversOnlyTheFinalMessage(t *testing.T) {
 		t.Fatalf("scheduled reply = %+v, want the failure reply when the final message is empty", reply)
 	}
 }
-
-func TestMemoryPrivacyLineAndCommandRegistration(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newMemoryHarness(t, runtime)
-
-	h.push(textUpdate(1, 101, "/privacy"))
-	h.wantReply(101, 1, privacyLines(localetest.English(AttachmentPrivacyLine), localetest.English(SchedulePrivacyLine), localetest.English(VoicePrivacyLine), localetest.English(MemoryPrivacyLine)))
-
-	registration := receive(t, h.ctx, h.registrations)
-	if !slices.ContainsFunc(registration.commands, func(command BotCommand) bool { return command.Command == "memory" }) {
-		t.Fatalf("registered commands = %+v", registration.commands)
-	}
-}
