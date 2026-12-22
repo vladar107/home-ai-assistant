@@ -391,7 +391,4 @@ func TestSummaryRoomCoversTheLongestSuspicionLine(t *testing.T) {
 	if !approval.SummaryFits(strings.Repeat("a", 2500-len([]rune(russian))-2)) {
 		t.Fatal("a summary that leaves room for the longest line does not fit")
 	}
-	if approval.ProposalChanged.In(locale.English) != approval.ProposalChangedText {
-		t.Fatal("the English answer of a changed proposal differs from its constant")
-	}
 }

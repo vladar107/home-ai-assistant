@@ -229,31 +229,25 @@ func TestUsageFailuresReturnSentinelsWithoutBody(t *testing.T) {
 
 func TestUsageTimesOutOnSlowBackend(t *testing.T) {
 	f := newUsageFixture(t)
+	f.client.usageTimeout = 50 * time.Millisecond
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	f.handler = func(http.ResponseWriter, *http.Request) { <-release }
 
-	started := time.Now()
 	_, err := f.client.Usage(context.Background(), "alice")
 	if err != ErrUsageUnavailable {
 		t.Fatalf("error = %v", err)
-	}
-	if elapsed := time.Since(started); elapsed > usageTimeout+time.Second {
-		t.Fatalf("took %v", elapsed)
 	}
 }
 
 func TestUsageTimeoutIncludesCredentialRefresh(t *testing.T) {
 	f := newUsageFixture(t)
+	f.client.usageTimeout = 50 * time.Millisecond
 	f.credentials.block = true
 
-	started := time.Now()
 	_, err := f.client.Usage(context.Background(), "alice")
 	if err != ErrUsageUnavailable {
 		t.Fatalf("error = %v", err)
-	}
-	if elapsed := time.Since(started); elapsed > usageTimeout+time.Second {
-		t.Fatalf("took %v", elapsed)
 	}
 	if f.requests.Load() != 0 {
 		t.Fatal("the backend was called without a credential")

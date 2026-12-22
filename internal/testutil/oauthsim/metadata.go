@@ -87,21 +87,11 @@ func (s *Simulator) EditMetadata(edit func(*Metadata)) {
 	s.metadata = metadata
 }
 
-func (s *Simulator) Metadata() Metadata {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.metadata
-}
-
 func (s *Simulator) RedirectMetadata(target string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.metadataRedirect = target
 }
-
-func (s *Simulator) RFC8414URL() string      { return s.server.URL + rfc8414WellKnown + s.issuerPath }
-func (s *Simulator) OIDCURL() string         { return s.server.URL + oidcWellKnown + s.issuerPath }
-func (s *Simulator) OIDCAppendedURL() string { return s.server.URL + s.issuerPath + oidcWellKnown }
 
 func (s *Simulator) serveMetadata(w http.ResponseWriter, r *http.Request) bool {
 	s.mu.Lock()

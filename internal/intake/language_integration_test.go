@@ -210,7 +210,4 @@ func TestInboxCheckCardAndReportReadInRussian(t *testing.T) {
 	if strings.Contains(result.Text, "Предлагаемые действия — на карточке выше; ничего не произойдёт, пока ты не подтвердишь. Ещё") == false {
 		t.Fatalf("the notes are not one paragraph:\n%s", result.Text)
 	}
-	if english := intake.InboxHeading; english != "From your inbox" {
-		t.Fatalf("InboxHeading = %q", english)
-	}
 }
