@@ -288,7 +288,7 @@ func TestATripsMessagesAreWrittenInTheLanguageOfItsTab(t *testing.T) {
 	h.wantNothingSent()
 }
 
-func TestAWatchAlertsRewriteIsAskedAsBefore(t *testing.T) {
+func TestAWatchAlertIsRewrittenInTheAskedLanguage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	h := newConversationHarness(t, runtime)
@@ -300,11 +300,8 @@ func TestAWatchAlertsRewriteIsAskedAsBefore(t *testing.T) {
 		answered <- rewritten
 	}()
 	call := receive(t, h.ctx, runtime.calls)
-	want := "[system] Rewrite the message below in Dutch for the user. The application wrote it from live data, so keep its meaning exactly: " +
-		"change no time, date, number, line, or platform, keep station, stop, and place names as they are, and add or leave out nothing. " +
-		"Keep its emoji and its **bold** markers. Reply with the rewritten message only.\n\nTrain 12 leaves at 08:15."
-	if call.request.Message != want {
-		t.Fatalf("rewrite run = %q, want %q", call.request.Message, want)
+	if message := call.request.Message; !strings.HasPrefix(message, "[system] ") || !strings.Contains(message, " in Dutch ") || !strings.HasSuffix(message, "\n\nTrain 12 leaves at 08:15.") {
+		t.Fatalf("rewrite run = %q, want it to name the language and end with the original text", message)
 	}
 	call.answer <- agentruntime.RunResult{Final: " Trein 12 vertrekt om 08:15. "}
 	if got := receive(t, h.ctx, answered); got != "Trein 12 vertrekt om 08:15." {

@@ -40,6 +40,24 @@ func (h *conversationHarness) expectNoMessage(wait time.Duration) {
 	}
 }
 
+// Bob's reminder falls due at now or in the minute before it, so its arrival shows that a pass at
+// that time has claimed every job then due.
+func (h *conversationHarness) passSchedulerAt(clock *testClock, now string) {
+	h.t.Helper()
+	at, err := time.Parse(time.RFC3339, now)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	due := at.Truncate(time.Minute)
+	text := "Pass at " + now
+	h.createReminder("bob", fmt.Sprintf("%016x", due.Unix()), text, due.Format("2006-01-02 15:04"))
+	clock.Set(h.t, now)
+	h.scheduler.Wake()
+	if message := h.nextMessage(); message.chatID != 202 || !strings.Contains(message.text, text) {
+		h.t.Fatalf("message at %s = %+v, want only bob's reminder", now, message)
+	}
+}
+
 func (h *conversationHarness) nextRunTime(jobID string) string {
 	h.t.Helper()
 	var next string
@@ -114,9 +132,7 @@ func TestReminderIsDeliveredOnceWithoutModelOrSubscription(t *testing.T) {
 	h.start()
 	h.createReminder("alice", "0000000000000001", "Call mom", "2026-09-28 17:00")
 
-	h.scheduler.Wake()
-	h.expectNoMessage(50 * time.Millisecond)
-
+	h.passSchedulerAt(clock, "2026-09-28T16:59:59+02:00")
 	clock.Set(t, "2026-09-28T17:00:10+02:00")
 	h.scheduler.Wake()
 	message := h.nextMessage()
@@ -129,11 +145,12 @@ func TestReminderIsDeliveredOnceWithoutModelOrSubscription(t *testing.T) {
 	}
 	h.waitRun("0000000000000001", schedule.StatusDelivered)
 
-	h.scheduler.Wake()
-	h.expectNoMessage(100 * time.Millisecond)
-	expectNoRuntimeCall(t, runtime, 50*time.Millisecond)
-	if count := h.countRows(`SELECT count(*) FROM schedule_runs`); count != 1 {
-		t.Fatalf("runs = %d, want 1", count)
+	h.passSchedulerAt(clock, "2026-09-28T17:01:10+02:00")
+	if len(runtime.calls) != 0 {
+		t.Fatal("a reminder asked the model")
+	}
+	if all, due := h.countRows(`SELECT count(*) FROM schedule_runs WHERE principal_id = 'alice'`), h.countRows(`SELECT count(*) FROM schedule_runs WHERE principal_id = 'alice' AND created_at = '2026-09-28T15:00:10.000Z'`); all != 1 || due != 1 {
+		t.Fatalf("runs = %d with %d made when it was due, want 1 and 1", all, due)
 	}
 }
 

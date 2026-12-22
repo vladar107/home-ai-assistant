@@ -14,10 +14,10 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// Serial: it has a 300 ms turn timeout.
 func TestTimedOutTurnRepliesInTheUsersLanguage(t *testing.T) {
+	t.Parallel()
 	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, turnTimeout: 300 * time.Millisecond})
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, turnTimeout: 2 * time.Second})
 	h.provision("alice", "acct-alice")
 	h.provision("bob", "acct-bob")
 	h.start()
@@ -25,14 +25,18 @@ func TestTimedOutTurnRepliesInTheUsersLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.push(textUpdate(1, 101, "plan my day"))
-	receive(t, h.ctx, runtime.calls)
-	h.wantReply(101, 1, "Ответ занял слишком много времени. Попробуй ещё раз с более коротким запросом.")
-	h.waitState(1, "delivered")
-
-	h.push(textUpdate(2, 202, "plan my day"))
-	receive(t, h.ctx, runtime.calls)
-	h.wantReply(202, 2, localetest.English(conversation.TimeoutReply))
+	h.push(textUpdate(1, 101, "plan my day"), textUpdate(2, 202, "plan my day"))
+	replies := map[int64]string{}
+	for range 2 {
+		receive(t, h.ctx, runtime.calls)
+	}
+	for range 2 {
+		reply := h.nextMessage()
+		replies[reply.chatID] = reply.text
+	}
+	if replies[101] != "Ответ занял слишком много времени. Попробуй ещё раз с более коротким запросом." || replies[202] != localetest.English(conversation.TimeoutReply) {
+		t.Fatalf("replies = %v", replies)
+	}
 }
 
 func TestUsageLimitTurnRepliesInRussian(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -754,6 +753,18 @@ func TestTakingAnEndedTripsTabHoldsBothTrips(t *testing.T) {
 	h.wantSummary(endedTab, ended.ID, h.summaryOf(ended.ID))
 	planned := h.addTrip()
 	h.wantSummary(h.wantTripTab("Example trip", planned.ID), planned.ID, h.summaryOf(planned.ID))
+	later := h.exampleDraft("")
+	later.Title, later.Bookings = "Later trip", nil
+	other := h.addTripFrom(later)
+	otherTab := h.wantTripTab("Later trip", other.ID)
+	h.wantSummary(otherTab, other.ID, h.summaryOf(other.ID))
+	if err := h.notifier.Send(h.ctx, "alice", "", "about no trip"); err != nil {
+		t.Fatal(err)
+	}
+	reminders := h.wantFeedTab("Reminders", thread.FeedReminders)
+	if message := h.nextMessage(); message.threadID != reminders {
+		t.Fatalf("message about no trip = %+v, want it in tab %d", message, reminders)
+	}
 	h.clock.Set(t, "2026-09-28T11:00:00+02:00")
 
 	gate := make(chan struct{})
@@ -772,20 +783,29 @@ func TestTakingAnEndedTripsTabHoldsBothTrips(t *testing.T) {
 	if summary := h.nextMessage(); summary.threadID != endedTab {
 		t.Fatalf("summary = %+v, want it in the taken tab", summary)
 	}
-	lock, _ := h.tabSet.feedLocks.LoadOrStore("alice\x00"+thread.TripDestination(ended.ID), &sync.Mutex{})
-	if lock.(*sync.Mutex).TryLock() {
-		lock.(*sync.Mutex).Unlock()
-		t.Fatal("the ended trip's tab work could run while its tab was being taken")
-	}
 	h.mu.Lock()
 	h.sendGate = nil
 	h.mu.Unlock()
+
+	sent := make(chan error, 1)
+	go func() { sent <- h.notifier.Send(h.ctx, "alice", ended.ID, "about the visit") }()
+	// These need as long to arrive as the ended trip's message would if nothing held it.
+	for range 5 {
+		if err := h.notifier.Send(h.ctx, "alice", other.ID, "about the later trip"); err != nil {
+			t.Fatal(err)
+		}
+		if message := h.nextMessage(); message.threadID != otherTab || message.text != "about the later trip" {
+			t.Fatalf("message during the take = %+v, want only the later trip's", message)
+		}
+	}
 	close(gate)
-	if err := <-taken; err != nil {
+	if err := receive(t, h.ctx, taken); err != nil {
 		t.Fatal(err)
 	}
-	if !lock.(*sync.Mutex).TryLock() {
-		t.Fatal("the ended trip's lock was kept after the take")
+	if err := receive(t, h.ctx, sent); err != nil {
+		t.Fatal(err)
 	}
-	lock.(*sync.Mutex).Unlock()
+	if message := h.nextMessage(); message.threadID != reminders || message.text != "about the visit" {
+		t.Fatalf("message after the take = %+v, want it in tab %d", message, reminders)
+	}
 }

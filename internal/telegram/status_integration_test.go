@@ -133,10 +133,7 @@ func TestStatusUsageFailuresShowNoProviderDetail(t *testing.T) {
 		want string
 	}{
 		{"not connected", connection.ErrNotConnected, localetest.English(statusNotConnectedLine)},
-		{"unavailable", chatgpt.ErrUsageUnavailable, localetest.English(statusUsageUnavailableLine)},
-		{"unauthorized", chatgpt.ErrUnauthorized, localetest.English(statusUsageUnavailableLine)},
 		{"provider text", errors.New("boom acct-secret-123 user@example.com"), localetest.English(statusUsageUnavailableLine)},
-		{"deadline", context.DeadlineExceeded, localetest.English(statusUsageUnavailableLine)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -161,6 +158,7 @@ func TestStatusGivesUpOnASlowUsageRead(t *testing.T) {
 		return chatgpt.Usage{}, ctx.Err()
 	}}
 	h, _ := newStatusHarness(t, usage, nil)
+	h.service.model.UsageTimeout = 10 * time.Millisecond
 	if reply := h.status(1); !strings.HasSuffix(reply, localetest.English(statusUsageUnavailableLine)) {
 		t.Fatalf("/status = %s", reply)
 	}

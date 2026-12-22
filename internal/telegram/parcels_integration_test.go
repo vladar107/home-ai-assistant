@@ -861,7 +861,8 @@ func TestStopTrackingTransientFailureDoesNotStallTheUpdate(t *testing.T) {
 	r.push(callbackUpdate(2, 101, card.CardMessage, "parcel:stop:"+card.ID))
 	r.wantAnswer(2)
 	r.waitUntil("a stop attempt for each tap", func() bool { return len(r.tracker.stopped()) >= 2 })
-	time.Sleep(50 * time.Millisecond)
+	r.push(textUpdate(3, 101, "/status"))
+	r.wantStatusReply(101, 3)
 	if stops := r.tracker.stopped(); len(stops) != 2 {
 		t.Fatalf("tracker stops = %v, want one attempt per tap and no retry of the update", stops)
 	}

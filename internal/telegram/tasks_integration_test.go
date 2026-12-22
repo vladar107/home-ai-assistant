@@ -293,11 +293,11 @@ func TestBackgroundTaskResumesAfterRestart(t *testing.T) {
 	}
 }
 
-// Serial: asserts a 300 ms task timeout.
 func TestBackgroundTaskTimeLimitYieldsPartialReport(t *testing.T) {
+	t.Parallel()
 	runtime := newControlledRuntime()
 	cfg := testTasks()
-	cfg.Timeout = 300 * time.Millisecond
+	cfg.Timeout = 2 * time.Second
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{tasks: cfg})
 	h.provision("alice", "account-alice")
 	h.start()

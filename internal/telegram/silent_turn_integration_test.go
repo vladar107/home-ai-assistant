@@ -29,6 +29,12 @@ func newSilentTurnHarness(t *testing.T) (*conversationHarness, *controlledRuntim
 	return h, runtime
 }
 
+// The worker takes the next turn only after everything the last one sends has gone out.
+func (h *conversationHarness) wantNothingMoreSent(runtime *controlledRuntime, updateID int64) {
+	h.t.Helper()
+	h.askTurn(runtime, updateID, 101, "anything else?")
+}
+
 func (h *conversationHarness) failWrite(call runtimeCall) {
 	h.t.Helper()
 	result := executeTool(h.t, call.ctx, call.request.Tools, "notion_append_blocks", `{"page_id":"page-missing","paragraphs":["Bread"]}`)
@@ -53,7 +59,7 @@ func TestASilentProposalTurnSendsOnlyTheCard(t *testing.T) {
 		t.Fatalf("first message of a silent proposal turn = %+v, want the card", card)
 	}
 	h.waitState(3, "delivered")
-	h.expectNoMessage(settle)
+	h.wantNothingMoreSent(runtime, 4)
 }
 
 func TestASilentReplyAfterAFailedWriteSaysTheChangeFailed(t *testing.T) {
@@ -68,7 +74,6 @@ func TestASilentReplyAfterAFailedWriteSaysTheChangeFailed(t *testing.T) {
 	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
 	h.wantReply(101, 3, failed)
 	h.waitState(3, "delivered")
-	h.expectNoMessage(settle)
 
 	proposal := h.proposeTurn(runtime, 4, "notion_append_blocks", `{"page_id":"page-groceries","paragraphs":["Eggs"]}`)
 	confirm, _ := approvalButtons(t, proposal.keyboard)
@@ -85,7 +90,7 @@ func TestASilentReplyAfterAFailedWriteSaysTheChangeFailed(t *testing.T) {
 		t.Fatalf("continuation reply = %+v, want %q", reply, failed)
 	}
 	h.waitState(5, "delivered")
-	h.expectNoMessage(settle)
+	h.wantNothingMoreSent(runtime, 6)
 }
 
 func TestASilentReplyAfterWithdrawingEveryProposalSaysNothingWaits(t *testing.T) {
@@ -103,7 +108,7 @@ func TestASilentReplyAfterWithdrawingEveryProposalSaysNothingWaits(t *testing.T)
 	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
 	h.wantReply(101, 3, localetest.English(conversation.NothingWaitingReply))
 	h.waitState(3, "delivered")
-	h.expectNoMessage(settle)
+	h.wantNothingMoreSent(runtime, 4)
 }
 
 type actingNotes struct{ approvals *approval.Service }
@@ -150,7 +155,6 @@ func TestASilentReplyAfterAFailedDirectActionSaysTheChangeFailedOnce(t *testing.
 	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
 	h.wantReply(101, 1, localetest.English(conversation.ChangeFailedReply))
 	h.waitState(1, "delivered")
-	h.expectNoMessage(settle)
 
 	h.push(textUpdate(2, 101, "save a grocery note"))
 	call = receive(t, h.ctx, runtime.calls)
@@ -165,5 +169,5 @@ func TestASilentReplyAfterAFailedDirectActionSaysTheChangeFailedOnce(t *testing.
 		t.Fatalf("message after a silent direct action = %+v, want its Done message", done)
 	}
 	h.waitState(2, "delivered")
-	h.expectNoMessage(settle)
+	h.wantNothingMoreSent(runtime, 3)
 }

@@ -24,7 +24,6 @@ func TestWebSearchWithAPlaceholderIsDenied(t *testing.T) {
 		t.Fatalf("the fixture searched for %q, want the address as a token", report.Message)
 	}
 	h.waitState(1, "delivered")
-	h.expectNoMessage(100 * time.Millisecond)
 	if got := h.countRows(`SELECT count(*) FROM approvals`); got != 0 {
 		t.Fatalf("the denied search left %d proposals", got)
 	}

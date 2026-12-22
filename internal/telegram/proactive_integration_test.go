@@ -38,10 +38,8 @@ func TestQuietScheduledRunSendsNothing(t *testing.T) {
 	if got := h.countRows(`SELECT count(*) FROM job_reports`); got != 0 {
 		t.Fatalf("a quiet run stored %d reports", got)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if len(h.messages) != 0 {
-		t.Fatalf("a quiet run sent a message: %+v", <-h.messages)
-	}
+	h.push(textUpdate(1, 101, "/status"))
+	h.wantStatusReply(101, 1)
 }
 
 func TestQuietManualRunSaysSoAndMarkerIsStrippedFromText(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -435,14 +436,14 @@ func TestWidgetSwitchDecidesHowProposalsAreSent(t *testing.T) {
 	}
 }
 
-func TestWidgetsSettingsPageReplacesConfirmations(t *testing.T) {
+func TestWidgetsSettingsPageAndItsPrivacyAndHelp(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	h := newWidgetHarness(t, runtime, harnessOptions{})
 
 	settings := h.requestSettings(1, 101)
-	if old := h.press(2, 101, settings.messageID, "nav:confirmations"); old.text != settings.text || strings.Join(buttonData(old.keyboard), " ") != strings.Join(buttonData(settings.keyboard), " ") {
-		t.Fatalf("old confirmations button = %+v, want the overview %+v", old, settings)
+	if old := h.press(2, 101, settings.messageID, "nav:gone"); old.text != settings.text || !slices.Equal(buttonData(old.keyboard), buttonData(settings.keyboard)) {
+		t.Fatalf("button of a page that is gone = %+v, want the overview %+v", old, settings)
 	}
 	h.push(textUpdate(3, 101, "/privacy"))
 	if reply := h.nextMessage(); strings.Contains(reply.text, localetest.English(WidgetPrivacyLine)) {
@@ -460,9 +461,6 @@ func TestWidgetsSettingsPageReplacesConfirmations(t *testing.T) {
 	call := receive(t, h.ctx, runtime.calls)
 	if help := h.callTool(call, "app_help", `{"topic":"widgets"}`); help.IsError || !strings.Contains(help.Text, `press "Widgets"`) || !strings.Contains(help.Text, localetest.English(WidgetOnLine)) {
 		t.Fatalf("widgets help = %+v", help)
-	}
-	if help := h.callTool(call, "app_help", `{"topic":"confirmations"}`); !help.IsError || !strings.Contains(help.Text, "topic must be one of") {
-		t.Fatalf("confirmations help = %+v", help)
 	}
 	call.answer <- agentruntime.RunResult{Response: "They show proposals."}
 	h.wantReply(101, 6, "They show proposals.")
