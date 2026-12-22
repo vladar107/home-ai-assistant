@@ -128,12 +128,15 @@ func TestTripAddAfterOutsideContentIsProposedAndConfirmMakesIt(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].Tool != "trip_add" {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
+	if !strings.HasPrefix(pending[0].Summary, "Add a trip:\nExample trip, Example City: 2026-11-02 09:00 to 2026-11-06 (Europe/Lisbon)\n- flight: Flight to Example City (ABC123), starts 2026-11-02 09:00, check-in 2026-11-01 09:00 (stated in the booking)") {
+		t.Fatalf("proposal:\n%s", pending[0].Summary)
+	}
 	outcome, err := f.tools.ExecuteApproved(t.Context(), pending[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(outcome.Text, "Reminders set: Flight to Example City") {
-		t.Fatalf("outcome = %q", outcome.Text)
+	if outcome.UserText != "" || !strings.Contains(outcome.Text, "Reminders set: Flight to Example City") {
+		t.Fatalf("outcome = %+v", outcome)
 	}
 	if trips, _ := f.trips.Trips(t.Context(), "alice"); len(trips) != 1 {
 		t.Fatalf("trips after confirm = %d, want 1", len(trips))
@@ -182,8 +185,12 @@ func TestTripUpdateEndNowEndsAnActiveTrip(t *testing.T) {
 	f := newToolsFixture(t)
 	f.call("trip_add", addCall)
 	trips, _ := f.trips.Trips(t.Context(), "alice")
+	endNow := `{"id":"` + trips[0].ID + `","end_now":true}`
+	if early := f.call("trip_update", endNow); !early.IsError {
+		t.Fatalf("end_now before the trip = %+v", early)
+	}
 	f.clock.Set(days(18))
-	result := f.call("trip_update", `{"id":"`+trips[0].ID+`","end_now":true}`)
+	result := f.call("trip_update", endNow)
 	if result.IsError || !strings.Contains(result.Text, "Ended the trip") {
 		t.Fatalf("end_now = %+v", result)
 	}
@@ -313,15 +320,6 @@ func TestTripListHidesSuggestedTripsAndQuotesTrackedOnes(t *testing.T) {
 	}
 	if result := f.call("trip_list", `{}`); !strings.Contains(result.Text, "source: mail") || !strings.Contains(result.Text, `"Flight to Example City"`) {
 		t.Fatalf("list = %s", result.Text)
-	}
-}
-
-func TestEndNowIsNotProposedForATripThatIsNotUnderWay(t *testing.T) {
-	t.Parallel()
-	f := newToolsFixture(t)
-	planned := f.add(draft(3, 5))
-	if result := f.call("trip_update", `{"id":"`+planned.ID+`","end_now":true}`); !result.IsError {
-		t.Fatalf("end_now = %+v", result)
 	}
 }
 

@@ -308,18 +308,18 @@ func TestHeadsUpRunsEachMorningAndOldSchedulesMoveOnce(t *testing.T) {
 	if schedule.HeadsUpCron != "30 7 * * *" {
 		t.Fatalf("heads-up cron = %q", schedule.HeadsUpCron)
 	}
-	for _, legacy := range []string{"0 8,19 * * *", "30 7,18 * * *"} {
+	for legacy, name := range map[string]string{"0 8,19 * * *": "Morning brief", "30 7,18 * * *": schedule.HeadsUpName} {
 		t.Run(legacy, func(t *testing.T) {
 			f := newTravelFixture(t)
 			id := schedule.HeadsUpJobID("alice")
-			old := f.create(id, schedule.HeadsUpName, schedule.Timing{Cron: legacy}, false)
+			old := f.create(id, name, schedule.Timing{Cron: legacy}, false)
 			other := f.create("0000000000000001", schedule.HeadsUpName, schedule.Timing{Cron: legacy}, false)
 
 			f.set(utc(5, 9, 0))
 			f.start()
 			got := f.job(id)
-			if got.Cron != schedule.HeadsUpCron || !got.NextRunAt.Equal(utc(6, 7, 30)) {
-				t.Fatalf("migrated heads-up = %s next %v", got.Cron, got.NextRunAt)
+			if got.Cron != schedule.HeadsUpCron || got.Name != name || !got.NextRunAt.Equal(utc(6, 7, 30)) {
+				t.Fatalf("migrated heads-up = %q %s next %v", got.Name, got.Cron, got.NextRunAt)
 			}
 			if got.UpdatedAt.Equal(old.UpdatedAt) {
 				t.Fatal("the migrated job was not written")
@@ -343,7 +343,7 @@ func TestHeadsUpTheUserChangedIsLeftAlone(t *testing.T) {
 	id := schedule.HeadsUpJobID("alice")
 	changed := f.create(id, schedule.HeadsUpName, schedule.Timing{Cron: "0 9 * * *"}, false)
 	f.start()
-	if got := f.job(id); got.Cron != "0 9 * * *" || !got.UpdatedAt.Equal(changed.UpdatedAt) {
+	if got := f.job(id); got.Cron != "0 9 * * *" || schedule.ModelTurnPrompt(got.Config) != "Tell me about the day." || !got.UpdatedAt.Equal(changed.UpdatedAt) {
 		t.Fatalf("a changed heads-up = %+v", got)
 	}
 }
@@ -416,17 +416,6 @@ func TestBuiltInAndOneTimeJobsCannotPauseWhileTraveling(t *testing.T) {
 	}
 }
 
-func TestARenamedHeadsUpOnTheOldScheduleIsMoved(t *testing.T) {
-	f := newTravelFixture(t)
-	id := schedule.HeadsUpJobID("alice")
-	f.create(id, "Morning brief", schedule.Timing{Cron: "0 8,19 * * *"}, false)
-	f.set(utc(5, 9, 0))
-	f.start()
-	if got := f.job(id); got.Cron != schedule.HeadsUpCron || got.Name != "Morning brief" {
-		t.Fatalf("renamed heads-up = %+v", got)
-	}
-}
-
 // As stored in Heads-up jobs before the method moved into code.
 const legacyHeadsUpText = "Look at the user's calendar for today and tomorrow, their jobs, watches, and saved routes, " +
 	"transit disruptions on the trips those imply, the weather where they will be, Home Assistant devices that need attention " +
@@ -464,16 +453,6 @@ func TestAHeadsUpWithTheOldBuiltInTextGetsTheDefaultNotes(t *testing.T) {
 	}
 	if again := f.job(id); !again.UpdatedAt.Equal(got.UpdatedAt) {
 		t.Fatal("a second migration changed the job again")
-	}
-}
-
-func TestAHeadsUpWhoseTextTheUserChangedKeepsIt(t *testing.T) {
-	f := newTravelFixture(t)
-	id := schedule.HeadsUpJobID("alice")
-	created := f.create(id, schedule.HeadsUpName, schedule.Timing{Cron: schedule.HeadsUpCron}, false)
-	f.start()
-	if got := f.job(id); schedule.ModelTurnPrompt(got.Config) != "Tell me about the day." || !got.UpdatedAt.Equal(created.UpdatedAt) {
-		t.Fatalf("a heads-up with the user's own text = %s", got.Config)
 	}
 }
 

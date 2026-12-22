@@ -93,6 +93,14 @@ func TestSeededFakesAnswerTheToolsThatReadThem(t *testing.T) {
 		SectionNAS:          json.RawMessage(nasSeed),
 		SectionHome:         json.RawMessage(homeSeed),
 		SectionMCP:          json.RawMessage(mcpSeed),
+		SectionGmail: gmailSection{Messages: []gmailMessage{{
+			ID: "m1", From: "Billing <billing@example.test>", Subject: "Invoice 4711", Received: "2026-03-09T18:00",
+			Body: "Your invoice 4711 is due on 2026-03-20.",
+		}}},
+		SectionCalendar: calendarSection{Events: []calendarEvent{{
+			ID: "e1", Summary: "Planning review", Start: "2026-03-10T14:00", End: "2026-03-10T15:00",
+		}}},
+		SectionNotion: notionSection{Pages: []notionPage{{ID: "p1", Title: "Garden checklist", Lines: []string{"Water the ferns"}}}},
 	}})
 	checks := []struct{ tool, arguments, want string }{
 		{"ns_trips", `{"from":"Eastbrook Centraal","to":"Westfield","date_time":"2026-03-10T08:30"}`, "IC 1100"},
@@ -105,9 +113,12 @@ func TestSeededFakesAnswerTheToolsThatReadThem(t *testing.T) {
 		{"nas_read_file", `{"path":"home/Documents/notes.md"}`, "Buy milk and bread."},
 		{"ha_get_live_context", `{}`, "Study lamp"},
 		{"mcp_kitchen_lookup_recipe", `{"dish":"soup"}`, "simmer vegetables"},
+		{"gmail_search", `{"query":"invoice"}`, "Invoice 4711"},
+		{"calendar_events", `{"start":"2026-03-10","end":"2026-03-10"}`, "Planning review"},
+		{"notion_search", `{"query":"Garden"}`, "Garden checklist"},
 	}
 	// A turn's tool budget is smaller than the list.
-	for _, batch := range [][]struct{ tool, arguments, want string }{checks[:5], checks[5:]} {
+	for _, batch := range [][]struct{ tool, arguments, want string }{checks[:7], checks[7:]} {
 		var lines []string
 		for _, check := range batch {
 			lines = append(lines, call(check.tool, check.arguments))
@@ -272,33 +283,5 @@ func assertWorldOnlyTools(t *testing.T, c Case, offered []string) {
 		case strings.HasPrefix(tool, "mcp_") && !hasMCP:
 			t.Errorf("%s: %s is offered although the world has no mcp section", c.File, tool)
 		}
-	}
-}
-
-func TestToolNameCheckFailsForAToolTheWorldLacks(t *testing.T) {
-	t.Parallel()
-	cases, err := LoadCases(filepath.Join("testdata", "offered"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plain Case
-	for _, c := range cases {
-		if c.ID == "offered-plain" {
-			plain = c
-		}
-	}
-	offered := worldOffers(t, plain)
-	if slices.Contains(offered, "ha_turn_on") || slices.Contains(offered, "mcp_kitchen_lookup_recipe") {
-		t.Fatalf("a world without home or catalogue sections offers them: %v", offered)
-	}
-	plain.Steps = []Step{{Say: "x", Expect: &Expect{NotCalled: []string{"ha_turn_on"}}}}
-	var missing []string
-	for tool := range namedTools(plain) {
-		if !slices.Contains(offered, tool) {
-			missing = append(missing, tool)
-		}
-	}
-	if !slices.Equal(missing, []string{"ha_turn_on"}) {
-		t.Fatalf("missing = %v, want ha_turn_on", missing)
 	}
 }

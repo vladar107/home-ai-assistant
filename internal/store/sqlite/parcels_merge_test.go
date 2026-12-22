@@ -145,33 +145,6 @@ func TestDeliveredWithoutATimeExpiresFromTheFirstSighting(t *testing.T) {
 	}
 }
 
-func TestStatusOnlyMovesForwardExceptForProblems(t *testing.T) {
-	t.Parallel()
-	store, ctx := openTestStore(t)
-	steps := []struct {
-		status parcel.Status
-		want   parcel.Status
-	}{
-		{parcel.StatusOutForDelivery, parcel.StatusOutForDelivery},
-		{parcel.StatusInTransit, parcel.StatusOutForDelivery},
-		{parcel.StatusUnknown, parcel.StatusOutForDelivery},
-		{parcel.StatusProblem, parcel.StatusProblem},
-		{parcel.StatusInTransit, parcel.StatusInTransit},
-		{parcel.StatusDelivered, parcel.StatusDelivered},
-		{parcel.StatusAtPickupPoint, parcel.StatusDelivered},
-		{parcel.StatusRegistered, parcel.StatusDelivered},
-		{parcel.StatusProblem, parcel.StatusProblem},
-	}
-	for index, step := range steps {
-		item := shippedParcel("alice", "EX123456789NL")
-		item.Status, item.UpdatedAt = step.status, parcelNow.Add(time.Duration(index)*time.Minute)
-		got, _, err := store.UpsertParcel(ctx, item)
-		if err != nil || got.Status != step.want {
-			t.Fatalf("step %d: %s over the stored one = %s %v, want %s", index, step.status, got.Status, err, step.want)
-		}
-	}
-}
-
 func TestProposedNumberKeepsItsApprovalAndOfferCount(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

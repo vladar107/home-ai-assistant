@@ -197,10 +197,11 @@ func TestCardsAreRepairedWhileHomeAssistantIsDown(t *testing.T) {
 	h := newTrackerHarness(t, start, false)
 	h.cycle()
 	h.seed(numberA, parcel.StatusInTransit)
+	h.seed(numberB, parcel.StatusUnknown)
 	h.sources.fail(errors.New("Home Assistant is down"))
 	h.clock.Set(start.Add(10 * time.Minute))
 	h.cycle()
-	if sends := h.cards.list("send"); len(sends) != 1 || h.byNumber(numberA).CardMessage == 0 {
+	if sends := h.cards.list("send"); len(sends) != 2 || h.byNumber(numberA).CardMessage == 0 || h.byNumber(numberB).CardMessage == 0 {
 		t.Fatalf("events = %+v", h.cards.events)
 	}
 }
@@ -219,19 +220,6 @@ func TestBaselineAfterARestoreIsSilent(t *testing.T) {
 	h.clock.Set(start.Add(time.Minute))
 	h.cycle()
 	if edits, summaries := h.cards.list("edit"), h.cards.list("summary"); len(h.cards.list("notice")) != 0 || len(h.cards.list("send")) != 0 || len(edits) != 1 || len(summaries) != 1 {
-		t.Fatalf("events = %+v", h.cards.events)
-	}
-}
-
-func TestACardWithoutOneIsSentOnTheNextPass(t *testing.T) {
-	t.Parallel()
-	start := time.Date(2026, 11, 10, 9, 0, 0, 0, trackerZone)
-	h := newTrackerHarness(t, start, false)
-	h.cycle()
-	h.seed(numberA, parcel.StatusUnknown)
-	h.clock.Set(start.Add(10 * time.Minute))
-	h.cycle()
-	if sends := h.cards.list("send"); len(sends) != 1 || h.byNumber(numberA).CardMessage == 0 {
 		t.Fatalf("events = %+v", h.cards.events)
 	}
 }

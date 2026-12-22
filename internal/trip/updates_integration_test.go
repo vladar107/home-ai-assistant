@@ -559,11 +559,13 @@ func TestTripUpdatesCarryNoLinksAndNameTheirOrigin(t *testing.T) {
 			"text": "Trains stop on Friday, see www.example.com for details."},
 		news("mail", "Example Air", "<m2@example.test>", "Your flight now leaves from gate 12."),
 		news("phone", "Example Air", "call-1", "They called."),
+		news("mail", "@example_events Example Events", "m3", "Reply /stop or write to @example_desk for the new gate."),
 	}))
 	u.cycle()
 	want := "Example trip: news, not verified" +
 		bullet + "Unnamed site (web): Trains stop on Friday, see for details." +
-		bullet + "Example Air (mail): Your flight now leaves from gate 12."
+		bullet + "Example Air (mail): Your flight now leaves from gate 12." +
+		bullet + "Example Events (mail): Reply or write to for the new gate."
 	if got := u.news(); len(got) != 1 || got[0] != want {
 		t.Fatalf("messages = %q, want [%q]", got, want)
 	}
@@ -875,18 +877,6 @@ func TestAFailedTurnSendsNothingAndKeepsTheMailHorizon(t *testing.T) {
 	}
 	if turns := u.checker.turns(); len(turns) != 4 || !strings.Contains(turns[3], "in the last 3 days") {
 		t.Fatalf("the check after the failed ones did not read back to the last success: %q", turns[len(turns)-1])
-	}
-}
-
-func TestTripUpdatesDropTappableWords(t *testing.T) {
-	t.Parallel()
-	u := newUpdateFixture(t)
-	u.add(booked(1, 8))
-	u.checker.set(updatesJSON(t, []map[string]any{news("mail", "@example_events Example Events", "m3", "Reply /stop or write to @example_desk for the new gate.")}))
-	u.cycle()
-	want := "Example trip: news, not verified" + bullet + "Example Events (mail): Reply or write to for the new gate."
-	if got := u.news(); len(got) != 1 || got[0] != want {
-		t.Fatalf("messages = %q, want [%q]", got, want)
 	}
 }
 

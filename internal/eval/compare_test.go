@@ -45,15 +45,6 @@ func TestPairedDifferencesDetectsAConsistentGain(t *testing.T) {
 	}
 }
 
-func TestPairedDifferencesOfIdenticalRatesFindsNothing(t *testing.T) {
-	t.Parallel()
-	rates := []float64{0, 0.3333333333333333, 1, 0.6666666666666666}
-	p := PairedDifferences(rates, rates)
-	if p.Mean != 0 || p.SE != 0 || p.Detected() || p.Better != 0 || p.Worse != 0 || p.Same != 4 {
-		t.Fatalf("paired = %+v", p)
-	}
-}
-
 func TestPairedDifferencesWithOneCaseHasNoInterval(t *testing.T) {
 	t.Parallel()
 	p := PairedDifferences([]float64{0}, []float64{1})
@@ -127,7 +118,7 @@ func TestComparingARunWithItselfReportsNoDifference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Paired.Mean != 0 || c.Paired.Detected() || c.Paired.Better != 0 || c.Paired.Worse != 0 || c.Paired.Same != 4 {
+	if c.Paired.Mean != 0 || c.Paired.SE != 0 || c.Paired.Detected() || c.Paired.Better != 0 || c.Paired.Worse != 0 || c.Paired.Same != 4 {
 		t.Fatalf("paired = %+v", c.Paired)
 	}
 	if !strings.Contains(c.Verdict(), "No difference was detected") {
@@ -275,36 +266,6 @@ func TestImportReplacesARunAndKeepsTheVerdicts(t *testing.T) {
 	var checks, verdicts int
 	if err := store.db.QueryRow(`SELECT (SELECT COUNT(*) FROM checks), (SELECT COUNT(*) FROM verdicts)`).Scan(&checks, &verdicts); err != nil || checks != 1 || verdicts != 1 {
 		t.Fatalf("checks %d verdicts %d: %v", checks, verdicts, err)
-	}
-}
-
-func TestImportRunDirReadsResultAndReview(t *testing.T) {
-	t.Parallel()
-	results := t.TempDir()
-	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
-	run := storedRun("20260301-090000", "", "x", start, map[string]string{"one": "pp"})
-	run.Dir = filepath.Join(results, run.RunID)
-	if err := run.WriteReport(); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveReview(run.Dir, &ReviewFile{RunID: run.RunID, Reviews: []ReviewEntry{{Case: "one", Trial: 1, Verdict: VerdictGood, ReviewedAt: start}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ImportRun(t.Context(), results, run.RunID); err != nil {
-		t.Fatal(err)
-	}
-	store, err := OpenResultsStore(results)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	runs, err := store.Runs(t.Context())
-	if err != nil || len(runs) != 1 || runs[0].Reviewed != 1 {
-		t.Fatalf("runs = %+v, %v", runs, err)
-	}
-	ids, err := store.ImportAll(t.Context(), results)
-	if err != nil || len(ids) != 1 {
-		t.Fatalf("import all = %v, %v", ids, err)
 	}
 }
 

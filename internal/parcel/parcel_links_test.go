@@ -61,7 +61,7 @@ func TestStatusSupersedes(t *testing.T) {
 		want             bool
 	}{
 		{StatusInTransit, StatusRegistered, true}, {StatusRegistered, StatusInTransit, false}, {StatusAtPickupPoint, StatusOutForDelivery, true},
-		{StatusInTransit, StatusDelivered, false}, {StatusProblem, StatusDelivered, true}, {StatusInTransit, StatusProblem, true},
+		{StatusInTransit, StatusDelivered, false}, {StatusInTransit, StatusOutForDelivery, false}, {StatusProblem, StatusDelivered, true}, {StatusInTransit, StatusProblem, true},
 		{StatusUnknown, StatusRegistered, false}, {StatusDelivered, StatusUnknown, true}, {Status("lost"), StatusRegistered, false},
 	} {
 		if got := tc.incoming.Supersedes(tc.stored); got != tc.want {

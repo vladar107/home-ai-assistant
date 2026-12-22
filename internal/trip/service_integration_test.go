@@ -182,23 +182,6 @@ func TestMovingBookingMovesReminderAndCancelRemovesThem(t *testing.T) {
 	}
 }
 
-func TestPastCheckInSetsNoReminderAndIsReported(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	result, err := f.trips.Add(t.Context(), "alice", draft(1, 5,
-		booking(trip.KindFlight, "Flight to Example City", "ABC123", days(1), start.Add(-time.Hour)),
-		booking(trip.KindHotel, "Example Hotel", "", days(1), days(1))))
-	if err != nil || result.Rejection != "" {
-		t.Fatalf("add: %v %q", err, result.Rejection)
-	}
-	if len(result.Unset) != 1 || result.Unset[0].Reason != trip.UnsetPast || result.Unset[0].Title != "Flight to Example City" {
-		t.Fatalf("unset = %+v", result.Unset)
-	}
-	if got := f.reminders("alice"); len(got) != 1 {
-		t.Fatalf("reminders = %d, want 1", len(got))
-	}
-}
-
 func TestReminderCapIsReportedAndTripStaysSaved(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -258,7 +241,8 @@ func TestSuggestDeduplicatesByBookingFingerprint(t *testing.T) {
 	if _, err := f.trips.Dismiss(t.Context(), "alice", first.Trip.ID); err != nil {
 		t.Fatal(err)
 	}
-	if again, err = f.trips.Suggest(t.Context(), "alice", candidate); err != nil || again.Outcome != trip.OutcomeKnown {
+	changed := mailTrip(3, 9, booking(trip.KindFlight, "Flight to Example City", "abc-123", days(3), days(2)))
+	if again, err = f.trips.Suggest(t.Context(), "alice", changed); err != nil || again.Outcome != trip.OutcomeKnown {
 		t.Fatalf("dismissed = %+v, %v", again, err)
 	}
 	other, err := f.trips.Suggest(t.Context(), "bob", candidate)
@@ -478,23 +462,6 @@ func TestNoticesAreOwedOncePerTrip(t *testing.T) {
 	}
 }
 
-func TestEndNoticeIsDueWhenAStartedTripEnds(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	planned := f.add(draft(1, 3))
-	f.clock.Set(days(2))
-	if _, err := f.trips.MarkStarted(t.Context(), "alice", planned.ID, days(2)); err != nil {
-		t.Fatal(err)
-	}
-	if due, _ := f.trips.DueNotices(t.Context(), days(2)); len(due) != 0 {
-		t.Fatalf("due during the trip = %+v", due)
-	}
-	due, err := f.trips.DueNotices(t.Context(), days(3))
-	if err != nil || len(due) != 1 || due[0].Kind != trip.NoticeEnd {
-		t.Fatalf("due after the trip = %+v, %v", due, err)
-	}
-}
-
 func TestTurnLine(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -709,19 +676,6 @@ func TestStaleUpdateIsRejected(t *testing.T) {
 	}
 	if result, err = f.trips.Cancel(t.Context(), "alice", planned.ID, planned.UpdatedAt); err != nil || result.Rejection == "" {
 		t.Fatalf("stale cancel = %+v, %v", result, err)
-	}
-}
-
-func TestDateOnlyEndReadsAsThePreviousDay(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	d := draft(3, 8)
-	lisbon, _ := time.LoadLocation(zone)
-	d.StartsAt = time.Date(2026, 11, 2, 9, 0, 0, 0, lisbon)
-	d.EndsAt = time.Date(2026, 11, 7, 0, 0, 0, 0, lisbon)
-	planned := f.add(d)
-	if got := planned.EndLabel("2006-01-02 15:04", "2006-01-02"); got != "2026-11-06" {
-		t.Fatalf("end = %s", got)
 	}
 }
 

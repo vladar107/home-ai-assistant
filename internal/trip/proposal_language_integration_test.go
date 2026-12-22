@@ -113,18 +113,3 @@ func TestRussianUserReadsTripProposalOutcomeAndSummaryInRussian(t *testing.T) {
 		t.Errorf("cancelled card = %q", card)
 	}
 }
-
-func TestEnglishUserTripProposalAndOutcomeStayEnglish(t *testing.T) {
-	t.Parallel()
-	f := newToolsFixture(t)
-	f.exposure.external.Store(true)
-	f.proposalLanguageCall(locale.English, "trip_add", addCall)
-	proposal := f.proposalLanguagePending("trip_add")
-	if !strings.HasPrefix(proposal.Summary, "Add a trip:\nExample trip, Example City: 2026-11-02 09:00 to 2026-11-06 (Europe/Lisbon)\n- flight: Flight to Example City (ABC123), starts 2026-11-02 09:00, check-in 2026-11-01 09:00 (stated in the booking)") {
-		t.Fatalf("english proposal:\n%s", proposal.Summary)
-	}
-	outcome, err := f.tools.ExecuteApproved(t.Context(), proposal)
-	if err != nil || outcome.UserText != "" {
-		t.Fatalf("english outcome = %+v, %v", outcome, err)
-	}
-}

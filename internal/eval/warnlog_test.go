@@ -62,17 +62,3 @@ func TestRunLogsAPiThatExitedEarlyToTheRunDirectory(t *testing.T) {
 		}
 	}
 }
-
-func TestRunWritesNoRunLogWhenNothingWasLogged(t *testing.T) {
-	t.Parallel()
-	f := newRunFixture(t, 10)
-	f.addCase("quiet-case", "happy", 1, echoes("hello"))
-
-	result, err := f.run()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(result.Dir, "run.log")); !os.IsNotExist(err) {
-		t.Fatalf("run.log exists or failed to stat: %v", err)
-	}
-}

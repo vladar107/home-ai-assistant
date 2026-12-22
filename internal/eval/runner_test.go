@@ -214,6 +214,9 @@ func TestRunPlaysTrialsChecksThemAndWritesTheReport(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(result.Dir, failing.Cassette)); err != nil || info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("cassette permissions: %v %v", info, err)
 	}
+	if _, err := os.Stat(filepath.Join(result.Dir, "run.log")); !os.IsNotExist(err) {
+		t.Fatalf("run.log exists or failed to stat: %v", err)
+	}
 }
 
 func TestRunSelectsCasesByIDAndTagAndOverridesTrials(t *testing.T) {
@@ -321,7 +324,7 @@ func TestRunRefusesWhenTheQuotaIsTooHigh(t *testing.T) {
 	f.addCase("alpha", "happy", 1, echoes("reply:"))
 
 	_, err := f.run()
-	if err == nil || !strings.Contains(err.Error(), "weekly") || f.runs.Load() != 0 {
+	if err == nil || !strings.Contains(err.Error(), "weekly") || strings.Contains(err.Error(), "five-hour") || f.runs.Load() != 0 {
 		t.Fatalf("run = %v after %d model runs", err, f.runs.Load())
 	}
 	f.options.MaxUsedPercent = 90

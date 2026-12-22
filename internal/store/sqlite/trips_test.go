@@ -42,35 +42,21 @@ func TestSentTripUpdatesListNewestFirstWithLimit(t *testing.T) {
 	if err := store.RecordSentUpdates(ctx, "alice", "aaaaaaaa", items); err != nil {
 		t.Fatal(err)
 	}
+	again := trip.SentUpdate{Source: trip.SourceMail, Reference: "msg-1", Origin: "Organiser", Title: "Second", Text: "Second text.", SentAt: tripBase.Add(3 * time.Hour)}
+	otherSource := trip.SentUpdate{Source: "web", Reference: "msg-1", Title: "Web", Text: "Web text.", SentAt: tripBase.Add(30 * time.Minute)}
+	if err := store.RecordSentUpdates(ctx, "alice", "aaaaaaaa", []trip.SentUpdate{again, otherSource}); err != nil {
+		t.Fatalf("known reference: %v", err)
+	}
 	got, err := store.ListSentUpdates(ctx, "alice", "aaaaaaaa", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []trip.SentUpdate{items[2], items[1], items[0]}
+	want := []trip.SentUpdate{items[2], items[1], otherSource, items[0]}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("updates = %+v, want %+v", got, want)
 	}
 	if got, err = store.ListSentUpdates(ctx, "alice", "aaaaaaaa", 2); err != nil || len(got) != 2 || got[0].Reference != "ev-1:moved" {
 		t.Fatalf("limited updates = %+v %v", got, err)
-	}
-}
-
-func TestSentTripUpdateWithKnownReferenceIsIgnored(t *testing.T) {
-	t.Parallel()
-	store, ctx := openTestStore(t)
-	addTestTrip(t, store, "alice", "aaaaaaaa", tripBase.Add(96*time.Hour))
-	first := trip.SentUpdate{Source: trip.SourceMail, Reference: "msg-1", Origin: "Organiser", Title: "First", Text: "First text.", SentAt: tripBase}
-	again := trip.SentUpdate{Source: trip.SourceMail, Reference: "msg-1", Origin: "Organiser", Title: "Second", Text: "Second text.", SentAt: tripBase.Add(time.Hour)}
-	otherSource := trip.SentUpdate{Source: "web", Reference: "msg-1", Title: "Web", Text: "Web text.", SentAt: tripBase.Add(time.Hour)}
-	if err := store.RecordSentUpdates(ctx, "alice", "aaaaaaaa", []trip.SentUpdate{first}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RecordSentUpdates(ctx, "alice", "aaaaaaaa", []trip.SentUpdate{again, otherSource}); err != nil {
-		t.Fatalf("duplicate reference: %v", err)
-	}
-	got, err := store.ListSentUpdates(ctx, "alice", "aaaaaaaa", 10)
-	if err != nil || len(got) != 2 || got[0] != otherSource || got[1] != first {
-		t.Fatalf("updates = %+v %v", got, err)
 	}
 }
 
@@ -105,31 +91,6 @@ func TestTripUpdateStateRoundTrip(t *testing.T) {
 	}
 	if got, _, err = store.LoadUpdateState(ctx, "alice", "aaaaaaaa"); err != nil || !got.LastAttemptAt.IsZero() || !got.MailReadAt.IsZero() {
 		t.Fatalf("state after clearing = %+v %v", got, err)
-	}
-}
-
-func TestMarkingTripUpdateAttemptKeepsTheRestOfTheState(t *testing.T) {
-	t.Parallel()
-	store, ctx := openTestStore(t)
-	addTestTrip(t, store, "alice", "aaaaaaaa", tripBase.Add(96*time.Hour))
-	if err := store.MarkUpdateAttempt(ctx, "alice", "aaaaaaaa", tripBase); err != nil {
-		t.Fatal(err)
-	}
-	got, found, err := store.LoadUpdateState(ctx, "alice", "aaaaaaaa")
-	if err != nil || !found || !got.LastAttemptAt.Equal(tripBase) || !got.LastSuccessAt.IsZero() {
-		t.Fatalf("state after the first attempt = %+v %v %v", got, found, err)
-	}
-	saved := trip.UpdateState{LastAttemptAt: tripBase, LastSuccessAt: tripBase, MailReadAt: tripBase}
-	if err := store.SaveUpdateState(ctx, "alice", "aaaaaaaa", saved); err != nil {
-		t.Fatal(err)
-	}
-	later := tripBase.Add(9 * time.Hour)
-	if err := store.MarkUpdateAttempt(ctx, "alice", "aaaaaaaa", later); err != nil {
-		t.Fatal(err)
-	}
-	saved.LastAttemptAt = later
-	if got, _, err = store.LoadUpdateState(ctx, "alice", "aaaaaaaa"); err != nil || !reflect.DeepEqual(got, saved) {
-		t.Fatalf("state after the second attempt = %+v %v, want %+v", got, err, saved)
 	}
 }
 

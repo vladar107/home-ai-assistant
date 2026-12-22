@@ -121,72 +121,6 @@ func TestNotesRoundTripAndAreCut(t *testing.T) {
 	}
 }
 
-func TestOutsideMarkStaysUntilTheNotesGo(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	ctx := t.Context()
-	f.save("alice", "Read a newsletter.", true)
-	f.save("alice", "Rewritten by a clean run.", false)
-	if notes := f.notes("alice"); notes.Text != "Rewritten by a clean run." || !notes.Outside {
-		t.Fatalf("a clean rewrite cleared the mark: %+v", notes)
-	}
-
-	f.save("alice", "   ", false)
-	if notes := f.notes("alice"); notes.Text != "" || notes.Outside {
-		t.Fatalf("empty notes left %+v", notes)
-	}
-	f.save("alice", "Fresh notes.", false)
-	if f.notes("alice").Outside {
-		t.Fatal("the mark came back after empty notes")
-	}
-
-	f.save("alice", "Outside again.", true)
-	f.log("alice", 0, f.now)
-	if err := f.service.Forget(ctx, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	if notes := f.notes("alice"); notes.Text != "" || notes.Outside {
-		t.Fatalf("Forget left the notes: %+v", notes)
-	}
-	if finds := f.finds("alice", time.Time{}); len(finds) != 0 {
-		t.Fatalf("Forget left the finds: %+v", finds)
-	}
-	f.save("alice", "After forgetting.", false)
-	if f.notes("alice").Outside {
-		t.Fatal("the mark came back after Forget")
-	}
-}
-
-func TestPrivateMarkStaysUntilTheNotesGo(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	ctx := t.Context()
-	savePrivate := func(text string, private bool) {
-		t.Helper()
-		if err := f.service.SaveNotes(ctx, "alice", text, false, private); err != nil {
-			t.Fatal(err)
-		}
-	}
-	savePrivate("Read a private page.", true)
-	savePrivate("Rewritten by a clean run.", false)
-	if notes := f.notes("alice"); notes.Text != "Rewritten by a clean run." || !notes.Private || notes.Outside {
-		t.Fatalf("a clean rewrite cleared the mark: %+v", notes)
-	}
-	savePrivate("", false)
-	savePrivate("Fresh notes.", false)
-	if f.notes("alice").Private {
-		t.Fatal("the mark came back after empty notes")
-	}
-	savePrivate("Private again.", true)
-	if err := f.service.Forget(ctx, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	savePrivate("After forgetting.", false)
-	if f.notes("alice").Private {
-		t.Fatal("the mark came back after Forget")
-	}
-}
-
 func TestFindsAreNewestFirstWithTheirReactions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -462,5 +396,55 @@ func TestRestoreSkipsUnreadableFindsAndStoresTimesAsTheStoreDoes(t *testing.T) {
 	}
 	if !target.capped("alice", local(2026, 12, 1, 23, 0)) || target.capped("alice", local(2026, 12, 2, 0, 30)) {
 		t.Fatal("the restored find was not counted on its own local day")
+	}
+}
+
+func TestOutsideAndPrivateMarksStayUntilTheNotesGo(t *testing.T) {
+	t.Parallel()
+	for _, mark := range []struct {
+		name             string
+		outside, private bool
+	}{{"outside", true, false}, {"private", false, true}} {
+		t.Run(mark.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			ctx := t.Context()
+			save := func(text string, marked bool) {
+				t.Helper()
+				if err := f.service.SaveNotes(ctx, "alice", text, marked && mark.outside, marked && mark.private); err != nil {
+					t.Fatal(err)
+				}
+			}
+			save("Read something marked.", true)
+			save("Rewritten by a clean run.", false)
+			if notes := f.notes("alice"); notes.Text != "Rewritten by a clean run." || notes.Outside != mark.outside || notes.Private != mark.private {
+				t.Fatalf("a clean rewrite changed the marks: %+v", notes)
+			}
+
+			save("   ", false)
+			if notes := f.notes("alice"); notes.Text != "" || notes.Outside || notes.Private {
+				t.Fatalf("empty notes left %+v", notes)
+			}
+			save("Fresh notes.", false)
+			if notes := f.notes("alice"); notes.Outside || notes.Private {
+				t.Fatalf("a mark came back after empty notes: %+v", notes)
+			}
+
+			save("Marked again.", true)
+			f.log("alice", 0, f.now)
+			if err := f.service.Forget(ctx, "alice"); err != nil {
+				t.Fatal(err)
+			}
+			if notes := f.notes("alice"); notes.Text != "" || notes.Outside || notes.Private {
+				t.Fatalf("Forget left the notes: %+v", notes)
+			}
+			if finds := f.finds("alice", time.Time{}); len(finds) != 0 {
+				t.Fatalf("Forget left the finds: %+v", finds)
+			}
+			save("After forgetting.", false)
+			if notes := f.notes("alice"); notes.Outside || notes.Private {
+				t.Fatalf("a mark came back after Forget: %+v", notes)
+			}
+		})
 	}
 }

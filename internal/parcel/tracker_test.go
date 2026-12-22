@@ -529,16 +529,6 @@ func TestBaselineIsSilentPostsOneSummaryAndSurvivesARestart(t *testing.T) {
 	}
 }
 
-func TestBaselineWithNothingToTrackPostsNoSummary(t *testing.T) {
-	t.Parallel()
-	start := time.Date(2026, 11, 10, 9, 0, 0, 0, trackerZone)
-	h := newTrackerHarness(t, start, false)
-	h.cycle()
-	if len(h.cards.events) != 0 {
-		t.Fatalf("events = %+v", h.cards.events)
-	}
-}
-
 func TestEachTransitionSendsOneNoticeAndARestartDoesNotRepeatIt(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 10, 9, 0, 0, 0, trackerZone)

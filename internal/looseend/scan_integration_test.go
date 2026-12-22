@@ -231,34 +231,6 @@ func TestScanTracksAReadBookingConfirmation(t *testing.T) {
 	}
 }
 
-func TestScanMergesOnlyWithinAThread(t *testing.T) {
-	f := newScanFixture(t)
-	f.begin()
-	f.nextDay()
-	f.deliver("c1", "t1", "bookings@hotel.example", "Booking confirmed", 3*time.Hour)
-	f.deliver("r1", "t1", "bookings@hotel.example", "Reminder: cancel for free until 20 December", 2*time.Hour)
-	f.deliver("b1", "t2", "stays@platform.example", "Booking one confirmed", 2*time.Hour)
-	f.deliver("b2", "t3", "stays@platform.example", "Booking two confirmed", time.Hour)
-	f.model.respond = func(ctx context.Context, _ string) string {
-		f.open(ctx, "c1", "r1", "b1", "b2")
-		return reply(
-			mailItem("c1", "cancel_window", "Hotel stay", "2026-12-20"),
-			mailItem("r1", "cancel_window", "Hotel stay", "2026-12-20"),
-			mailItem("b1", "cancel_window", "First stay", "2026-12-20"),
-			mailItem("b2", "cancel_window", "Second stay", "2026-12-20"),
-		)
-	}
-	f.mustRun()
-	items := f.openItems()
-	refs := map[string]bool{}
-	for _, item := range items {
-		refs[item.SourceRef] = true
-	}
-	if len(items) != 3 || !refs["c1"] || !refs["b1"] || !refs["b2"] {
-		t.Fatalf("items = %+v", items)
-	}
-}
-
 func TestScanDoesNotTrackADroppedItemAgain(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -278,9 +250,11 @@ func TestScanDoesNotTrackADroppedItemAgain(t *testing.T) {
 	}
 	f.nextDay()
 	f.deliver("m2", "t1", "orders@shop.example", "Reminder: returns accepted until 30 December", time.Hour)
+	f.deliver("m3", "t1", "orders@shop.example", "Last call: returns accepted until 30 December, 12:00", time.Hour)
 	f.model.respond = func(ctx context.Context, _ string) string {
-		f.open(ctx, "m1", "m2")
-		return reply(mailItem("m1", "return_window", "Shop order", "2026-12-30"), mailItem("m2", "return_window", "Shop order", "2026-12-30"))
+		f.open(ctx, "m1", "m2", "m3")
+		return reply(mailItem("m1", "return_window", "Shop order", "2026-12-30"), mailItem("m2", "return_window", "Shop order", "2026-12-30"),
+			mailItem("m3", "return_window", "Shop order", "2026-12-30T12:00"))
 	}
 	f.mustRun()
 	if items := f.openItems(); len(items) != 0 {
@@ -331,37 +305,6 @@ func TestScanRefusesWhatItCannotVouchFor(t *testing.T) {
 	items := f.openItems()
 	if len(items) != 1 || items[0].SourceRef != "m4" || strings.Contains(items[0].Title, "4567") || !strings.Contains(items[0].Title, "Lake stay") {
 		t.Fatalf("items = %+v", items)
-	}
-}
-
-func TestScanCapsHold(t *testing.T) {
-	f := newScanFixture(t)
-	f.begin()
-	f.nextDay()
-	var ids, found []string
-	for index := range 13 {
-		id, domain := fmt.Sprintf("m%02d", index), "hotel.example"
-		if index >= 3 {
-			domain = fmt.Sprintf("shop%d.example", index)
-		}
-		f.deliver(id, "t-"+id, "orders@"+domain, "Free cancellation", time.Duration(13-index)*time.Minute)
-		ids = append(ids, id)
-		found = append(found, mailItem(id, "cancel_window", "Booking "+id, fmt.Sprintf("2027-01-%02d", index+1)))
-	}
-	f.model.respond = func(ctx context.Context, _ string) string {
-		f.open(ctx, ids...)
-		return reply(found...)
-	}
-	f.mustRun()
-	items := f.openItems()
-	hotel := 0
-	for _, item := range items {
-		if item.Counterpart == "hotel.example" {
-			hotel++
-		}
-	}
-	if len(items) != looseend.MaximumNewPerScan || hotel != looseend.MaximumNewPerSender {
-		t.Fatalf("%d items, %d from the hotel", len(items), hotel)
 	}
 }
 

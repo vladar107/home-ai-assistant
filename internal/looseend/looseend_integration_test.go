@@ -148,23 +148,6 @@ func TestAThreadMergesOnlyTheSameDeadline(t *testing.T) {
 	}
 }
 
-func TestATombstoneBlocksRedetection(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	item := f.created("alice", mail("m1", "t1", "cancel_window", "2026-12-10"))
-	if _, changed, err := f.service.Close(t.Context(), "alice", item.ID, looseend.StatusDropped); err != nil || !changed {
-		t.Fatalf("drop = %v %v", changed, err)
-	}
-	for _, draft := range []looseend.Draft{mail("m1", "t1", "cancel_window", "2026-12-10"), mail("m2", "t1", "cancel_window", "2026-12-10T12:00")} {
-		if again := f.track("alice", draft); again.Outcome != looseend.OutcomeTombstoned || again.ID != item.ID {
-			t.Fatalf("again = %+v, want the tombstone %s", again, item.ID)
-		}
-	}
-	if open, _ := f.service.List(t.Context(), "alice", ""); len(open) != 0 {
-		t.Fatalf("open = %+v, want none", open)
-	}
-}
-
 func TestCapsHold(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

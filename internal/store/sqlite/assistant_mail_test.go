@@ -20,7 +20,12 @@ func TestAssistantMailRecordSeenIsIdempotentAndRoutesToEveryPrincipal(t *testing
 	t.Parallel()
 	store, ctx := openTestStore(t)
 
-	routes := []assistantmail.Route{mailRoute("alice", "t1", assistantmail.DirectionIn), mailRoute("bob", "t1", assistantmail.DirectionIn)}
+	if _, found, err := store.NewestSeenInternalDate(ctx); err != nil || found {
+		t.Fatalf("newest on a fresh store = %v %v", found, err)
+	}
+	routes := []assistantmail.Route{
+		mailRoute("alice", "t1", assistantmail.DirectionIn), mailRoute("bob", "t1", assistantmail.DirectionIn), mailRoute("alice", "t1", assistantmail.DirectionIn),
+	}
 	fresh, err := store.RecordSeen(ctx, "m1", mailNow, routes)
 	if err != nil || !fresh {
 		t.Fatalf("first record = %v %v", fresh, err)
@@ -33,6 +38,9 @@ func TestAssistantMailRecordSeenIsIdempotentAndRoutesToEveryPrincipal(t *testing
 		got, found, err := store.Route(ctx, principal, "m1")
 		if err != nil || !found || got.ThreadID != "t1" || got.Direction != assistantmail.DirectionIn || !got.InternalDate.Equal(mailNow) {
 			t.Fatalf("%s route = %+v %v %v", principal, got, found, err)
+		}
+		if listed, err := store.ListMailRoutes(ctx, principal, 10); err != nil || len(listed) != 1 {
+			t.Fatalf("%s routes = %+v %v", principal, listed, err)
 		}
 	}
 
@@ -47,14 +55,6 @@ func TestAssistantMailRecordSeenIsIdempotentAndRoutesToEveryPrincipal(t *testing
 	newest, found, err := store.NewestSeenInternalDate(ctx)
 	if err != nil || !found || !newest.Equal(mailNow.Add(time.Minute)) {
 		t.Fatalf("newest = %v %v %v", newest, found, err)
-	}
-}
-
-func TestAssistantMailNewestSeenInternalDateIsEmptyOnAFreshStore(t *testing.T) {
-	t.Parallel()
-	store, ctx := openTestStore(t)
-	if _, found, err := store.NewestSeenInternalDate(ctx); err != nil || found {
-		t.Fatalf("newest = %v %v", found, err)
 	}
 }
 
@@ -302,19 +302,6 @@ func TestAssistantMailRecordSentRoutesRepliesEvenWhenTheMessageWasSeenFirst(t *t
 	principals, err := store.PrincipalsForThread(ctx, "t1")
 	if err != nil || !slices.Equal(principals, []string{"alice"}) {
 		t.Fatalf("principals = %v %v", principals, err)
-	}
-}
-
-func TestAssistantMailRecordSeenToleratesTheSamePrincipalTwice(t *testing.T) {
-	t.Parallel()
-	store, ctx := openTestStore(t)
-
-	routes := []assistantmail.Route{mailRoute("alice", "t1", assistantmail.DirectionIn), mailRoute("alice", "t1", assistantmail.DirectionIn)}
-	if fresh, err := store.RecordSeen(ctx, "m1", mailNow, routes); err != nil || !fresh {
-		t.Fatalf("record = %v %v", fresh, err)
-	}
-	if listed, err := store.ListMailRoutes(ctx, "alice", 10); err != nil || len(listed) != 1 {
-		t.Fatalf("routes = %+v %v", listed, err)
 	}
 }
 

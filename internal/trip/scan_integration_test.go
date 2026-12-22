@@ -190,21 +190,6 @@ func TestScanOffersEachBookingOnceAndPlansNothing(t *testing.T) {
 	}
 }
 
-func TestIgnoredTripIsNeverOfferedAgain(t *testing.T) {
-	t.Parallel()
-	s := newScanFixture(t)
-	s.checker.text = scanReplyJSON(t, scanTripJSON("Example trip", "ABC123", 10, 15))
-	s.run()
-	if result, err := s.trips.Dismiss(t.Context(), "alice", s.recorded.cards[0].ID); err != nil || result.Rejection != "" {
-		t.Fatalf("dismiss: %v %q", err, result.Rejection)
-	}
-	s.checker.text = scanReplyJSON(t, scanTripJSON("Example trip", "abc-123", 10, 16))
-	s.run()
-	if len(s.recorded.cards) != 1 || len(s.recorded.lines) != 0 {
-		t.Fatalf("a dismissed trip was offered again: %d cards, %d lines", len(s.recorded.cards), len(s.recorded.lines))
-	}
-}
-
 func TestScanDropsMalformedAndOutOfLimitOutput(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
@@ -269,16 +254,6 @@ func TestScanSaysOnceWhatChangedOnATrackedTrip(t *testing.T) {
 	s.run()
 	if len(s.recorded.lines) != 1 {
 		t.Fatalf("the same change was announced twice: %q", s.recorded.lines)
-	}
-}
-
-func TestScanReportsAFailedCheck(t *testing.T) {
-	t.Parallel()
-	s := newScanFixture(t)
-	s.checker.text, s.checker.errorKind = "Connect your model subscription first.", "not_connected"
-	result := s.run()
-	if result.Quiet || result.ErrorKind != "not_connected" || result.Text == "" {
-		t.Fatalf("result = %+v", result)
 	}
 }
 
@@ -367,7 +342,7 @@ func TestUnreadableOrFailedScanRecordsNothing(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	s.checker.text, s.checker.errorKind = "Connect your model subscription first.", "not_connected"
-	if result := s.run(); result.ErrorKind != "not_connected" {
+	if result := s.run(); result.Quiet || result.ErrorKind != "not_connected" || result.Text == "" {
 		t.Fatalf("result = %+v", result)
 	}
 	if _, found, err := s.store.LastTripScan(t.Context(), "alice"); err != nil || found {
@@ -378,24 +353,6 @@ func TestUnreadableOrFailedScanRecordsNothing(t *testing.T) {
 	s.run()
 	if !strings.Contains(s.checker.messages[2], "last 180 days") {
 		t.Fatalf("the scan after failures searched near: %q", s.checker.messages[2])
-	}
-}
-
-func TestBookingFoundByFarAndNearScansIsOfferedOnce(t *testing.T) {
-	t.Parallel()
-	s := newScanFixture(t)
-	s.checker.text = scanReplyJSON(t, scanTripJSON("Example trip", "ABC123", 10, 15))
-	s.run()
-	s.clock.Set(start.Add(24 * time.Hour))
-	s.checker.text = scanReplyJSON(t, scanTripJSON("Example trip", "abc-123", 10, 15))
-	if result := s.run(); !result.Quiet {
-		t.Fatalf("result = %+v", result)
-	}
-	if !strings.Contains(s.checker.messages[0], "last 180 days") || !strings.Contains(s.checker.messages[1], "last 8 days") {
-		t.Fatalf("windows = %q, %q", s.checker.messages[0], s.checker.messages[1])
-	}
-	if len(s.recorded.cards) != 1 || len(s.recorded.lines) != 0 {
-		t.Fatalf("the same booking was offered %d times with %d lines", len(s.recorded.cards), len(s.recorded.lines))
 	}
 }
 

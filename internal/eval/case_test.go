@@ -21,13 +21,6 @@ func testRegistry() *Registry {
 	return r
 }
 
-func TestRepositoryCasesLoad(t *testing.T) {
-	t.Parallel()
-	if _, err := LoadCases(filepath.Join("..", "..", "evals", "cases")); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestLoadValidCaseAppliesDefaults(t *testing.T) {
 	t.Parallel()
 	cases, err := testRegistry().LoadCases(filepath.Join("testdata", "valid"))

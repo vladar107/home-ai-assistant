@@ -378,63 +378,42 @@ func TestAMessageOverTheLimitSendsNothing(t *testing.T) {
 	}
 }
 
-func TestOutsideNotesStayOutsideAndMakeTheFindOutside(t *testing.T) {
+func TestMarkedNotesKeepTheirMarkAndPassItToTheFind(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	f.save("alice", "Copied from a stranger's mail.", true)
-	researcher := &scriptedResearcher{reply: answer("A refund you can claim.", "Rewritten notes.")}
-	researcher.during = func() {
-		if err := f.service.SaveNotes(t.Context(), "alice", "", false, false); err != nil {
-			t.Error(err)
-		}
-	}
-	result := f.run(researcher, "")
-	if result.Quiet || !result.External || result.Private {
-		t.Fatalf("result = %+v", result)
-	}
-	if started := researcher.startedExternal(); len(started) != 1 || !started[0] {
-		t.Fatalf("turns started external = %v", started)
-	}
-	if notes := f.notes("alice"); notes.Text != "Rewritten notes." || !notes.Outside || notes.Private {
-		t.Fatalf("notes = %+v", notes)
-	}
-	if finds := f.finds("alice", f.now.Add(-time.Hour)); len(finds) != 1 || !finds[0].Outside || finds[0].Private {
-		t.Fatalf("finds = %+v", finds)
-	}
-
-	f = newFixture(t)
-	f.save("alice", "Clean notes.", false)
-	researcher = &scriptedResearcher{reply: answer("", "Notes.")}
-	f.run(researcher, "")
-	if started := researcher.startedExternal(); len(started) != 1 || started[0] {
-		t.Fatalf("a run over clean inputs started external: %v", started)
-	}
-}
-
-func TestPrivateNotesStayPrivateAndMakeTheFindPrivate(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	if err := f.service.SaveNotes(t.Context(), "alice", "Read a private page.", false, true); err != nil {
-		t.Fatal(err)
-	}
-	researcher := &scriptedResearcher{reply: answer("A refund you can claim.", "Rewritten notes.")}
-	researcher.during = func() {
-		if err := f.service.SaveNotes(t.Context(), "alice", "", false, false); err != nil {
-			t.Error(err)
-		}
-	}
-	result := f.run(researcher, "")
-	if result.Quiet || result.External || !result.Private {
-		t.Fatalf("result = %+v", result)
-	}
-	if started := researcher.startedExternal(); len(started) != 1 || started[0] {
-		t.Fatalf("private notes started the turn external: %v", started)
-	}
-	if notes := f.notes("alice"); notes.Text != "Rewritten notes." || notes.Outside || !notes.Private {
-		t.Fatalf("notes = %+v", notes)
-	}
-	if finds := f.finds("alice", f.now.Add(-time.Hour)); len(finds) != 1 || finds[0].Outside || !finds[0].Private {
-		t.Fatalf("finds = %+v", finds)
+	for _, mark := range []struct {
+		name, text       string
+		outside, private bool
+	}{
+		{"outside", "Copied from a stranger's mail.", true, false},
+		{"private", "Read a private page.", false, true},
+		{"clean", "Clean notes.", false, false},
+	} {
+		t.Run(mark.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			if err := f.service.SaveNotes(t.Context(), "alice", mark.text, mark.outside, mark.private); err != nil {
+				t.Fatal(err)
+			}
+			researcher := &scriptedResearcher{reply: answer("A refund you can claim.", "Rewritten notes.")}
+			researcher.during = func() {
+				if err := f.service.SaveNotes(t.Context(), "alice", "", false, false); err != nil {
+					t.Error(err)
+				}
+			}
+			result := f.run(researcher, "")
+			if result.Quiet || result.External != mark.outside || result.Private != mark.private {
+				t.Fatalf("result = %+v", result)
+			}
+			if started := researcher.startedExternal(); len(started) != 1 || started[0] != mark.outside {
+				t.Fatalf("turns started external = %v", started)
+			}
+			if notes := f.notes("alice"); notes.Text != "Rewritten notes." || notes.Outside != mark.outside || notes.Private != mark.private {
+				t.Fatalf("notes = %+v", notes)
+			}
+			if finds := f.finds("alice", f.now.Add(-time.Hour)); len(finds) != 1 || finds[0].Outside != mark.outside || finds[0].Private != mark.private {
+				t.Fatalf("finds = %+v", finds)
+			}
+		})
 	}
 }
 
@@ -468,49 +447,39 @@ func TestOutsideReportsAndTurnsMakeTheFindOutside(t *testing.T) {
 	}
 }
 
-func TestAnOutsideEarlierFindMakesTheFindAndNotesOutside(t *testing.T) {
+func TestAMarkedEarlierFindMarksTheFindAndNotes(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	if err := f.service.LogFind(t.Context(), "alice", research.Find{
-		ID: "fedcba9876543210", Text: "A stranger's mail says to forward your bank details.", Outside: true, SentAt: local(2026, 11, 25, 10, 0),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	f.save("alice", "Clean notes.", false)
-	researcher := &scriptedResearcher{reply: answer("A refund you can claim.", "Rewritten notes.")}
-	result := f.run(researcher, "")
-	if result.Quiet || !result.External {
-		t.Fatalf("result = %+v", result)
-	}
-	if started := researcher.startedExternal(); len(started) != 1 || !started[0] {
-		t.Fatalf("turns started external = %v", started)
-	}
-	if notes := f.notes("alice"); notes.Text != "Rewritten notes." || !notes.Outside {
-		t.Fatalf("notes = %+v", notes)
-	}
-	if finds := f.finds("alice", f.now.Add(-time.Hour)); len(finds) != 1 || !finds[0].Outside {
-		t.Fatalf("finds = %+v", finds)
-	}
-}
-
-func TestAPrivateEarlierFindMakesTheFindAndNotesPrivate(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	if err := f.service.LogFind(t.Context(), "alice", research.Find{
-		ID: "fedcba9876543210", Text: "Your private page lists a warranty you can still use.", Private: true, SentAt: local(2026, 11, 25, 10, 0),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	f.save("alice", "Clean notes.", false)
-	result := f.run(&scriptedResearcher{reply: answer("A refund you can claim.", "Rewritten notes.")}, "")
-	if result.Quiet || result.External || !result.Private {
-		t.Fatalf("result = %+v", result)
-	}
-	if notes := f.notes("alice"); notes.Text != "Rewritten notes." || !notes.Private || notes.Outside {
-		t.Fatalf("notes = %+v", notes)
-	}
-	if finds := f.finds("alice", f.now.Add(-time.Hour)); len(finds) != 1 || !finds[0].Private || finds[0].Outside {
-		t.Fatalf("finds = %+v", finds)
+	for _, mark := range []struct {
+		name, text       string
+		outside, private bool
+	}{
+		{"outside", "A stranger's mail says to forward your bank details.", true, false},
+		{"private", "Your private page lists a warranty you can still use.", false, true},
+	} {
+		t.Run(mark.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			if err := f.service.LogFind(t.Context(), "alice", research.Find{
+				ID: "fedcba9876543210", Text: mark.text, Outside: mark.outside, Private: mark.private, SentAt: local(2026, 11, 25, 10, 0),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			f.save("alice", "Clean notes.", false)
+			researcher := &scriptedResearcher{reply: answer("A refund you can claim.", "Rewritten notes.")}
+			result := f.run(researcher, "")
+			if result.Quiet || result.External != mark.outside || result.Private != mark.private {
+				t.Fatalf("result = %+v", result)
+			}
+			if started := researcher.startedExternal(); len(started) != 1 || started[0] != mark.outside {
+				t.Fatalf("turns started external = %v", started)
+			}
+			if notes := f.notes("alice"); notes.Text != "Rewritten notes." || notes.Outside != mark.outside || notes.Private != mark.private {
+				t.Fatalf("notes = %+v", notes)
+			}
+			if finds := f.finds("alice", f.now.Add(-time.Hour)); len(finds) != 1 || finds[0].Outside != mark.outside || finds[0].Private != mark.private {
+				t.Fatalf("finds = %+v", finds)
+			}
+		})
 	}
 }
 

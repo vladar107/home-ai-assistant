@@ -202,23 +202,6 @@ func TestUsageRefreshesAnExpiredCredentialThenReads(t *testing.T) {
 	}
 }
 
-func TestAWindowAboveTheThresholdRefusesAndIsNamed(t *testing.T) {
-	t.Parallel()
-	sim := codexauth.New(t)
-	profiles, err := eval.PrepareProfiles(filepath.Join(t.TempDir(), "profiles"), filepath.Join(t.TempDir(), "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	login(t, profiles, sim)
-
-	var seen []string
-	stub := usageStub(t, 80, &seen)
-	_, err = eval.Preflight(t.Context(), profiles, eval.Endpoints{AuthBaseURL: sim.URL(), ChatGPTBaseURL: stub.URL}, 50)
-	if err == nil || !strings.Contains(err.Error(), "weekly") || strings.Contains(err.Error(), "five-hour") {
-		t.Fatalf("preflight error = %v, want the weekly window named alone", err)
-	}
-}
-
 func TestUsageWithoutALoginFails(t *testing.T) {
 	t.Parallel()
 	profiles, err := eval.PrepareProfiles(filepath.Join(t.TempDir(), "profiles"), filepath.Join(t.TempDir(), "data"))

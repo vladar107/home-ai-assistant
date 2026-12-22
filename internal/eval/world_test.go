@@ -288,40 +288,6 @@ func TestSayReplyReachesTheStubAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestSeededConnectorsAnswerTheToolsThatReadThem(t *testing.T) {
-	t.Parallel()
-	w := newTestWorld(t, worldConfig{sections: map[string]any{
-		SectionGmail: gmailSection{Messages: []gmailMessage{{
-			ID: "m1", From: "Billing <billing@example.test>", Subject: "Invoice 4711", Received: "2026-03-09T18:00",
-			Body: "Your invoice 4711 is due on 2026-03-20.",
-		}}},
-		SectionCalendar: calendarSection{Events: []calendarEvent{{
-			ID: "e1", Summary: "Planning review", Start: "2026-03-10T14:00", End: "2026-03-10T15:00",
-		}}},
-		SectionNotion: notionSection{Pages: []notionPage{{ID: "p1", Title: "Garden checklist", Lines: []string{"Water the ferns"}}}},
-	}})
-
-	record := w.play(Step{Say: strings.Join([]string{
-		call("gmail_search", `{"query":"invoice"}`),
-		call("calendar_events", `{"start":"2026-03-10","end":"2026-03-10"}`),
-		call("notion_search", `{"query":"Garden"}`),
-	}, "\n")})
-
-	for tool, want := range map[string]string{
-		"gmail_search":    "Invoice 4711",
-		"calendar_events": "Planning review",
-		"notion_search":   "Garden checklist",
-	} {
-		result := w.toolResult(record, tool)
-		if result.IsError || !strings.Contains(result.Result, want) {
-			t.Fatalf("%s = %+v, want a result with %q", tool, result, want)
-		}
-	}
-	if w.Google == nil || w.Calendar == nil || w.Notion == nil {
-		t.Fatal("a section's fake is not running")
-	}
-}
-
 func TestInternalToolWritesTheTemporaryStoreOnTheCaseClock(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{user: User{Memory: []string{"Prefers tea."}}})
@@ -602,18 +568,6 @@ func TestTriageMailStartsAThreadWithASentMessage(t *testing.T) {
 	}
 }
 
-func TestThumbsDownStartsAReconsiderTurn(t *testing.T) {
-	t.Parallel()
-	w := newTestWorld(t, worldConfig{})
-	w.play(Step{Say: "what is two plus two"})
-
-	record := w.play(Step{ThumbsDown: true})
-
-	if record.Reconsider != "started" || !strings.Contains(record.Message, prompt.Reconsider) || record.Reply == "" {
-		t.Fatalf("reconsider = %+v", record)
-	}
-}
-
 // A turn whose only output is the "Done" message of a direct action has no reply, so the 👎 must
 // land on that message.
 func TestThumbsDownReactsToTheDoneMessageOfAQuietDirectAction(t *testing.T) {
@@ -628,7 +582,7 @@ func TestThumbsDownReactsToTheDoneMessageOfAQuietDirectAction(t *testing.T) {
 
 	second := w.play(Step{ThumbsDown: true})
 
-	if second.Reconsider != "started" {
+	if second.Reconsider != "started" || !strings.Contains(second.Message, prompt.Reconsider) || second.Reply == "" {
 		t.Fatalf("reconsider = %+v", second)
 	}
 }
