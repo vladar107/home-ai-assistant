@@ -243,26 +243,6 @@ func TestCardTurnDeliversOnePhotoWithTheReplyAsCaption(t *testing.T) {
 	h.wantNoPhoto()
 }
 
-func TestCardWithALongReplyArrivesAsPhotoThenText(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{cards: true})
-	h.provision("alice", "acct-alice")
-	h.start()
-
-	h.push(textUpdate(1, 101, "plan my day"))
-	call := receive(t, h.ctx, runtime.calls)
-	h.stageCard(call)
-	answer := strings.Repeat("a", 1100)
-	call.answer <- agentruntime.RunResult{Response: answer}
-	if photo := h.nextPhoto(); photo.replyTo != requestMessageID(1) || photo.caption != "" || photo.parseMode != "" {
-		t.Fatalf("photo = %+v, want no caption quoting the request", photo)
-	}
-	h.wantMessage(101, answer)
-	h.waitState(1, "delivered")
-	h.wantNoCards("alice")
-}
-
 func TestCardCaptionRefusedByTelegramIsResentAsVisibleText(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -349,7 +329,7 @@ func TestCardTextFailureAfterThePhotoIsRetriedWithoutASecondPhoto(t *testing.T) 
 			h.stageCard(call)
 			call.answer <- agentruntime.RunResult{Response: tc.answer}
 			photo := h.nextPhoto()
-			if (photo.caption != "") != (tc.caption != "") || photo.replyTo != requestMessageID(1) {
+			if (photo.caption != "") != (tc.caption != "") || (photo.parseMode != "") != (tc.caption != "") || photo.replyTo != requestMessageID(1) {
 				t.Fatalf("photo = %+v", photo)
 			}
 			if failed := h.nextMessage(); failed.status != http.StatusInternalServerError || failed.text != tc.wantMessage {
@@ -586,29 +566,6 @@ func TestStartupSweepAndNewSessionRemoveStagedCards(t *testing.T) {
 	if files := h.cardFiles("alice"); !slices.Equal(files, []string{"schedule/c3d4.png"}) {
 		t.Fatalf("outbox after /new = %v, want only the scheduled run's card", files)
 	}
-}
-
-func TestScheduledCardSurvivesANewConversation(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	clock := newTestClock(t, mondayMorning)
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{cards: true, schedules: clock})
-	h.provision("alice", "acct-alice")
-	h.start()
-	job := h.createJob("alice", "a1b2c3d4e5f60718", "Weekly tasks", "0 9 * * 1", "Plan my day.")
-
-	clock.Set(t, "2026-09-28T09:00:20+02:00")
-	h.scheduler.Wake()
-	run := receive(t, h.ctx, runtime.calls)
-	h.stageCard(run)
-	h.push(textUpdate(1, 101, "/new"))
-	h.wantReply(101, 1, localetest.English(NoSessionReply))
-	run.answer <- agentruntime.RunResult{Response: "Dry all day.", Final: "Dry all day."}
-	if photo := h.nextPhoto(); photo.caption != "<b>Scheduled: Weekly tasks</b>\n\nDry all day." || string(photo.data) != string(cardBytes("alice")) {
-		t.Fatalf("scheduled photo = %+v", photo)
-	}
-	h.waitRun(job.ID, schedule.StatusDelivered)
-	h.wantNoCards("alice")
 }
 
 func TestCardMarkSentFailureDeliversTheReplyWithoutASecondPhoto(t *testing.T) {

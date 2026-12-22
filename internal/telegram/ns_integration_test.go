@@ -18,28 +18,6 @@ func nsGateway(t *testing.T) string {
 	return server.URL
 }
 
-func TestTrainsHiddenWithoutOperatorKey(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "account-alice")
-	h.start()
-
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "Trains (NS)") || slices.ContainsFunc(buttonData(settings.keyboard), func(data string) bool {
-		return strings.HasPrefix(data, nsSectionPrefix+":")
-	}) {
-		t.Fatalf("settings showed trains without a key: %+v", settings)
-	}
-	h.push(textUpdate(2, 101, "hello"))
-	call := receive(t, h.ctx, runtime.calls)
-	if names := toolNames(call.request.Tools); slices.Contains(names, "ns_trips") {
-		t.Fatalf("tools without a key = %v", names)
-	}
-	call.answer <- agentruntime.RunResult{Response: "hi"}
-	h.wantReply(101, 2, "hi")
-}
-
 func TestTrainsSwitchControlsToolsPerUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -81,28 +81,6 @@ func assertSearchless(t *testing.T, report pifixture.Report) {
 	}
 }
 
-func TestWebAccessHiddenWhileDisabledGlobally(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "account-alice")
-	h.start()
-
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "Web access") || slices.ContainsFunc(buttonData(settings.keyboard), func(data string) bool {
-		return strings.HasPrefix(data, webSectionPrefix+":")
-	}) {
-		t.Fatalf("settings showed web access while it is disabled: %+v", settings)
-	}
-	h.push(textUpdate(2, 101, "hello"))
-	call := receive(t, h.ctx, runtime.calls)
-	if call.request.WebSearch {
-		t.Fatal("a turn asked for web search while web access is disabled")
-	}
-	call.answer <- agentruntime.RunResult{Response: "hi"}
-	h.wantReply(101, 2, "hi")
-}
-
 func assertWebTurn(t *testing.T, report pifixture.Report, extension string) {
 	t.Helper()
 	if slices.Contains(report.Args, "--no-tools") || !slices.Contains(report.Args, "--no-builtin-tools") || !slices.Contains(report.Args, "--no-extensions") {

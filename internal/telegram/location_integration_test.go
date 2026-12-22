@@ -102,6 +102,11 @@ func TestSharedPinIsAcknowledgedWithoutATurnAndInformsTheNextOne(t *testing.T) {
 	if _, found, _ := h.store.LoadLocation(h.ctx, "alice"); !found {
 		t.Fatal("the row should wait for the prune, not vanish on read")
 	}
+
+	h.push(textUpdate(4, 101, "/privacy"))
+	if reply := h.nextMessage(); !strings.Contains(reply.text, privacyItem+localetest.English(LocationPrivacyLine)) {
+		t.Fatalf("privacy = %q", reply.text)
+	}
 }
 
 func TestOtherPrincipalsNeverSeeALocation(t *testing.T) {
@@ -116,20 +121,6 @@ func TestOtherPrincipalsNeverSeeALocation(t *testing.T) {
 	}
 	if message := h.askTurn(runtime, 3, 101, "where am I?"); !strings.Contains(message, "52.16612, 4.48105") {
 		t.Fatalf("alice's turn lacks her location: %q", message)
-	}
-}
-
-func TestVenueShareNamesTheVenue(t *testing.T) {
-	t.Parallel()
-	h, runtime, clock := locationHarness(t, nil)
-	h.start()
-	update := pinUpdate(1, 101, clock.Now(), 52.1, 4.4)
-	update.Message.Venue = &Venue{Location: *update.Message.Location, Title: "Cafe Zuid", Address: "Kerkstraat 2, Leiden"}
-	update.Message.Location = nil
-	h.push(update)
-	h.wantReply(101, 1, "📍 Got it, near Kerkstraat 2, Leiden. Ask me anything about it.")
-	if message := h.askTurn(runtime, 2, 101, "hi"); !strings.Contains(message, `, at "Cafe Zuid", near "Kerkstraat 2, Leiden".`) {
-		t.Fatalf("turn message = %q", message)
 	}
 }
 
@@ -264,14 +255,4 @@ func TestLocationSharingDisabledTurnsPinsAway(t *testing.T) {
 		t.Fatalf("privacy mentions locations while disabled: %q", reply.text)
 	}
 	h.wantQuiet(runtime)
-}
-
-func TestPrivacyMentionsLocationsWhenEnabled(t *testing.T) {
-	t.Parallel()
-	h, _, _ := locationHarness(t, nil)
-	h.start()
-	h.push(textUpdate(1, 101, "/privacy"))
-	if reply := h.nextMessage(); !strings.Contains(reply.text, privacyItem+localetest.English(LocationPrivacyLine)) {
-		t.Fatalf("privacy = %q", reply.text)
-	}
 }

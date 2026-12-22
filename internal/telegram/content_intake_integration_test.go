@@ -83,52 +83,40 @@ func newChatIntakeHarness(t *testing.T) (*conversationHarness, *controlledRuntim
 	return h, runtime, roots[0].Roots[1].Path
 }
 
-func TestForwardedInvoiceIsRecordedAndConfirmRunsItsFollowUps(t *testing.T) {
+func TestForwardedInvoiceIsRecordedAndOnlyConfirmRunsItsFollowUps(t *testing.T) {
 	t.Parallel()
 	h, runtime, inbox := newChatIntakeHarness(t)
-	card := forwardInvoice(t, h, runtime, 10)
-	if _, err := os.Stat(filepath.Join(inbox, "water-bill.pdf")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the file was filed before Confirm: %v", err)
+	rejected := forwardInvoice(t, h, runtime, 10)
+	_, reject := approvalButtons(t, rejected.keyboard)
+	h.push(callbackUpdate(11, 101, rejected.messageID, reject))
+	h.wantAnswer(11)
+	if edit := h.nextEdit(); !strings.Contains(edit.text, "Rejected; nothing was written.") {
+		t.Fatalf("card after Reject = %q", edit.text)
 	}
-	if h.countRows(`SELECT count(*) FROM intake_records WHERE principal_id = 'alice' AND source = 'file' AND kind = 'invoice'`) != 1 {
+	if h.countRows(`SELECT count(*) FROM intake_records`) != 1 {
+		t.Fatal("the record went with the card")
+	}
+
+	card := forwardInvoice(t, h, runtime, 12)
+	if _, err := os.Stat(filepath.Join(inbox, "water-bill.pdf")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the file was filed by Reject or before Confirm: %v", err)
+	}
+	if h.countRows(`SELECT count(*) FROM intake_records WHERE principal_id = 'alice' AND source = 'file' AND kind = 'invoice'`) != 2 {
 		t.Fatal("the invoice was not kept")
 	}
 
 	confirm, _ := approvalButtons(t, card.keyboard)
-	h.push(callbackUpdate(11, 101, card.messageID, confirm))
-	h.wantAnswer(11)
+	h.push(callbackUpdate(13, 101, card.messageID, confirm))
+	h.wantAnswer(13)
 	if edit := h.nextEdit(); strings.Count(edit.text, "Done.") != 2 || !strings.Contains(edit.text, "Reminder set for") {
 		t.Fatalf("card after Confirm = %q", edit.text)
 	}
-	h.continueTurn(runtime, 11)
+	h.continueTurn(runtime, 13)
 	if h.countRows(`SELECT count(*) FROM scheduled_jobs WHERE principal_id = 'alice' AND job_type = ?`, schedule.TypeReminder) != 1 {
 		t.Fatal("Confirm set no reminder")
 	}
 	if saved, err := os.ReadFile(filepath.Join(inbox, "water-bill.pdf")); err != nil || string(saved) != "%PDF-1.4 sample invoice" {
 		t.Fatalf("filed document = %q %v", saved, err)
-	}
-}
-
-func TestForwardedInvoiceRejectRunsNothing(t *testing.T) {
-	t.Parallel()
-	h, runtime, inbox := newChatIntakeHarness(t)
-	card := forwardInvoice(t, h, runtime, 10)
-
-	_, reject := approvalButtons(t, card.keyboard)
-	h.push(callbackUpdate(11, 101, card.messageID, reject))
-	h.wantAnswer(11)
-	if edit := h.nextEdit(); !strings.Contains(edit.text, "Rejected; nothing was written.") {
-		t.Fatalf("card after Reject = %q", edit.text)
-	}
-	expectNoRuntimeCall(t, runtime, 50*time.Millisecond)
-	if h.countRows(`SELECT count(*) FROM scheduled_jobs`) != 0 {
-		t.Fatal("Reject set a reminder")
-	}
-	if _, err := os.Stat(filepath.Join(inbox, "water-bill.pdf")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("Reject filed the document: %v", err)
-	}
-	if h.countRows(`SELECT count(*) FROM intake_records`) != 1 {
-		t.Fatal("the record went with the card")
 	}
 }
 

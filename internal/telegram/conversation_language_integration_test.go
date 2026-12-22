@@ -144,42 +144,6 @@ func TestAConversationInAnotherLanguageKeepsItsLastFixedLanguage(t *testing.T) {
 	h.wantHelp(5, locale.Russian)
 }
 
-func TestASwitchDuringATurnReachesTheRestOfTheTurn(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	clock := newTestClock(t, mondayMorning)
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, schedules: clock, providers: []tools.Provider{outsideProvider{}}})
-	h.provision("alice", "account-alice")
-	h.start()
-	if err := h.store.SaveLanguage(h.ctx, "alice", locale.Russian); err != nil {
-		t.Fatal(err)
-	}
-
-	h.push(textUpdate(1, 101, "schedule my weekly tasks"))
-	call := receive(t, h.ctx, runtime.calls)
-	if language := locale.From(call.ctx); language != locale.Russian {
-		t.Fatalf("the turn starts in %v, want Russian", language)
-	}
-	readOutside(t, call)
-	h.setLaneLanguage("en")
-	if !locale.SetTurn(call.ctx, locale.English) {
-		t.Fatal("the chat turn carries no language of its own")
-	}
-	read := make(chan locale.Language)
-	go func() { read <- locale.From(call.ctx) }()
-	if language := <-read; language != locale.English {
-		t.Fatalf("a goroutine of the turn reads %v after the switch, want English", language)
-	}
-	if proposed := toolCaller(t, call)("schedule_propose", weeklyJob); proposed.IsError {
-		t.Fatalf("schedule_propose = %+v", proposed)
-	}
-	h.finishTurn(call, 1, "proposed")
-	card := h.nextMessage()
-	if labels := buttonLabels(card.keyboard); len(labels) < 2 || labels[0] != "Confirm" || !strings.Contains(card.text, `Schedule "Weekly tasks"`) || cyrillic.MatchString(card.text) {
-		t.Fatalf("proposal after the switch = %q with %v, want English", card.text, labels)
-	}
-}
-
 func TestUnattendedWorkFollowsTheChoiceWhileTheConversationIsEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

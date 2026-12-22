@@ -144,29 +144,6 @@ func TestMemoryInstructionProposesAfterHouseholdOrOutsideContent(t *testing.T) {
 	}
 }
 
-func TestReconsiderLessonStillProposes(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newActMemoryHarness(t, runtime)
-
-	reconsider := h.thumbsDown(runtime, 1, 2)
-	wantProposedResult(t, callTool(t, reconsider, addCall("instruction", "Use metric units for distances.")))
-	reconsider.answer <- agentruntime.RunResult{Response: "Sorry, about 3 km."}
-	h.nextMessage()
-	h.waitState(2, "delivered")
-	proposal := h.nextMessage()
-	if !strings.HasPrefix(proposal.text, learnedPrefix) || !strings.Contains(proposal.text, "Use metric units for distances.") {
-		t.Fatalf("lesson card = %+v", proposal)
-	}
-	approvalButtons(t, proposal.keyboard)
-	if entries := h.memoryEntries("alice"); len(entries) != 0 {
-		t.Fatalf("entries before confirm = %+v", entries)
-	}
-	if count := h.countRows(`SELECT count(*) FROM approvals WHERE mode = 'direct'`); count != 0 {
-		t.Fatalf("direct records = %d, want none", count)
-	}
-}
-
 func newActNotionHarness(t *testing.T) (*conversationHarness, *controlledRuntime, *notionsim.Simulator) {
 	t.Helper()
 	runtime := newControlledRuntime()

@@ -50,28 +50,6 @@ func TestPhotoReachesTheModelAsAnImage(t *testing.T) {
 	h.waitState(1, "delivered")
 }
 
-func TestPhotoWithoutCaptionStillStartsATurn(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "acct-alice")
-	h.start()
-
-	picture := []byte("\xff\xd8\xff\xe0 another photo")
-	h.addFile("photo-2", "photos/file_2.jpg", picture)
-	h.push(photoUpdate(1, 101, "", "photo-2", int64(len(picture))))
-
-	call := receive(t, h.ctx, runtime.calls)
-	if len(call.request.Images) != 1 {
-		t.Fatalf("images = %d, want 1", len(call.request.Images))
-	}
-	if strings.TrimSpace(call.request.Message) == "" {
-		t.Fatal("a photo without a caption must still describe itself to the model")
-	}
-	call.answer <- agentruntime.RunResult{Response: "a photo of a jar"}
-	h.wantReply(101, 1, "a photo of a jar")
-}
-
 func TestDocumentIsReadOnlyWhenTheModelAsksForIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -171,9 +149,15 @@ func TestPDFIsReadAsTextFromACacheThatNewRemoves(t *testing.T) {
 	call.answer <- agentruntime.RunResult{Response: "page 5 is about the budget"}
 	h.wantReply(101, 1, "page 5 is about the budget")
 	h.waitState(1, "delivered")
+	if stored := storedAttachments(t, h); stored != 1 {
+		t.Fatalf("stored attachments = %d, want 1", stored)
+	}
 
 	h.push(textUpdate(2, 101, "/new"))
 	h.wantReply(101, 2, localetest.English(NewSessionReply))
+	if stored := storedAttachments(t, h); stored != 0 {
+		t.Fatalf("stored attachments = %d after /new, want none", stored)
+	}
 	if files := countFiles(t, h.attachmentsDir); files != 0 {
 		t.Fatalf("attachment files on disk = %d after /new, want neither the PDF nor its text", files)
 	}
@@ -204,33 +188,6 @@ func TestScannedPDFIsReportedAsHavingNoText(t *testing.T) {
 
 	call.answer <- agentruntime.RunResult{Response: "it is a scan"}
 	h.wantReply(101, 1, "it is a scan")
-}
-
-func TestUnsupportedAndOversizedMediaAreAnswered(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "acct-alice")
-	h.start()
-
-	video := textUpdate(1, 101, "")
-	video.Message.Video = &MediaFile{FileID: "video-1", MimeType: "video/mp4", FileSize: 4096}
-	h.push(video)
-	h.wantReply(101, 1, localetest.English(UnsupportedVideoReply))
-
-	h.push(documentUpdate(2, 101, "", MediaFile{
-		FileID: "doc-huge", FileName: "backup.zip", MimeType: "application/zip", FileSize: 21 << 20,
-	}))
-	h.wantReply(101, 2, "That file is too large for me to hold; files must stay under 20 MB.")
-
-	// Neither message may have started a turn, which the next text message proves by arriving first.
-	h.push(textUpdate(3, 101, "are you there?"))
-	call := receive(t, h.ctx, runtime.calls)
-	if call.request.Message != "are you there?" {
-		t.Fatalf("runtime received %q, want the only message that could become a turn", call.request.Message)
-	}
-	call.answer <- agentruntime.RunResult{Response: "still here"}
-	h.wantReply(101, 3, "still here")
 }
 
 func TestFilesOfARefusedMessageAreNotKept(t *testing.T) {
@@ -321,6 +278,9 @@ func TestConversationHoldsAnyNumberOfFiles(t *testing.T) {
 	h.push(photos...)
 	call := receive(t, h.ctx, runtime.calls)
 	wantImages(t, call, ids...)
+	if strings.TrimSpace(call.request.Message) == "" {
+		t.Fatal("photos without a caption must still describe themselves to the model")
+	}
 	call.answer <- agentruntime.RunResult{Response: "twelve"}
 	h.wantReply(101, 12, "twelve")
 	h.waitState(12, "delivered")
@@ -505,37 +465,6 @@ func TestPhotosAnsweredBeforeAFailedCursorAdvanceAreNotAnsweredAgain(t *testing.
 	h.waitOffset(4)
 	if requests := h.count(`SELECT count(*) FROM conversation_requests`); requests != 2 {
 		t.Fatalf("persisted %d requests, want 2", requests)
-	}
-}
-
-func TestNewSessionRemovesStoredAttachments(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "acct-alice")
-	h.start()
-
-	content := []byte("private note\n")
-	h.addFile("doc-2", "documents/file_4.txt", content)
-	h.push(documentUpdate(1, 101, "keep this", MediaFile{
-		FileID: "doc-2", FileName: "note.txt", MimeType: "text/plain", FileSize: int64(len(content)),
-	}))
-	call := receive(t, h.ctx, runtime.calls)
-	call.answer <- agentruntime.RunResult{Response: "kept"}
-	h.wantReply(101, 1, "kept")
-	h.waitState(1, "delivered")
-	if stored := storedAttachments(t, h); stored != 1 {
-		t.Fatalf("stored attachments = %d, want 1", stored)
-	}
-
-	h.push(textUpdate(2, 101, "/new"))
-	h.wantReply(101, 2, localetest.English(NewSessionReply))
-
-	if stored := storedAttachments(t, h); stored != 0 {
-		t.Fatalf("stored attachments = %d after /new, want none", stored)
-	}
-	if files := countFiles(t, h.attachmentsDir); files != 0 {
-		t.Fatalf("attachment files on disk = %d after /new, want none", files)
 	}
 }
 

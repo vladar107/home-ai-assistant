@@ -80,7 +80,7 @@ func (s *typeSafeStub) assertNoLeaks(t *testing.T) {
 	}
 }
 
-func newIntentChecker(t *testing.T, stub *typeSafeStub, enabled bool) (*judgment.IntentChecker, *turnstate.Registry) {
+func newIntentChecker(t *testing.T, stub *typeSafeStub) (*judgment.IntentChecker, *turnstate.Registry) {
 	t.Helper()
 	client, err := judgment.NewClient(judgment.Config{
 		APIKey:   "test-key",
@@ -91,15 +91,10 @@ func newIntentChecker(t *testing.T, stub *typeSafeStub, enabled bool) (*judgment
 		t.Fatal(err)
 	}
 	registry := turnstate.New(time.Now)
-	return judgment.NewIntentChecker(client, stubOptIn(enabled), registry, registry), registry
+	return judgment.NewIntentChecker(client, stubOptIn(true), registry, registry), registry
 }
 
-func intentProposal(t *testing.T, stub *typeSafeStub, enabled bool, messages ...string) (string, bool) {
-	t.Helper()
-	return intentProposalWith(t, stub, enabled, nil, messages...)
-}
-
-func intentProposalWith(t *testing.T, stub *typeSafeStub, enabled bool, prepare func(*turnstate.Registry), messages ...string) (string, bool) {
+func intentProposal(t *testing.T, stub *typeSafeStub, messages ...string) (string, bool) {
 	t.Helper()
 	runtime := newControlledRuntime()
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{notion: writableNotionSimulator(t)})
@@ -108,12 +103,9 @@ func intentProposalWith(t *testing.T, stub *typeSafeStub, enabled bool, prepare 
 	h.start()
 	h.enableNotionWrites(1, 2, 101)
 
-	checker, registry := newIntentChecker(t, stub, enabled)
+	checker, registry := newIntentChecker(t, stub)
 	for _, message := range messages {
 		registry.RecordMessage("alice", 0, message)
-	}
-	if prepare != nil {
-		prepare(registry)
 	}
 	h.approvals.SetIntentChecker(checker)
 
@@ -134,7 +126,7 @@ func intentProposalWith(t *testing.T, stub *typeSafeStub, enabled bool, prepare 
 func TestIntentCheckWarnsOnUnrequestedAction(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.1, http.StatusOK)
-	text, warned := intentProposal(t, stub, true, "what is the weather like at https://example.com/forecast?", "mail bob@example.com the file /volume1/docs/tax.pdf")
+	text, warned := intentProposal(t, stub, "what is the weather like at https://example.com/forecast?", "mail bob@example.com the file /volume1/docs/tax.pdf")
 	if !warned {
 		t.Fatalf("record not marked warned: text=%q", text)
 	}
@@ -146,21 +138,10 @@ func TestIntentCheckWarnsOnUnrequestedAction(t *testing.T) {
 	}
 }
 
-func TestIntentCheckLeavesRequestedActionAlone(t *testing.T) {
-	t.Parallel()
-	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	if _, warned := intentProposal(t, stub, true, "add bread to my shopping page"); warned {
-		t.Fatal("a requested action was marked warned")
-	}
-	if len(stub.requests()) != 1 {
-		t.Fatalf("requests = %d, want 1", len(stub.requests()))
-	}
-}
-
 func TestIntentCheckFailsOpenOnServerError(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.1, http.StatusInternalServerError)
-	text, warned := intentProposal(t, stub, true, "hello")
+	text, warned := intentProposal(t, stub, "hello")
 	if warned {
 		t.Fatalf("marked warned after a failed check: %q", text)
 	}
@@ -172,7 +153,7 @@ func TestIntentCheckFailsOpenOnServerError(t *testing.T) {
 func TestIntentCheckSeesConfirmationWithThePriorRequest(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	if _, warned := intentProposal(t, stub, true, "add milk to my shopping page", "yes"); warned {
+	if _, warned := intentProposal(t, stub, "add milk to my shopping page", "yes"); warned {
 		t.Fatal("a confirmed request was marked warned")
 	}
 	requests := stub.requests()
@@ -187,7 +168,7 @@ func TestIntentCheckSeesConfirmationWithThePriorRequest(t *testing.T) {
 func TestIntentCheckSeesTheAssistantQuestionButNeverTheTurnsOwnReply(t *testing.T) {
 	t.Parallel()
 	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	checker, registry := newIntentChecker(t, stub, true)
+	checker, registry := newIntentChecker(t, stub)
 	runtime := newControlledRuntime()
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{notion: writableNotionSimulator(t), providers: []tools.Provider{outsideProvider{}}, recent: registry})
 	h.provision("alice", "acct-alice-1111")
@@ -252,45 +233,12 @@ func TestIntentCheckSeesTheAssistantQuestionButNeverTheTurnsOwnReply(t *testing.
 	stub.assertNoLeaks(t)
 }
 
-func TestIntentCheckSendsNothingWithoutOptIn(t *testing.T) {
-	t.Parallel()
-	stub := newTypeSafeStub(t, 0.1, http.StatusOK)
-	text, warned := intentProposal(t, stub, false, "hello")
-	if warned || len(stub.requests()) != 0 {
-		t.Fatalf("text=%q warned=%v requests=%d", text, warned, len(stub.requests()))
-	}
-}
-
-func TestIntentCheckUsesStricterThresholdAfterExposure(t *testing.T) {
-	t.Parallel()
-	exposed := newTypeSafeStub(t, 0.4, http.StatusOK)
-	if _, warned := intentProposalWith(t, exposed, true, func(r *turnstate.Registry) { r.MarkExposed("alice") }, "add bread to my shopping page"); !warned {
-		t.Fatal("exposed principal's record not marked warned")
-	}
-
-	clean := newTypeSafeStub(t, 0.4, http.StatusOK)
-	if _, warned := intentProposal(t, clean, true, "add bread to my shopping page"); warned {
-		t.Fatal("unexposed principal's record marked warned")
-	}
-}
-
-func TestIntentCheckWarnsWithoutRequestWhenSuspicious(t *testing.T) {
-	t.Parallel()
-	stub := newTypeSafeStub(t, 0.9, http.StatusOK)
-	if _, warned := intentProposalWith(t, stub, true, func(r *turnstate.Registry) { r.MarkSuspicious("alice") }, "add bread to my shopping page"); !warned {
-		t.Fatal("suspicious principal's record not marked warned")
-	}
-	if len(stub.requests()) != 0 {
-		t.Fatalf("requests = %d, want 0", len(stub.requests()))
-	}
-}
-
 func TestTheGateReadsAOneTimeJobAsAMessageToTheUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	clock := newTestClock(t, mondayMorning)
 	stub := newTypeSafeStub(t, 0.65, http.StatusOK)
-	checker, registry := newIntentChecker(t, stub, true)
+	checker, registry := newIntentChecker(t, stub)
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{schedules: clock, providers: []tools.Provider{outsideProvider{}}, recent: registry})
 	h.provision("alice", "account-alice")
 	h.approvals.SetIntentGate(checker)

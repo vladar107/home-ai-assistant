@@ -41,35 +41,6 @@ func (h *conversationHarness) wantStatuses(ids []string, want ...string) {
 	}
 }
 
-func TestChosenConfirmRunsTheKeptChangesAndLeavesOutTheRest(t *testing.T) {
-	t.Parallel()
-	h := newOfferHarness(t, harnessOptions{})
-	bundle, ids := h.proposeBundle(
-		outcomeProposal(t, "Save the note A", "Saved A.", false),
-		outcomeProposal(t, "Save the note B", "Saved B.", false),
-	)
-
-	pressed, err := h.approvals.PressKept(h.ctx, "alice", bundle, []bool{true, false})
-	if err != nil || !pressed.Owned || !pressed.Ran || pressed.Changed {
-		t.Fatalf("press = %+v %v", pressed, err)
-	}
-	h.wantStatuses(ids, "executed", "rejected/left_out")
-	shown := pressed.Shown
-	if shown.Caption != "2 changes — 1 done, 1 left out" || shown.Status != "1 done, 1 left out." || shown.ID != bundle ||
-		len(shown.Changes) != 2 || shown.Changes[0].State != approval.ChangeDone || shown.Changes[1].State != approval.ChangeLeftOut ||
-		shown.Changes[1].Outcome != "Left out; nothing was written." || !strings.Contains(shown.Text, "2. Save the note B\nLeft out; nothing was written.") {
-		t.Fatalf("shown after the press = %+v", shown)
-	}
-	notice, _ := h.approvals.TakeNotice("alice")
-	if !strings.Contains(notice, "The user left out your "+outcomeTool+" proposal; nothing was written, and it is no longer waiting.") ||
-		!strings.Contains(notice, "confirmed your "+outcomeTool+" proposal and it was executed. Saved A.") {
-		t.Fatalf("notice = %q", notice)
-	}
-	if again, err := h.approvals.PressKept(h.ctx, "alice", bundle, []bool{true, false}); err != nil || again.Ran || again.Changed || again.Shown.Caption != shown.Caption {
-		t.Fatalf("replayed press = %+v %v", again, err)
-	}
-}
-
 func TestChosenConfirmThatDoesNotMatchTheProposalResolvesNothing(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -92,26 +63,6 @@ func TestChosenConfirmThatDoesNotMatchTheProposalResolvesNothing(t *testing.T) {
 		t.Fatalf("press keeping only a withdrawn change = %+v %v", pressed, err)
 	}
 	h.wantStatuses(ids, "pending", "rejected/withdrawn", "pending")
-}
-
-func TestChosenConfirmPassesOverAWithdrawnChange(t *testing.T) {
-	t.Parallel()
-	h := newOfferHarness(t, harnessOptions{})
-	bundle, ids := h.proposeBundle(
-		outcomeProposal(t, "Save the note A", "Saved A.", false),
-		outcomeProposal(t, "Save the note B", "Saved B.", false),
-		outcomeProposal(t, "Save the note C", "Saved C.", false),
-	)
-	h.withdraw(2)
-
-	pressed, err := h.approvals.PressKept(h.ctx, "alice", bundle, []bool{true, true, false})
-	if err != nil || !pressed.Ran || pressed.Changed {
-		t.Fatalf("press = %+v %v", pressed, err)
-	}
-	h.wantStatuses(ids, "executed", "rejected/withdrawn", "rejected/left_out")
-	if pressed.Shown.Caption != "3 changes — 1 done, 1 withdrawn, 1 left out" {
-		t.Fatalf("caption = %q", pressed.Shown.Caption)
-	}
 }
 
 func TestChosenConfirmAfterTheDeadlineExpiresEverything(t *testing.T) {

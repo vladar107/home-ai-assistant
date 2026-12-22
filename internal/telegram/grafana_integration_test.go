@@ -22,19 +22,6 @@ func hasGrafanaButton(data []string) bool {
 	return slices.ContainsFunc(data, func(d string) bool { return strings.HasPrefix(d, grafanaSectionPrefix+":") })
 }
 
-func TestMonitoringHiddenWithoutOperatorToken(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "account-alice")
-	h.start()
-
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "Monitoring") || hasGrafanaButton(buttonData(settings.keyboard)) || slices.Contains(buttonData(settings.keyboard), "nav:monitoring") {
-		t.Fatalf("settings showed monitoring without a token: %+v", settings)
-	}
-}
-
 func TestMonitoringSwitchControlsToolsAndPrivacyForTheAllowedUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

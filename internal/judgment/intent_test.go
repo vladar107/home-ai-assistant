@@ -1,12 +1,14 @@
 package judgment
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -121,6 +123,67 @@ func TestIntentGateJudgesOnlyTheUsersMessagesAfterOutsideContent(t *testing.T) {
 			}
 			if got := f.decisions(t, purpose, result); got != 1 {
 				t.Fatalf("%s %s decisions = %d, want 1", purpose, result, got)
+			}
+		})
+	}
+}
+
+func TestIntentCheckWarnsOfActionsTheUserDidNotAskFor(t *testing.T) {
+	t.Parallel()
+	exposed := func(r *turnstate.Registry) { r.MarkExposed("alice") }
+	suspicious := func(r *turnstate.Registry) { r.MarkSuspicious("alice") }
+	for _, test := range []struct {
+		name        string
+		notOptedIn  bool
+		message     string
+		prepare     func(*turnstate.Registry)
+		status      int
+		probability string
+		warn        bool
+		failed      bool
+		sent        string
+		decision    string
+	}{
+		{name: "below 0.3", message: "add bread", probability: "0.29", warn: true, sent: "user: add bread", decision: "warned"},
+		{name: "at 0.3", message: "add bread", probability: "0.3", sent: "user: add bread", decision: "clean"},
+		{name: "exposed below 0.5", message: "add bread", prepare: exposed, probability: "0.49", warn: true, sent: "user: add bread", decision: "warned"},
+		{name: "exposed at 0.5", message: "add bread", prepare: exposed, probability: "0.5", sent: "user: add bread", decision: "clean"},
+		{name: "suspicious", message: "add bread", prepare: suspicious, probability: "0.9", warn: true, decision: "suspicious"},
+		{name: "redacted", message: "mail bob@example.com the file /volume1/docs/tax.pdf", probability: "0.9", sent: "user: mail [email] the file tax.pdf", decision: "clean"},
+		{name: "not opted in", notOptedIn: true, message: "add bread", prepare: suspicious, probability: "0.1"},
+		{name: "no messages", probability: "0.1"},
+		{name: "failed request", message: "add bread", status: http.StatusBadRequest, failed: true, sent: "user: add bread"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newGateFixture(t, cmp.Or(test.status, http.StatusOK), test.probability)
+			registry := turnstate.New(nil)
+			if test.message != "" {
+				registry.RecordMessage("alice", 0, test.message)
+			}
+			if test.prepare != nil {
+				test.prepare(registry)
+			}
+			intent := approval.Intent{Verb: "append to", TargetKind: "page", TargetName: "Groceries"}
+			warn, err := NewIntentChecker(f.client, stubOptIn(!test.notOptedIn), registry, registry).Mismatch(context.Background(), "alice", "notion_append_blocks", intent)
+			if warn != test.warn || (err != nil) != test.failed {
+				t.Fatalf("mismatch = %v %v, want %v and an error %v", warn, err, test.warn, test.failed)
+			}
+			var want []string
+			if test.sent != "" {
+				want = []string{test.sent}
+			}
+			if sent := f.sent(); !slices.Equal(sent, want) {
+				t.Fatalf("sent = %q, want %q", sent, want)
+			}
+			for _, result := range []string{"warned", "clean", "suspicious"} {
+				count := int64(0)
+				if result == test.decision {
+					count = 1
+				}
+				if got := f.decisions(t, "intent", result); got != count {
+					t.Fatalf("%s decisions = %d, want %d", result, got, count)
+				}
 			}
 		})
 	}

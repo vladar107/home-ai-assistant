@@ -179,24 +179,6 @@ func TestLooseEndNudgesComeBeforeTheScanAndWhenItFails(t *testing.T) {
 	}
 }
 
-func TestLooseEndNudgeOfTheUsersOwnItemsIsNotOutside(t *testing.T) {
-	t.Parallel()
-	clock := newTestClock(t, looseEndsMorning)
-	h, _ := newLooseEndsHarness(t, newFakeLooseEndScan(), clock)
-	jobID := h.enableLooseEnds("alice")
-	h.trackLooseEnd("alice", chatLooseEnd(looseend.KindPromise, "Send the forms", "2026-11-30T17:00"))
-
-	h.runLooseEndsAt(clock, "2026-11-30T07:20:10+01:00")
-	nudge := h.nextMessage()
-	if nudge.text != "Loose ends\n• Promise: Send the forms, by Mon 30 Nov 17:00" || len(buttonData(nudge.keyboard)) != 2 {
-		t.Fatalf("nudge = %+v", nudge)
-	}
-	h.waitRuns(jobID, schedule.StatusSkipped, 1)
-	if got := h.countRows(`SELECT count(*) FROM job_reports WHERE job_id = ? AND external = 0`, jobID); got != 1 {
-		t.Fatalf("clean nudge reports = %d, want 1", got)
-	}
-}
-
 func TestLooseEndNudgeFollowsTheInterfaceLanguage(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, looseEndsMorning)
@@ -401,7 +383,7 @@ func TestLooseEndScanFindingsGetASecondNudgeThatHeadsUpSees(t *testing.T) {
 	h.runLooseEndsAt(clock, "2026-11-30T07:20:10+01:00")
 	first := h.nextMessage()
 	second := h.nextMessage()
-	if first.text != "Loose ends\n• Promise: Send the forms, by Mon 30 Nov 17:00" {
+	if first.text != "Loose ends\n• Promise: Send the forms, by Mon 30 Nov 17:00" || len(buttonData(first.keyboard)) != 2 {
 		t.Fatalf("first nudge = %+v", first)
 	}
 	receive(t, h.ctx, scan.ran)
@@ -410,6 +392,11 @@ func TestLooseEndScanFindingsGetASecondNudgeThatHeadsUpSees(t *testing.T) {
 		t.Fatalf("second nudge = %+v", second)
 	}
 	h.waitRuns(jobID, schedule.StatusSkipped, 1)
+	for external, title := range []string{"Send the forms", "Table for two"} {
+		if got := h.countRows(`SELECT count(*) FROM job_reports WHERE job_id = ? AND external = ? AND text LIKE '%' || ? || '%'`, jobID, external, title); got != 1 {
+			t.Fatalf("nudge reports of %q with external %d = %d, want 1", title, external, got)
+		}
+	}
 	if got := h.countRows(`SELECT count(*) FROM job_reports WHERE job_id = ?`, jobID); got != 2 {
 		t.Fatalf("nudge reports = %d, want 2", got)
 	}

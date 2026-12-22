@@ -288,33 +288,9 @@ func TestAccountBoundToAnotherPrincipalIsRejected(t *testing.T) {
 	h.push(textUpdate(4, 202, "hello"))
 	h.wantReply(202, 4, localetest.English(conversation.NotConnectedReply))
 	h.waitState(4, "delivered")
-	select {
-	case call := <-runtime.calls:
-		t.Fatalf("unconnected principal reached the runtime: %+v", call.request)
-	default:
-	}
-}
-
-func TestUnconnectedPrincipalGetsGuidance(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "acct-alice")
-	h.start()
-	h.push(textUpdate(1, 202, "hello"))
-	h.wantReply(202, 1, localetest.English(conversation.NotConnectedReply))
-	h.waitState(1, "delivered")
 	if turn := receive(t, h.ctx, h.turns); turn.outcome != "error" || turn.errorKind != "not_connected" {
 		t.Fatalf("telemetry turn = %+v", turn)
 	}
-	h.push(textUpdate(2, 101, "hello"))
-	call := receive(t, h.ctx, runtime.calls)
-	if call.request.PrincipalID != "alice" {
-		t.Fatalf("unexpected principal %+v", call.request)
-	}
-	call.answer <- agentruntimeResult("hi")
-	h.wantReply(101, 2, "hi")
-	h.waitState(2, "delivered")
 	select {
 	case call := <-runtime.calls:
 		t.Fatalf("unconnected principal reached the runtime: %+v", call.request)

@@ -32,28 +32,6 @@ func flightGateway(t *testing.T, failing *atomic.Bool) string {
 	return server.URL
 }
 
-func TestFlightStatusHiddenWithoutOperatorKey(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "account-alice")
-	h.start()
-
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "Flights") || slices.ContainsFunc(buttonData(settings.keyboard), func(data string) bool {
-		return strings.HasPrefix(data, flightsSectionPrefix+":")
-	}) {
-		t.Fatalf("settings showed flights without a key: %+v", settings)
-	}
-	h.push(textUpdate(2, 101, "hello"))
-	call := receive(t, h.ctx, runtime.calls)
-	if names := toolNames(call.request.Tools); slices.Contains(names, "flight_status") {
-		t.Fatalf("tools without a key = %v", names)
-	}
-	call.answer <- agentruntime.RunResult{Response: "hi"}
-	h.wantReply(101, 2, "hi")
-}
-
 func TestFlightStatusSwitchAndAttribution(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

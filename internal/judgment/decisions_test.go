@@ -12,10 +12,8 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/observability"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
-	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
 type decisionFixture struct {
@@ -56,41 +54,6 @@ func (f decisionFixture) decisions(t *testing.T, purpose, result string) int64 {
 type markerStub struct{}
 
 func (markerStub) MarkSuspicious(string) {}
-
-func TestIntentDecisionsAreRecorded(t *testing.T) {
-	intent := approval.Intent{Verb: "append to", TargetKind: "page", TargetName: "Groceries"}
-	check := func(f decisionFixture, prepare func(*turnstate.Registry)) {
-		t.Helper()
-		registry := turnstate.New(nil)
-		registry.RecordMessage("alice", 0, "add bread to my shopping page")
-		if prepare != nil {
-			prepare(registry)
-		}
-		_, _ = NewIntentChecker(f.client, stubOptIn(true), registry, registry).Mismatch(context.Background(), "alice", "notion_append_blocks", intent)
-	}
-
-	warned := newDecisionFixture(t, http.StatusOK, `{"requested":{"type":"noul","noul":0.1}}`)
-	check(warned, nil)
-	clean := newDecisionFixture(t, http.StatusOK, `{"requested":{"type":"noul","noul":0.9}}`)
-	check(clean, nil)
-	suspicious := newDecisionFixture(t, http.StatusInternalServerError, "")
-	check(suspicious, func(r *turnstate.Registry) { r.MarkSuspicious("alice") })
-	failed := newDecisionFixture(t, http.StatusInternalServerError, "")
-	check(failed, nil)
-
-	if got := warned.decisions(t, "intent", "warned"); got != 1 {
-		t.Errorf("warned = %d, want 1", got)
-	}
-	if got := clean.decisions(t, "intent", "clean"); got != 1 {
-		t.Errorf("clean = %d, want 1", got)
-	}
-	if got := suspicious.decisions(t, "intent", "suspicious"); got != 1 {
-		t.Errorf("suspicious without a request = %d, want 1", got)
-	}
-	if got := failed.decisions(t, "intent", "warned") + failed.decisions(t, "intent", "clean"); got != 0 {
-		t.Errorf("a failed check recorded %d decisions", got)
-	}
-}
 
 func TestScreenDecisionsAreRecorded(t *testing.T) {
 	screen := func(f decisionFixture, optedIn bool) {

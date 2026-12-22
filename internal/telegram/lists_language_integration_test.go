@@ -29,7 +29,7 @@ func wantRussianListButtons(t *testing.T, keyboard InlineKeyboard, allowed ...st
 func newRussianListsHarness(t *testing.T) (*conversationHarness, *controlledRuntime) {
 	t.Helper()
 	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, schedules: newTestClock(t, mondayMorning), tasks: testTasks()})
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, schedules: newTestClock(t, mondayMorning), tasks: testTasks(), watches: &stubEvaluator{}})
 	if err := h.store.SaveLanguage(h.ctx, "alice", locale.Russian); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,14 @@ func TestJobsReadInRussian(t *testing.T) {
 	if bob := h.nextMessage(); bob.text != NoJobsReply.In(locale.English) {
 		t.Fatalf("bob's /jobs = %q, want English", bob.text)
 	}
+
+	h.createWatch("alice", "00000000000000a1", trainWatch())
+	h.push(textUpdate(5, 101, "/jobs"))
+	page := h.pressJob(6, h.nextMessage().messageID, "jobs:page:2")
+	if !strings.Contains(page.text, "следующий запуск: вт 29 сен 07:30") || !strings.Contains(page.text, "👁 Поезд Utrecht Centraal → Amsterdam Centraal, отправление 08:30\nпн–пт, 07:00–08:30") {
+		t.Fatalf("/jobs page 2 = %q", page.text)
+	}
+	wantRussianList(t, page.text, "Utrecht", "Centraal", "Amsterdam", "CET", "CEST", "Europe")
 }
 
 func TestReminderSnoozeButtonsReadInRussian(t *testing.T) {

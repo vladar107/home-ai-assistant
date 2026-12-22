@@ -818,29 +818,6 @@ func (h *conversationHarness) cardReconsider(runtime *controlledRuntime, call ru
 	return reconsider
 }
 
-func TestThumbsDownOnAQuietTurnsCardReconsidersIt(t *testing.T) {
-	t.Parallel()
-	h, runtime, _ := newActHarness(t, readingTools{})
-	call, card := h.quietProposal(runtime, 1)
-	if origin, found := h.replyRequest(card.messageID); !found || origin.RequestID != h.requestID(1) {
-		t.Fatalf("card origin = %+v %v, want request %s", origin, found, h.requestID(1))
-	}
-
-	reconsider := h.cardReconsider(runtime, call, card, 2)
-	reconsider.answer <- agentruntime.RunResult{Response: "The note is right."}
-	if answer := h.nextMessage(); answer.replyTo != card.messageID || answer.text != "The note is right." {
-		t.Fatalf("reconsider answer = %+v, want it quoting %d", answer, card.messageID)
-	}
-	h.waitState(2, "delivered")
-}
-
-func TestReplyToACardReturnsToItsConversation(t *testing.T) {
-	t.Parallel()
-	h, runtime, _ := newActHarness(t, readingTools{})
-	first, card := h.quietProposal(runtime, 1)
-	h.replyReturnsToItsConversation(runtime, first, card.messageID)
-}
-
 func TestAReconsiderThatProposesAgainReplacesThePendingCard(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})

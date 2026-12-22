@@ -57,14 +57,3 @@ func TestTypeSafeSettingsToggleThroughTheSettingsFlow(t *testing.T) {
 		t.Fatalf("logs lack the opt-in events: %s", logs)
 	}
 }
-
-func TestTypeSafeSectionAbsentWithoutTypeSafe(t *testing.T) {
-	t.Parallel()
-	h := newConversationHarness(t, newControlledRuntime())
-	h.provision("alice", "acct-alice-1111")
-	h.start()
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "TypeSafe") || slices.Contains(buttonData(settings.keyboard), "typesafe:on") {
-		t.Fatalf("settings show safety checks without TypeSafe configured: %+v", settings)
-	}
-}

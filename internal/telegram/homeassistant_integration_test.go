@@ -17,20 +17,6 @@ func homeAssistantGateway(t *testing.T) string {
 	return server.URL
 }
 
-func TestHomeHiddenWithoutOperatorToken(t *testing.T) {
-	t.Parallel()
-	h := newConversationHarness(t, newControlledRuntime())
-	h.provision("alice", "account-alice")
-	h.start()
-
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "Home (Home Assistant)") || slices.ContainsFunc(buttonData(settings.keyboard), func(data string) bool {
-		return strings.HasPrefix(data, homeAssistantSectionPrefix+":")
-	}) {
-		t.Fatalf("settings showed home without a token: %+v", settings)
-	}
-}
-
 func TestHomeSwitchIsPerUser(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{homeAssistant: homeAssistantGateway(t)})

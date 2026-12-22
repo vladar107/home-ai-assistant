@@ -287,7 +287,7 @@ func TestChangesWidgetConfirmKeepsTheFirstAndLeavesOutTheSecond(t *testing.T) {
 		t.Fatalf("after the choice = %q, %+v", caption.caption, after)
 	}
 	continued := receive(t, h.ctx, runtime.calls)
-	if !strings.Contains(continued.request.Message, "The user left out your ") || !strings.HasSuffix(continued.request.Message, prompt.Continue) {
+	if !strings.Contains(continued.request.Message, "The user left out your schedule_propose proposal; nothing was written, and it is no longer waiting.") || !strings.HasSuffix(continued.request.Message, prompt.Continue) {
 		t.Fatalf("continuation message = %q", continued.request.Message)
 	}
 	continued.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
@@ -343,11 +343,11 @@ func TestChangesWidgetConfirmThatDoesNotMatchResolvesNothing(t *testing.T) {
 	}
 	h.wantStatuses(ids, "pending", "rejected/withdrawn", "pending")
 
-	h.push(widgetTap(5, 101, widget.messageID, keepTap(id, "101")))
+	h.push(widgetTap(5, 101, widget.messageID, keepTap(id, "110")))
 	h.wantWidgetAnswer(5)
 	h.nextWidgetEdit("editMessageCaption", widget.messageID)
 	h.nextWidgetEdit("editMessageWidgetData", widget.messageID)
-	h.wantStatuses(ids, "executed", "rejected/withdrawn", "executed")
+	h.wantStatuses(ids, "executed", "rejected/withdrawn", "rejected/left_out")
 }
 
 func TestChangesWidgetRejectsAllAndPreviews(t *testing.T) {
@@ -398,23 +398,6 @@ func TestApprovalKeepButtonPressIsIgnored(t *testing.T) {
 		t.Fatalf("approval after ignored presses = %s", status)
 	}
 	h.wantNoMessage()
-}
-
-func TestChangesWidgetEditRefusedForGoodRepliesTheText(t *testing.T) {
-	t.Parallel()
-	h := newOfferHarness(t, harnessOptions{})
-	widget, _ := h.proposeChanges(outcomeProposal(t, "Save the note A", "Saved A.", false), outcomeProposal(t, "Save the note B", "Saved B.", false))
-	id := decodeChanges(t, widget.data).ID
-
-	h.mu.Lock()
-	h.widgets.editStatus = http.StatusBadRequest
-	h.mu.Unlock()
-	h.push(widgetTap(1, 101, widget.messageID, keepTap(id, "11")))
-	h.wantWidgetAnswer(1)
-	reply := h.nextMessage()
-	if !strings.Contains(reply.text, "1. Save the note A\nDone. Saved A.") || !strings.Contains(reply.text, "2. Save the note B\nDone. Saved B.") {
-		t.Fatalf("outcome reply = %+v", reply)
-	}
 }
 
 func TestChangesWidgetShowsExpiry(t *testing.T) {
@@ -542,8 +525,8 @@ func TestChangesWidgetLongOutcomeRepliesAreSplit(t *testing.T) {
 		}
 		text.WriteString(message.text)
 	}
-	if !strings.Contains(text.String(), first) || !strings.Contains(text.String(), second) {
-		t.Fatalf("the replies lost a title: %d characters", text.Len())
+	if !strings.Contains(text.String(), first+"\nDone. Saved A.") || !strings.Contains(text.String(), second+"\nDone. Saved B.") {
+		t.Fatalf("the replies lost a title or its outcome: %d characters", text.Len())
 	}
 }
 

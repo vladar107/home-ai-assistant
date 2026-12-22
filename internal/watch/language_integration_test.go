@@ -174,6 +174,8 @@ func TestWatchDescriptionReadsInRussian(t *testing.T) {
 	if english := spec.Describe(); !strings.Contains(english, "Days: Mon–Fri") || !strings.Contains(english, "Tells you about: a delay of 5 minutes or more, a platform change") {
 		t.Fatalf("the English description = %q", english)
 	}
+	summary := watch.SummaryIn(locale.Russian, watch.Watch{Spec: departureSpec(), TravelPause: true})
+	languageWatchWantRussian(t, summary, "Дни: пн–пт", "Сообщает о: отмена, частичная отмена, задержка от 5 мин, смена платформы", "На паузе;", "Приостанавливается, пока ты в поездке.")
 }
 
 func TestWatchProposalStaysEnglishForAnEnglishUser(t *testing.T) {

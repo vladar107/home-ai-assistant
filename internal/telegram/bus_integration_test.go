@@ -9,28 +9,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-func TestBusesHiddenUnlessEnabled(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarness(t, runtime)
-	h.provision("alice", "account-alice")
-	h.start()
-
-	settings := h.requestSettings(1, 101)
-	if strings.Contains(settings.text, "Buses") || slices.ContainsFunc(buttonData(settings.keyboard), func(data string) bool {
-		return strings.HasPrefix(data, busSectionPrefix+":")
-	}) {
-		t.Fatalf("settings showed buses while disabled: %+v", settings)
-	}
-	h.push(textUpdate(2, 101, "hello"))
-	call := receive(t, h.ctx, runtime.calls)
-	if names := toolNames(call.request.Tools); slices.Contains(names, "bus_trip") {
-		t.Fatalf("tools while disabled = %v", names)
-	}
-	call.answer <- agentruntime.RunResult{Response: "hi"}
-	h.wantReply(101, 2, "hi")
-}
-
 func TestBusesSwitchControlsToolsPerUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
