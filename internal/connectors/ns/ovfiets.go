@@ -37,7 +37,7 @@ type ovfietsPoint struct {
 	OpeningHours []ovfietsHours `json:"openingHours"`
 	Extra        struct {
 		ServiceType string `json:"serviceType"`
-		// RentalBikes is a count NS sends as a string.
+		// NS sends this count as a string.
 		RentalBikes json.RawMessage `json:"rentalBikes"`
 	} `json:"extra"`
 	NearbyMeLocationID struct {
@@ -115,8 +115,8 @@ func renderOVFiets(now time.Time, at station, response ovfietsResponse) string {
 	return strings.TrimRight(builder.String(), "\n")
 }
 
-// ovfietsKind trusts serviceType, which only staffed points carry as "Bemenst", before the location
-// identifier, which starts with "Bemenst" or "Zelfservice".
+// Only staffed points carry serviceType, as "Bemenst"; the location identifier starts with
+// "Bemenst" or "Zelfservice".
 func ovfietsKind(point ovfietsPoint) string {
 	identifier := strings.TrimSpace(point.NearbyMeLocationID.Value)
 	switch {

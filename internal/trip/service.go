@@ -23,21 +23,17 @@ import (
 )
 
 const (
-	// turnLineHorizon is how far ahead an upcoming trip reaches the turn line.
 	turnLineHorizon = 14 * 24 * time.Hour
-	// pruneAfter is how long a trip is kept after it ends.
-	pruneAfter = 30 * 24 * time.Hour
-	// reminderHorizon is how far ahead the scheduler accepts a one-time reminder.
+	pruneAfter      = 30 * 24 * time.Hour
+	// How far ahead the scheduler accepts a one-time reminder.
 	reminderHorizon = 365 * 24 * time.Hour
 
 	turnDateLayout = "Mon 2006-01-02"
 )
 
 type Config struct {
-	// Now is the clock; nil means time.Now.
 	Now func() time.Time
-	// Tabs gives each planned trip its own tab with a pinned summary; without it trips have no
-	// tabs.
+	// Without it trips have no tabs.
 	Tabs Tabs
 }
 
@@ -48,8 +44,8 @@ type Service struct {
 	logger     *slog.Logger
 	now        func() time.Time
 
-	// mu serialises writes so the caps hold when a turn's tool calls run in parallel. Reminders
-	// are synced under it, and the scheduler never calls back into this service.
+	// Serialises writes so the caps hold when a turn's tool calls run in parallel. Reminders are
+	// synced under it, and the scheduler never calls back into this service.
 	mu sync.Mutex
 }
 
@@ -72,22 +68,19 @@ func NewService(cfg Config, repository Repository, reminders Reminders, logger *
 
 func (s *Service) Now() time.Time { return s.now() }
 
-// changed tells the tabs of a write to the trip.
 func (s *Service) changed(ctx context.Context, trip Trip) {
 	if s.tabs != nil {
 		s.tabs.TripChanged(ctx, trip)
 	}
 }
 
-// announce tells the tabs of the trip a write saved. Writes defer it before taking the lock, so it
-// runs once the lock is released and the Telegram round trips of one trip never hold up the writes
-// of another.
+// Writes defer it before taking the lock, so it runs once the lock is released and the Telegram
+// round trips of one trip never hold up the writes of another.
 func (s *Service) announce(ctx context.Context, result *Result) {
 	s.announceInTab(ctx, result, TabClaim{})
 }
 
-// announceInTab gives a trip just written the claimed tab in place of a tab of its own; a tab that
-// cannot be had leaves the trip to get its own, and Move says what happened.
+// A tab that cannot be had leaves the trip to get its own; Move says what happened.
 func (s *Service) announceInTab(ctx context.Context, result *Result, claim TabClaim) {
 	if !result.written {
 		return
@@ -106,8 +99,7 @@ func (s *Service) announceInTab(ctx context.Context, result *Result, claim TabCl
 	s.changed(ctx, result.Trip)
 }
 
-// CheckTab says whether the trip, or with no ID a trip about to be added, could use the tab the
-// user is in; with named, only a tab the user named will do.
+// An empty tripID means a trip about to be added; with named, only a tab the user named will do.
 func (s *Service) CheckTab(ctx context.Context, principalID, tripID string, threadID int64, named bool) (TabMove, error) {
 	if s.tabs == nil {
 		return TabMove{Refusal: TabsOffRefusal}, nil
@@ -115,9 +107,7 @@ func (s *Service) CheckTab(ctx context.Context, principalID, tripID string, thre
 	return s.tabs.CheckTab(ctx, principalID, tripID, threadID, named)
 }
 
-// UseTab moves a planned trip that has not ended to the tab the user is in. Its summary is pinned
-// there, and its reminders, notices, and news follow it, since they go to the trip and not to a
-// tab. Nothing about the trip itself is written.
+// Reminders, notices, and news follow without a write, since they go to the trip and not to a tab.
 func (s *Service) UseTab(ctx context.Context, principalID, id string, threadID int64) (Result, error) {
 	existing, found, err := s.repository.LoadTrip(ctx, principalID, id)
 	if err != nil {
@@ -142,14 +132,10 @@ func (s *Service) UseTab(ctx context.Context, principalID, id string, threadID i
 	return Result{Trip: existing, Move: &move}, nil
 }
 
-// tabMoveRefusal says why the trip cannot move to another tab, or "" when it can: only a planned
-// trip that has not ended has a tab to move.
 func tabMoveRefusal(trip Trip, now time.Time) string {
 	return tabMoveRejection(trip, now).Rejection
 }
 
-// tabMoveRejection is tabMoveRefusal as a rejection that also reads in the user's language; its
-// Rejection is empty when the trip can move.
 func tabMoveRejection(trip Trip, now time.Time) Result {
 	switch {
 	case trip.Status == StatusSuggested:
@@ -162,16 +148,13 @@ func tabMoveRejection(trip Trip, now time.Time) Result {
 	return Result{}
 }
 
-// SetSummaryMessage records the message that sums the trip up in its tab; zero forgets it.
+// Zero forgets the message.
 func (s *Service) SetSummaryMessage(ctx context.Context, principalID, id string, messageID int64) error {
 	return NewReader(s.repository, s.now).SetSummaryMessage(ctx, principalID, id, messageID)
 }
 
-// Settle runs once at start. Every planned trip that has not ended gives its destination to those
-// of its check-in reminders that exist and were set before reminders had one. Nothing else is
-// created or changed, so a reminder the user deleted or moved stays as they left it, and one about
-// to fire is untouched; running it again changes nothing. Each trip is then handed to the tabs,
-// which gives a trip without a tab its own.
+// Gives a destination only to check-in reminders set before reminders had one. Nothing is created,
+// so a reminder the user deleted or moved stays as they left it.
 func (s *Service) Settle(ctx context.Context) error {
 	planned, err := s.repository.ListPlannedTrips(ctx, s.now())
 	if err != nil {
@@ -196,47 +179,44 @@ func (s *Service) Settle(ctx context.Context) error {
 	return nil
 }
 
-// Draft is the editable content of a trip. Bookings without an ID are new.
+// Bookings without an ID are new.
 type Draft struct {
 	Title       string
 	Destination string
 	StartsAt    time.Time
 	EndsAt      time.Time
 	Zone        string
-	// Source is chat, mail, or calendar; empty means chat.
+	// chat, mail, or calendar; empty means chat.
 	Source   string
 	Bookings []Booking
 }
 
-// Unset is a booking with a check-in time that got no reminder, and why.
 type Unset struct {
 	BookingID string
 	Title     string
 	Reason    string
 }
 
-// Notice is a start or end notice a trip owes its owner.
 type Notice struct {
 	Trip Trip
 	Kind string
 }
 
-// Result is the outcome of a write. A non-empty Rejection says in words for the model why
-// nothing was written. Outcome is set by Suggest only.
+// A non-empty Rejection says in words for the model why nothing was written. Outcome is set by
+// Suggest only.
 type Result struct {
 	Trip      Trip
 	Outcome   string
 	Rejection string
-	// userRejection words the rejection for the user, when it is one of the fixed ones.
+	// Set only when the rejection is one of the fixed ones.
 	userRejection func(locale.Language) string
 	Unset         []Unset
-	// Previous is the trip before a Suggest that updated it, and Added the IDs of the bookings
-	// that update brought in.
+	// Set only when a Suggest updated a known trip: the trip before it, and the IDs of the bookings
+	// it brought in.
 	Previous *Trip
 	Added    []string
-	// Move is what became of the tab the trip was to use; nil when it was given none.
-	Move *TabMove
-	// written is set when the write saved the trip.
+	// Nil when the trip was given no tab to use.
+	Move    *TabMove
 	written bool
 }
 
@@ -260,8 +240,6 @@ var statusWords = map[string]locale.Text{
 	StatusCancelled: locale.T("cancelled", "отменена"),
 }
 
-// RejectionIn is the rejection in a language: the user's own words when it is one of the fixed
-// ones, and the English text otherwise.
 func (r Result) RejectionIn(language locale.Language) string {
 	if r.userRejection == nil {
 		return r.Rejection
@@ -269,15 +247,13 @@ func (r Result) RejectionIn(language locale.Language) string {
 	return r.userRejection(language)
 }
 
-// stale is true when the trip was updated after the instant the caller read it.
 func stale(trip Trip, expectedUpdatedAt time.Time) bool {
 	return !expectedUpdatedAt.IsZero() && !trip.UpdatedAt.Equal(expectedUpdatedAt)
 }
 
 func rejected(text string) Result { return Result{Rejection: text} }
 
-// rejectedWith is a rejection from the catalog, with trip statuses as its arguments: English for
-// the model and in the user's language for them.
+// English for the model, and the user's language for the user.
 func rejectedWith(message locale.Text, statuses ...string) Result {
 	english := make([]any, len(statuses))
 	for index, status := range statuses {
@@ -295,13 +271,10 @@ func rejectedWith(message locale.Text, statuses ...string) Result {
 	}}
 }
 
-// Add stores a planned trip and sets the reminders of its bookings.
 func (s *Service) Add(ctx context.Context, principalID string, draft Draft) (Result, error) {
 	return s.AddInTab(ctx, principalID, draft, TabClaim{})
 }
 
-// AddInTab stores a planned trip as Add does, and gives it the claimed tab instead of a tab of
-// its own when that tab can be had.
 func (s *Service) AddInTab(ctx context.Context, principalID string, draft Draft, claim TabClaim) (result Result, err error) {
 	defer s.announceInTab(ctx, &result, claim)
 	s.mu.Lock()
@@ -319,10 +292,8 @@ func (s *Service) AddInTab(ctx context.Context, principalID string, draft Draft,
 	return s.create(ctx, principalID, normalized, StatusPlanned)
 }
 
-// Suggest stores a trip found in mail or a calendar as suggested, unless one of its bookings is
-// already known. A known suggested or planned trip is merged with it: matched bookings are
-// updated in place, new ones are added, and nothing the user added is removed. A trip the user
-// dismissed is never changed or offered again.
+// Nothing the user added is removed, and a trip the user dismissed is never changed or offered
+// again.
 func (s *Service) Suggest(ctx context.Context, principalID string, draft Draft) (result Result, err error) {
 	defer s.announce(ctx, &result)
 	s.mu.Lock()
@@ -394,9 +365,8 @@ func (s *Service) Suggest(ctx context.Context, principalID string, draft Draft) 
 	return result, err
 }
 
-// mergeTrip folds a found trip into a known one. Bookings are matched by fingerprint, or by kind,
-// title, and start when they have none; a matched booking takes the found start and check-in
-// time, keeping its own check-in when none was found. The dates widen to cover everything.
+// Bookings without a fingerprint match by kind, title, and start; a matched one keeps its own
+// check-in when none was found.
 func mergeTrip(known Trip, found Draft, foreign map[string]bool) (Trip, []Booking, string) {
 	next := known
 	next.Bookings = append([]Booking(nil), known.Bookings...)
@@ -438,8 +408,7 @@ func mergeTrip(known Trip, found Draft, foreign map[string]bool) (Trip, []Bookin
 	return next, added, ""
 }
 
-// sourceRank orders where a check-in time came from, strongest first, so a weaker find never
-// replaces a stronger one.
+// A weaker find must never replace a check-in time from a stronger source.
 func sourceRank(source string) int {
 	switch source {
 	case CheckInStated:
@@ -464,9 +433,8 @@ func latest(a, b time.Time) time.Time {
 	return a
 }
 
-// Update replaces the editable content of a suggested or planned trip and moves its reminders.
-// Bookings that keep their ID keep their reminder. A non-zero expectedUpdatedAt must be the
-// trip's last update time, so a change proposed earlier cannot overwrite a later one.
+// A non-zero expectedUpdatedAt must be the trip's last update time, so a change proposed earlier
+// cannot overwrite a later one. Bookings that keep their ID keep their reminder.
 func (s *Service) Update(ctx context.Context, principalID, id string, expectedUpdatedAt time.Time, draft Draft) (result Result, err error) {
 	defer s.announce(ctx, &result)
 	s.mu.Lock()
@@ -498,8 +466,7 @@ func (s *Service) Update(ctx context.Context, principalID, id string, expectedUp
 	return s.commit(ctx, existing, next)
 }
 
-// Cancel cancels a planned trip, or dismisses a suggested one, and removes its reminders. A trip that has already started is
-// left owing its end notice.
+// A trip that has already started is left owing its end notice.
 func (s *Service) Cancel(ctx context.Context, principalID, id string, expectedUpdatedAt time.Time) (result Result, err error) {
 	defer s.announce(ctx, &result)
 	s.mu.Lock()
@@ -521,7 +488,6 @@ func (s *Service) Cancel(ctx context.Context, principalID, id string, expectedUp
 	return s.setStatus(ctx, existing, StatusCancelled)
 }
 
-// EndNow ends an active trip at the current time.
 func (s *Service) EndNow(ctx context.Context, principalID, id string, expectedUpdatedAt time.Time) (result Result, err error) {
 	defer s.announce(ctx, &result)
 	s.mu.Lock()
@@ -544,7 +510,6 @@ func (s *Service) EndNow(ctx context.Context, principalID, id string, expectedUp
 	return s.commit(ctx, existing, next)
 }
 
-// Track makes a suggested trip planned and sets the reminders of its bookings.
 func (s *Service) Track(ctx context.Context, principalID, id string) (result Result, err error) {
 	defer s.announce(ctx, &result)
 	s.mu.Lock()
@@ -565,7 +530,7 @@ func (s *Service) Track(ctx context.Context, principalID, id string) (result Res
 	return s.setStatus(ctx, existing, StatusPlanned)
 }
 
-// Dismiss makes a suggested trip dismissed, so it is never offered again.
+// A dismissed trip is never offered again.
 func (s *Service) Dismiss(ctx context.Context, principalID, id string) (result Result, err error) {
 	defer s.announce(ctx, &result)
 	s.mu.Lock()
@@ -583,7 +548,6 @@ func (s *Service) Dismiss(ctx context.Context, principalID, id string) (result R
 	return s.setStatus(ctx, existing, StatusDismissed)
 }
 
-// Trips returns the principal's suggested and planned trips that have not ended, earliest first.
 func (s *Service) Trips(ctx context.Context, principalID string) ([]Trip, error) {
 	now := s.now()
 	var trips []Trip
@@ -602,30 +566,24 @@ func (s *Service) Trips(ctx context.Context, principalID string) ([]Trip, error)
 	return trips, nil
 }
 
-// Trip finds one of the principal's trips of any status.
 func (s *Service) Trip(ctx context.Context, principalID, id string) (Trip, bool, error) {
 	return NewReader(s.repository, s.now).Trip(ctx, principalID, id)
 }
 
-// Traveling is true when a planned trip of the principal spans the instant, from its start up
-// to but not including its end.
 func (s *Service) Traveling(ctx context.Context, principalID string, at time.Time) (bool, error) {
 	return NewTravel(s.repository).Traveling(ctx, principalID, at)
 }
 
-// ActiveTrips returns the principal's planned trips under way at the instant, without bookings.
+// The trips come without bookings.
 func (s *Service) ActiveTrips(ctx context.Context, principalID string, at time.Time) ([]Trip, error) {
 	return s.repository.ListActiveTrips(ctx, principalID, at)
 }
 
-// TurnLine tells a turn about the active trip or the next one starting within 14 days; empty
-// when there is none.
 func (s *Service) TurnLine(ctx context.Context, principalID string) (string, error) {
 	return NewReader(s.repository, s.now).TurnLine(ctx, principalID)
 }
 
-// DueNotices returns the notices owed at now across all principals: a start notice for a planned
-// trip that is under way, and an end notice for a started trip that has ended or was cancelled.
+// A cancelled trip that had started still owes its end notice.
 func (s *Service) DueNotices(ctx context.Context, now time.Time) ([]Notice, error) {
 	candidates, err := s.repository.ListNoticeTrips(ctx, now)
 	if err != nil {
@@ -647,13 +605,12 @@ func (s *Service) DueNotices(ctx context.Context, now time.Time) ([]Notice, erro
 	return notices, nil
 }
 
-// MarkStarted records that the start notice was sent; false means it already was.
+// False means the start notice was already marked sent.
 func (s *Service) MarkStarted(ctx context.Context, principalID, id string, at time.Time) (bool, error) {
 	return s.repository.MarkTripStarted(ctx, principalID, id, at)
 }
 
-// MarkEnded records that the end notice was sent, and tells the tabs, whose summary then says the
-// trip ended; false means it already was.
+// False means the end notice was already marked sent.
 func (s *Service) MarkEnded(ctx context.Context, principalID, id string, at time.Time) (bool, error) {
 	marked, err := s.repository.MarkTripEnded(ctx, principalID, id, at)
 	if err != nil || !marked {
@@ -665,7 +622,6 @@ func (s *Service) MarkEnded(ctx context.Context, principalID, id string, at time
 	return true, nil
 }
 
-// Prune deletes trips of every status that ended more than 30 days before now.
 func (s *Service) Prune(ctx context.Context, now time.Time) error {
 	pruned, err := s.repository.PruneTrips(ctx, now.Add(-pruneAfter))
 	if err != nil {
@@ -677,7 +633,6 @@ func (s *Service) Prune(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// checkCap refuses another planned trip beyond MaximumUnfinished.
 func (s *Service) checkCap(ctx context.Context, principalID string) (string, error) {
 	count, err := s.countUnfinished(ctx, principalID, StatusPlanned)
 	if err != nil {
@@ -689,8 +644,7 @@ func (s *Service) checkCap(ctx context.Context, principalID string) (string, err
 	return "", nil
 }
 
-// checkSuggestedCap refuses another suggested trip beyond MaximumSuggested, so a flood of finds
-// cannot crowd out the trips the user plans.
+// A flood of finds must not crowd out the trips the user plans.
 func (s *Service) checkSuggestedCap(ctx context.Context, principalID string) (string, error) {
 	count, err := s.countUnfinished(ctx, principalID, StatusSuggested)
 	if err != nil {
@@ -716,8 +670,7 @@ func (s *Service) countUnfinished(ctx context.Context, principalID, status strin
 	return count, nil
 }
 
-// Forget deletes a suggested trip, for a find whose card could not be sent, so the next scan finds
-// it as new. Any other trip is left alone.
+// For a find whose card could not be sent, so the next scan finds it as new.
 func (s *Service) Forget(ctx context.Context, principalID, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -728,7 +681,6 @@ func (s *Service) Forget(ctx context.Context, principalID, id string) error {
 	return s.repository.DeleteTrip(ctx, principalID, id)
 }
 
-// create stores a validated draft as a new trip.
 func (s *Service) create(ctx context.Context, principalID string, draft Draft, status string) (Result, error) {
 	id, err := newID()
 	if err != nil {
@@ -754,8 +706,6 @@ func (s *Service) create(ctx context.Context, principalID string, draft Draft, s
 	return Result{Trip: trip, Unset: unset, written: true}, err
 }
 
-// commit saves next in place of existing, forgets notices a changed date makes due again, and
-// syncs the reminders.
 func (s *Service) commit(ctx context.Context, existing, next Trip) (Result, error) {
 	now := s.now()
 	next.UpdatedAt = now
@@ -788,9 +738,7 @@ func (s *Service) setStatus(ctx context.Context, existing Trip, status string) (
 	return s.commit(ctx, existing, next)
 }
 
-// resolveFingerprints settles which of a trip's bookings keep their fingerprint when stored: an
-// unchanged booking keeps its own, and a fingerprint already held by another booking of the
-// principal, or repeated in the trip, is cleared because it can identify only one.
+// A fingerprint can identify only one booking, so one already held by another booking is cleared.
 func (s *Service) resolveFingerprints(ctx context.Context, principalID, tripID string, bookings, existing []Booking) error {
 	known := make(map[string]Booking, len(existing))
 	for _, booking := range existing {
@@ -829,8 +777,7 @@ func (s *Service) resolveFingerprints(ctx context.Context, principalID, tripID s
 	return nil
 }
 
-// dedupeFingerprints keeps each fingerprint on its first booking only, as a round trip on one
-// reservation shares a reference.
+// A round trip on one reservation shares a reference.
 func dedupeFingerprints(bookings []Booking) {
 	seen := map[string]bool{}
 	for index, booking := range bookings {
@@ -844,9 +791,7 @@ func dedupeFingerprints(bookings []Booking) {
 	}
 }
 
-// sync makes the principal's reminders match the trip: one per booking whose check-in is ahead
-// and before the trip ends while the trip is planned, none otherwise. The trip is already saved,
-// so a failure leaves it recorded and the next write syncs again.
+// The trip is already saved, so a failure leaves it recorded and the next write syncs again.
 func (s *Service) sync(ctx context.Context, previous *Trip, next Trip) ([]Unset, error) {
 	keep := make(map[string]bool, len(next.Bookings))
 	for _, booking := range next.Bookings {
@@ -918,8 +863,6 @@ func reminderText(booking Booking) string {
 	return text
 }
 
-// normalizeDraft validates a draft and returns it with single-line text. With keepIDs set, a
-// booking's ID must be one of the existing bookings; otherwise IDs are dropped.
 func normalizeDraft(draft Draft, existing []Booking, keepIDs bool) (Draft, string) {
 	var text string
 	if draft.Title, text = cleanText("title", draft.Title, MaximumTitleRunes, true); text != "" {
@@ -994,8 +937,6 @@ func normalizeDraft(draft Draft, existing []Booking, keepIDs bool) (Draft, strin
 	return draft, ""
 }
 
-// checkFlightNumber normalises the booking's flight number, or says in a sentence why it cannot
-// be kept. Only a flight has one, and an empty number stays empty.
 func checkFlightNumber(booking Booking) (string, string) {
 	if strings.TrimSpace(booking.FlightNumber) == "" {
 		return "", ""
@@ -1010,8 +951,6 @@ func checkFlightNumber(booking Booking) (string, string) {
 	return number, ""
 }
 
-// plain drops invisible formatting characters, turns other control characters into spaces, and
-// makes the text a single line.
 func plain(value string) string {
 	value = strings.Map(func(r rune) rune {
 		switch {
@@ -1025,8 +964,6 @@ func plain(value string) string {
 	return strings.Join(strings.Fields(value), " ")
 }
 
-// WithoutAddresses removes the words of text that read as a link or a web address, such as a
-// provider's domain in a booking title.
 func WithoutAddresses(text string) string {
 	var kept []string
 	for _, word := range strings.Fields(plain(text)) {
@@ -1043,8 +980,6 @@ var domainPattern = regexp.MustCompile(`[\p{L}\p{N}-]+\.\p{L}{2,}`)
 
 var dotLike = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
 
-// cleanText makes text a single line without control or invisible formatting characters and
-// refuses anything that reads as a link or a web address.
 func cleanText(field, value string, limit int, required bool) (string, string) {
 	if !utf8.ValidString(value) {
 		return "", field + " must be valid UTF-8."
@@ -1063,8 +998,6 @@ func cleanText(field, value string, limit int, required bool) (string, string) {
 	return value, ""
 }
 
-// fingerprint identifies a booking by its kind and reference, or by the calendar event it came
-// from; empty when it has neither.
 func fingerprint(source string, booking Booking) string {
 	if source == SourceCalendar && booking.SourceKey != "" {
 		sum := sha256.Sum256([]byte("calendar\x00" + booking.SourceKey))

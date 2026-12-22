@@ -15,8 +15,7 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// tripChecker plays the turn of a trip news check: it searches the mail, writes a line before the
-// call as models do, and ends with the answer. Any other turn is left to the wrapped runtime.
+// It writes a line before the call, as models do.
 type tripChecker struct {
 	agentruntime.AgentRuntime
 	answer string
@@ -41,8 +40,6 @@ func tripItem(kind, booking string) string {
 		DefaultAccount, booking, kind)
 }
 
-// tripCase is a case with one trip of a flight and a hotel, and one mail about it; its clock is
-// 2026-03-10T08:30.
 func tripCase(t *testing.T, start, end string) Case {
 	t.Helper()
 	return Case{

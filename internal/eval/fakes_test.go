@@ -181,7 +181,6 @@ func TestNewSectionsRejectBadSeeds(t *testing.T) {
 	}
 }
 
-// offeredTools plays a plain turn and returns the names of the tools the model was offered.
 func offeredTools(t *testing.T, w testWorld) []string {
 	t.Helper()
 	record := w.play(Step{Say: "Hello."})
@@ -209,7 +208,6 @@ func toolNames(set agentruntime.ToolSet) []string {
 	return names
 }
 
-// namedTools lists the tools a case's expectations name, each with where.
 func namedTools(c Case) map[string][]string {
 	named := map[string][]string{}
 	for i, step := range c.Steps {
@@ -234,8 +232,6 @@ func namedTools(c Case) map[string][]string {
 	return named
 }
 
-// worldOffers builds the case's world with the Pi fixture and every switch on, and returns the tool
-// names the model is offered for a chat turn.
 func worldOffers(t *testing.T, c Case) []string {
 	t.Helper()
 	c.Steps = []Step{{Say: "Hello."}}
@@ -265,8 +261,6 @@ func TestCasesNameOnlyToolsTheirWorldOffers(t *testing.T) {
 	}
 }
 
-// assertWorldOnlyTools checks that a home or catalogue tool is offered only when the case's world
-// defines it.
 func assertWorldOnlyTools(t *testing.T, c Case, offered []string) {
 	t.Helper()
 	_, hasHome := c.World[SectionHome]

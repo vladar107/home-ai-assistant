@@ -49,15 +49,12 @@ type request struct {
 	query url.Values
 }
 
-// simulator stands in for Grafana and the Prometheus and Loki data sources behind its proxy.
 type simulator struct {
 	mu       sync.Mutex
 	requests []request
-	// prometheus and loki answer a proxied query with the given body; the sim turns a query
-	// containing "bad(" into the data source's own error.
-	prometheus func(query url.Values) string
-	loki       func(query url.Values) string
-	// rules and annotations answer the alert endpoints; a nonzero alertStatus fails both.
+	// A query containing "bad(" gets the data source's own error.
+	prometheus  func(query url.Values) string
+	loki        func(query url.Values) string
 	rules       string
 	annotations func(query url.Values) string
 	alertStatus int
@@ -917,7 +914,7 @@ func TestAlertsMapGrafanaFailuresToErrorClasses(t *testing.T) {
 }
 
 // Alert names and summaries come from the household's own rules, so reading them must not make
-// later home actions wait for confirmation, while metrics and logs still may.
+// later home actions wait for confirmation.
 func TestOnlyAlertsAreHouseholdData(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, newSimulator())

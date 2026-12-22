@@ -60,14 +60,11 @@ func (c *clock) advance(by time.Duration) {
 	c.now = c.now.Add(by)
 }
 
-// gateway stands in for NS, for OVapi with its GTFS directory, and for a Transitous timetable with
-// nothing in it, serving recorded responses.
 type gateway struct {
 	t *testing.T
 
-	mu    sync.Mutex
-	trips []byte
-	// longer answers a trips query that asks for extra transfer time, when set.
+	mu          sync.Mutex
+	trips       []byte
 	longer      []byte
 	tripQueries []url.Values
 	status      int
@@ -118,7 +115,6 @@ func (g *gateway) serveTrips(body []byte) {
 	g.trips, g.status = body, 0
 }
 
-// asked lists the trips queries answered so far.
 func (g *gateway) asked() []url.Values {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -146,7 +142,6 @@ func fixture(t *testing.T, connector, name string) []byte {
 	return data
 }
 
-// tripsVariant is the recorded trips with the first one, the 07:56, changed by change.
 func tripsVariant(t *testing.T, change func(trip map[string]any)) []byte {
 	t.Helper()
 	var response map[string]any
@@ -187,7 +182,6 @@ func gtfsArchive(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
-// proposals records what the route tools propose, standing in for the approval service.
 type proposals struct {
 	mu   sync.Mutex
 	list []approval.Proposal
@@ -200,7 +194,6 @@ func (p *proposals) Propose(_ context.Context, _ string, proposal approval.Propo
 	return approval.Record{}, nil
 }
 
-// Act records the change as a proposal, as it is made outside a clean chat turn.
 func (p *proposals) Act(ctx context.Context, principalID string, proposal approval.Proposal) (string, error) {
 	_, err := p.Propose(ctx, principalID, proposal)
 	return approval.ProposedText, err
@@ -320,7 +313,6 @@ func wantText(t *testing.T, text string, fragments ...string) {
 	}
 }
 
-// work is a weekday commute: bike to the station, one of two fixed trains, and a walk at the end.
 func work() routes.Spec {
 	return routes.Spec{
 		Name:     "work",
@@ -363,7 +355,6 @@ func TestRouteCheckTimesEachLegAndTheArrival(t *testing.T) {
 		"Result: arrives 08:33; the arrival target 08:45 is met with 12 min to spare. Leave by 07:50.\nLegs that failed to check: none.",
 	)
 
-	// The 07:56 is cancelled: the route takes the 08:12 instead and misses the target.
 	h.nsClock.advance(time.Minute)
 	h.gateway.serveTrips(tripsVariant(t, func(trip map[string]any) {
 		trip["status"] = "CANCELLED"
@@ -381,7 +372,6 @@ func TestRouteCheckTimesEachLegAndTheArrival(t *testing.T) {
 		"Result: arrives 08:49; the arrival target 08:45 is missed by 4 min. Leave by 08:06.",
 	)
 
-	// NS cannot be asked: the leg failed to check, and the arrival is unknown rather than guessed.
 	h.nsClock.advance(time.Minute)
 	h.gateway.fail(http.StatusServiceUnavailable)
 	result, err = h.service.Check(h.ctx, "alice", "work", monday)
@@ -435,7 +425,6 @@ func TestRouteCheckChoosesTheRouteByWeekday(t *testing.T) {
 			t.Fatalf("route on %s = %q %v, want %s", test.date, result.Route.Name, err, test.want)
 		}
 	}
-	// Without a date the check is for today, a Monday.
 	if result, err := h.service.Check(h.ctx, "alice", "", time.Time{}); err != nil || result.Route.Name != "work" || result.Date.Format("2006-01-02") != "2026-10-05" {
 		t.Fatalf("today = %q on %s, %v", result.Route.Name, result.Date, err)
 	}
@@ -456,8 +445,6 @@ func TestRouteCheckChoosesTheRouteByWeekday(t *testing.T) {
 	}
 }
 
-// The prompt section lists the oldest routes that fit, each cut to 300 runes, within 4000 runes,
-// and ends by naming route_list for the rest.
 func TestRoutePromptSectionListsWhatFitsAndNamesRouteList(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -547,7 +534,6 @@ func TestRouteProposalsNeverInventLegValues(t *testing.T) {
 		t.Fatalf("%d proposals from invalid routes", proposed)
 	}
 
-	// Names are looked up when proposed, so the summary shows the stations the check will use.
 	result := h.call("alice", "route_save", map[string]any{"name": " work ", "days": []string{"fri", "mon"}, "arrive_by": "08:45", "legs": []any{
 		map[string]any{"mode": "bike", "minutes": 6},
 		map[string]any{"mode": "train", "from": "amfs", "to": "Utrecht", "departures": []string{"08:12", "07:56"}},
@@ -600,8 +586,7 @@ func TestRouteUpdatesShowOnlyWhatChanges(t *testing.T) {
 	}
 }
 
-// tripsEdited is the recorded trips, each as a JSON object, changed by change. They run 07:56,
-// 08:04, 08:12, 08:26, and 08:34 from Amersfoort Schothorst; the 08:04 changes trains with 2
+// The recorded trips run 07:56, 08:04, 08:12, 08:26, and 08:34; the 08:04 changes trains with 2
 // minutes to spare.
 func tripsEdited(t *testing.T, change func(trips []map[string]any) []map[string]any) []byte {
 	t.Helper()
@@ -625,7 +610,6 @@ func legOf(trip map[string]any, index int) map[string]any {
 	return trip["legs"].([]any)[index].(map[string]any)
 }
 
-// bothSavedPartlyCancelled is the recorded trips with the 07:56 and the 08:12 partly cancelled.
 func bothSavedPartlyCancelled(t *testing.T) []byte {
 	return tripsEdited(t, func(trips []map[string]any) []map[string]any {
 		legOf(trips[0], 1)["cancelled"] = true
@@ -688,9 +672,7 @@ func TestRouteCheckContinuesOnAnAlternativeWhenNoSavedTrainRuns(t *testing.T) {
 	)
 }
 
-// The second train leg's saved 08:12 runs, but the first leg only reaches the station at 08:23, so
-// the alternatives start then and the trips before it are left out. Its saved 08:10 does not run,
-// and no departure near it is looked up.
+// The first leg only reaches the station at 08:23, so the alternatives start then.
 func TestRouteCheckPlansAlternativesFromWhenTheRouteGetsThere(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -772,8 +754,6 @@ func TestRouteCheckNamesASavedTrainThatIsNotInTheTimetable(t *testing.T) {
 	}
 }
 
-// Without the alternatives a trains service may offer, and for a bus, a leg whose departures cannot
-// be taken stays unusable.
 func TestRouteCheckWithoutAlternativesKeepsTheLegUnusable(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

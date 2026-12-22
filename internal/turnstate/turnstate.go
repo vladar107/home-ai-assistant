@@ -1,7 +1,4 @@
-// Package turnstate holds, per principal, the last few user messages and the assistant's latest chat
-// reply in each Telegram tab, and whether outside content has recently reached the model. Guards read it to judge an
-// action against what the user asked and how much the turn can be trusted. It is memory-only by
-// design: a restart forgets it, and pending approvals expire on restart anyway.
+// Memory-only by design: a restart forgets it, and pending approvals expire on restart anyway.
 package turnstate
 
 import (
@@ -11,37 +8,29 @@ import (
 )
 
 const (
-	// Window is how long a message or an exposure mark stays relevant.
-	Window = 30 * time.Minute
-	// MaxMessages is how many recent messages are kept per tab.
+	Window      = 30 * time.Minute
 	MaxMessages = 2
-	// MaxReplyRunes bounds a kept reply to its end, where the question a user answers usually is.
-	// A reader scrubs the reply and then keeps only a much shorter end of it, so a fragment this
-	// cut leaves at the start never leaves the process.
+	// The question a user answers is usually at the end of a reply. A reader scrubs the reply and
+	// keeps a much shorter end of it, so a fragment this cut leaves at the start never leaves the
+	// process.
 	MaxReplyRunes = 4000
 )
 
-// Roles of the lines of an exchange.
 const (
 	RoleUser      = "user"
 	RoleAssistant = "assistant"
 )
 
-// Line is one message of a recent exchange.
 type Line struct {
 	Role string
 	Text string
 }
 
-// Level is how far a principal's recent turns have been exposed to content from outside the
-// household.
 type Level int
 
 const (
 	LevelNone Level = iota
-	// LevelExposed means a tool returned third-party content recently.
 	LevelExposed
-	// LevelSuspicious means screening flagged that content.
 	LevelSuspicious
 )
 
@@ -52,21 +41,20 @@ type message struct {
 	seq uint64
 }
 
-// exchange is what one tab said most recently.
 type exchange struct {
 	messages []message
 	reply    message
 }
 
-// entry keeps exposure per principal rather than per tab: outside content one tab read can still
-// steer what the principal does in another.
+// Exposure is per principal rather than per tab: outside content one tab read can still steer what
+// the principal does in another.
 type entry struct {
 	exchanges  map[int64]*exchange
 	exposedAt  time.Time
 	suspicious time.Time
 }
 
-// Registry is safe for concurrent use; tool calls of one turn may run in parallel.
+// Tool calls of one turn may run in parallel, so it must be safe for concurrent use.
 type Registry struct {
 	now func() time.Time
 
@@ -75,7 +63,6 @@ type Registry struct {
 	seq        uint64
 }
 
-// New returns an empty registry; a nil now means time.Now.
 func New(now func() time.Time) *Registry {
 	if now == nil {
 		now = time.Now
@@ -83,8 +70,6 @@ func New(now func() time.Time) *Registry {
 	return &Registry{now: now, principals: make(map[string]*entry)}
 }
 
-// RecordMessage remembers a user message in a tab, dropping the oldest beyond MaxMessages. Blank
-// text is ignored.
 func (r *Registry) RecordMessage(principalID string, threadID int64, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
@@ -101,9 +86,7 @@ func (r *Registry) RecordMessage(principalID string, threadID int64, text string
 	}
 }
 
-// RecordReply remembers the assistant's latest chat reply in place of the previous one, keeping
-// its last MaxReplyRunes runes from a line start, so the cut never splits a path or address for the
-// scrubber to miss. Blank text is ignored.
+// Cuts at a line start, so it never splits a path or address for the scrubber to miss.
 func (r *Registry) RecordReply(principalID string, threadID int64, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
@@ -122,7 +105,6 @@ func (r *Registry) RecordReply(principalID string, threadID int64, text string) 
 	r.exchangeLocked(principalID, threadID).reply = message{text: text, at: now, seq: r.seq}
 }
 
-// RecentMessages returns the principal's messages in a tab from the last Window, oldest first.
 func (r *Registry) RecentMessages(principalID string, threadID int64) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -138,8 +120,6 @@ func (r *Registry) RecentMessages(principalID string, threadID int64) []string {
 	return texts
 }
 
-// RecentExchange returns the principal's messages and the assistant's latest reply in a tab from
-// the last Window, oldest first.
 func (r *Registry) RecentExchange(principalID string, threadID int64) []Line {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -163,7 +143,6 @@ func (r *Registry) RecentExchange(principalID string, threadID int64) []Line {
 	return lines
 }
 
-// MarkExposed records that a tool returned third-party content to the principal's turn.
 func (r *Registry) MarkExposed(principalID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -172,7 +151,6 @@ func (r *Registry) MarkExposed(principalID string) {
 	r.entryLocked(principalID).exposedAt = now
 }
 
-// MarkSuspicious records that screening flagged content; it implies exposure.
 func (r *Registry) MarkSuspicious(principalID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -183,7 +161,6 @@ func (r *Registry) MarkSuspicious(principalID string) {
 	e.suspicious = now
 }
 
-// Exposure returns the highest mark still within Window.
 func (r *Registry) Exposure(principalID string) Level {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -227,8 +204,7 @@ func (r *Registry) findLocked(principalID string, threadID int64) *exchange {
 	return e.exchanges[threadID]
 }
 
-// pruneLocked runs on every access, which keeps memory bounded by the principals active within
-// the window without a background sweeper.
+// Runs on every access, which keeps memory bounded without a background sweeper.
 func (r *Registry) pruneLocked(now time.Time) {
 	cutoff := now.Add(-Window)
 	for id, e := range r.principals {

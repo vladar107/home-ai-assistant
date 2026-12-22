@@ -16,9 +16,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// A user who never chose has English, and the Language page is the first thing /settings shows.
-// Choosing Русский redraws the page in Russian at once, sets that chat's slash menu, and changes
-// the replies after it for that user alone.
 func TestLanguagePageSwitchesTheInterfaceToRussian(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true})
@@ -93,8 +90,6 @@ func TestLanguagePageSwitchesTheInterfaceToRussian(t *testing.T) {
 	h.wantReply(101, 10, localetest.English(NoSessionReply))
 }
 
-// A choice made earlier survives a restart: the service sets the Russian list in that user's chat
-// when it starts, and leaves the shared scopes and everyone else on English.
 func TestStartSetsTheMenuOfEachUserWhoChoseRussian(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true})
@@ -129,8 +124,6 @@ func TestStartSetsTheMenuOfEachUserWhoChoseRussian(t *testing.T) {
 	h.wantReply(202, 2, localetest.English(NoSessionReply))
 }
 
-// The export carries the language, a restore brings it back, and one already chosen where the file
-// is restored is left as it is.
 func TestExportCarriesTheLanguageAndRestoreKeepsAChoiceAlreadyMade(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -197,9 +190,6 @@ func buttonLabels(keyboard InlineKeyboard) []string {
 
 var cyrillic = regexp.MustCompile(`\p{Cyrillic}`)
 
-// What the model reads stays English for a Russian user: a chat turn reaches the runtime with
-// nothing written in Russian by the assistant, and a failed restore's outcome, which the model is
-// told of, is the English text.
 func TestRussianUserSeesRussianWhileTheModelReadsEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

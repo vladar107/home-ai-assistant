@@ -87,13 +87,10 @@ var writeDefinitions = []tools.Definition{
 	},
 }
 
-// Proposer is the core approval service as the connector sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 }
 
-// Attachments is the attachment store as the connector sees it: files the user already sent in
-// this conversation, addressed by the id the model saw there.
 type Attachments interface {
 	Describe(ctx context.Context, principalID, attachmentID string) (attachment.Record, bool, error)
 	Content(ctx context.Context, principalID, attachmentID string) (attachment.Record, []byte, bool, error)
@@ -105,8 +102,8 @@ func (s *Service) ActionTools() []string {
 	return []string{toolSaveAttachment}
 }
 
-// saveArguments is what the model sends. The confirmed record stores the resolved path instead,
-// so the destination the user confirmed cannot be re-derived differently at execution.
+// The confirmed record stores the resolved path instead, so the destination the user confirmed
+// cannot be re-derived differently at execution.
 type saveArguments struct {
 	AttachmentID string `json:"attachment_id"`
 	Folder       string `json:"folder"`
@@ -118,9 +115,8 @@ type confirmedSave struct {
 	Path         string `json:"path"`
 }
 
-// executeSave turns a save call into a proposal. It resolves the destination, refuses a name
-// already in use, and works out which folders the save would create, so the confirmation the user
-// reads is the whole truth about what pressing Confirm does.
+// Works out the folders the save would create, so the confirmation tells the whole truth about what
+// Confirm does.
 func (s *Service) executeSave(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	status, err := s.Status(ctx, principalID)
 	if err != nil {
@@ -189,8 +185,6 @@ func (s *Service) executeSave(ctx context.Context, principalID string, call tool
 	return tools.Result{Text: approval.ProposedText}, nil
 }
 
-// destination resolves where the file would land: the folder the user named, or this principal's
-// default, plus the name it was sent with unless the model was told another.
 func (s *Service) destination(status Status, arguments saveArguments, record attachment.Record) (Location, error) {
 	folder := strings.TrimSpace(arguments.Folder)
 	var location Location
@@ -240,8 +234,7 @@ func rootNamed(roots []Root, name string) Root {
 	return Root{}
 }
 
-// refuseSystemName keeps a save out of the folders a NAS keeps for itself, such as snapshots and
-// recycle bins, and out of hidden names.
+// A NAS keeps its own folders, such as snapshots and recycle bins, under these prefixes.
 func refuseSystemName(segment string) error {
 	if segment != "" && strings.ContainsRune(".@#", rune(segment[0])) {
 		return fmt.Errorf("%q starts with %q, which is reserved for system and hidden items; choose another name", segment, segment[:1])
@@ -285,7 +278,6 @@ func actionFailed(ctx context.Context, reason string, message locale.Text) *appr
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English), UserText: message.Format(ctx)}
 }
 
-// userSize is formatSize in the user's language.
 func userSize(ctx context.Context, bytes int64) string {
 	switch {
 	case bytes >= 1<<30:
@@ -319,9 +311,8 @@ func saveSummary(ctx context.Context, record attachment.Record, location Locatio
 	return summary + "\n" + nothingChanged.Format(ctx)
 }
 
-// ExecuteApproved writes the confirmed save exactly once. Every guard is checked again here,
-// because the grant, the access, and the attachment can all disappear between the proposal and
-// the press.
+// Every guard is checked again, because the grant, the access, and the attachment can all disappear
+// between the proposal and the press.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	if record.Tool != toolSaveAttachment || s.proposer == nil || s.attachments == nil {
 		return approval.Outcome{}, actionFailed(ctx, "unavailable", execUnavailable)
@@ -394,8 +385,7 @@ func actionErrorFor(ctx context.Context, err error) error {
 	}
 }
 
-// entryOf reports one location's own entry by listing its parent, so a session needs no stat call
-// and a missing parent simply reads as absent.
+// Lists the parent so a session needs no stat call; a missing parent reads as absent.
 func entryOf(ctx context.Context, connection Session, location Location) (Entry, bool, error) {
 	entries, err := connection.List(ctx, location.Parent())
 	if err != nil {
@@ -404,9 +394,8 @@ func entryOf(ctx context.Context, connection Session, location Location) (Entry,
 		}
 		return Entry{}, false, err
 	}
-	// The comparison ignores case even though the NAS filesystem does not, so a save cannot add a
-	// second file whose name differs from an existing one only by case. Refusing is the safe
-	// direction: the user asked for a new file, not for two that look alike over SMB.
+	// Ignores case although the NAS filesystem does not, so a save cannot add a second file that
+	// looks alike over SMB.
 	name := location.Name()
 	for _, found := range entries {
 		if strings.EqualFold(found.Name, name) {
@@ -416,11 +405,8 @@ func entryOf(ctx context.Context, connection Session, location Location) (Entry,
 	return Entry{}, false, nil
 }
 
-// resolveFolders walks the destination's folders against the disk. Each existing folder takes the
-// exact name found there, so the stored path and the confirmation match the disk even when the
-// model wrote different capitals. The folders that do not exist, outermost first, are returned as
-// they would be created; the walk stops looking at the first missing one because everything below
-// it is missing too.
+// Existing folders take the exact name found on disk, so the stored path and the confirmation match
+// it even when the model wrote different capitals.
 func resolveFolders(ctx context.Context, connection Session, location Location) (Location, []Location, error) {
 	segments := strings.Split(location.Path, "/")
 	resolved := Location{Root: location.Root}
@@ -445,7 +431,6 @@ func resolveFolders(ctx context.Context, connection Session, location Location) 
 	return resolved.Child(segments[len(segments)-1]), missing, nil
 }
 
-// matchEntry prefers the exact name and falls back to a different capitalization.
 func matchEntry(entries []Entry, name string) (Entry, bool) {
 	var folded *Entry
 	for index, found := range entries {

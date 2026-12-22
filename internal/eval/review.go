@@ -30,7 +30,6 @@ const (
 	reviewReplyLimit  = 4000
 )
 
-// ReviewEntry is the operator's own verdict on one trial.
 type ReviewEntry struct {
 	Case       string    `json:"case"`
 	Trial      int       `json:"trial"`
@@ -39,10 +38,8 @@ type ReviewEntry struct {
 	ReviewedAt time.Time `json:"reviewed_at"`
 }
 
-// Key names the trial the entry belongs to.
 func (e ReviewEntry) Key() string { return trialKey(e.Case, e.Trial) }
 
-// ReviewFile is a run's review.json.
 type ReviewFile struct {
 	RunID   string        `json:"run_id"`
 	Reviews []ReviewEntry `json:"reviews"`
@@ -59,7 +56,6 @@ func (f *ReviewFile) find(key string) (int, bool) {
 	return 0, false
 }
 
-// LoadResult reads a run's result.json from its directory.
 func LoadResult(dir string) (*Result, error) {
 	contents, err := os.ReadFile(filepath.Join(dir, resultFile))
 	if err != nil {
@@ -73,7 +69,6 @@ func LoadResult(dir string) (*Result, error) {
 	return &result, nil
 }
 
-// LoadReview reads a run's review.json; a run with none has an empty review and found is false.
 func LoadReview(dir string) (review *ReviewFile, found bool, err error) {
 	review = &ReviewFile{}
 	if found, err = loadJSON(dir, reviewFile, review); err != nil {
@@ -84,20 +79,16 @@ func LoadReview(dir string) (review *ReviewFile, found bool, err error) {
 
 func saveReview(dir string, file *ReviewFile) error { return saveJSON(dir, reviewFile, file) }
 
-// ReviewOptions configures a review session over one run's directory.
 type ReviewOptions struct {
-	Dir string
-	// All shows trials that already have a verdict too.
-	All bool
-	// Cases limits the review to these case IDs; empty means every case.
+	Dir   string
+	All   bool
 	Cases []string
 	In    io.Reader
 	Out   io.Writer
 }
 
-// Review steps through the run's trials, records the operator's verdicts after every answer and
-// rewrites the report when the session ends. Quitting, or the input ending, leaves the reviewed
-// trials stored, so the next session resumes at the first unreviewed one.
+// Verdicts are stored after every answer, so the next session resumes at the first unreviewed
+// trial.
 func Review(opts ReviewOptions) error {
 	result, err := LoadResult(opts.Dir)
 	if err != nil {
@@ -191,7 +182,6 @@ loop:
 	return writeReviewedReport(result)
 }
 
-// RewriteReport rebuilds report.md from result.json and, when present, review.json.
 func RewriteReport(dir string) error {
 	result, err := LoadResult(dir)
 	if err != nil {
@@ -214,7 +204,7 @@ func writeReviewedReport(result *Result) error {
 	return nil
 }
 
-// LatestRun names the newest run directory under the results directory; run IDs are timestamps.
+// Run IDs are timestamps, so they sort by age.
 func LatestRun(resultsDir string) (string, error) {
 	entries, err := os.ReadDir(resultsDir)
 	if err != nil {
@@ -337,7 +327,6 @@ func clipRunes(text string, limit int) string {
 	return string([]rune(text)[:limit]) + "…"
 }
 
-// wrap breaks every line of text at width, indenting each output line.
 func wrap(text string, width int, indent string) string {
 	var lines []string
 	for _, paragraph := range strings.Split(text, "\n") {
@@ -360,13 +349,11 @@ func wrap(text string, width int, indent string) string {
 	return strings.Join(lines, "\n")
 }
 
-// agreement counts the trials where the operator and the checks gave the same verdict.
 type agreement struct{ Agree, Total int }
 
 func (a agreement) String() string { return share(a.Agree, a.Total) }
 
-// checksPassed is the trial's verdict from the deterministic checks alone, without the judge's
-// rubric failures, which the operator's review is never compared with.
+// The operator's review is never compared with the judge's rubric failures.
 func checksPassed(trial TrialResult) bool {
 	if trial.Status != TrialPassed && trial.Status != TrialFailed {
 		return false

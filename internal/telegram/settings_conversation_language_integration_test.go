@@ -8,7 +8,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 )
 
-// languagePage opens alice's Language page from /settings and returns its text.
 func (h *conversationHarness) languagePage(updateID int64, title string) editedMessage {
 	h.t.Helper()
 	messageID := settingsMessageID(updateID)
@@ -23,7 +22,6 @@ func (h *conversationHarness) languagePage(updateID int64, title string) editedM
 	return page
 }
 
-// pressLanguage presses a Language button and returns the redrawn page.
 func (h *conversationHarness) pressLanguage(updateID, messageID int64, choice string) editedMessage {
 	h.t.Helper()
 	h.push(callbackUpdate(updateID, 101, messageID, "language:"+choice))
@@ -31,9 +29,6 @@ func (h *conversationHarness) pressLanguage(updateID, messageID int64, choice st
 	return h.nextEdit()
 }
 
-// A user who chose Russian, in a conversation set to English, sees the Language page in English
-// with both lines; pressing English redraws it in English, and pressing Russian redraws it in
-// Russian. Each press sets the conversation, and the setting line reads the choice.
 func TestLanguagePressSetsTheConversationAndRedrawsInIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -70,8 +65,6 @@ func TestLanguagePressSetsTheConversationAndRedrawsInIt(t *testing.T) {
 	}
 }
 
-// A tab without a conversation only changes the choice; the page then names the choice for the
-// conversation to come, and the next conversation starts from it.
 func TestLanguagePressWithoutAConversationOnlyChangesTheChoice(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -90,8 +83,6 @@ func TestLanguagePressWithoutAConversationOnlyChangesTheChoice(t *testing.T) {
 	}
 }
 
-// Both lines are written in both languages, and a conversation in a language the catalog does not
-// have shows its tag while the page keeps its last English or Russian.
 func TestLanguagePageShowsTheSettingAndTheConversationInBothLanguages(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -119,8 +110,6 @@ func TestLanguagePageShowsTheSettingAndTheConversationInBothLanguages(t *testing
 	}
 }
 
-// /new answers in the language of the conversation it closes, and the next conversation starts
-// from the choice.
 func TestNewAnswersInTheClosingConversationsLanguage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

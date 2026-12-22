@@ -1,12 +1,3 @@
-// Package oauthsim is a loopback stand-in for an OAuth 2.1 authorization server as the MCP
-// authorization specification uses one: metadata by RFC 8414 and OIDC discovery, an authorize
-// endpoint that answers at once with a redirect as a browser would see it, a token endpoint with
-// PKCE, resource indicators, client authentication and refresh token rotation, revocation, dynamic
-// client registration, and a client ID metadata document. A test configures it with options to
-// New and setters, injects failures and hostile metadata, and inspects what it received.
-//
-// Every code, access token, refresh token, registration access token and client secret it issues
-// contains Marker, so a test can search logs and traces for leaks.
 package oauthsim
 
 import (
@@ -26,24 +17,19 @@ import (
 )
 
 const (
-	// Marker is part of every secret the simulator issues.
+	// Every secret the simulator issues contains it, so a test can search logs and traces for
+	// leaks.
 	Marker = "oauthsim-secret-marker"
-	// ErrorDescription is the error_description of every error the simulator answers, so a test
-	// can check that nothing the server said reaches an error or a log.
+	// It is in every error the simulator answers, so a test can check that nothing the server said
+	// reaches an error or a log.
 	ErrorDescription = "synthetic-authorization-server-text"
 
-	// ClientID is a pre-registered public client that may redirect to RedirectURL.
-	ClientID = "oauthsim-client"
-	// RedirectURL is a loopback redirect no server answers, as the connector's would be.
-	RedirectURL = "http://127.0.0.1:53682/mcp/oauth/callback"
-	// ClientSecret is a convenient secret for a confidential client a test adds.
+	ClientID     = "oauthsim-client"
+	RedirectURL  = "http://127.0.0.1:53682/mcp/oauth/callback"
 	ClientSecret = Marker + "-client-secret"
 
-	// WrongIssuer is the iss a redirect carries under IssWrong.
-	WrongIssuer = "https://issuer.example.net"
-	// JavaScriptURL is a hostile endpoint for metadata overrides.
-	JavaScriptURL = "javascript:alert(document.domain)"
-	// RetryAfterSeconds is the Retry-After of FaultRateLimited.
+	WrongIssuer       = "https://issuer.example.net"
+	JavaScriptURL     = "javascript:alert(document.domain)"
 	RetryAfterSeconds = 30
 
 	AuthorizePath      = "/authorize"
@@ -59,7 +45,6 @@ const (
 	codeLifetime    = 10 * time.Minute
 )
 
-// Option configures a simulator at start.
 type Option func(*options)
 
 type options struct {
@@ -67,12 +52,8 @@ type options struct {
 	issuerPath string
 }
 
-// WithTLS serves HTTPS with a certificate from the simulators' root; see Client and
-// CertificateAuthorityPEM.
 func WithTLS() Option { return func(o *options) { o.tls = true } }
 
-// WithIssuerPath gives the issuer a path, such as "/tenant", under which the endpoints live and
-// which the well-known URIs insert or append.
 func WithIssuerPath(issuerPath string) Option {
 	return func(o *options) {
 		if trimmed := strings.Trim(issuerPath, "/"); trimmed != "" {
@@ -81,8 +62,6 @@ func WithIssuerPath(issuerPath string) Option {
 	}
 }
 
-// Request is one HTTP request the simulator received. OtherPort marks a request that reached the
-// second listener (see OtherPortURL).
 type Request struct {
 	Method    string
 	Path      string
@@ -129,10 +108,6 @@ type Simulator struct {
 	refreshCount  int
 }
 
-// New starts an authorization server on plain loopback HTTP with an issuer without a path. It
-// publishes RFC 8414 metadata only, advertising S256, CIMD, dynamic registration, revocation,
-// the iss response parameter and all three client authentication methods, and knows ClientID.
-// It accepts any resource until AddResource names some.
 func New(t simt.T, opts ...Option) *Simulator {
 	t.Helper()
 	var o options
@@ -185,7 +160,6 @@ func (s *Simulator) start(other bool) *httptest.Server {
 	return server
 }
 
-// Close stops both listeners and releases requests held open.
 func (s *Simulator) Close() {
 	s.closeOnce.Do(func() {
 		close(s.release)
@@ -194,19 +168,14 @@ func (s *Simulator) Close() {
 	})
 }
 
-// URL is the server's origin.
 func (s *Simulator) URL() string { return s.server.URL }
 
-// OtherPortURL is the origin of a second loopback listener on another port that serves the same
-// endpoints, for metadata that points elsewhere. Requests to it are recorded with OtherPort.
 func (s *Simulator) OtherPortURL() string { return s.other.URL }
 
-// OnOtherPort is endpoint with its origin moved to the second listener.
 func (s *Simulator) OnOtherPort(endpoint string) string {
 	return s.other.URL + strings.TrimPrefix(endpoint, s.server.URL)
 }
 
-// Issuer is the true issuer: the origin and the issuer path.
 func (s *Simulator) Issuer() string { return s.server.URL + s.issuerPath }
 
 func (s *Simulator) AuthorizationEndpoint() string { return s.Issuer() + AuthorizePath }
@@ -214,11 +183,8 @@ func (s *Simulator) TokenEndpoint() string         { return s.Issuer() + TokenPa
 func (s *Simulator) RevocationEndpoint() string    { return s.Issuer() + RevocationPath }
 func (s *Simulator) RegistrationEndpoint() string  { return s.Issuer() + RegistrationPath }
 
-// ClientMetadataURL is where the client ID metadata document is served, and so the client ID a
-// CIMD client uses.
 func (s *Simulator) ClientMetadataURL() string { return s.server.URL + ClientMetadataPath }
 
-// Client is an HTTP client that trusts the simulator's certificate and follows no redirects.
 func (s *Simulator) Client() *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{TLSClientConfig: clientTLS()},
@@ -229,14 +195,12 @@ func (s *Simulator) Client() *http.Client {
 	}
 }
 
-// SetClock replaces the clock that dates codes and access tokens.
 func (s *Simulator) SetClock(now func() time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.now = now
 }
 
-// AddResource limits the resources the server issues tokens for to those added.
 func (s *Simulator) AddResource(resource string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -245,14 +209,12 @@ func (s *Simulator) AddResource(resource string) {
 	}
 }
 
-// Requests are every HTTP request received, in order.
 func (s *Simulator) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.requests)
 }
 
-// RequestsTo are the recorded requests whose path is this one.
 func (s *Simulator) RequestsTo(requestPath string) []Request {
 	var matching []Request
 	for _, request := range s.Requests() {
@@ -292,7 +254,6 @@ func (s *Simulator) serve(w http.ResponseWriter, r *http.Request, other bool) {
 	}
 }
 
-// secret is a fresh value of this kind carrying Marker.
 func (s *Simulator) secret(kind string) string {
 	s.counter++
 	random := make([]byte, 8)

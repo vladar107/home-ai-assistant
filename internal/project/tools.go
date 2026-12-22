@@ -29,7 +29,6 @@ const (
 	toolLink       = "project_link"
 	toolGroup      = "projects"
 
-	// maximumAddItems is how many items one call adds, so a first checklist fits one call.
 	maximumAddItems = 20
 	// actTimeout lets a change made at once run as long as one made after Confirm.
 	actTimeout = 45 * time.Second
@@ -248,9 +247,7 @@ var (
 	_ approval.Undoer   = (*Service)(nil)
 )
 
-// Contribute offers project_create whenever changes can be proposed, and the other tools only while
-// the principal keeps a project, so a user without any pays for one tool alone, deferred on chat
-// turns in the projects group.
+// A user without any project pays for one tool alone.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	total, _, err := s.repository.CountProjects(ctx, principalID)
 	if err != nil {
@@ -350,8 +347,7 @@ type linkArguments struct {
 	Remove    bool   `json:"remove"`
 }
 
-// The confirmed forms are what the user confirms and the executor applies to the project as it is
-// then. Items carry no IDs; the approval's own ID names them.
+// Items carry no IDs; the approval's own ID names them.
 type confirmedCreate struct {
 	Title string `json:"title"`
 	Goal  string `json:"goal,omitempty"`
@@ -395,7 +391,6 @@ type confirmedLink struct {
 	Remove    bool   `json:"remove,omitempty"`
 }
 
-// projectUndo puts back the project as a direct change found it, while it is as the change left it.
 type projectUndo struct {
 	ProjectID string    `json:"project_id"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -433,7 +428,6 @@ func (s *Service) list(ctx context.Context, principalID string, call tools.Call)
 	return tools.Result{Text: strings.Join(lines, "\n")}, nil
 }
 
-// listLine is a project in one line, as project_list shows it.
 func listLine(found Project) string {
 	line := strconv.Quote(found.Title) + ": " + found.Status
 	open := found.OpenItems()
@@ -509,7 +503,6 @@ func describeJobs(jobs []schedule.Job) string {
 	return strings.Join(names, ", ")
 }
 
-// named finds the principal's project by its ID; a refusal is text for the model.
 func (s *Service) named(ctx context.Context, principalID, projectID string) (Project, string, error) {
 	id := strings.TrimSpace(projectID)
 	found, known, err := s.repository.LoadProject(ctx, principalID, id)
@@ -571,8 +564,6 @@ func normalizeCreate(confirmed confirmedCreate) (confirmedCreate, error) {
 	return confirmedCreate{Title: title, Goal: goal, Items: items}, nil
 }
 
-// normalizeNewItems checks items to add to a project that holds existing ones; their IDs and done
-// times are dropped.
 func normalizeNewItems(items []Item, existing int) ([]Item, error) {
 	if len(items) > maximumAddItems {
 		return nil, fmt.Errorf("give at most %d items at once", maximumAddItems)
@@ -693,7 +684,6 @@ func cmpText(value, empty string) string {
 	return value
 }
 
-// applyUpdate changes the fields an update names.
 func applyUpdate(next *Project, confirmed confirmedUpdate) error {
 	if confirmed.Title != nil {
 		title, err := normalizeTitle(*confirmed.Title)
@@ -749,7 +739,6 @@ func (s *Service) proposeItemAdd(ctx context.Context, principalID string, call t
 	return s.act(ctx, principalID, approval.Proposal{Tool: toolItemAdd, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "add items to", TargetKind: "project", TargetName: found.Title}})
 }
 
-// namedItem finds the project and one of its items; a refusal is text for the model.
 func (s *Service) namedItem(ctx context.Context, principalID, projectID, itemID string) (Project, Item, string, error) {
 	found, refusal, err := s.named(ctx, principalID, projectID)
 	if err != nil || refusal != "" {
@@ -919,8 +908,6 @@ func (s *Service) proposeLink(ctx context.Context, principalID string, call tool
 	return s.act(ctx, principalID, approval.Proposal{Tool: toolLink, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: verb, TargetKind: "project", TargetName: found.Title}})
 }
 
-// collectionLink resolves a collection named by its name or ID to a link to its ID, labelled with
-// its name; a refusal is text for the model.
 func (s *Service) collectionLink(ctx context.Context, principalID string, link Link) (Link, string, error) {
 	if s.collections == nil {
 		return Link{}, "Collections cannot be linked here.", nil
@@ -957,7 +944,6 @@ func describeLink(ctx context.Context, link Link) string {
 	return linkPlain.Format(ctx, kind, link.Reference)
 }
 
-// act makes the change at once in a clean turn and proposes it otherwise.
 func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	return approvaltool.Act(ctx, s.proposer, s.logger, "project.proposal.failed", principalID, proposal), nil
 }
@@ -978,9 +964,8 @@ func malformed(ctx context.Context, text locale.Text) error {
 	return projectFailure(ctx, "malformed", text)
 }
 
-// ExecuteApproved makes the confirmed change to the project as it is now. Everything is checked
-// again, and the approval's own ID names what it creates, so a second execution cannot create
-// anything twice.
+// Everything is checked again, and the approval's own ID names what it creates, so a second
+// execution cannot create anything twice.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	if record.Tool == toolCreate {
 		return s.executeCreate(ctx, record)
@@ -1169,8 +1154,7 @@ func (s *Service) executeCreate(ctx context.Context, record approval.Record) (ap
 	return approval.Outcome{Text: startedOutcome.FormatIn(locale.English, record.ID), UserText: startedOutcome.Format(ctx, record.ID), Undo: undo}, nil
 }
 
-// Undo puts the project back as a direct change found it; undoing a start abandons the project,
-// so its tab and summary say so. A project changed since is refused.
+// Undoing a start abandons the project, so its tab and summary say so.
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	var undo projectUndo
 	if err := json.Unmarshal(raw, &undo); err != nil || undo.ProjectID == "" || !slices.Contains(s.ActionTools(), record.Tool) {

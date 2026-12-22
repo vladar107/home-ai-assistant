@@ -17,9 +17,8 @@ const (
 	toolTrip       = "bus_trip"
 	toolStopStatus = "bus_stop_status"
 
-	// toolTimeout covers a first directory download, a few range requests under the client's own
-	// 15-second limit, and the lookups themselves, so a slow service is reported before the broker
-	// gives up on the call.
+	// Covers a first directory download and the lookups, so a slow service is reported before the
+	// broker gives up on the call.
 	toolTimeout = 50 * time.Second
 
 	tpcLifetime     = 20 * time.Second
@@ -41,8 +40,6 @@ const (
 
 	noHomeStopText = "No home stop is configured; ask the user which stop they mean."
 
-	// nearbyRadius is how far from a point bus_stop_status looks for stops, and alternatives is
-	// how many further stops it names beside the one it picks.
 	nearbyRadius = 1000
 	alternatives = 2
 )
@@ -93,8 +90,7 @@ var definitions = []tools.Definition{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the tools; the broker asks only while the principal has buses on. A scheduled
-// run receives them too, since both are reads.
+// The broker asks only while the principal has buses on.
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	return tools.Contribution{Guidance: guidance, Definitions: definitions}, nil
 }
@@ -234,8 +230,6 @@ func (s *Service) stopStatus(ctx context.Context, principalID string, request st
 	return result
 }
 
-// findBoardStop resolves a stop name or, for coordinates, the nearest stop within nearbyRadius;
-// nearby then holds the stops that follow it.
 func (s *Service) findBoardStop(index *stopIndex, query string) (*stopGroup, []nearbyStop, *tools.Result) {
 	lat, lon, matched, err := parseCoordinates(query)
 	if !matched {
@@ -297,8 +291,7 @@ func (s *Service) board(ctx context.Context, principalID string, index *stopInde
 	return tools.Result{Text: renderStopTimes(s.view(now), group, response, notices)}
 }
 
-// known tells whether OVapi answered for any platform of the stop; it leaves out codes it has no
-// live data for.
+// OVapi leaves out codes it has no live data for.
 func known(points map[string]timingPoint, group *stopGroup) bool {
 	for _, code := range group.codes {
 		if _, found := points[code]; found {
@@ -308,7 +301,6 @@ func known(points map[string]timingPoint, group *stopGroup) bool {
 	return false
 }
 
-// findPlace resolves a stop through the directory and, failing that, a place through Transitous.
 func (s *Service) findPlace(ctx context.Context, principalID string, index *stopIndex, role, query string, home bool) (place, *tools.Result) {
 	if strings.TrimSpace(query) == "" && home {
 		group, failure := s.findStop(index, role, query, true)
@@ -386,10 +378,9 @@ func groupPlace(group *stopGroup) place {
 	return place{name: group.name, lat: group.lat, lon: group.lon, group: group}
 }
 
-// scope is what an answer covers, for picking the disruption notices that concern it.
 type scope struct {
 	stops map[*stopGroup]bool
-	// routes are GTFS route identifiers of the lines in the answer.
+	// GTFS route identifiers.
 	routes map[string]bool
 	// anyLineAtStop takes a notice about any line at one of the stops, as a departure board does.
 	anyLineAtStop bool
@@ -442,22 +433,17 @@ func planScope(index *stopIndex, from, to place, response planResponse) scope {
 	return result
 }
 
-// notice is an active alert matched to an answer, with what it was matched on.
 type notice struct {
-	alert alert
-	end   time.Time
-	// atStop names the stop the notice is about, if it is about one in the answer.
+	alert  alert
+	end    time.Time
 	atStop string
-	// line describes the line the notice is about, if it is about one in the answer.
 	line   string
 	ranked int
 }
 
 const maximumNotices = 8
 
-// notices picks the alerts active at a moment that concern an answer: those about its stops first,
-// then those about its lines. A failed alert feed never fails the answer; it says notices are
-// unavailable.
+// A failed alert feed never fails the answer; it says notices are unavailable.
 func (s *Service) notices(ctx context.Context, principalID string, index *stopIndex, covered scope, at time.Time) noticeList {
 	list, err := s.alerts.load(ctx)
 	if err != nil {
@@ -529,8 +515,7 @@ func parenthesised(value string) string {
 	return "(" + clip.Bytes(value, 80) + ")"
 }
 
-// parseDateTime reads a Dutch local time, defaulting to now; explicit tells which. Either way it is
-// truncated to the minute, so repeated calls for "now" share cache entries.
+// Truncated to the minute, so repeated calls for "now" share cache entries.
 func (s *Service) parseDateTime(value string) (time.Time, bool, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -543,7 +528,6 @@ func (s *Service) parseDateTime(value string) (time.Time, bool, error) {
 	return parsed, true, nil
 }
 
-// parseDeparture reads a planned departure as HH:MM today or YYYY-MM-DDTHH:MM, in Dutch local time.
 func (s *Service) parseDeparture(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if clock, err := transit.ParseClock(value); err == nil && len(value) == len("15:04") {

@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The spring change skips an hour and the autumn change repeats one; a one-time job must refuse
-// the first and take the earlier instant of the second.
 func TestParseOnceAcrossDaylightSaving(t *testing.T) {
 	now := amsterdam(t, "2026-03-01 12:00")
 

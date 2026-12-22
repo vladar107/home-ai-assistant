@@ -53,7 +53,6 @@ func newModelHarness(t *testing.T, catalog bool) (*conversationHarness, *control
 	return h, runtime
 }
 
-// say runs one turn in a tab (0 for the main view) and returns the model and effort it ran on.
 func (h *conversationHarness) say(runtime *controlledRuntime, updateID, threadID int64) agentruntime.ModelEffort {
 	h.t.Helper()
 	if threadID > 0 {

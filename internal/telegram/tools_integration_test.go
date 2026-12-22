@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// grantProvider contributes one read tool to a single principal and records executions; a
-// failing contribution simulates a connector that cannot report its grant.
 type grantProvider struct {
 	principal string
 	mu        sync.Mutex

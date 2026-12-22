@@ -2,7 +2,6 @@ package daycard
 
 import "fmt"
 
-// Condition is the weather shown by one icon and, for the header, the background palette.
 type Condition int
 
 const (
@@ -40,9 +39,8 @@ func (c Condition) valid() bool {
 	return c >= Clear && c <= Thunderstorm
 }
 
-// FromWMO maps a WMO weather interpretation code, as Open-Meteo reports it, to a Condition.
-// Open-Meteo uses only a subset of the 0–99 table; the other codes are mapped by their WMO 4677
-// meaning so that any value still yields a sensible icon, and codes outside 0–99 read as cloudy.
+// Open-Meteo uses only a subset of the 0–99 table; the other codes follow their WMO 4677 meaning
+// so any value still yields a sensible icon.
 func FromWMO(code int) Condition {
 	switch {
 	case code == 0 || code == 1:

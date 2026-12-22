@@ -31,7 +31,6 @@ func (c *testClock) Now() time.Time {
 	return c.now
 }
 
-// Set moves the clock to a local time in Amsterdam, such as "2026-09-28 06:15".
 func (c *testClock) Set(t *testing.T, local string) {
 	t.Helper()
 	location, err := time.LoadLocation("Europe/Amsterdam")
@@ -52,8 +51,6 @@ type answer struct {
 	err         error
 }
 
-// fakeEvaluator answers every check with the answer currently set, and asks the cycle's cache
-// with the watch's target, so watches on the same target share one upstream query.
 type fakeEvaluator struct {
 	mu      sync.Mutex
 	current answer
@@ -124,7 +121,6 @@ func (f *fakeSender) fail(err error) {
 	f.failure = err
 }
 
-// take returns and forgets what was sent since the last call.
 func (f *fakeSender) take() []sentAlert {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -190,7 +186,6 @@ func (b *lockedBuffer) String() string {
 }
 
 type engine struct {
-	// travel and rewriter are given to every service newService builds; nil leaves them out.
 	travel    watch.Travel
 	rewriter  watch.Rewriter
 	t         *testing.T
@@ -205,7 +200,7 @@ type engine struct {
 	service   *watch.Service
 }
 
-// Monday 28 September 2026, before any window opens.
+// A Monday, before any window opens.
 const mondayEarly = "2026-09-28 05:00"
 
 func newEngine(t *testing.T) *engine {
@@ -230,7 +225,6 @@ func newEngine(t *testing.T) *engine {
 	return e
 }
 
-// newService builds a service on the same store, as a restarted process does.
 func (e *engine) newService() *watch.Service {
 	e.t.Helper()
 	service, err := watch.NewService(watch.Config{Zone: "Europe/Amsterdam", Now: e.clock.Now, Travel: e.travel, Rewriter: e.rewriter}, e.store, e.store, e.sender, nil, slog.New(slog.NewTextHandler(e.logs, nil)))
@@ -244,7 +238,6 @@ func (e *engine) newService() *watch.Service {
 	return service
 }
 
-// at moves the clock and runs one cycle.
 func (e *engine) at(local string) {
 	e.t.Helper()
 	e.clock.Set(e.t, local)
@@ -312,8 +305,6 @@ func (e *engine) create(principalID, id string, spec watch.Spec) {
 
 const watchID = "0000000000000001"
 
-// The prompt section lists the oldest enabled watches that fit, each on one line cut to 300 runes,
-// within 4000 runes, and ends by naming watch_list for the rest.
 func TestWatchPromptSectionListsWhatFitsAndNamesWatchList(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t)
@@ -351,8 +342,6 @@ func TestWatchPromptSectionListsWhatFitsAndNamesWatchList(t *testing.T) {
 	}
 }
 
-// Nothing is checked outside the window, an on-time departure stays silent, a delay over the
-// threshold alerts once however often it is seen, and its recovery sends "back to normal" once.
 func TestWatchAlertsOnceOnChangeAndOnceWhenBackToNormal(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -399,8 +388,6 @@ func TestWatchAlertsOnceOnChangeAndOnceWhenBackToNormal(t *testing.T) {
 	}
 }
 
-// A cancellation seen on the first check alerts at once, and checks in the last half hour run
-// every two minutes.
 func TestWatchAlertsOnCancellationAndChecksMoreOftenNearDeparture(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -416,8 +403,6 @@ func TestWatchAlertsOnCancellationAndChecksMoreOftenNearDeparture(t *testing.T) 
 	}
 }
 
-// Three failed checks in a row send one notice, a fourth sends nothing, and checks that work
-// again send nothing unless a real alert is due.
 func TestWatchTellsOnceWhenChecksKeepFailing(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -447,8 +432,6 @@ func TestWatchTellsOnceWhenChecksKeepFailing(t *testing.T) {
 	}
 }
 
-// A restart in the middle of a window keeps the state: the same delay does not alert again, and
-// its recovery still sends "back to normal". A ready alert left by the previous process is sent.
 func TestWatchStateSurvivesRestart(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -472,8 +455,6 @@ func TestWatchStateSurvivesRestart(t *testing.T) {
 	e.wantSent(1, "Back to normal")
 }
 
-// An alert that cannot be sent is retried while its window lasts and dropped after it, never sent
-// late; one that Telegram refuses for good is not retried.
 func TestWatchDropsAlertsPastTheirWindow(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -513,8 +494,6 @@ type permanentError struct{}
 func (permanentError) Error() string   { return "Forbidden: bot was blocked by the user" }
 func (permanentError) Permanent() bool { return true }
 
-// Mute silences the watch for the rest of the day only, pause stops it until resumed, and an
-// alert queued before either is dropped rather than sent. Another user can do neither.
 func TestWatchMuteAndPause(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -570,7 +549,6 @@ func TestWatchMuteAndPause(t *testing.T) {
 	}
 }
 
-// One window sends at most five messages however often the state flips.
 func TestWatchSendsAtMostFiveMessagesPerWindow(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -585,8 +563,6 @@ func TestWatchSendsAtMostFiveMessagesPerWindow(t *testing.T) {
 	e.wantSent(5)
 }
 
-// Watches of a kind with no evaluator are left alone, logged once; a one-off watch expires after
-// its window; identical queries within one cycle reach the upstream service once.
 func TestWatchSkipsUnservedKindsExpiresOneOffsAndSharesQueries(t *testing.T) {
 	e := newEngine(t)
 	e.create("alice", watchID, departureSpec())
@@ -614,7 +590,6 @@ func TestWatchSkipsUnservedKindsExpiresOneOffsAndSharesQueries(t *testing.T) {
 	}
 }
 
-// fakeRewriter stands in for the model call that rewrites a message into the watch's language.
 type fakeRewriter struct {
 	mu    sync.Mutex
 	calls []string
@@ -635,7 +610,7 @@ func (f *fakeRewriter) answer(reply func(text string) (string, error)) {
 	f.reply = reply
 }
 
-// byWatch keys alerts sent in one cycle by their watch, since their order follows the alert ids.
+// Alerts sent in one cycle come in the order of their IDs, not of their watches.
 func byWatch(sent []sentAlert) map[string]string {
 	texts := make(map[string]string, len(sent))
 	for _, alert := range sent {
@@ -644,8 +619,6 @@ func byWatch(sent []sentAlert) map[string]string {
 	return texts
 }
 
-// A watch with a language sends the rewrite when it keeps every number, and its English text when
-// the rewrite changes a number or fails; a watch without one never reaches the model.
 func TestWatchSendsMessagesInItsLanguageAndFallsBackToEnglish(t *testing.T) {
 	e := newEngine(t)
 	rewriter := &fakeRewriter{}

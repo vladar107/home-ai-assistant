@@ -22,24 +22,19 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// triageRun is one triage run as the checker saw it: what it was asked, the tools it was offered
-// through the broker, and a way to call them as the runtime does.
 type triageRun struct {
-	principal string
-	message   string
-	offered   []string
-	guidance  string
-	call      func(name, arguments string) string
-	// callWithin calls a tool on the context given, such as one that ends sooner than its deadline.
+	principal  string
+	message    string
+	offered    []string
+	guidance   string
+	call       func(name, arguments string) string
 	callWithin func(ctx context.Context, name, arguments string) string
 }
 
-// asks reports whether the run was asked about the message.
 func (r *triageRun) asks(id string) bool { return strings.Contains(r.message, id) }
 
 var newMessages = regexp.MustCompile(`The new messages are (.+?)\. Read`)
 
-// ids are the new messages the run was asked about.
 func (r *triageRun) ids() []string {
 	found := newMessages.FindStringSubmatch(r.message)
 	if found == nil {
@@ -48,18 +43,13 @@ func (r *triageRun) ids() []string {
 	return strings.Split(found[1], ", ")
 }
 
-// triageChecker stands in for the turn engine: it collects the principal's tools through a real
-// broker under the run's scope, and answers with what the test says.
 type triageChecker struct {
-	broker *tools.Broker
-	mu     sync.Mutex
-	answer func(*triageRun) (string, string, error)
-	runs   []*triageRun
-	// hold, when set, keeps every run waiting until it is closed; started hears each run start.
-	hold    chan struct{}
-	started chan struct{}
-	// Each run reads every new message first, as a model would. A read of failRead fails, as Gmail
-	// failing on it would; sim is where it fails.
+	broker   *tools.Broker
+	mu       sync.Mutex
+	answer   func(*triageRun) (string, string, error)
+	runs     []*triageRun
+	hold     chan struct{}
+	started  chan struct{}
 	sim      *googlesim.Simulator
 	failRead string
 }
@@ -122,7 +112,7 @@ func (c *triageChecker) ran() []*triageRun {
 	return slices.Clone(c.runs)
 }
 
-// notesTool is another integration's read tool, which a triage run must never be offered.
+// Another integration's tool, which a triage run must never be offered.
 type notesTool struct{}
 
 func (notesTool) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -137,8 +127,6 @@ func (notesTool) Execute(context.Context, string, tools.Call) (tools.Result, err
 
 func silent(*triageRun) (string, string, error) { return `{"needs_you":[]}`, "", nil }
 
-// newTriageHarness is a harness whose mail is triaged by the checker, over a broker that also
-// offers another integration's tool.
 func newTriageHarness(t *testing.T, configure ...func(*assistantmail.Config)) (*harness, *triageChecker) {
 	t.Helper()
 	checker := &triageChecker{answer: silent}
@@ -351,7 +339,6 @@ func TestTriagedMailIsSettledOnlyOnceItsNoticeIsDelivered(t *testing.T) {
 		t.Fatalf("triage ran %d times for one thread", runs)
 	}
 
-	// A notice that never gets through is abandoned after three polls, still without a rerun.
 	h.chat.failWith(errors.New("telegram is down"))
 	stuck := h.deliver("assistant+a1@example.com", googlesim.Message{Subject: "Stuck"})
 	checker.answerWith(needs(map[string]string{stuck: "Answer the question."}))
@@ -414,7 +401,6 @@ func TestATriageRunReachesOnlyItsThread(t *testing.T) {
 		t.Fatalf("Gmail was asked for mail outside the thread %d times", reads-earlierReads)
 	}
 
-	// Outside triage, the same tools still reach all of the principal's mail.
 	if result := h.execute("alice", "assistant_mail_read", map[string]string{"id": older}); result.IsError {
 		t.Fatalf("read outside triage = %+v", result)
 	}

@@ -1,5 +1,3 @@
-// Package weekday names the days of the week the way routes and watches store them: "mon" to
-// "sun", in the order they are shown, Monday first.
 package weekday
 
 import (
@@ -21,14 +19,10 @@ var (
 	shortNames = [...]locale.Text{locale.T("Mon", "пн"), locale.T("Tue", "вт"), locale.T("Wed", "ср"), locale.T("Thu", "чт"), locale.T("Fri", "пт"), locale.T("Sat", "сб"), locale.T("Sun", "вс")}
 )
 
-// All returns every day, Monday first.
 func All() []string { return slices.Clone(names) }
 
-// Name is how day is stored.
 func Name(day time.Weekday) string { return names[(int(day)+6)%7] }
 
-// Normalize trims, lower-cases, and de-duplicates days and orders them Monday first. It fails on a
-// value that is not a day.
 func Normalize(values []string) ([]string, error) {
 	var days []string
 	for _, value := range values {
@@ -44,11 +38,9 @@ func Normalize(values []string) ([]string, error) {
 	return days, nil
 }
 
-// Describe names normalized days for a reader, such as "Mon–Fri" or "Mon, Wed".
 func Describe(days []string) string { return DescribeFor(context.Background(), days) }
 
-// DescribeFor is Describe in the context's language, for text the user reads; Describe stays
-// English for the model.
+// Describe stays English for the model; this is for text the user reads.
 func DescribeFor(ctx context.Context, days []string) string {
 	switch {
 	case slices.Equal(days, names):

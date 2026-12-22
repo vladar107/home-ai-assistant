@@ -129,9 +129,6 @@ func (s *Store) UpsertParcel(ctx context.Context, item parcel.Parcel) (parcel.Pa
 	return merged, false, nil
 }
 
-// findParcel looks for the stored parcel the incoming one is: by carrier and number, under any
-// carrier the number's pattern shares with its own, then, for a parcel whose number was not known
-// before, by sender and order reference, then by the source's key.
 func findParcel(ctx context.Context, tx *sql.Tx, item parcel.Parcel) (parcel.Parcel, bool, error) {
 	// A parcel that gained a number stays the match of a reading that still has none, so only a
 	// reading with a number is held to a number-less stored parcel.
@@ -171,8 +168,6 @@ func findParcel(ctx context.Context, tx *sql.Tx, item parcel.Parcel) (parcel.Par
 	return parcel.Parcel{}, false, nil
 }
 
-// mergeParcel lays what the incoming parcel knows over the stored one: a field the incoming one
-// leaves empty, and a status it does not know, keep the stored value.
 func mergeParcel(existing, incoming parcel.Parcel) parcel.Parcel {
 	merged := existing
 	// A reading without a number, such as an order mail after a hand-off, says nothing about the
@@ -213,18 +208,15 @@ func mergeParcel(existing, incoming parcel.Parcel) parcel.Parcel {
 	return merged
 }
 
-// stampDelivery gives a delivered parcel the time it was first seen delivered when its source
-// stated none, so retention has a time to count from.
+// A source may state no delivery time, and retention needs one to count from.
 func stampDelivery(item *parcel.Parcel) {
 	if item.Status == parcel.StatusDelivered && item.DeliveredAt.IsZero() {
 		item.DeliveredAt = item.UpdatedAt
 	}
 }
 
-// foldOrder takes the number-less parcel of the merged parcel's order into it and deletes that
-// parcel, which a hand-off left behind: what the survivor lacks is filled from it, including its
-// card, so the card the user sees stays the one that is edited. It leaves no tombstone, since the
-// survivor carries the order's keys.
+// The survivor takes over the card, so the one the user sees stays the one that is edited. No
+// tombstone is left, since the survivor carries the order's keys.
 func foldOrder(ctx context.Context, tx *sql.Tx, merged parcel.Parcel) (parcel.Parcel, error) {
 	if merged.Number == "" || merged.OrderRef == "" || merged.Sender == "" {
 		return merged, nil
@@ -305,7 +297,7 @@ func (s *Store) SaveCard(ctx context.Context, principalID, id string, messageID 
 	return nil
 }
 
-// DeleteParcel deletes one parcel without a tombstone, with its notices.
+// Leaves no tombstone.
 func (s *Store) DeleteParcel(ctx context.Context, principalID, id string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("delete parcel: SQLite store is not open")
@@ -347,7 +339,6 @@ func (s *Store) StopParcel(ctx context.Context, principalID, id string, at time.
 	return item, true, nil
 }
 
-// leaveTombstones remembers the parcel under every key it is known by.
 func leaveTombstones(ctx context.Context, tx *sql.Tx, item parcel.Parcel, at time.Time) error {
 	for _, key := range item.Keys() {
 		if _, err := tx.ExecContext(ctx,

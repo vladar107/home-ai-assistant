@@ -15,8 +15,8 @@ type GoogleConfig struct {
 	ClientID         string
 	ClientSecret     string
 	ClientSecretFile string
-	// RedirectURL is the loopback address Google sends the browser to after consent; the user
-	// pastes it back into the chat, so nothing needs to listen there.
+	// The user pastes this loopback address back into the chat after consent, so nothing needs to
+	// listen there.
 	RedirectURL string
 }
 

@@ -18,8 +18,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// scanReply is the model, which answers each Trips scan with nothing found until a test sets the
-// answer. While hold is set, a scan waits for it to close.
 type scanReply struct {
 	mu   sync.Mutex
 	text string
@@ -116,9 +114,6 @@ func (h *tripHarness) pressCard(updateID, userID, messageID int64, data string) 
 	return h.nextEdit()
 }
 
-// A suggested trip arrives as a plain card with Track and Ignore; only its owner's press counts,
-// Track plans it with its reminders and says which could not be set, Ignore dismisses it for good,
-// and a stale press answers without changing anything.
 func TestTripCardTracksAndIgnoresForItsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	h, _ := newTripHarness(t)
@@ -164,8 +159,6 @@ func TestTripCardTracksAndIgnoresForItsOwnerOnly(t *testing.T) {
 	}
 }
 
-// A trip's message arrives without sound unless its sender marked it urgent, as a flight's
-// cancellation or diversion is.
 func TestTripMessagesAreSilentUnlessUrgent(t *testing.T) {
 	t.Parallel()
 	h, _ := newTripHarness(t)
@@ -184,8 +177,6 @@ func TestTripMessagesAreSilentUnlessUrgent(t *testing.T) {
 	}
 }
 
-// The Trips switch is off by default, is offered only once Mail or Calendar can be read, and
-// creates, resumes, and deletes the principal's own scan job.
 func TestTripsSwitchNeedsGoogleAndManagesItsJob(t *testing.T) {
 	t.Parallel()
 	h, sim := newTripHarness(t)
@@ -232,9 +223,6 @@ func TestTripsSwitchNeedsGoogleAndManagesItsJob(t *testing.T) {
 	}
 }
 
-// Turning Trips on scans at once, both when it creates the job and when it resumes a paused one,
-// and Scan now queues one more run; a press on a switch that is already on queues nothing. A run
-// with nothing new says so, and one that sent a card says how many it found.
 func TestTripsSwitchScansAtOnceAndScanNowScansAgain(t *testing.T) {
 	t.Parallel()
 	h, sim := newTripHarness(t)
@@ -294,7 +282,6 @@ func TestTripsSwitchScansAtOnceAndScanNowScansAgain(t *testing.T) {
 	}
 }
 
-// While a scan is queued or running, neither Scan now nor turning Trips back on queues another.
 func TestTripsScanNowWaitsForTheScanUnderWay(t *testing.T) {
 	t.Parallel()
 	h, sim := newTripHarness(t)

@@ -75,7 +75,6 @@ func TestRunSoonLeavesOtherJobsAlone(t *testing.T) {
 	}
 }
 
-// With nothing to report, a run code asked for ends without a message, unlike one the user did.
 func TestRunSoonIsSilentWhenItFindsNothing(t *testing.T) {
 	f := newTravelFixture(t)
 	soon := f.create("0000000000000001", "Soon", schedule.Timing{Cron: "0 9 * * *"}, false)

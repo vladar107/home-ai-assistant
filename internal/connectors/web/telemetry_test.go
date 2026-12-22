@@ -34,8 +34,6 @@ func TestWeatherCardRecordsTheRender(t *testing.T) {
 	}
 }
 
-// metricTotal sums a counter's value, or a histogram's sample count, over the points whose
-// attributes include every wanted label.
 func metricTotal(t *testing.T, reader sdkmetric.Reader, name string, want map[string]string) int64 {
 	t.Helper()
 	var collected metricdata.ResourceMetrics

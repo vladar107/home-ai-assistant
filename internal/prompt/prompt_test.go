@@ -14,7 +14,7 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 // The golden files pin the exact bytes the model reads, so any change to the wording is a visible
-// diff in review. Run go test ./internal/prompt -update after an intended change.
+// diff. Run go test ./internal/prompt -update after an intended change.
 func checkGolden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", name+".txt")

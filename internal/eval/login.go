@@ -7,7 +7,6 @@ import (
 	"io"
 )
 
-// terminalDeliverer reports the ceremony's outcome to the terminal and signals that it is over.
 type terminalDeliverer struct {
 	out  io.Writer
 	done chan struct{}
@@ -19,9 +18,6 @@ func (d terminalDeliverer) SendMessage(_ context.Context, _ int64, text string) 
 	return nil
 }
 
-// Login runs the device-code flow for the eval principal, printing the verification address and
-// code to out, and binds the account in the eval store. The credential is written to the eval
-// profile with the application's own private permissions.
 func Login(ctx context.Context, profiles Profiles, endpoints Endpoints, out io.Writer) error {
 	store, err := profiles.OpenStore(ctx)
 	if err != nil {

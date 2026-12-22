@@ -9,23 +9,18 @@ import (
 
 const defaultFolderDepth = 3
 
-// folderTree is the folders found under one starting location. Incomplete means the walk stopped
-// before seeing every folder, either because the entry budget ran out or because folders lie
-// deeper than the requested depth.
 type folderTree struct {
 	Folders    []Location
 	Incomplete bool
 }
 
-// systemFolderName reports names that hold housekeeping data rather than the user's own folders:
-// hidden folders and the recycle and metadata folders of the storage system.
+// The storage system names its recycle and metadata folders with @ and #.
 func systemFolderName(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "@") || strings.HasPrefix(name, "#")
 }
 
-// listFolders walks breadth-first below root and collects folders only. The starting location
-// must be listable, so a wrong path is reported; a deeper folder that cannot be opened is skipped
-// like it is in a search.
+// A wrong starting path is reported, but a deeper folder that cannot be opened is skipped, as in a
+// search.
 func listFolders(ctx context.Context, current Session, root Location, depth int) (folderTree, error) {
 	var tree folderTree
 	queue := []Location{root}
@@ -67,8 +62,8 @@ func listFolders(ctx context.Context, current Session, root Location, depth int)
 	return tree, nil
 }
 
-// renderFolders keeps folders in the order the walk found them until the byte budget runs out, so
-// a cut drops the deepest folders rather than the last ones alphabetically, and only then sorts.
+// Cut in walk order before sorting, so the byte budget drops the deepest folders rather than the
+// last ones alphabetically.
 func renderFolders(root Location, depth int, tree folderTree) string {
 	levels := "levels"
 	if depth == 1 {

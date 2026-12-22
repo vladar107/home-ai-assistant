@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	// privacyItem starts each line /privacy adds below its opening paragraph.
 	privacyItem = "\n• "
 )
 
@@ -53,22 +52,19 @@ type BotCommand struct {
 	Description string `json:"description"`
 }
 
-// menuCommand is one entry of the slash menu and whether the deployment offers it.
 type menuCommand struct {
 	command     string
 	description locale.Text
 	offered     bool
 }
 
-// typedCommands answer when typed but are left out of the slash menu; the help reply and /settings
-// name them.
+// Left out of the slash menu; the help reply and /settings name them.
 var typedCommands = []menuCommand{
 	{"status", locale.T("Show whether Home Agent is online, your model, and your subscription usage", "Показать, на связи ли Home Agent, твою модель и использование подписки"), true},
 	{"privacy", locale.T("Show the current privacy mode", "Показать текущий режим приватности"), true},
 }
 
-// menuCommands is the slash menu in a language: the offered entries, which callers list
-// alphabetically so a command is found where the user looks for it.
+// Callers list the entries alphabetically, so a command is found where the user looks for it.
 func menuCommands(language locale.Language, entries []menuCommand) []BotCommand {
 	var commands []BotCommand
 	for _, entry := range entries {

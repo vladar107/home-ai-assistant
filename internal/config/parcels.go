@@ -10,10 +10,7 @@ import (
 
 var parcelEntryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// ParcelsConfig assigns Home Assistant config entries to principals, as the operator lists them in
-// HOME_AGENT_PARCEL_SOURCES: groups of "principal=entry_id[,entry_id]" separated by semicolons, such
-// as "alice=entry1,entry2;bob=entry3". An entry belongs to at most one principal, and an entry nobody
-// is assigned is never read. Empty leaves Parcels on mail alone.
+// An entry nobody is assigned is never read; empty leaves Parcels on mail alone.
 type ParcelsConfig struct {
 	Sources map[string][]string
 }
@@ -63,8 +60,6 @@ func parseParcelSources(value string) (map[string][]string, error) {
 	return sources, nil
 }
 
-// validate holds the assignments to what startup knows: no entry belongs to two principals, and
-// each principal is on the Telegram allowlist.
 func (c ParcelsConfig) validate(allowed []string) error {
 	owners := map[string]string{}
 	for principal, entries := range c.Sources {

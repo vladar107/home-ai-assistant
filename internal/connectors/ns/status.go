@@ -12,11 +12,10 @@ import (
 )
 
 const (
-	// slowerDelay and disruptedDelay are the minutes late, at departure or arrival, from which a
-	// trip turns yellow and red.
+	// Minutes late, at departure or arrival, from which a trip turns yellow and red.
 	slowerDelay    = 3
 	disruptedDelay = 15
-	// slowerExtra is how many minutes longer than planned a journey may take before it turns yellow.
+	// Minutes longer than planned from which a journey turns yellow.
 	slowerExtra = 5
 
 	statusNormal    = "NORMAL"
@@ -25,9 +24,6 @@ const (
 	maximumReasonBytes = 200
 )
 
-// TripStatus plans the query's trip under the principal's own trains switch and classifies the
-// trip they would take: the first one departing at or after At, or with ArriveBy the last one
-// arriving by At.
 func (s *Service) TripStatus(ctx context.Context, principalID string, query transit.TripQuery) (transit.TripStatus, error) {
 	enabled, err := s.Enabled(ctx, principalID)
 	if err != nil {
@@ -167,8 +163,6 @@ func classify(result *transit.TripStatus, item trip, location *time.Location) {
 	result.Reason = clip.Bytes(strings.Join(reasons, "; "), maximumReasonBytes)
 }
 
-// troubleMessage is the first thing NS says about the trip's trouble: its own messages, or else the
-// first leg note.
 func troubleMessage(item trip) string {
 	for _, label := range item.LabelListItems {
 		if value := text(label.Label); value != "" {

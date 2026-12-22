@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// nasLangAllowed are the Latin-letter words the Russian texts may hold: the NAS, and the folder
-// and file names the test supplies.
 var nasLangAllowed = []string{"NAS", "scan", "pdf", "inbox", "Finance", "september"}
 
 func nasLangRequire(t *testing.T, text string, want ...string) {
@@ -27,8 +25,6 @@ func nasLangRequire(t *testing.T, text string, want ...string) {
 	}
 }
 
-// A Russian user reads the save proposal, its outcome and a refusal after Confirm in Russian,
-// while the model's result and the outcome text the record keeps stay English.
 func TestSaveProposalAndOutcomeReadInRussian(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

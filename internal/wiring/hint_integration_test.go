@@ -29,7 +29,6 @@ type optedIn struct{}
 
 func (optedIn) JudgmentsEnabled(context.Context, string) (bool, error) { return true, nil }
 
-// unreadableRoutes is the store with its route list failing, as a locked or damaged table would.
 type unreadableRoutes struct{ routes.Repository }
 
 func (unreadableRoutes) ListRoutes(context.Context, string) ([]routes.Route, error) {
@@ -49,7 +48,6 @@ type hintCapture struct {
 	logs    string
 }
 
-// routeStore is a store where alice has two routes and sam none.
 func routeStore(t *testing.T) *sqlite.Store {
 	t.Helper()
 	ctx := t.Context()
@@ -79,7 +77,6 @@ func routeStore(t *testing.T) *sqlite.Store {
 	return store
 }
 
-// askHint runs one tool hint for the principal against a fake TypeSafe and returns what it sent.
 func askHint(t *testing.T, repository routes.Repository, principalID string, offered []string) hintCapture {
 	t.Helper()
 	var (
@@ -120,8 +117,6 @@ func askHint(t *testing.T, repository routes.Repository, principalID string, off
 	return captured
 }
 
-// With route_check offered, the hint sees each of the user's routes by name and weekdays, and
-// nothing of their legs, nor another user's routes.
 func TestTheToolHintSeesSavedRouteNamesAndWeekdaysOnly(t *testing.T) {
 	t.Parallel()
 	got := askHint(t, routeStore(t), "alice", []string{"route_check", "ns_trips", "bus_trip"})
@@ -139,8 +134,6 @@ func TestTheToolHintSeesSavedRouteNamesAndWeekdaysOnly(t *testing.T) {
 	}
 }
 
-// Without saved routes, or without route_check among the offered tools, the hint has no routes
-// state and no routes sentence.
 func TestTheToolHintLeavesRoutesOutWithoutRoutesOrRouteCheck(t *testing.T) {
 	t.Parallel()
 	store := routeStore(t)
@@ -167,7 +160,6 @@ func TestTheToolHintLeavesRoutesOutWithoutRoutesOrRouteCheck(t *testing.T) {
 	}
 }
 
-// A failing route read is logged and the hint is still asked, without routes.
 func TestAFailingRouteReadStillSendsTheHint(t *testing.T) {
 	t.Parallel()
 	got := askHint(t, unreadableRoutes{routeStore(t)}, "alice", []string{"route_check", "ns_trips"})

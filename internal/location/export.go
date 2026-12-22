@@ -9,8 +9,7 @@ import (
 
 const placesTable = "places"
 
-// PlacesExporter is the saved places section of a user's export: each place not deleted, with its
-// point and radius. Presence and fixes are never in it, since they record where the user was.
+// Presence and fixes are never exported, since they record where the user was.
 func PlacesExporter() export.Exporter { return placesExporter{} }
 
 type placesExporter struct{}
@@ -21,8 +20,8 @@ func (placesExporter) Section() export.Section {
 
 func (placesExporter) Keep(_ string, row export.Row) bool { return row.Null("deleted_at") }
 
-// Plan adds each place whose ID and name are both new. A place of the same name is taken to be the
-// one already there, and what refers to the file's place follows it.
+// A place of the same name is taken to be the one already there, and what refers to the file's
+// place follows it.
 func (placesExporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, placesTable)
 	if err != nil {

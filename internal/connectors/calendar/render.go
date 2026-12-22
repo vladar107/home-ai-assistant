@@ -32,8 +32,7 @@ var (
 	blankLines     = regexp.MustCompile(`\n\s*\n\s*\n+`)
 )
 
-// bounds reads an event's start and end: an all-day event is its dates in the configured zone,
-// with the end exclusive as Google reports it.
+// Google reports an all-day event's end as exclusive.
 func (s *Service) bounds(event Event) (start, end time.Time, allDay, ok bool) {
 	if event.Start.DateTime != "" && event.End.DateTime != "" {
 		from, err := time.Parse(time.RFC3339, event.Start.DateTime)
@@ -51,9 +50,8 @@ func (s *Service) bounds(event Event) (start, end time.Time, allDay, ok bool) {
 	return from, to, true, true
 }
 
-// renderEvents lists the events that start before the continuation and fit the byte budget; the
-// first one that does not fit, or the 101st, moves the continuation back to its start, and
-// events starting at or after it are dropped. The header is written last, once the cut is known.
+// Events starting at or after the first one that does not fit are dropped too, so the list is
+// complete up to the continuation.
 func renderEvents(events []listed, start, end time.Time, location *time.Location, query string, more continuation, problems []string) string {
 	problems = boundProblems(problems)
 	budget := eventsResultBytes - headerReserveBytes - len(fmt.Sprintf("%q", query))
@@ -116,7 +114,6 @@ func renderEvents(events []listed, start, end time.Time, location *time.Location
 	return builder.String()
 }
 
-// boundProblems keeps the problem lines within maximumProblemBytes and says how many were left out.
 func boundProblems(problems []string) []string {
 	var kept []string
 	used := 0
@@ -145,7 +142,6 @@ func writeEvent(builder *strings.Builder, entry listed, location *time.Location)
 	}
 }
 
-// renderEvent prints an event's details and a window of its description text.
 func renderEvent(entry listed, location *time.Location, offset int) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "Times in %s.\n", location)
@@ -266,8 +262,8 @@ func conferenceLink(event Event) string {
 	return event.HangoutLink
 }
 
-// descriptionText reduces a description to text. Calendar descriptions are plain text or a small
-// subset of HTML, so text without tags is left as written.
+// Calendar descriptions are plain text or a small subset of HTML, so text without tags is left as
+// written.
 func descriptionText(description string) string {
 	description = strings.ToValidUTF8(description, "�")
 	if !markup.MatchString(description) {
@@ -287,9 +283,6 @@ func descriptionText(description string) string {
 	return strings.TrimSpace(text)
 }
 
-// descriptionWindow returns at most limit bytes of text from offset, never splitting a character:
-// an offset inside one moves to the next character start, and a window ends before a cut one.
-// The next offset is where a continuation resumes.
 func descriptionWindow(text string, offset, limit int) (window string, next int, truncated bool) {
 	if offset >= len(text) {
 		return "", len(text), false

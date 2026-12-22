@@ -2,9 +2,6 @@ package telegram
 
 import "testing"
 
-// Only questions about where a message came from are taken as asking for its record; the case,
-// spacing, and punctuation or emoji after them do not matter, and a bare "why?" is left to the
-// conversation.
 func TestIsProvenanceQuestion(t *testing.T) {
 	for text, want := range map[string]bool{
 		"How do you know?":           true,

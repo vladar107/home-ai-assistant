@@ -12,12 +12,10 @@ import (
 )
 
 const (
-	// maximumContentBytes bounds flattened page content so a rendered page stays below the tool
-	// broker's result limit together with its properties.
+	// Keeps a rendered page, together with its properties, below the tool broker's result limit.
 	maximumContentBytes = 12 << 10
 	maximumPropertyText = 400
-	// maximumOptionsText bounds the options listed for one property so a table with hundreds of
-	// them cannot fill the tool result by itself.
+	// A table with hundreds of options must not fill the tool result by itself.
 	maximumOptionsText = 200
 )
 
@@ -37,8 +35,8 @@ func plainText(parts []RichText) string {
 	return builder.String()
 }
 
-// entriesHeading names the order of a data source query's entries, since without sorts Notion
-// returns them in an order of its own rather than the one the user's view shows.
+// Without sorts Notion returns entries in an order of its own rather than the one the user's view
+// shows.
 func entriesHeading(sorts json.RawMessage) string {
 	var parsed []struct {
 		Property  string `json:"property"`
@@ -66,7 +64,6 @@ func entriesHeading(sorts json.RawMessage) string {
 	return "Data source entries (sorted by " + strings.Join(keys, ", then ") + ")"
 }
 
-// renderList renders search or query results as compact lines the model can quote IDs from.
 func renderList(heading string, list List[Object]) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "%s: %d result(s)", heading, len(list.Results))
@@ -106,8 +103,6 @@ func renderSummary(object Object) string {
 	return builder.String()
 }
 
-// renderPage renders one page with its properties, the schema of the data source it belongs to
-// when that could be read, and, when present, its flattened content.
 func renderPage(page Object, schema, content string, truncated bool) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "Page: %s\nid: %s", objectTitle(page), page.ID)
@@ -143,8 +138,6 @@ func renderPage(page Object, schema, content string, truncated bool) string {
 	return strings.TrimRight(builder.String(), "\n")
 }
 
-// renderDataSources lists the data sources of a database so the model can name one, for the
-// database that holds more than a single data source.
 func renderDataSources(database Database) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "Database %s holds %d data sources; query one of them by ID:", databaseTitle(database), len(database.DataSources))
@@ -201,8 +194,7 @@ func objectTitle(object Object) string {
 	return "(untitled)"
 }
 
-// renderPropertyLines renders page property values as "Name: value" lines in name order, leaving
-// the title out because it heads the rendering already. Empty values are omitted from summaries.
+// The title is left out because it already heads the rendering.
 func renderPropertyLines(properties map[string]json.RawMessage, summary bool) []string {
 	names := make([]string, 0, len(properties))
 	for name := range properties {
@@ -365,8 +357,6 @@ func compactJSON(value json.RawMessage) string {
 	return buffer.String()
 }
 
-// renderSchema lists a data source's property names and types so the model can build filters, and
-// the options of the properties that only accept a fixed set of values.
 func renderSchema(properties map[string]json.RawMessage) string {
 	names := make([]string, 0, len(properties))
 	for name := range properties {
@@ -390,14 +380,11 @@ func renderSchema(properties map[string]json.RawMessage) string {
 	return strings.Join(parts, ", ")
 }
 
-// schemaOptions lists the option names a select, status, or multi-select property accepts,
-// separated by a pipe because an option name may hold a comma.
+// Separated by a pipe because an option name may hold a comma.
 func schemaOptions(propertyType string, raw json.RawMessage) string {
 	return clip.Runes(strings.Join(schemaOptionNames(propertyType, raw), " | "), maximumOptionsText)
 }
 
-// schemaOptionNames returns the options of a select, status, or multi-select property, and nothing
-// for a property type that holds no options.
 func schemaOptionNames(propertyType string, raw json.RawMessage) []string {
 	switch propertyType {
 	case "select", "status", "multi_select":
@@ -423,8 +410,6 @@ func schemaOptionNames(propertyType string, raw json.RawMessage) []string {
 	return names
 }
 
-// flattenBlocks renders top-level blocks as plain text lines up to the byte cap and reports
-// whether anything was left out.
 func flattenBlocks(blocks []Block, limit int) (string, bool) {
 	var builder strings.Builder
 	for index, block := range blocks {
@@ -440,8 +425,6 @@ func flattenBlocks(blocks []Block, limit int) (string, bool) {
 	return strings.TrimRight(builder.String(), "\n"), false
 }
 
-// renderBlockChildren presents one level of content nested inside a block, reached through the
-// block ID printed beside a nested-content note in a page render.
 func renderBlockChildren(blockID, content string, truncated bool) string {
 	if content == "" {
 		return "Block " + blockID + " holds no nested content."

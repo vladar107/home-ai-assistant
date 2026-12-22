@@ -15,7 +15,6 @@ import (
 
 const photoSession = "11111111-1111-4111-8111-000000000001"
 
-// recordedLine is a session line as Pi writes it, with the content blocks given as JSON.
 func recordedLine(role string, minute int, blocks ...string) string {
 	return fmt.Sprintf(`{"type":"message","id":"e%d","timestamp":"2026-10-25T09:%02d:00.000Z","message":{"role":%q,"content":[%s],"stopReason":"stop"}}`,
 		minute, minute, role, strings.Join(blocks, ","))
@@ -27,8 +26,6 @@ func imageBlock(size int) string {
 	return `{"type":"image","data":"` + strings.Repeat("A", size) + `","mimeType":"image/jpeg"}`
 }
 
-// checkExchanges writes the lines as alice's session and expects the reply recorded at each minute,
-// with the user's message before it, and the title.
 func checkExchanges(t *testing.T, lines []string, title string, want map[int]history.Exchange) {
 	t.Helper()
 	f, reader := newDayFixture(t)
@@ -84,8 +81,8 @@ func TestAnEntryWithTooMuchTextIsSkippedAlone(t *testing.T) {
 	}, "the short version", map[int]history.Exchange{3: {User: "the short version", Reply: "Thanks.", Found: true}})
 }
 
-// Only an image's bytes may be left out: a tool argument that is also called data, and a text that
-// quotes an image block, leave their messages whole.
+// Only an image's bytes may be left out, not a tool argument also called data or a text that quotes
+// an image block.
 func TestTextAroundOtherDataIsKept(t *testing.T) {
 	t.Parallel()
 	quoted := `what does {"type":"image","data":"abc"} mean?`

@@ -10,8 +10,8 @@ import (
 
 const routesTable = "routes"
 
-// Exporter is the saved routes section of a user's export. A route watch names its route by name,
-// so a route of the same name already here is taken to be the file's.
+// A route watch names its route by name, so a route of the same name already here is taken to be
+// the file's.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}

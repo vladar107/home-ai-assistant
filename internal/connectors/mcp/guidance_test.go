@@ -8,8 +8,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// The notice names a server the principal may use but has not connected, and drops it once it is
-// connected; a principal outside the server's list never sees it.
 func TestNoticeNamesAnAllowedServerUntilItIsConnected(t *testing.T) {
 	sim := boardSim(t, boardTask(nil))
 	sim.RequireHeader("Authorization", "Bearer "+aliceKey)
@@ -35,7 +33,6 @@ func TestNoticeNamesAnAllowedServerUntilItIsConnected(t *testing.T) {
 	}
 }
 
-// One line names every such server.
 func TestNoticeIsOneLineForSeveralServers(t *testing.T) {
 	shop := sharedServer("shop", newSim(t, "look"), "look")
 	first, second := keyedServer("first", newSim(t, "a"), "a"), keyedServer("second", newSim(t, "b"), "b")
@@ -50,8 +47,7 @@ func TestNoticeIsOneLineForSeveralServers(t *testing.T) {
 	}
 }
 
-// The notice is for a turn the user watches in full: a read-only turn and a turn confined to a
-// scope leave it out.
+// The notice is for a turn the user watches in full.
 func TestNoticeIsLeftOutOfReadOnlyAndConfinedTurns(t *testing.T) {
 	shop := sharedServer("shop", newSim(t, "look"), "look")
 	board := keyedServer("board", newSim(t, "a"), "a")
@@ -78,7 +74,6 @@ func TestNoticeIsLeftOutOfReadOnlyAndConfinedTurns(t *testing.T) {
 	}
 }
 
-// The write line appears only while the server offers a write tool.
 func TestWriteGuidanceAppearsOnlyWithWriteToolsOffered(t *testing.T) {
 	sim := boardSim(t, boardTask(nil))
 	f := newWriteFixture(t, writeServer(sim))

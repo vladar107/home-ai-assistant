@@ -13,7 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/runtime/pi"
 )
 
-// crashingModel makes Pi die on startup for a message that asks for it and echoes otherwise.
 type crashingModel struct{ *pi.Runtime }
 
 func (m crashingModel) Run(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {

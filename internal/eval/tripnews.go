@@ -12,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// tripSeed is one planned trip of the user's; times are in the case's zone.
 type tripSeed struct {
 	Title       string        `json:"title"`
 	Destination string        `json:"destination"`
@@ -67,9 +66,8 @@ func validateTrips(raw json.RawMessage) error {
 	return nil
 }
 
-// seedTrips stores the section's trips as planned, without the check-in reminders the trip service
-// would add, and switches on the Trips job, without which no trip is checked for news. A trip under
-// way counts as announced, so a check_trips step sends no start notice for it.
+// Without the Trips job no trip is checked for news. A trip under way counts as announced, so a
+// check_trips step sends no start notice for it.
 func (w *World) seedTrips(ctx context.Context) error {
 	var trips []tripSeed
 	has, err := w.section(SectionTrips, &trips)
@@ -124,15 +122,14 @@ func (w *World) seedTrips(ctx context.Context) error {
 	return nil
 }
 
-// TripNews is what the turn of a trip news check answered, before code decides what is sent.
+// This is what the model answered, before code decides what is sent.
 type TripNews struct {
-	// Unreadable marks an answer that is not the JSON the check asks for, which production drops.
+	// Production drops an answer that is not the JSON the check asks for.
 	Unreadable bool            `json:"unreadable,omitempty"`
 	Items      []TripNewsLabel `json:"items,omitempty"`
 }
 
-// TripNewsLabel is one item of the answer with the model's labels. Booking is its number in the
-// trip's list, 0 for the trip as a whole.
+// Booking 0 means the trip as a whole.
 type TripNewsLabel struct {
 	Source    string `json:"source"`
 	Reference string `json:"reference"`
@@ -140,17 +137,15 @@ type TripNewsLabel struct {
 	Kind      string `json:"kind"`
 }
 
-// checkTrips runs one cycle of the trip loop, which checks the trip that is due for news, and waits
-// for the check.
 func (w *World) checkTrips(ctx context.Context) error {
 	w.Assembly.TripLoop.Cycle(ctx)
 	w.Assembly.TripLoop.Wait()
 	return ctx.Err()
 }
 
-// tripNews reads the labels from the step's first run, the check's own turn; a later run only
-// rewrites the message into the user's language. The loop logs a failed check instead of returning
-// it, so no run or a failed one is an error here, or the step would pass for a quiet one.
+// A later run only rewrites the message into the user's language. The loop logs a failed check
+// instead of returning it, so no run or a failed one is an error here, or the step would pass for a
+// quiet one.
 func tripNews(runs []RunRecord) (*TripNews, error) {
 	if len(runs) == 0 {
 		return nil, errors.New("no trip was checked: a check wants a trip that starts within three days or is under way, and a case clock between 08:00 and 21:00, and runs once per trip and case")
@@ -174,8 +169,6 @@ func tripNews(runs []RunRecord) (*TripNews, error) {
 	return news, nil
 }
 
-// TripNewsExpect counts the items of a trip news check whose labels match every filter it sets;
-// filters alone want at least one match.
 type TripNewsExpect struct {
 	Kind      string `json:"kind,omitempty"`
 	Booking   *int   `json:"booking,omitempty"`
@@ -222,8 +215,8 @@ func (e TripNewsExpect) String() string {
 	return "item(s) with " + strings.Join(parts, ", ")
 }
 
-// checkTripNews fails an unreadable answer whatever the step expects, since nothing is sent for one
-// and the step would look quiet.
+// An unreadable answer fails whatever the step expects, since nothing is sent for one and the step
+// would look quiet.
 func checkTripNews(expected []TripNewsExpect, news *TripNews, fail func(check, format string, args ...any)) {
 	if news != nil && news.Unreadable {
 		fail("trip_news", "the check's answer was not the JSON asked for")
@@ -257,9 +250,8 @@ func describeLabels(items []TripNewsLabel) string {
 	return excerpt(strings.Join(labels, "; "))
 }
 
-// validateTripSteps refuses a check_trips step in a world where its check could not run, whose flight
-// messages the same cycle would send beside the news, or whose web connector would let the check
-// search the live web, which no case can seed.
+// The same cycle would send flight messages beside the news, and a web connector would let the
+// check search the live web, which no case can seed.
 func validateTripSteps(c *Case) error {
 	for i, step := range c.Steps {
 		if !step.CheckTrips {

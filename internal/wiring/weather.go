@@ -8,7 +8,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// weatherForecasts hands the web connector's forecast to weather watches and conditions.
 type weatherForecasts struct {
 	web *web.Service
 }
@@ -34,7 +33,6 @@ func (f weatherForecasts) Precipitation(ctx context.Context, principalID string,
 	return converted, nil
 }
 
-// sharedPositions hands the user's shared location to weather watches on current_location.
 type sharedPositions struct {
 	locations *userlocation.Service
 }

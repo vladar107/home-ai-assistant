@@ -10,26 +10,23 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// SavedPlace is one of the user's saved places as a place watch names it.
 type SavedPlace struct {
 	ID   string
 	Name string
 }
 
-// SavedPlaces are the user's saved places and whether they share the live location that arriving
-// and leaving are noticed on. GuardPlace runs store while the principal's place cannot be deleted,
-// and returns ErrPlaceGone without running it once the place is gone.
+// GuardPlace runs store while the place cannot be deleted, and returns ErrPlaceGone without running
+// it once the place is gone.
 type SavedPlaces interface {
 	FindSavedPlace(ctx context.Context, principalID, name string) (SavedPlace, bool, error)
 	SharingLive(ctx context.Context, principalID string) (bool, error)
 	GuardPlace(ctx context.Context, principalID, placeID string, store func() error) error
 }
 
-// ErrPlaceGone reports that the saved place a place watch names was deleted.
 var ErrPlaceGone = errors.New("the saved place no longer exists")
 
-// guardPlace stores a place watch with store while its place cannot be deleted, so no watch is left
-// on a place deleted between its proposal and its confirmation; any other watch is stored at once.
+// Stores while the place cannot be deleted, so no watch is left on a place deleted between its
+// proposal and its confirmation.
 func (s *Service) guardPlace(ctx context.Context, watch Watch, store func() error) error {
 	if watch.Kind != KindPlace {
 		return store()
@@ -49,18 +46,17 @@ var (
 	placeNoticedByLive = locale.T("Noticed on your live location.", "Замечено по твоей геопозиции.")
 )
 
-// placeGoneText is the refusal the model reads, in English.
+// The model reads this one, so it is always English.
 func placeGoneText(spec Spec) string {
 	return placeGoneMessage.FormatIn(locale.English, spec.Target.Name)
 }
 
-// placeGoneIn is the refusal in the context's language, for the user.
 func placeGoneIn(ctx context.Context, spec Spec) string {
 	return placeGoneMessage.Format(ctx, spec.Target.Name)
 }
 
-// PlaceEvaluator resolves place watches to the user's saved places. A place watch is never checked
-// on the loop: the location service reports each arrival and leaving to Service.PlaceEvent.
+// Never checked on the loop: the location service reports each arrival and leaving to
+// Service.PlaceEvent.
 type PlaceEvaluator struct {
 	places SavedPlaces
 }
@@ -77,7 +73,6 @@ func NewPlaceEvaluator(places SavedPlaces) (*PlaceEvaluator, error) {
 	return &PlaceEvaluator{places: places}, nil
 }
 
-// Resolve finds the saved place the watch names, so the watch keeps its ID and its name as saved.
 func (e *PlaceEvaluator) Resolve(ctx context.Context, principalID string, spec Spec) (Spec, error) {
 	place, found, err := e.places.FindSavedPlace(ctx, principalID, spec.Target.Name)
 	if err != nil {
@@ -90,14 +85,12 @@ func (e *PlaceEvaluator) Resolve(ctx context.Context, principalID string, spec S
 	return spec, nil
 }
 
-// Evaluate is never called by the loop, which leaves place watches out.
+// Never called by the loop, which leaves place watches out.
 func (e *PlaceEvaluator) Evaluate(context.Context, string, Watch, Occurrence) (Observation, error) {
 	return Observation{}, fmt.Errorf("place watches are told of arrivals and leavings: %w", ErrSkip)
 }
 
-// placeNote is what a place watch's owner is told when they set one up without sharing their live
-// location, in the language given: English for the model and the context's for the user. It is
-// empty when the principal shares a live location now or when that cannot be told.
+// Empty also when it cannot be told whether the principal shares a live location.
 func (s *Service) placeNote(ctx context.Context, principalID string, language locale.Language) string {
 	evaluator, ok := s.evaluators[KindPlace].(*PlaceEvaluator)
 	if !ok {
@@ -110,10 +103,6 @@ func (s *Service) placeNote(ctx context.Context, principalID string, language lo
 	return notSharingMessage.FormatIn(language)
 }
 
-// PlaceEvent alerts the principal's enabled place watches on the place that ask for this edge, when
-// it falls in their window on a day they run and they are not muted or paused for a trip. Each
-// alert counts against its window's messages, as any watch's does, and the delivery that follows is
-// the loop's.
 func (s *Service) PlaceEvent(ctx context.Context, principalID, placeID, placeName, edge string, at time.Time) {
 	ctx = s.withLanguage(ctx, principalID)
 	watches, err := s.repository.ListWatches(ctx, principalID)

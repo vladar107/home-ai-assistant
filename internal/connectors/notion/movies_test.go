@@ -20,8 +20,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// shareMovieTable mirrors the household table: the title holds the date, the Cyrillic К column
-// says who picked the film, and the Cyrillic В and Latin K columns hold each user's score.
+// The Cyrillic К column says who picked the film; the Cyrillic В and Latin K columns hold each
+// user's score.
 func shareMovieTable(f *fixture) {
 	f.sim.ShareDataSource(token, notionsim.DataSource{
 		ID: "ds-films", Title: "Кино вечера", URL: "https://notion.so/ds-films",
@@ -188,8 +188,7 @@ func TestScheduleContinuesWeeklyFromTheLatestDateInTableOrder(t *testing.T) {
 	f.refuse("movies_schedule", `{"data_source_id":"ds-films","film":"Паразиты","date":"31.10.2026"}`, "date must be YYYY-MM-DD")
 }
 
-// Rows are read oldest first, so a table longer than the read leaves out the newest evenings; the
-// writes that depend on them refuse instead of acting on a partial table.
+// Rows are read oldest first, so a table longer than the read leaves out the newest evenings.
 func TestMovieWritesRefuseATableTooLongToRead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -206,7 +205,6 @@ func TestMovieWritesRefuseATableTooLongToRead(t *testing.T) {
 		}
 	}
 
-	// A diary of several hundred evenings is still read whole.
 	addFilms(0, 494)
 	if result := f.execute("movies_set_score", `{"data_source_id":"ds-films","film":"Film 0493","score":8}`); result.IsError {
 		t.Fatalf("score in a table of 500 rows = %+v", result)
@@ -273,8 +271,8 @@ func TestNextMovieWithoutAnIDListsEveryCandidateWhenSeveralLookLikeTheMovieTable
 
 type movieWhoRow struct{ date, who, film string }
 
-// movieWhoRows is a table with the Кто picker column: Vlad's evening on 10.10 is reserved, and the
-// other picker spells the column differently from Vlad's.
+// Vlad's evening on 10.10 is reserved, and the other picker spells the column differently from
+// Vlad's.
 var movieWhoRows = []movieWhoRow{
 	{"26.09.2026", "В", "Дюна"},
 	{"03.10.2026", "Ким", "Марли и я"},
@@ -309,7 +307,6 @@ func movieWhoAdd(films ...string) string {
 	return `{"data_source_id":"ds-who","films":` + string(encoded) + `}`
 }
 
-// movieCreated decodes a proposed notion_create_page into its title and property texts.
 func movieCreated(t *testing.T, proposal approval.Proposal) (string, map[string]string) {
 	t.Helper()
 	var arguments struct {
@@ -360,7 +357,6 @@ func TestMoviesAddFillsTheReservedEveningThenAlternatesWithReservedRows(t *testi
 		}
 	}
 
-	// The other picker is named by an argument and continues straight after the latest evening.
 	f.displayNames["alice"] = "Alice"
 	f.proposals.proposals = nil
 	if result := f.execute("movies_add", `{"data_source_id":"ds-who","films":["Film K"],"picker":"K"}`); result.IsError {
@@ -393,14 +389,11 @@ func (p *movieActingProposer) ProposeAll(ctx context.Context, principalID string
 	return records, nil
 }
 
-// Act changes the table at once, as the approval service does in a clean chat turn.
 func (p *movieActingProposer) Act(_ context.Context, _ string, proposal approval.Proposal) (string, error) {
 	p.acted = append(p.acted, proposal)
 	return "Updated.", nil
 }
 
-// newMovieActingService connects a second service to the fixture's Notion simulator whose
-// approval service acts on updates at once.
 func newMovieActingService(t *testing.T, f *fixture) (*notion.Service, *movieActingProposer) {
 	t.Helper()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
@@ -453,14 +446,12 @@ func TestMovieBatchWithNewRowsProposesItsUpdatesToo(t *testing.T) {
 		t.Fatalf("fill and create: acted %d, proposed %d, want everything proposed and nothing acted on", len(proposer.acted), len(proposer.proposed))
 	}
 
-	// With nothing to create, the update keeps the path of every other update.
 	*proposer = movieActingProposer{}
 	run("movies_add", movieWhoAdd("Film C"))
 	if len(proposer.acted) != 1 || len(proposer.proposed) != 0 {
 		t.Fatalf("fill alone: acted %d, proposed %d, want the one update acted on", len(proposer.acted), len(proposer.proposed))
 	}
 
-	// A scheduled film that needs a reserved row before it proposes its date update as well.
 	shareMovieWhoPage(f, "who-undated", movieWhoRow{"", "В", "Waiting"})
 	*proposer = movieActingProposer{}
 	run("movies_schedule", `{"data_source_id":"ds-who"}`)
@@ -588,7 +579,6 @@ func TestScheduleGivesAFilmItsPickersTurnWithAReservedRowBetween(t *testing.T) {
 		t.Fatalf("date = %s %+v", pageID, properties)
 	}
 
-	// An explicit date moves nothing else and needs no turn.
 	f.proposals.proposals = nil
 	if result := f.execute("movies_schedule", `{"data_source_id":"ds-who","film":"Waiting","date":"2026-10-31"}`); result.IsError || len(f.proposals.proposals) != 1 {
 		t.Fatalf("schedule on a given date = %+v with %d proposals", result, len(f.proposals.proposals))

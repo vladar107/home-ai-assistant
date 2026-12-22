@@ -1,5 +1,3 @@
-// Package notion is the Notion connector: a per-user token, a typed client bound to that token,
-// read tools contributed to the core broker, and the connection lifecycle behind /settings.
 package notion
 
 import (
@@ -36,18 +34,16 @@ type Config struct {
 	APIBaseURL     string
 	ChatConnect    bool
 	HTTPClient     *http.Client
-	// IntakeLifetime bounds how long a Connect Notion press waits for the token; zero means ten minutes.
+	// Zero means ten minutes.
 	IntakeLifetime time.Duration
-	// DisplayNames maps principal IDs to their configured display names, whose initials pick each
-	// user's score column in the movie table.
+	// The initials pick each user's score column in the movie table.
 	DisplayNames map[string]string
-	// Location is the household time zone that movie night dates are read in; nil means UTC.
+	// Movie night dates are read in this zone; nil means UTC.
 	Location *time.Location
-	// Now is the clock; nil means time.Now.
+	// nil means time.Now.
 	Now func() time.Time
 }
 
-// Status is the non-secret view of a principal's Notion connection.
 type Status struct {
 	Connected     bool
 	Problem       Problem
@@ -83,7 +79,7 @@ type Service struct {
 
 var _ module.Module = (*Service)(nil)
 
-// NewService builds the connector; a nil proposer leaves the write tools out entirely.
+// A nil proposer leaves out the write tools.
 func NewService(cfg Config, repository integration.Repository, proposer Proposer, logger *slog.Logger) (*Service, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("Notion repository is required")
@@ -154,14 +150,12 @@ func (s *Service) ChatConnectEnabled() bool {
 	return s.chatConnect
 }
 
-// LooksLikeToken reports whether a chat message is a Notion token, so it is never forwarded to
-// the model or kept in the chat.
+// A token must never be forwarded to the model or kept in the chat.
 func LooksLikeToken(text string) bool {
 	return tokenPattern.MatchString(strings.TrimSpace(text))
 }
 
-// Status reports the connection and adopts a token file the operator placed: the file is verified
-// against Notion and the metadata row created. An invalid file is reported and left in place.
+// Also adopts a token file the operator placed; an invalid file is reported and left in place.
 func (s *Service) Status(ctx context.Context, principalID string) (Status, error) {
 	token, found, err := s.credentials.Read(principalID, Integration)
 	if err != nil {
@@ -224,7 +218,6 @@ func (s *Service) verify(ctx context.Context, principalID, token string) (integr
 	}, nil
 }
 
-// Connect verifies a token the user supplied, stores it, and records the connection.
 func (s *Service) Connect(ctx context.Context, principalID, token string) (Status, error) {
 	token = strings.TrimSpace(token)
 	if !LooksLikeToken(token) {
@@ -266,8 +259,6 @@ func (s *Service) Disconnect(ctx context.Context, principalID string) (bool, err
 	return removed || deleted, nil
 }
 
-// SetWrites switches the principal's write grant; it reports a disconnected status when there is
-// no connection to switch.
 func (s *Service) SetWrites(ctx context.Context, principalID string, enabled bool) (Status, error) {
 	changed, err := s.repository.SetIntegrationWrites(ctx, principalID, Integration, enabled)
 	if err != nil {
@@ -279,14 +270,12 @@ func (s *Service) SetWrites(ctx context.Context, principalID string, enabled boo
 	return s.Status(ctx, principalID)
 }
 
-// BeginIntake marks the principal's next chat message as a token, replacing any pending intake.
 func (s *Service) BeginIntake(principalID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.intakes[principalID] = s.now().Add(s.intakeLifetime)
 }
 
-// ConsumeIntake reports whether a pending, unexpired intake existed for the principal and clears it.
 func (s *Service) ConsumeIntake(principalID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -298,7 +287,6 @@ func (s *Service) ConsumeIntake(principalID string) bool {
 	return s.now().Before(expiry)
 }
 
-// token returns the principal's token only while both the file and the metadata row exist.
 func (s *Service) token(ctx context.Context, principalID string) (string, bool, error) {
 	token, found, err := s.credentials.Read(principalID, Integration)
 	if err != nil || !found {

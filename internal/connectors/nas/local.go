@@ -11,15 +11,12 @@ import (
 	"strings"
 )
 
-// PrincipalRoots is one principal's configured view of the NAS, as the application hands it to
-// the connector.
 type PrincipalRoots struct {
 	PrincipalID  string
 	Roots        []RootPath
 	DefaultWrite string
 }
 
-// RootPath is one mounted directory and the name the model addresses it by.
 type RootPath struct {
 	Name          string
 	Path          string
@@ -28,9 +25,8 @@ type RootPath struct {
 	CreateFolders bool
 }
 
-// localStore reads the NAS through directories mounted into this container. There is no account
-// and no password: the application already runs on the NAS as the household's own user, and a
-// read-only mount is refused by the kernel rather than by this package.
+// There is no account or password: the application already runs on the NAS as the household's own
+// user, and the kernel refuses writes to a read-only mount.
 type localStore struct {
 	principals map[string][]resolvedRoot
 }
@@ -155,8 +151,8 @@ func (s *localSession) Read(_ context.Context, location Location, offset int64, 
 	return chunk[:read], info.Size(), nil
 }
 
-// Open hands the caller an open file rather than its bytes, so a file on its way to Telegram is
-// never held in memory here. Every refusal Read makes is made here for the same reasons.
+// Returns an open file rather than its bytes, so a file on its way to Telegram is never held in
+// memory.
 func (s *localSession) Open(_ context.Context, location Location) (io.ReadCloser, int64, error) {
 	root, name, err := s.resolve(location, false)
 	if err != nil {
@@ -213,10 +209,8 @@ func (s *localSession) Create(_ context.Context, location Location, data []byte)
 
 func (s *localSession) Close() error { return nil }
 
-// resolve opens a location's root and names the location inside it. The root grant is checked on
-// the joined path and on what the filesystem says that path really is, so a symlink planted inside
-// a root cannot reach outside it. The caller then works through the opened root, which keeps the
-// lookup inside it even when a directory on the path is swapped for a symlink after these checks.
+// The real path is checked so a planted symlink cannot leave the root. Callers work through the
+// opened root, so a directory swapped for a symlink after the check cannot either.
 func (s *localSession) resolve(location Location, writing bool) (*os.Root, string, error) {
 	root, known := s.root(location.Root)
 	if !known {
@@ -252,8 +246,7 @@ func (s *localSession) root(name string) (resolvedRoot, bool) {
 	return resolvedRoot{}, false
 }
 
-// confinedToRoot re-checks the path after the filesystem has followed every symlink in it. A path
-// that does not exist yet is checked through its parent, which is what a save needs.
+// A path that does not exist yet is checked through its parent, which is what a save needs.
 func confinedToRoot(full, root string) error {
 	candidate := full
 	real, err := filepath.EvalSymlinks(candidate)

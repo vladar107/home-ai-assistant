@@ -20,11 +20,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// intakeLangAllowed are the Latin-letter words the Russian texts may hold: the values the test
-// supplies and the job's own names.
 var intakeLangAllowed = []string{"Electricity", "for", "September", "Invoice", "Example", "Energy", "billing", "example", "com", "payment", "due", "total", "EUR", "invoice", "number", "INV", "Pay", "by", "October", "Paid", "already", "Water", "bill", "parcel", "notice", "Parcel", "on", "its", "way", "Be", "home", "R", "m1", "m2", "Example", "Sender", "id", "Act", "reference", "15", "Inbox", "the"}
 
-// intakeLangProposer records what the service proposes and then makes it at once, as Confirm would.
 type intakeLangProposer struct {
 	service   *intake.Service
 	proposals []approval.Proposal
@@ -73,8 +70,6 @@ func intakeLangRequire(t *testing.T, text string, want ...string) {
 	}
 }
 
-// A Russian user reads the proposals to change and to delete a record, and their outcomes, in
-// Russian, while the model's result and the outcome texts it keeps stay English.
 func TestIntakeRecordProposalsAndOutcomesReadInRussian(t *testing.T) {
 	t.Parallel()
 	service, proposer := newIntakeLangService(t)
@@ -177,9 +172,6 @@ func (o *intakeLangOffers) OfferIfIdle(_ context.Context, _ string, _, _ int64, 
 	return records, nil
 }
 
-// The inbox check's card heading, the "About" line on each follow-up, and the report with its notes
-// read in Russian for a Russian user, with no warning ahead of them; the check's prompt stays
-// English and asks for the user's text in Russian.
 func TestInboxCheckCardAndReportReadInRussian(t *testing.T) {
 	t.Parallel()
 	service, _ := newIntakeLangService(t)

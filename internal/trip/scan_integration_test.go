@@ -19,8 +19,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// scriptedChecker answers with a fixed reply. With exhaust set it first calls a mail tool through a
-// real broker until the turn's call budget refuses it, counting the calls that were allowed.
 type scriptedChecker struct {
 	text      string
 	errorKind string
@@ -56,7 +54,6 @@ func (c *scriptedChecker) RunCheck(ctx context.Context, principalID, message str
 	return c.text, c.errorKind, nil
 }
 
-// mailState is whether the principal's mail can be read; it can until a test turns it off.
 type mailState struct{ unreadable atomic.Bool }
 
 func (m *mailState) MailReadable(context.Context, string) (bool, error) {
@@ -303,7 +300,6 @@ func TestFailedCardIsRetriedAndReported(t *testing.T) {
 	}
 }
 
-// The calendar is read in three contiguous windows of 60 days from the scan's date, both ends inclusive.
 func TestScanNamesThreeContiguousCalendarWindows(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
@@ -335,9 +331,6 @@ func TestScanNamesThreeContiguousCalendarWindows(t *testing.T) {
 	}
 }
 
-// The first scan searches 180 days of mail on the larger budget, and keeps its start even when the
-// budget ran out; a scan within a week of it searches 8 days on the smaller one, and a scan more
-// than a week after the last success searches far again.
 func TestScanWindowFollowsTheLastSuccessfulScan(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
@@ -439,8 +432,6 @@ func TestProviderDomainsAreStrippedFromScannedText(t *testing.T) {
 	}
 }
 
-// A scan the user asked for says how many trips it sent, in counts only; with nothing new it stays
-// quiet, and the scheduler says there is nothing to report. A scheduled scan is always quiet.
 func TestManualScanSaysWhatItSent(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
@@ -466,8 +457,6 @@ func TestManualScanSaysWhatItSent(t *testing.T) {
 	}
 }
 
-// A scan that could not read mail, such as one with only Calendar on, still offers what the calendar
-// holds, but the next scan searches mail as far back as a first one.
 func TestScanWithoutMailOffersCardsAndKeepsTheWindowFar(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
@@ -537,8 +526,6 @@ func TestScanKeepsTheFlightNumberOfAFlightAndDropsABadOne(t *testing.T) {
 	}
 }
 
-// A later scan gives a tracked flight the number it lacked, and a scan after it that finds no
-// number keeps the one stored.
 func TestRescanAddsAFlightNumberAndKeepsItWhenTheNextFindsNone(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
@@ -582,8 +569,7 @@ func (failingDetails) PersonalDetails(context.Context, string) (personal.Details
 }
 
 // The scan's reply has its placeholders resolved, so a trip found in a booking mail can carry the
-// user's own saved phone. That trip is never stored or offered, and a scan that cannot read the
-// details offers nothing and fails.
+// user's own saved phone.
 func TestScanStoresNoTripHoldingTheUsersOwnDetails(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)

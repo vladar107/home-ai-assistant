@@ -13,16 +13,14 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// InstantChecker is an evaluator that can also tell whether a spec's condition holds at one
-// instant, for a scheduled job's condition. Evaluate is stateful and windowed, and an agent watch's
-// finishes in the background, so a condition never calls it.
+// Evaluate is stateful and windowed, and an agent watch's finishes in the background, so a job's
+// condition uses this instead.
 type InstantChecker interface {
 	CheckAt(ctx context.Context, principalID string, spec Spec, at time.Time) (Verdict, error)
 }
 
-// Verdict is what one instant check found: whether the condition holds, and a short value to tell
-// the user, such as when the rain starts. Private and External are set when the value may retell
-// private content or content from outside the household, such as a train service's notice.
+// Private and External are set when the value may retell private content or content from outside
+// the household, such as a train service's notice.
 type Verdict struct {
 	Met      bool
 	Value    string
@@ -30,16 +28,12 @@ type Verdict struct {
 	External bool
 }
 
-// conditionArguments is a condition as the model gives it: a kind and the fields watch_propose
-// takes for it.
 type conditionArguments struct {
 	Kind string `json:"kind"`
 	specArguments
 }
 
-// PrepareCondition validates a job's condition as the model gives it and returns it as the spec
-// the job stores, with its description as the user reads it. A route, a home condition that must
-// hold for some minutes, and, with light, an agent check, which costs a model turn, are refused.
+// light refuses an agent check, which costs a model turn.
 func (s *Service) PrepareCondition(ctx context.Context, principalID string, raw json.RawMessage, light bool) (json.RawMessage, string, error) {
 	var arguments conditionArguments
 	if err := tools.DecodeArguments(raw, &arguments); err != nil {
@@ -88,10 +82,6 @@ func (s *Service) PrepareCondition(ctx context.Context, principalID string, raw 
 	return encoded, describeCondition(spec), nil
 }
 
-// ValidateCondition checks a job's stored condition as PrepareCondition checks a new one, without
-// looking anything up, and returns it in its canonical form: the kind must be one that is available
-// and can be checked at one instant, a home condition cannot wait for minutes, and with light only
-// weather and home conditions are taken.
 func (s *Service) ValidateCondition(raw json.RawMessage, light bool) (json.RawMessage, error) {
 	var spec Spec
 	if err := json.Unmarshal(raw, &spec); err != nil {
@@ -126,14 +116,11 @@ func (s *Service) ValidateCondition(raw json.RawMessage, light bool) (json.RawMe
 	return json.Marshal(normalized)
 }
 
-// KindAvailable reports whether watches of the kind can be checked here, which needs its connector.
 func (s *Service) KindAvailable(kind string) bool {
 	_, known := s.evaluators[kind]
 	return known
 }
 
-// conditionSpec is a condition's spec: what it checks, and for a departure the planned departure
-// as its End, with no days or window.
 func (s *Service) conditionSpec(kind string, arguments specArguments) (Spec, error) {
 	spec := Spec{
 		Kind: kind,
@@ -165,7 +152,6 @@ func (s *Service) conditionSpec(kind string, arguments specArguments) (Spec, err
 	return normalizeWhat(spec)
 }
 
-// CheckCondition checks a job's stored condition once at the instant.
 func (s *Service) CheckCondition(ctx context.Context, principalID string, raw json.RawMessage, at time.Time) (schedule.ConditionResult, error) {
 	var spec Spec
 	if err := json.Unmarshal(raw, &spec); err != nil {
@@ -192,7 +178,6 @@ func (s *Service) CheckCondition(ctx context.Context, principalID string, raw js
 	return schedule.ConditionResult{Met: verdict.Met, Value: verdict.Value, Private: verdict.Private, External: verdict.External}, nil
 }
 
-// describeCondition is a condition as the user reads it after "only if".
 func describeCondition(spec Spec) string {
 	switch spec.Kind {
 	case KindWeather:
@@ -225,7 +210,6 @@ func describeCondition(spec Spec) string {
 	return spec.Label()
 }
 
-// departureAt is the planned departure of a departure condition on the local day of the instant.
 func departureAt(spec Spec, at time.Time) (time.Time, error) {
 	location, err := localtime.LoadZone(spec.Zone)
 	if err != nil {
@@ -245,8 +229,6 @@ func weatherOf(kind string, arguments specArguments) *Weather {
 	return weather
 }
 
-// CheckAt checks the condition's one planned departure on the instant's day: it holds when one of
-// its triggers does, such as the train being cancelled or late.
 func (e *DepartureEvaluator) CheckAt(ctx context.Context, principalID string, spec Spec, at time.Time) (Verdict, error) {
 	planned, err := departureAt(spec, at)
 	if err != nil {
@@ -261,8 +243,6 @@ func (e *DepartureEvaluator) CheckAt(ctx context.Context, principalID string, sp
 	return Verdict{Met: observation.Triggered, Value: observation.Headline, External: true}, nil
 }
 
-// CheckAt holds when NS reports a disruption or engineering work in effect now at any of the
-// stations.
 func (e *DisruptionsEvaluator) CheckAt(ctx context.Context, principalID string, spec Spec, at time.Time) (Verdict, error) {
 	var titles []string
 	seen := make(map[string]bool)
@@ -284,8 +264,7 @@ func (e *DisruptionsEvaluator) CheckAt(ctx context.Context, principalID string, 
 	return Verdict{Met: true, Value: strings.Join(titles, "; "), External: true}, nil
 }
 
-// CheckAt runs one check turn now and waits for it, which costs a model turn on the owner's own
-// subscription.
+// Costs a model turn on the owner's own subscription.
 func (e *AgentEvaluator) CheckAt(ctx context.Context, principalID string, spec Spec, at time.Time) (Verdict, error) {
 	if spec.Check == nil {
 		return Verdict{}, fmt.Errorf("the agent condition has no check")

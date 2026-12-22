@@ -1,5 +1,3 @@
-// Package flightnumber is the one form of a flight's number, which trips store and the flight
-// status connector looks up; it imports nothing of the application.
 package flightnumber
 
 import (
@@ -10,10 +8,7 @@ import (
 
 var designator = regexp.MustCompile(`^([A-Z0-9]{2}|[A-Z]{3})([0-9]{1,4})([A-Z]?)$`)
 
-// Normalize returns the flight's designator in its one form: uppercase, without spaces, an airline
-// code of two letters or digits (not both digits, as in EX, Z0, or 0Z) or of three letters, then
-// the number without its leading zeros and an optional letter. False means the text is no flight
-// number.
+// An airline code of two characters may hold one digit, as in Z0 or 0Z, but not two.
 func Normalize(text string) (string, bool) {
 	text = strings.ToUpper(strings.Join(strings.Fields(text), ""))
 	parts := designator.FindStringSubmatch(text)

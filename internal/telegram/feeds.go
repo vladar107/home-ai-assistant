@@ -9,7 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// feedTabNames are the fixed names of the feed tabs in each language.
 var feedTabNames = map[string]locale.Text{
 	thread.FeedReminders: locale.T("Reminders", "Напоминания"),
 	thread.FeedReports:   locale.T("Reports", "Отчёты"),
@@ -20,7 +19,6 @@ var feedTabNames = map[string]locale.Text{
 	thread.FeedParcels:   locale.T("Parcels", "Посылки"),
 }
 
-// feedNames are the English names, for text that names a feed tab.
 var feedNames = func() map[string]string {
 	names := make(map[string]string, len(feedTabNames))
 	for feed, name := range feedTabNames {
@@ -29,7 +27,6 @@ var feedNames = func() map[string]string {
 	return names
 }()
 
-// feedIcons are the emoji of the feed tabs' icons, used when Telegram's icon set offers them.
 var feedIcons = map[string]string{
 	thread.FeedReminders: "⏰",
 	thread.FeedReports:   "📰",
@@ -42,11 +39,9 @@ var feedIcons = map[string]string{
 
 var _ thread.Feeds = (*Tabs)(nil)
 
-// Thread returns the feed's tab, making it when the registry has none. Two deliveries of one feed
-// at once make one tab. A tab the registry keeps is returned even while it refuses sends: it is
-// suspect for its first day, its sends fall back to the main view, and only once it is taken for
-// gone is its row dropped and a new one made, by the delivery that found it gone. A failure is
-// logged and returned, and the next delivery tries again.
+// A tab the registry keeps is returned even while it refuses sends: it is suspect for its first
+// day, and its sends fall back to the main view. Only once it is taken for gone is its row dropped
+// and a new one made.
 func (s *Tabs) Thread(ctx context.Context, principalID string, chatID int64, feed string) (int64, error) {
 	if s.store == nil {
 		return 0, nil
@@ -98,17 +93,13 @@ func (s *Tabs) Thread(ctx context.Context, principalID string, chatID int64, fee
 	return threadID, nil
 }
 
-// Route returns the delivery's route to its destination, or with none its feed. Nothing is looked up
-// until a send asks for the tab.
+// Nothing is looked up until a send asks for the tab.
 func (s *Tabs) Route(ctx context.Context, principalID string, chatID int64, destination, feed string) thread.Route {
 	return &tabRoute{tabs: s, principalID: principalID, chatID: chatID, destination: destination, feed: feed, language: locale.From(ctx)}
 }
 
-// replaced records that a delivery's tab taken for gone was replaced, with Telegram's description
-// of the refusal that found it gone; object says whether the replacement is an object's tab or the
-// feed's. The cards offered in the gone tab move to the replacement, so the approval sweep and the
-// next offer's idle check find them there; a failure to move them is logged and leaves them where
-// they were.
+// The cards offered in the gone tab move to the replacement, so the approval sweep and the next
+// offer's idle check find them there.
 func (s *Tabs) replaced(ctx context.Context, principalID string, gone, replacement int64, feed string, object bool, cause error) {
 	logger := s.telemetry.ContextLogger(ctx, s.logger)
 	attributes := []any{"principal_id", principalID, "gone_thread_id", gone, "thread_id", replacement, "feed", feed, "object", object}
@@ -121,11 +112,9 @@ func (s *Tabs) replaced(ctx context.Context, principalID string, gone, replaceme
 	s.telemetry.RecordTab(ctx, principalID, "tab_replaced")
 }
 
-// tabRoute finds its tab with the first send that asks, under that send's context, so the send's
-// deadline, cancellation, and trace cover the lookup, and names a tab it makes in the language of
-// the context it was made under. A lookup the sending context ended is not kept, so the next send
-// tries again; any other failure leaves the route in the main view, as a delivery whose tab cannot
-// be had always was. Concurrent sends wait for one lookup.
+// The tab is found under the context of the send that asks, so that send's deadline, cancellation,
+// and trace cover the lookup. A lookup the sending context ended is not kept, so the next send
+// tries again.
 type tabRoute struct {
 	tabs              *Tabs
 	principalID       string
@@ -135,8 +124,7 @@ type tabRoute struct {
 	mu                sync.Mutex
 	resolved          bool
 	threadID          int64
-	// replaced is set once the route looked for a replacement, which it does once.
-	replaced bool
+	replaced          bool
 }
 
 func (r *tabRoute) Tab(ctx context.Context) int64 {
@@ -172,13 +160,8 @@ func (r *tabRoute) Resolved() int64 {
 	return r.threadID
 }
 
-// Replace finds the tab that takes over from gone, a tab the observer took for gone and whose row
-// it dropped. The route looks itself up again, under the lock of its feed or object: a feed gets a
-// new tab, or the one a concurrent delivery just made; an open object gets a new tab with a fresh
-// summary, and any other its feed. A route whose tab is already another, because another send of
-// it replaced gone, keeps that one. The route looks once: when that finds nothing, finds gone again
-// because its row could not be dropped, or is asked again because its replacement was refused too,
-// it sends to the main view from then on.
+// The route looks once: when that finds nothing, finds gone again because its row could not be
+// dropped, or the replacement was refused too, it sends to the main view from then on.
 func (r *tabRoute) Replace(ctx context.Context, gone int64, cause error) (int64, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -199,14 +182,14 @@ func (r *tabRoute) Replace(ctx context.Context, gone int64, cause error) (int64,
 	return replacement, true
 }
 
-// lookupContext is the sending context in the route's language, without the route, so a message
-// the lookup sends, such as a new object tab's summary, never asks the route again.
+// The context leaves out the route, so a message the lookup sends, such as a new object tab's
+// summary, never asks the route again.
 func (r *tabRoute) lookupContext(ctx context.Context) context.Context {
 	return locale.With(thread.WithDelivery(ctx, 0), r.language)
 }
 
-// tabsOn reports the bot's tabs switch, which the client keeps. Scheduled runs, watches, and trips
-// start before the poller does, so the first of them may have the client ask before Start has.
+// Scheduled runs, watches, and trips start before the poller does, so the first of them may have
+// the client ask before Start has.
 func (s *Tabs) tabsOn(ctx context.Context) (bool, error) {
 	return s.client.topicsOn(ctx)
 }
@@ -215,11 +198,8 @@ func (s *Tabs) giveFeedIcon(ctx context.Context, principalID string, chatID, thr
 	s.giveFixedIcon(ctx, principalID, chatID, threadID, feedIcons[feed], "telegram.feed.failed", "feed", feed)
 }
 
-// giveFixedIcon sets a fixed tab's icon once Telegram's icon set offers it, so a tab made before
-// the set was read gets it with a later message. A tab that has its icon, or that refused it, is
-// not asked again until a restart; a failure only costs the icon, and is logged as the event with
-// the attributes that name the tab's kind. A tab the user named, such as one a trip took, keeps the
-// icon the user gave it.
+// A tab made before Telegram's icon set was read gets its icon with a later message. One that
+// refused it is not asked again until a restart, and a tab the user named keeps the user's icon.
 func (s *Tabs) giveFixedIcon(ctx context.Context, principalID string, chatID, threadID int64, emoji, event string, kind ...any) {
 	key := chatTab{chatID, threadID}
 	if _, done := s.iconedFeeds.Load(key); done {

@@ -11,8 +11,7 @@ import (
 
 const maximumBusContactRunes = 200
 
-// BusConfig turns on bus information. HomeStop is a timing point code of the household's home stop;
-// Contact is how Transitous can reach the operator, sent with its requests once set.
+// HomeStop is a timing point code. Contact is sent to Transitous so it can reach the operator.
 type BusConfig struct {
 	Enabled  bool
 	HomeStop string

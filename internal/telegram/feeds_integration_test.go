@@ -19,8 +19,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// newFeedHarness runs Alice's chat with the scheduler, watches checked by the evaluator when one is
-// given, and tabs on or off.
 func newFeedHarness(t *testing.T, runtime agentruntime.AgentRuntime, evaluator watch.Evaluator, topics bool) (*conversationHarness, *testClock) {
 	t.Helper()
 	clock := newTestClock(t, mondayMorning)
@@ -37,7 +35,6 @@ func newFeedHarness(t *testing.T, runtime agentruntime.AgentRuntime, evaluator w
 	return h, clock
 }
 
-// frontDoorWatch is a Home Assistant watch whose window contains mondayMorning.
 func frontDoorWatch() watch.Spec {
 	return watch.Spec{
 		Kind:     watch.KindHome,
@@ -54,7 +51,6 @@ func (h *conversationHarness) notifier() TripNotifier {
 	return TripNotifier{Client: h.client, Chats: h.store, Feeds: h.tabSet}
 }
 
-// wantFeedTab takes the next tab the bot made and checks it is the named feed, recorded as fixed.
 func (h *conversationHarness) wantFeedTab(name, feed string) int64 {
 	h.t.Helper()
 	created := receive(h.t, h.ctx, h.tabs.created)
@@ -149,7 +145,6 @@ func TestEachKindOfMessageLandsInItsFeedTab(t *testing.T) {
 		t.Fatalf("trip notice = %+v, want it in tab %d", notice, reminders)
 	}
 
-	// Deliveries of one feed at once make one tab.
 	var wg sync.WaitGroup
 	threads := make(chan int64, 8)
 	for range 8 {
@@ -177,8 +172,6 @@ func TestEachKindOfMessageLandsInItsFeedTab(t *testing.T) {
 	}
 }
 
-// A file a scheduled run sends lands in the run's feed tab, while the run stays out of that tab's
-// conversation.
 func TestAScheduledRunSendsItsFilesToItsFeedTab(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -247,8 +240,6 @@ func TestFeedTabsShowTheirIconWhenTelegramOffersIt(t *testing.T) {
 	}
 }
 
-// A message refused by a feed tab taken for gone makes the feed's new tab at once and lands there,
-// where the next message goes too.
 func TestAGoneFeedTabIsReplacedByTheMessageThatFoundItGone(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -287,8 +278,6 @@ func TestAGoneFeedTabIsReplacedByTheMessageThatFoundItGone(t *testing.T) {
 	}
 }
 
-// When a gone feed tab's replacement cannot be made, the message reaches the main view, and the next
-// delivery makes the tab.
 func TestAGoneFeedTabWhoseReplacementCannotBeMadeFallsBackToTheMainView(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -323,8 +312,6 @@ func TestAGoneFeedTabWhoseReplacementCannotBeMadeFallsBackToTheMainView(t *testi
 	}
 }
 
-// A document whose body cannot be read again is not sent anywhere else when its tab is gone, but
-// its route moves to the replacement, so the delivery's next message lands there.
 func TestAGoneTabMovesTheRouteOfASendThatCannotBeMadeAgain(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -352,8 +339,6 @@ func TestAGoneTabMovesTheRouteOfASendThatCannotBeMadeAgain(t *testing.T) {
 	}
 }
 
-// Two deliveries that found the same feed tab before it was gone make one replacement, both
-// landing there: both are refused before the first replacement is recorded.
 func TestTwoDeliveriesToAGoneFeedTabMakeOneReplacement(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -405,8 +390,6 @@ func TestTwoDeliveriesToAGoneFeedTabMakeOneReplacement(t *testing.T) {
 	}
 }
 
-// A route finds its tab under the context of the send that needs it; a lookup that send's context
-// ended is not kept, so the route's next send looks again.
 func TestARouteLooksAgainAfterASendThatEndedDuringItsLookup(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -437,7 +420,6 @@ func TestARouteLooksAgainAfterASendThatEndedDuringItsLookup(t *testing.T) {
 	}
 }
 
-// Asking which tab a trip's messages go to, as its language sample does, makes no tab.
 func TestTheTripTabIsReadWithoutMakingOne(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -457,8 +439,6 @@ func TestTheTripTabIsReadWithoutMakingOne(t *testing.T) {
 	}
 }
 
-// Telegram's own description of a refused send to a tab is logged, whatever the refusal, and the
-// message never is.
 func TestARefusedTabSendLogsTelegramsDescription(t *testing.T) {
 	t.Parallel()
 	h, _ := newFeedHarness(t, newControlledRuntime(), nil, true)
@@ -580,8 +560,6 @@ func TestWithTopicsOffFeedsSendNoThread(t *testing.T) {
 	}
 }
 
-// A reply in a feed tab to a report whose conversation another tab holds runs nothing and names
-// that tab.
 func TestAReplyToAConversationOpenElsewhereNamesItsTab(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -609,7 +587,6 @@ func TestAReplyToAConversationOpenElsewhereNamesItsTab(t *testing.T) {
 		t.Fatalf("answer = %+v, want %q in the feed tab", answer, SessionOpenIn(60, "Garden"))
 	}
 
-	// One the main view holds is named as the main view.
 	h.write(`UPDATE conversation_sessions SET thread_id = 0 WHERE id = '66666666-6666-4666-8666-666666666666'`)
 	update = tabMessage(2, reports, "and the third?")
 	update.Message.ReplyToMessage = &Message{MessageID: 9100, MessageThreadID: reports}

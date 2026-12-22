@@ -16,9 +16,6 @@ import (
 const lentItems = `{"name":"Lent items","description":"things I lend out","fields":[` +
 	`{"name":"item","type":"text","required":true},{"name":"lent to","type":"person"},{"name":"lent on","type":"date"}]}`
 
-// A collection created or a record added in the user's own turn is done at once
-// with an Undo that removes it, while one added after outside content is only proposed. The turn
-// names the collection with its record count, and another user sees none of it.
 func TestCollectionAndRecordsActWithUndo(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -83,8 +80,6 @@ func (h *conversationHarness) seedCollection(principalID, id, name string, recor
 	return h.seedCollectionOf(collection.Collection{ID: id, PrincipalID: principalID, Name: name}, records, func(index int) string { return fmt.Sprintf("title %d", index+1) })
 }
 
-// seedCollectionOf stores the collection with one text field, title, and records with the titles
-// given.
 func (h *conversationHarness) seedCollectionOf(c collection.Collection, records int, title func(int) string) []string {
 	h.t.Helper()
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -189,7 +184,6 @@ func TestCollectionsCommandPagesAndDeletes(t *testing.T) {
 	}
 }
 
-// A page of the longest records, all of characters Telegram counts twice, still fits one message.
 func TestCollectionPageFitsOneTelegramMessage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

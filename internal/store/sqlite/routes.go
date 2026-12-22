@@ -152,8 +152,7 @@ func (s *Store) DeleteUnchangedRoute(ctx context.Context, principalID, routeID s
 	return affectedOne(result, "deleted route")
 }
 
-// checkRouteName refuses a name another of the principal's routes has, so the unique index is never
-// what turns a confirmed route down.
+// The unique index must never be what turns a confirmed route down.
 func checkRouteName(ctx context.Context, tx *sql.Tx, route routes.Route) error {
 	var taken bool
 	if err := tx.QueryRowContext(

@@ -10,9 +10,7 @@ import (
 
 var grafanaPrincipalPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// GrafanaConfig holds the operator's read-only Grafana service-account token, Grafana's address,
-// and the principals allowed to query it; the feature is on when a token is set. An empty URL
-// means the connector's default.
+// An empty URL means the connector's default.
 type GrafanaConfig struct {
 	Token      string
 	URL        string

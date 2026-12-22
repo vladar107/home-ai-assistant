@@ -19,8 +19,7 @@ import (
 
 var userCodePattern = regexp.MustCompile(`enter the code ([A-Z0-9-]+)\.`)
 
-// The harness polls for device approval this often, and slow_down lengthens that by this step,
-// instead of RFC 8628's one and five seconds.
+// These replace RFC 8628's one and five seconds.
 const (
 	connectPoll     = 50 * time.Millisecond
 	connectSlowDown = 300 * time.Millisecond
@@ -36,7 +35,6 @@ func buttonData(keyboard InlineKeyboard) []string {
 	return data
 }
 
-// requestSettings sends /settings and returns the reply, which must quote the request and carry the frame.
 func (h *conversationHarness) requestSettings(updateID, userID int64) sentMessage {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, "/settings"))
@@ -48,7 +46,6 @@ func (h *conversationHarness) requestSettings(updateID, userID int64) sentMessag
 	return message
 }
 
-// press submits a button press and expects the answer followed by the refreshed settings page.
 func (h *conversationHarness) press(updateID, userID, messageID int64, data string) editedMessage {
 	h.t.Helper()
 	h.push(callbackUpdate(updateID, userID, messageID, data))
@@ -60,15 +57,12 @@ func (h *conversationHarness) press(updateID, userID, messageID int64, data stri
 	return edit
 }
 
-// openSettingsPage opens a settings page such as "tools" or "accounts.google" on an existing
-// settings message.
 func (h *conversationHarness) openSettingsPage(updateID, userID, messageID int64, page string) editedMessage {
 	h.t.Helper()
 	return h.press(updateID, userID, messageID, settingsNavPrefix+":"+page)
 }
 
-// requestConnect opens the settings and the model page, presses Connect, and returns the user code
-// from the instructions. It consumes three update IDs starting at firstUpdateID.
+// It consumes three update IDs starting at firstUpdateID.
 func (h *conversationHarness) requestConnect(firstUpdateID, userID int64) string {
 	h.t.Helper()
 	settings := h.requestSettings(firstUpdateID, userID)
@@ -358,7 +352,6 @@ func TestDisconnectCancelsRunningTurnAndBlocksQueuedWork(t *testing.T) {
 	h.push(textUpdate(5, 101, "hello again"))
 	h.wantReply(101, 5, localetest.English(conversation.NotConnectedReply))
 	h.waitState(5, "delivered")
-	// A stale Disconnect button on the old settings message only refreshes the view.
 	if edit := h.press(6, 101, settingsMessageID(2), "model:disconnect"); !strings.Contains(edit.text, localetest.English(ModelNotConnectedLine)) {
 		t.Fatalf("stale disconnect rendered %+v", edit)
 	}

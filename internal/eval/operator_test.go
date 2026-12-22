@@ -20,7 +20,6 @@ import (
 
 const account = "account-eval"
 
-// login runs the device-code flow against the simulator, approving as soon as the code is shown.
 func login(t *testing.T, profiles eval.Profiles, sim *codexauth.Simulator) string {
 	t.Helper()
 	sim.SetInterval(0.01)

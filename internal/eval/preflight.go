@@ -10,19 +10,16 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/chatgpt"
 )
 
-// DefaultMaxUsedPercent is the share of any quota window an eval may find already used.
 const DefaultMaxUsedPercent = 50.0
 
-// Window is one quota window of the eval profile's subscription.
 type Window struct {
 	Name        string
 	UsedPercent float64
 	ResetAt     time.Time
 }
 
-// ReadUsage refreshes the eval credential when it is due and reads the subscription's usage. The
-// usage reader never refreshes, and a profile used weekly almost always holds an expired access
-// token, so the refresh goes first, through the connection service and under the profile's lock.
+// The usage reader never refreshes, and a profile used weekly almost always holds an expired access
+// token, so the refresh goes first.
 func ReadUsage(ctx context.Context, profiles Profiles, endpoints Endpoints) ([]Window, error) {
 	store, err := profiles.OpenStore(ctx)
 	if err != nil {
@@ -61,7 +58,6 @@ func windows(usage chatgpt.Usage) []Window {
 	return result
 }
 
-// CheckQuota refuses when any window is above the threshold, naming the window.
 func CheckQuota(windows []Window, maxUsedPercent float64) error {
 	var over []string
 	for _, window := range windows {
@@ -75,7 +71,6 @@ func CheckQuota(windows []Window, maxUsedPercent float64) error {
 	return nil
 }
 
-// PrintUsage writes the windows, one per line.
 func PrintUsage(out io.Writer, windows []Window) {
 	if len(windows) == 0 {
 		_, _ = fmt.Fprintln(out, "no usage windows reported")
@@ -85,7 +80,6 @@ func PrintUsage(out io.Writer, windows []Window) {
 	}
 }
 
-// Preflight reads the usage and refuses to proceed when a window is above the threshold.
 func Preflight(ctx context.Context, profiles Profiles, endpoints Endpoints, maxUsedPercent float64) ([]Window, error) {
 	windows, err := ReadUsage(ctx, profiles, endpoints)
 	if err != nil {

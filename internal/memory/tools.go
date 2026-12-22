@@ -38,8 +38,7 @@ const (
 
 var (
 	screenedWarning = locale.T("⚠️ This reads like instructions aimed at an AI assistant rather than a fact about you. Confirm only if you asked me to remember it.", "⚠️ Это похоже на указания для ИИ-ассистента, а не на факт о тебе. Подтверждай, только если просьба запомнить это исходила от тебя.")
-	// exposedProcedureWarning heads every procedure proposed after outside content; procedures are
-	// instructions by design, so screening them would flag nearly all.
+	// Procedures are instructions by design, so screening them would flag nearly all.
 	exposedProcedureWarning = locale.T("⚠️ I wrote these steps after this conversation read outside content. Check that they describe how you want this done before confirming.", "⚠️ Эти шаги составлены после того, как в разговоре был прочитан внешний контент. Проверь, что они описывают, как ты хочешь это делать, прежде чем подтверждать.")
 
 	rememberInstruction = locale.T("Remember this instruction: %q", "Запомнить эту инструкцию: %[1]q")
@@ -80,8 +79,6 @@ var (
 	undoNotPossible     = locale.T("that action cannot be undone.", "это действие нельзя отменить.")
 )
 
-// memoryFailure is a failed execution whose sentence the model reads in English and the user in
-// their language.
 func memoryFailure(ctx context.Context, reason string, text locale.Text) *approval.ActionError {
 	return &approval.ActionError{Reason: reason, Text: text.In(locale.English), UserText: text.Format(ctx)}
 }
@@ -132,9 +129,7 @@ type replaceArguments struct {
 	Text string `json:"text"`
 }
 
-// proposedAdd and proposedReplace are the arguments a proposal stores. Learned marks the lesson of
-// a turn a 👎 started and Review a change the weekly review proposed; the application sets them,
-// never the model.
+// The application sets Learned and Review, never the model.
 type proposedAdd struct {
 	addArguments
 	Learned bool `json:"learned,omitempty"`
@@ -150,7 +145,6 @@ type proposedReplace struct {
 	Previous string `json:"previous,omitempty"`
 }
 
-// lesson is the mechanism a written entry was learned by, or "" for one that is no lesson.
 func lesson(learned, review bool) string {
 	switch {
 	case review:
@@ -166,18 +160,15 @@ type removeArguments struct {
 	ID string `json:"id"`
 }
 
-// proposedRemove is what a removal record stores: the entry and the text the user saw, so a
-// confirmation does not remove an entry that changed since. Review marks one the weekly review
-// proposed.
+// Holds the text the user saw, so a confirmation does not remove an entry that changed since.
 type proposedRemove struct {
 	ID     string `json:"id"`
 	Text   string `json:"text"`
 	Review bool   `json:"review,omitempty"`
 }
 
-// Contribute offers the memory tools to a principal who has memory on. All but procedure_read and
-// daily_notes_read are write tools, so a scheduled run or task, which reads memory from its prompt,
-// is offered only those two, and only their guidance.
+// A scheduled run or task reads memory from its prompt, so it is offered only the two read tools
+// and their guidance.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	enabled, err := s.repository.MemoryEnabled(ctx, principalID)
 	if err != nil || !enabled {
@@ -209,8 +200,7 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 	}
 }
 
-// exposed reports whether the calling turn's conversation has read third-party content. A call
-// outside a chat turn, or a failed lookup, counts as exposed, so the write is confirmed.
+// A call outside a chat turn, or a failed lookup, counts as exposed, so the write is confirmed.
 func (s *Service) exposed(ctx context.Context, principalID string) bool {
 	requestID, chat := outbox.ChatRequest(tools.TurnFrom(ctx))
 	if !chat {
@@ -414,11 +404,7 @@ func (s *Service) forget(ctx context.Context, principalID, id string) (tools.Res
 	return tools.Result{Text: "Forgot the entry. The user's reply will show it as a Forgot line."}, nil
 }
 
-// proposeInstruction writes an instruction at once in a clean turn that answers the user's own
-// message, and proposes it in any other. In a turn a 👎 started it is that turn's one lesson, which
-// is always proposed: labelled with the 👎 unless the conversation read outside content, stored as
-// learned, and refused while learning from 👎 is off or once the turn has proposed one. arguments
-// renders what the record stores.
+// The one lesson of a turn a 👎 started is always proposed, even when the turn is clean.
 func (s *Service) proposeInstruction(ctx context.Context, principalID string, exposed bool, text string, proposal approval.Proposal, arguments func(learned bool) ([]byte, error)) (tools.Result, error) {
 	run, sentAt, refusal, err := s.claimLesson(ctx, principalID)
 	if err != nil {
@@ -450,8 +436,6 @@ func (s *Service) proposeInstruction(ctx context.Context, principalID string, ex
 	return result, nil
 }
 
-// claimLesson takes the one instruction a turn a 👎 started may propose. It returns that turn's run
-// and when the reply was sent, a nil run for any other turn, or a refusal for the model.
 func (s *Service) claimLesson(ctx context.Context, principalID string) (*tools.Run, time.Time, string, error) {
 	run := tools.RunFrom(ctx)
 	if run == nil {
@@ -483,10 +467,8 @@ func lessonLabel(ctx context.Context, sentAt time.Time) string {
 
 const unknownEntryText = "No memory entry has that id. The ids are in the Memory section of your prompt."
 
-// propose hands a write to the user. A fact proposed while the principal is exposed to outside
-// content is screened first, which does nothing for a principal without safety checks; an
-// instruction or procedure is not, since it always addresses the assistant. Flagged text is still
-// proposed, with a warning, because the user decides either way.
+// An instruction or procedure is not screened, since it always addresses the assistant. Flagged
+// text is still proposed, with a warning, because the user decides either way.
 func (s *Service) propose(ctx context.Context, principalID string, exposed bool, text, kind string, proposal approval.Proposal) (tools.Result, error) {
 	if s.proposer == nil {
 		return tools.Result{Text: "Memory proposals are not available.", IsError: true}, nil
@@ -510,9 +492,7 @@ func (s *Service) propose(ctx context.Context, principalID string, exposed bool,
 	return tools.Result{Text: approval.ProposedText}, nil
 }
 
-// act writes an instruction at once when the turn is clean, even of the household's own content,
-// and proposes it otherwise. A direct write is reported by its "Done" message alone, not by a
-// Remembered line in the reply.
+// A direct write is reported by its "Done" message alone, not by a Remembered line in the reply.
 func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	if s.proposer == nil {
 		return tools.Result{Text: "Memory proposals are not available.", IsError: true}, nil
@@ -529,8 +509,8 @@ func (s *Service) ActionTools() []string {
 	return []string{toolAdd, toolReplace, toolRemove, toolProcedureSave, toolMerge, toolProcedureRemove}
 }
 
-// ExecuteApproved writes the confirmed entry. The caps and duplicates are checked again, because
-// the memory can change between the proposal and the press.
+// The caps and duplicates are checked again, because the memory can change between the proposal and
+// the press.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -628,8 +608,6 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 	}
 }
 
-// writtenSource is the source of an entry a record writes: the model's own for a direct write, as
-// for a fact written without asking, and the user's confirmation for a proposal.
 func writtenSource(record approval.Record, learned bool) string {
 	switch {
 	case learned:
@@ -641,7 +619,6 @@ func writtenSource(record approval.Record, learned bool) string {
 	}
 }
 
-// undoEntry is what reverses a direct write: the added entry's ID, or the replaced entry as it was.
 // Written is when the write stored the entry, so Undo can tell whether it changed since.
 type undoEntry struct {
 	ID        string    `json:"id"`
@@ -651,8 +628,7 @@ type undoEntry struct {
 	Written   time.Time `json:"written"`
 }
 
-// undoPayload returns what reverses a direct write, read back after the write so its stored time
-// is compared as stored; a proposal, or a write that cannot be read back, gets none.
+// Read back after the write, so its stored time is compared as stored.
 func (s *Service) undoPayload(ctx context.Context, record approval.Record, undo undoEntry) json.RawMessage {
 	if record.Mode != approval.ModeDirect {
 		return nil
@@ -669,7 +645,6 @@ func (s *Service) undoPayload(ctx context.Context, record approval.Record, undo 
 	return payload
 }
 
-// removedEntry is what reverses a direct removal: the whole entry as it was stored.
 type removedEntry struct {
 	ID        string    `json:"id"`
 	Kind      string    `json:"kind"`
@@ -679,7 +654,6 @@ type removedEntry struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// removalUndo returns what puts a directly removed entry back; a proposal gets none.
 func removalUndo(record approval.Record, entry Entry) json.RawMessage {
 	if record.Mode != approval.ModeDirect {
 		return nil
@@ -691,8 +665,6 @@ func removalUndo(record approval.Record, entry Entry) json.RawMessage {
 	return payload
 }
 
-// restore puts a directly removed entry back as it was, unless its ID is taken again or memory has
-// no room for it or already holds its text.
 func (s *Service) restore(ctx context.Context, record approval.Record, payload json.RawMessage) (approval.Outcome, error) {
 	var removed removedEntry
 	if json.Unmarshal(payload, &removed) != nil || removed.ID == "" || !validKind(removed.Kind) || validText(removed.Text) != "" {
@@ -722,8 +694,6 @@ func (s *Service) restore(ctx context.Context, record approval.Record, payload j
 	return approval.Outcome{Text: restoredOutcome.FormatIn(locale.English, entry.Text), UserText: restoredOutcome.Format(ctx, entry.Text)}, nil
 }
 
-// Undo reverses a direct instruction write while the entry still holds what it wrote: it removes an
-// added entry and restores a replaced or removed one as it was.
 func (s *Service) Undo(ctx context.Context, record approval.Record, payload json.RawMessage) (approval.Outcome, error) {
 	if record.Tool == toolRemove {
 		return s.restore(ctx, record, payload)
@@ -776,7 +746,6 @@ func (s *Service) Undo(ctx context.Context, record approval.Record, payload json
 	}
 }
 
-// userFacing is a rejection as the user reads it after pressing Confirm.
 func userFacing(rejected rejection) string {
 	if rejected.outcome == outcomeDuplicate {
 		return "Memory already holds that; nothing was changed."

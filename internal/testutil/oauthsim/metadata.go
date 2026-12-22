@@ -6,22 +6,15 @@ import (
 	"slices"
 )
 
-// Discovery is the set of well-known URIs the metadata is published at. Zero publishes none.
 type Discovery int
 
 const (
-	// DiscoveryRFC8414 is /.well-known/oauth-authorization-server with the issuer path inserted
-	// after it.
 	DiscoveryRFC8414 Discovery = 1 << iota
-	// DiscoveryOIDC is /.well-known/openid-configuration with the issuer path inserted after it.
 	DiscoveryOIDC
-	// DiscoveryOIDCAppended is the issuer path followed by /.well-known/openid-configuration. For
-	// an issuer without a path it is the same URI as DiscoveryOIDC.
+	// For an issuer without a path it is the same URI as DiscoveryOIDC.
 	DiscoveryOIDCAppended
 )
 
-// Metadata is the authorization server metadata document. A nil list and an empty string or false
-// leave the field out; Extra is merged in last, to add or overwrite any field.
 type Metadata struct {
 	Issuer                                     string
 	AuthorizationEndpoint                      string
@@ -74,17 +67,12 @@ func (m Metadata) document() map[string]any {
 	return document
 }
 
-// SetDiscovery publishes the metadata at these well-known URIs only.
 func (s *Simulator) SetDiscovery(discovery Discovery) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.discovery = discovery
 }
 
-// EditMetadata changes the published metadata. It changes what clients read, not how the
-// endpoints behave, except that the authorize and token endpoints accept a CIMD client only while
-// ClientIDMetadataDocumentSupported is true, and that IssFollowMetadata follows
-// AuthorizationResponseIssParameterSupported.
 func (s *Simulator) EditMetadata(edit func(*Metadata)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -99,26 +87,22 @@ func (s *Simulator) EditMetadata(edit func(*Metadata)) {
 	s.metadata = metadata
 }
 
-// Metadata is the document as currently published.
 func (s *Simulator) Metadata() Metadata {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.metadata
 }
 
-// RedirectMetadata answers every published well-known URI with a 302 to target; empty stops it.
 func (s *Simulator) RedirectMetadata(target string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.metadataRedirect = target
 }
 
-// RFC8414URL, OIDCURL and OIDCAppendedURL are the well-known URIs of each discovery variant.
 func (s *Simulator) RFC8414URL() string      { return s.server.URL + rfc8414WellKnown + s.issuerPath }
 func (s *Simulator) OIDCURL() string         { return s.server.URL + oidcWellKnown + s.issuerPath }
 func (s *Simulator) OIDCAppendedURL() string { return s.server.URL + s.issuerPath + oidcWellKnown }
 
-// serveMetadata answers a request for a published well-known URI and reports whether it did.
 func (s *Simulator) serveMetadata(w http.ResponseWriter, r *http.Request) bool {
 	s.mu.Lock()
 	discovery, redirect, document := s.discovery, s.metadataRedirect, s.metadata.document()

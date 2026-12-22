@@ -17,8 +17,7 @@ import (
 )
 
 const (
-	// DailyNotesDays is how many local days before today each run covers, so a run missed during
-	// an outage is made up by the next.
+	// A run missed during an outage is made up by the next one.
 	DailyNotesDays = 3
 
 	// dailyNotesCatchUp lets a run missed at 03:00 still happen after a morning restart; a later
@@ -34,20 +33,15 @@ const (
 	maximumDailyReplyBytes = 64 << 10
 )
 
-// DayReader reads what the principal and the assistant said in chat on one local day; it is the
-// conversation history.
 type DayReader interface {
 	Day(ctx context.Context, principalID string, day time.Time) (history.Day, error)
 }
 
-// JobLister lists the principal's scheduled jobs; it is the scheduler.
 type JobLister interface {
 	Jobs(ctx context.Context, principalID string) ([]schedule.Job, error)
 }
 
-// DailyNotesConfig is what the daily notes run needs besides the memory service. Days nil, as for a
-// runtime that keeps no session files, makes every run quiet. Jobs finds when the principal turned
-// daily notes on, before which no day is covered.
+// Days is nil for a runtime that keeps no session files, which makes every run quiet.
 type DailyNotesConfig struct {
 	Checker ReviewChecker
 	Notes   DailyNotes
@@ -56,7 +50,6 @@ type DailyNotesConfig struct {
 	Now     func() time.Time
 }
 
-// DailyNotesJobType is the job type of the daily notes run.
 func (s *Service) DailyNotesJobType(cfg DailyNotesConfig) (schedule.JobType, error) {
 	if cfg.Checker == nil || cfg.Notes == nil || cfg.Jobs == nil {
 		return schedule.JobType{}, fmt.Errorf("the daily notes need a checker, notes, and jobs")
@@ -72,7 +65,6 @@ func (s *Service) DailyNotesJobType(cfg DailyNotesConfig) (schedule.JobType, err
 	}, nil
 }
 
-// DailyNotesConfigJSON is the stored configuration of a daily notes job, which holds nothing.
 func DailyNotesConfigJSON() json.RawMessage { return json.RawMessage(`{}`) }
 
 type dailyNotes struct {
@@ -90,9 +82,7 @@ func (dailyNotes) Validate(config json.RawMessage) error {
 	return nil
 }
 
-// Run writes a note for each covered day that has none yet. It sends nothing, not even a failure:
-// a day whose turn fails, whose reply does not parse, or whose note cannot be stored is left
-// without a note, so the next run tries it again. Only an interrupted run is an error.
+// Sends nothing, not even a failure: a day left without a note is tried again by the next run.
 func (d dailyNotes) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.Result, error) {
 	if err := d.run(ctx, occurrence); err != nil {
 		if ctx.Err() != nil {
@@ -150,11 +140,9 @@ func (d dailyNotes) run(ctx context.Context, occurrence schedule.Occurrence) err
 	return nil
 }
 
-// since is when the principal turned daily notes on, or the notes' floor if that is later: when
-// they last chose Forget everything or turned memory back on. Nothing said before it is covered:
-// the user had not agreed, messages recorded before notices became one paragraph may hold outside
-// text after the [system] one, a forgotten day must not be written again from the session files,
-// and nothing said while memory was off may reach a note.
+// Nothing said earlier is covered: the user had not agreed, had it forgotten, or had memory off.
+// Messages recorded before notices became one paragraph may also hold outside text after the
+// [system] one.
 func (d dailyNotes) since(ctx context.Context, principalID string) (time.Time, bool, error) {
 	jobs, err := d.config.Jobs.Jobs(ctx, principalID)
 	if err != nil {
@@ -175,9 +163,6 @@ func (d dailyNotes) since(ctx context.Context, principalID string) (time.Time, b
 	return jobs[index].CreatedAt, true, nil
 }
 
-// write makes the day's note. Only an interrupted turn or a store failure is an error; a day that
-// cannot be read, a failed turn, and an unreadable reply are logged and leave the day for the
-// next run.
 func (d dailyNotes) write(ctx context.Context, occurrence schedule.Occurrence, day, since time.Time) error {
 	s, principalID, name := d.service, occurrence.PrincipalID, day.Format(DayLayout)
 	read, err := d.config.Days.Day(ctx, principalID, day)
@@ -234,9 +219,8 @@ func (d dailyNotes) write(ctx context.Context, occurrence schedule.Occurrence, d
 	return nil
 }
 
-// dailyLines renders the day's messages one to a line, oldest first, and drops the oldest past the
-// size bound. A message's own line breaks and the application's marker are flattened, so pasted
-// text cannot pass for a line of its own.
+// Line breaks and the application's marker are flattened, so pasted text cannot pass for a line of
+// its own.
 func dailyLines(messages []history.DayMessage) (string, int) {
 	lines := make([]string, len(messages))
 	for index, message := range messages {
@@ -259,7 +243,6 @@ type dailyReply struct {
 	Note *string `json:"note"`
 }
 
-// decodeDailyNote reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeDailyNote(text string) (string, bool) {
 	decoded, ok := modelreply.Decode[dailyReply](text, maximumDailyReplyBytes)
 	if !ok || decoded.Note == nil {

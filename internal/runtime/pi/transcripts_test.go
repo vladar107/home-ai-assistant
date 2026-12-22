@@ -37,7 +37,7 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// writeSessionFile writes a session the way Pi 1.10.0 records one with a photo in its first message.
+// The format is the one Pi 1.10.0 writes.
 func writeSessionFile(t *testing.T, cfg pi.Config, session string, modified time.Time) string {
 	t.Helper()
 	directory := sessionDir(cfg, testPrincipal)
@@ -180,8 +180,6 @@ func TestPrunerKeepsConversationsWithoutPhotosAndRemovesOldUnreferencedFiles(t *
 		t.Errorf("recent unreferenced file removed: %v", err)
 	}
 
-	// A closed conversation written to after a pass, such as one resumed and closed again, is
-	// stripped by the next.
 	appended, err := os.OpenFile(closed, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

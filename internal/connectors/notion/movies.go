@@ -218,8 +218,8 @@ func validateMovieFilms(films []string) error {
 	return nil
 }
 
-// movieTable reads every row of the movie table in creation order, because the API exposes
-// neither a view's sort nor its manual order and new films are added at the bottom.
+// Creation order, because the API exposes neither a view's sort nor its manual order and new films
+// are added at the bottom.
 func (s *Service) movieTable(ctx context.Context, token, id string) (movieTable, error) {
 	dataSource, err := s.client.DataSource(ctx, token, id)
 	if err != nil {
@@ -294,8 +294,7 @@ func hasFilmProperty(properties map[string]json.RawMessage) bool {
 	return found
 }
 
-// findMovieTable picks the one shared data source with a Фильм column, so a call that has no ID
-// does not depend on the model's search query.
+// Spares a call without an ID from depending on the model's search query.
 func (s *Service) findMovieTable(ctx context.Context, token string) (string, error) {
 	var candidates []Object
 	cursor := ""
@@ -352,8 +351,8 @@ func (s *Service) movieRow(page Object, titleProperty string) movieRow {
 	return row
 }
 
-// numericColumn tells a score column from the picker column that shares its letter: every filled
-// score is a number, while the picker holds initials.
+// The picker column shares the score column's letter: every filled score is a number, while the
+// picker holds initials.
 func (t movieTable) numericColumn(column string) bool {
 	for _, row := range t.rows {
 		value := strings.ReplaceAll(row.values[column], ",", ".")
@@ -541,9 +540,8 @@ func (s *Service) proposeScore(ctx context.Context, principalID, token string, t
 	return text + " " + result, nil
 }
 
-// scoreColumn is the score column whose single-letter header is the user's initial. Latin and
-// Cyrillic look-alikes are the same letter, and a Latin initial also stands for its Cyrillic
-// transliteration, so "Vlad" owns В and "Kim" owns К.
+// Latin and Cyrillic look-alikes are the same letter, and a Latin initial also stands for its
+// Cyrillic transliteration, so "Vlad" owns В and "Kim" owns К.
 func (t movieTable) scoreColumn(displayName string) (string, error) {
 	first, _ := utf8.DecodeRuneInString(strings.TrimSpace(displayName))
 	if first == utf8.RuneError {
@@ -593,16 +591,13 @@ func initialLetters(first rune) []rune {
 	return letters
 }
 
-// moviePicker is one of the two household members who take turns choosing the film. A picker is
-// identified by the folded first letter of the value in the picker column, and spelling is the
-// value as the table writes it.
+// letter is folded for matching; spelling is the value as the table writes it.
 type moviePicker struct {
 	letter   rune
 	spelling string
 }
 
-// movieTurns is the weekly rotation continuing from the latest evening: evening k is k weeks after
-// it and belongs to the other picker when k is odd.
+// Evening k is k weeks after the latest one and belongs to the other picker when k is odd.
 type movieTurns struct {
 	latest  time.Time
 	pickers [2]moviePicker
@@ -621,8 +616,7 @@ func pickerLetter(value string) rune {
 	return foldLookalike(first)
 }
 
-// turns reads the rotation from the latest dated row and the most recent dated row with a different
-// picker, leaving out the row being rescheduled. New evenings are never before today.
+// except is the row being rescheduled, which must not count towards the rotation.
 func (t movieTable) turns(except string, today time.Time) (movieTurns, error) {
 	if t.pickerProperty == "" {
 		return movieTurns{}, fmt.Errorf("the movie table has no picker column (a text column named %s), so whose turn an evening is cannot be told; nothing was proposed. A single film can still be scheduled by giving film and date", moviePickerProperty)
@@ -677,8 +671,6 @@ func (t movieTurns) pickerOf(value string) (int, bool) {
 	return 0, false
 }
 
-// pickerByInitial matches a person to a picker like a score column: the initial of their name, in
-// its Latin or Cyrillic form, must be the picker's letter, and exactly one picker may match.
 func (t movieTurns) pickerByInitial(name string) (int, error) {
 	first, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))
 	if first == utf8.RuneError {
@@ -701,16 +693,14 @@ func (t movieTurns) pickerByInitial(name string) (int, error) {
 	return matched, nil
 }
 
-// movieChange is one row write of a movies call, recorded as an ordinary notion_create_page or
-// notion_update_page.
 type movieChange struct {
 	tool      string
 	arguments json.RawMessage
 	line      string
 }
 
-// moviePlan collects the changes of one call. filmEnds[i] is how many changes the first i+1 films
-// need, so a batch that is too large can say how many films fit.
+// filmEnds[i] is how many changes the first i+1 films need, so a batch that is too large can say
+// how many films fit.
 type moviePlan struct {
 	table    movieTable
 	turns    movieTurns
@@ -723,8 +713,6 @@ func newMoviePlan(table movieTable, turns movieTurns) *moviePlan {
 	return &moviePlan{table: table, turns: turns, next: turns.first}
 }
 
-// place puts a film in the picker's next free turn, reserving each turn of the other picker that
-// it passes. An existing row is given its date; without one a new row is created.
 func (p *moviePlan) place(picker int, film string, existing *movieRow) error {
 	for p.next%2 != picker {
 		change, err := p.create(p.turns.evening(p.next), p.turns.pickers[p.next%2], "")
@@ -800,8 +788,8 @@ func movieDateChange(table movieTable, row movieRow, date time.Time) (movieChang
 	return movieUpdateChange(row.page.ID, properties, fmt.Sprintf("%s → %s", row.film, movieDay(date)))
 }
 
-// checkBundle refuses a batch the approval service could not hold in one confirmation before any
-// of it is recorded, and says how many films fit.
+// The approval service cannot hold a larger batch in one confirmation, so refuse it before any of
+// it is recorded.
 func (p *moviePlan) checkBundle() error {
 	if len(p.changes) <= approval.MaximumBundleItems {
 		return nil
@@ -937,9 +925,8 @@ func (p *moviePlan) placeScheduled(row movieRow) error {
 	return p.place(picker, row.film, &row)
 }
 
-// recordMovieChanges records a call's changes. A call that creates a row proposes every change,
-// its updates too, so rejecting the batch leaves the table untouched; a call of updates alone
-// records them like any other update.
+// A call that creates a row proposes its updates too, so rejecting the batch leaves the table
+// untouched.
 func (s *Service) recordMovieChanges(ctx context.Context, principalID, token string, changes []movieChange, done, proposed string) (string, error) {
 	if s.proposer == nil {
 		return "", fmt.Errorf("Notion writes are not available")
@@ -977,8 +964,8 @@ func (s *Service) recordMovieChanges(ctx context.Context, principalID, token str
 	return done + "\n" + strings.Join(lines, "\n"), nil
 }
 
-// proposeMovieBatch checks every change against its target and then proposes them whole or not at
-// all, because an update made at once would survive the user rejecting the creates beside it.
+// All or nothing, because an update made at once would survive the user rejecting the creates
+// beside it.
 func (s *Service) proposeMovieBatch(ctx context.Context, principalID, token string, changes []movieChange, lines []string, heading string) (string, error) {
 	proposals := make([]approval.Proposal, 0, len(changes))
 	for _, change := range changes {
@@ -998,8 +985,8 @@ func (s *Service) proposeMovieBatch(ctx context.Context, principalID, token stri
 	return heading + strings.Join(lines, ", ") + ". " + approval.ProposedText, nil
 }
 
-// proposeRowUpdate records the change as an ordinary notion_update_page call, so it is checked,
-// made or proposed, and executed exactly like a property change the model asked for itself.
+// Recorded as an ordinary notion_update_page call, so it is checked and executed exactly like a
+// change the model asked for itself.
 func (s *Service) proposeRowUpdate(ctx context.Context, principalID, token, pageID string, values map[string]any) (string, error) {
 	change, err := movieUpdateChange(pageID, values, "")
 	if err != nil {

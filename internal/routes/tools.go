@@ -49,8 +49,8 @@ const guidance = "Routes: the user's saved journeys, such as work, each with the
 
 const writeSummary = "Routes: save a new route, or change or delete a saved one: its legs, departures, weekdays, or arrival target."
 
-// writesNote ends each read tool's description while the write tools are offered, which a chat turn
-// declares only once their group is loaded.
+// A chat turn declares the write tools only once their group is loaded, so the read tools name
+// them.
 const writesNote = " route_save, route_update, and route_remove, in the " + writeGroup + " group, save, change, and delete a route."
 
 func writeGuidance() string {
@@ -149,8 +149,6 @@ var _ tools.Provider = (*Service)(nil)
 var _ approval.Executor = (*Service)(nil)
 var _ approval.Undoer = (*Service)(nil)
 
-// Contribute offers routes only where a train or bus leg can be checked; the write tools need the
-// approval service as well.
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	if s.trains == nil && s.buses == nil {
 		return tools.Contribution{}, nil
@@ -209,8 +207,7 @@ type checkArguments struct {
 	Date string `json:"date"`
 }
 
-// legArguments are a leg as the model gives it. Pointers tell a field left out, which keeps its
-// value in an update, from one set to empty.
+// Pointers tell a field left out, which keeps its value in an update, from one set to empty.
 type legArguments struct {
 	Mode       *string  `json:"mode"`
 	Minutes    *int     `json:"minutes"`
@@ -223,7 +220,6 @@ type legArguments struct {
 	Departures []string `json:"departures"`
 }
 
-// over applies the given fields to current; a different mode starts the leg afresh.
 func (a legArguments) over(current Leg) Leg {
 	next := current
 	next.Departures = slices.Clone(current.Departures)
@@ -267,8 +263,8 @@ type updateArguments struct {
 	Leg       *legArguments `json:"leg"`
 }
 
-// confirmedUpdate is the route as it will be, with its last change as proposed, so a route changed
-// before the press is not overwritten.
+// Carries the route's last change as proposed, so a route changed before the press is not
+// overwritten.
 type confirmedUpdate struct {
 	RouteID   string    `json:"route_id"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -304,7 +300,6 @@ func (s *Service) check(ctx context.Context, principalID string, call tools.Call
 	return tools.Result{Text: s.Render(result)}, nil
 }
 
-// named finds the principal's route by name; a refusal is text for the model.
 func (s *Service) named(ctx context.Context, principalID, name string) (Route, string, error) {
 	routes, err := s.repository.ListRoutes(ctx, principalID)
 	if err != nil {
@@ -487,13 +482,11 @@ func (s *Service) proposeRemoval(ctx context.Context, principalID string, call t
 	return s.act(ctx, principalID, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "delete", TargetKind: "route", TargetName: route.Name}})
 }
 
-// act makes the change at once in a clean turn and proposes it otherwise.
 func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	return approvaltool.Act(ctx, s.proposer, s.logger, "route.proposal.failed", principalID, proposal), nil
 }
 
-// resolveLeg looks a train leg's stations or a bus leg's stop up, so the route keeps the names the
-// checks will find again. A refusal is text for the model.
+// The route keeps the looked-up names, so the checks find them again.
 func (s *Service) resolveLeg(ctx context.Context, principalID string, leg Leg) (Leg, string, error) {
 	refused := func(err error) (string, error) {
 		var refusal *transit.RefusalError
@@ -538,8 +531,6 @@ func (s *Service) resolveLeg(ctx context.Context, principalID string, leg Leg) (
 	return leg, "", nil
 }
 
-// describeChanges lists what an update changes, each as the old and the new value; legIndex and
-// action name the one leg the update touches.
 func describeChanges(ctx context.Context, before, after Spec, legIndex int, action string) []string {
 	var changes []string
 	if before.Name != after.Name {
@@ -608,8 +599,7 @@ func (s *Service) ActionTools() []string {
 	return []string{toolSave, toolUpdate, toolRemove}
 }
 
-// ExecuteApproved stores, changes, or deletes the confirmed route. The spec is checked again, and
-// the approval's own ID becomes the route ID so a second execution cannot create a second route.
+// The approval's own ID becomes the route ID, so a second execution cannot create a second route.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case toolSave:
@@ -714,7 +704,6 @@ func tooManyText() string {
 	return fmt.Sprintf("You already have %d routes, which is the most allowed; delete one in /jobs first.", MaximumRoutesPerPrincipal)
 }
 
-// renderRoutes is the principal's routes as the model reads them.
 func renderRoutes(routes []Route) string {
 	if len(routes) == 0 {
 		return "The user has no saved routes."
@@ -726,8 +715,6 @@ func renderRoutes(routes []Route) string {
 	return strings.Join(rendered, "\n\n")
 }
 
-// Render is a checked route as the model reads it: one block per leg, its status first, then the
-// overall result.
 func (s *Service) Render(result Result) string {
 	clock := func(at time.Time) string { return at.In(s.location).Format("15:04") }
 	var builder strings.Builder
@@ -830,8 +817,7 @@ func errorResult(text string) tools.Result {
 	return tools.Result{Text: text, IsError: true}
 }
 
-// actionFailed keeps the English sentence for the record and the model, and the user's language
-// for the user.
+// The record and the model get the English sentence, the user their own language.
 func actionFailed(ctx context.Context, reason string, message locale.Text, arguments ...any) *approval.ActionError {
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }

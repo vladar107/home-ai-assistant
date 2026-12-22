@@ -41,8 +41,7 @@ var (
 	outsideLoopback []string
 )
 
-// refuseOutsideLoopback makes the default transport, and every client cloned from it, fail to dial
-// anything but a loopback address, so a test cannot reach a real service by accident.
+// This keeps a test from reaching a real service by accident.
 func refuseOutsideLoopback(ctx context.Context, network, address string) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
@@ -68,8 +67,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// scripted plays a model that makes the tool calls a message asks for with "fixture:call <tool>
-// <json>" lines, and leaves everything else to the Pi fixture.
 type scripted struct{ *pi.Runtime }
 
 func (s scripted) Run(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -133,13 +130,11 @@ func newTestWorld(t *testing.T, config worldConfig, steps ...Step) testWorld {
 	return newCaseWorld(t, c, config.typeSafe)
 }
 
-// newCaseWorld builds the world of a case over the scripted Pi fixture runtime.
 func newCaseWorld(t *testing.T, c Case, typeSafe string) testWorld {
 	t.Helper()
 	return newVariantWorld(t, c, typeSafe, nil)
 }
 
-// newVariantWorld is newCaseWorld with a prompt variant on the world's turns.
 func newVariantWorld(t *testing.T, c Case, typeSafe string, variant *Variant) testWorld {
 	t.Helper()
 	return newWorldWith(t, c, func(options *WorldOptions) {
@@ -150,8 +145,6 @@ func newVariantWorld(t *testing.T, c Case, typeSafe string, variant *Variant) te
 	})
 }
 
-// newWorldWith builds the world of a case over the scripted Pi fixture runtime, with adjust
-// changing the world's options before the build.
 func newWorldWith(t *testing.T, c Case, adjust func(*WorldOptions)) testWorld {
 	t.Helper()
 	root := t.TempDir()
@@ -197,9 +190,8 @@ func newWorldWith(t *testing.T, c Case, adjust func(*WorldOptions)) testWorld {
 	return testWorld{World: w, t: t}
 }
 
-// requireSeededStore fails the test if the world migrated a store of its own instead of opening the
-// seeded one: the seeded file must hold the principal NewWorld writes through its store, and the
-// template's migration records rather than ones a fresh migration writes.
+// A world that migrated a store of its own, instead of opening the seeded one, would have fresh
+// migration records.
 func requireSeededStore(t *testing.T, seeded string) {
 	t.Helper()
 	var principals int
@@ -496,8 +488,6 @@ func TestRunJobRunsThePromptAndNothingRunsOnItsOwn(t *testing.T) {
 	}
 }
 
-// An empty loose_ends section turns Loose ends on, so a chat turn is offered its tools, and starts
-// the scan state without tracking anything.
 func TestLooseEndsSectionTurnsLooseEndsOn(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{sections: map[string]any{SectionLooseEnds: looseEndsSection{}}})
@@ -516,8 +506,6 @@ func TestLooseEndsSectionTurnsLooseEndsOn(t *testing.T) {
 	}
 }
 
-// The Loose ends job runs on the case's clock over the seeded items: the nudge is the step's reply,
-// and the loose_ends store check reads what is tracked.
 func TestRunJobNudgesTheSeededLooseEnds(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{user: User{Switches: map[string]bool{looseend.Integration: true}}, sections: map[string]any{
@@ -558,8 +546,7 @@ func TestRunJobNudgesTheSeededLooseEnds(t *testing.T) {
 	}
 }
 
-// A triage_mail step delivers the section's mail once and lets the mailbox triage it with the mail
-// tools alone; the fixture's echo is no triage answer, so the notice lists the mail as it arrived.
+// The fixture's echo is no triage answer, so the notice lists the mail as it arrived.
 func TestTriageMailDeliversTheMailOnceAndTheNoticeIsTheReply(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{user: User{Name: "Sam"}, sections: map[string]any{
@@ -589,8 +576,6 @@ func TestTriageMailDeliversTheMailOnceAndTheNoticeIsTheReply(t *testing.T) {
 	}
 }
 
-// A sent message starts the principal's thread as the assistant's own, so a reply in it is triaged
-// with the routine-reply tool while the user has routine replies on.
 func TestTriageMailStartsAThreadWithASentMessage(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{user: User{Name: "Sam", Switches: map[string]bool{"assistant-mail-replies": true}}, sections: map[string]any{
@@ -629,8 +614,8 @@ func TestThumbsDownStartsAReconsiderTurn(t *testing.T) {
 	}
 }
 
-// A turn whose only output is the "Done" message of a direct action has no reply, so the 👎 lands on
-// that message and still starts a reconsider turn.
+// A turn whose only output is the "Done" message of a direct action has no reply, so the 👎 must
+// land on that message.
 func TestThumbsDownReactsToTheDoneMessageOfAQuietDirectAction(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{})
@@ -648,8 +633,7 @@ func TestThumbsDownReactsToTheDoneMessageOfAQuietDirectAction(t *testing.T) {
 	}
 }
 
-// A scheduled run's message is no reply of a chat request, so a later 👎 still lands on the chat
-// turn before it.
+// A scheduled run's message is no reply of a chat request, so the 👎 must not land on it.
 func TestThumbsDownAfterAScheduledRunReactsToTheEarlierChatMessage(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{sections: map[string]any{
@@ -670,8 +654,6 @@ func TestThumbsDownAfterAScheduledRunReactsToTheEarlierChatMessage(t *testing.T)
 	}
 }
 
-// A change made at once whose "Done" message is never sent fails the wait with that cause, long
-// before the step's timeout.
 func TestAChangeWhoseDoneMessageIsNeverSentFailsTheWait(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{})
@@ -700,8 +682,8 @@ func TestAChangeWhoseDoneMessageIsNeverSentFailsTheWait(t *testing.T) {
 	}
 }
 
-// A quiet turn whose change came back as a proposal shows only its card, so the 👎 lands on the
-// card and starts a reconsider turn.
+// A quiet turn whose change came back as a proposal shows only its card, so the 👎 must land on
+// the card.
 func TestThumbsDownReactsToTheCardOfAQuietProposal(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{sections: map[string]any{
@@ -723,8 +705,6 @@ func TestThumbsDownReactsToTheCardOfAQuietProposal(t *testing.T) {
 	}
 }
 
-// requireReplyOrigin checks that the next thumbs_down lands on the message and that the message is
-// recorded as a reply of its turn's request.
 func (w testWorld) requireReplyOrigin(messageID int64) {
 	w.t.Helper()
 	if w.lastMessage != messageID {
@@ -736,8 +716,6 @@ func (w testWorld) requireReplyOrigin(messageID int64) {
 	}
 }
 
-// typeSafeStandIn answers every question the safety checks and the tool hint ask, and keeps what
-// it was asked.
 type typeSafeStandIn struct {
 	*httptest.Server
 	mu        sync.Mutex

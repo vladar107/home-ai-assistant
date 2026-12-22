@@ -16,9 +16,6 @@ import (
 
 const unattendedRussianLine = "[system] Interface language: Russian. Write anything meant for the user in Russian."
 
-// A scheduled turn names the language a Russian user chose, a chat turn of theirs does not, and a
-// user who never chose reads a scheduled turn as before. The report header and the fixed notice
-// of a run read in Russian for the one who chose it and in English for the other.
 func TestScheduledTurnIsToldTheChosenLanguageAndItsNoticesReadInIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -84,8 +81,6 @@ func TestScheduledTurnIsToldTheChosenLanguageAndItsNoticesReadInIt(t *testing.T)
 	}
 }
 
-// A background task's message names the Russian a user chose, and the system prompt does not
-// change with the language.
 func TestBackgroundTaskMessageIsToldTheChosenLanguage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -107,8 +102,6 @@ func TestBackgroundTaskMessageIsToldTheChosenLanguage(t *testing.T) {
 	h.wantStatusEdit(status, "Работаю над: Mail", true)
 }
 
-// A watch with no language of its own sends a Russian user's alert through a rewrite into Russian,
-// and an English user's alert as it was written.
 func TestWatchAlertOfARussianUserIsRewrittenIntoRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -147,8 +140,6 @@ func TestWatchAlertOfARussianUserIsRewrittenIntoRussian(t *testing.T) {
 	}
 }
 
-// A Russian user's scheduled run that cannot reach their model reads in Russian, while the report it
-// keeps, which later turns read, stays English.
 func TestRussianUsersFailedRunReadsInRussianAndStoresEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

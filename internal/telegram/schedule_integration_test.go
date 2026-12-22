@@ -17,8 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
-// testClock is the scheduler's clock in these tests, so an occurrence is reached by moving time
-// rather than by waiting for it.
 type testClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -50,7 +48,6 @@ func (c *testClock) Set(t *testing.T, value string) {
 	c.mu.Unlock()
 }
 
-// Monday 28 September 2026, 08:00 in Amsterdam.
 const mondayMorning = "2026-09-28T08:00:00+02:00"
 
 func (h *conversationHarness) createJob(principalID, id, name, cron, prompt string) schedule.Job {
@@ -93,7 +90,6 @@ func (h *conversationHarness) waitRun(jobID, status string) {
 	}
 }
 
-// requestJobs sends /jobs and returns the reply.
 func (h *conversationHarness) requestJobs(updateID int64) sentMessage {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "/jobs"))
@@ -120,8 +116,6 @@ func expectNoRuntimeCall(t *testing.T, runtime *controlledRuntime, wait time.Dur
 	}
 }
 
-// The whole path: a job is proposed in conversation, confirmed once, runs at its time as an
-// unattended read-only turn, reaches the owner's chat, and is known to the next chat turn.
 func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -207,7 +201,6 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 		t.Fatalf("%d delivered runs kept their reply", retained)
 	}
 
-	// The same occurrence never runs twice, however often the scheduler looks.
 	h.scheduler.Wake()
 	expectNoRuntimeCall(t, runtime, 100*time.Millisecond)
 	if count := h.countRows(`SELECT count(*) FROM schedule_runs`); count != 1 {
@@ -226,9 +219,6 @@ func TestScheduledJobIsProposedConfirmedRunAndDelivered(t *testing.T) {
 	}
 }
 
-// A report that may retell Notion page content makes the conversation a reply to it reaches
-// private, so the guards never keep that conversation's replies; a report that read none leaves it
-// recordable.
 func TestScheduledReportOfPrivateContentMakesTheNextConversationPrivate(t *testing.T) {
 	t.Parallel()
 	for _, private := range []bool{true, false} {
@@ -284,9 +274,6 @@ func TestScheduledReportOfPrivateContentMakesTheNextConversationPrivate(t *testi
 	}
 }
 
-// The model reads a job's whole instructions before changing them, the user confirms the job as it
-// will be, and the change keeps the job's id and pause state; a job changed before the press is
-// left alone.
 func TestScheduledJobIsReadInFullAndChanged(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -389,8 +376,6 @@ func (h *conversationHarness) jobID(principalID string) string {
 	return id
 }
 
-// /jobs runs, pauses, resumes, and deletes the owner's jobs, and a chat message sent during a
-// scheduled run is answered while the run is still going.
 func TestJobsCommandControlsAndRunsBesideChat(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -448,7 +433,6 @@ func TestJobsCommandControlsAndRunsBesideChat(t *testing.T) {
 	}
 	expectNoRuntimeCall(t, runtime, 50*time.Millisecond)
 
-	// Bob cannot act on Alice's job, even with her button data.
 	h.push(callbackUpdate(6, 202, list.messageID, "jobs:delete:"+job.ID))
 	h.wantAnswer(6)
 	h.nextEdit()
@@ -463,8 +447,6 @@ func TestJobsCommandControlsAndRunsBesideChat(t *testing.T) {
 	}
 }
 
-// /jobs toggles a recurring job's pause while traveling, and offers it neither for the built-in
-// Heads-up job nor for a one-time job.
 func TestJobsCommandTogglesThePauseWhileTraveling(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -493,8 +475,6 @@ func TestJobsCommandTogglesThePauseWhileTraveling(t *testing.T) {
 	}
 }
 
-// A run whose owner has no model connection says so instead of disappearing, and a run whose
-// owner lost access is dropped without reaching any chat.
 func TestScheduledRunsForUnavailableOwners(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -520,8 +500,6 @@ func TestScheduledRunsForUnavailableOwners(t *testing.T) {
 	}
 }
 
-// An occurrence missed for longer than the catch-up window is skipped instead of run late, while a
-// recent one runs once.
 func TestScheduledRunCatchUpAfterDowntime(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -556,7 +534,6 @@ func TestScheduledRunCatchUpAfterDowntime(t *testing.T) {
 	}
 }
 
-// A run left running by a previous process is reported as interrupted, never run again.
 func TestScheduledRunInterruptedByRestart(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

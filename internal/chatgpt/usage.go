@@ -15,37 +15,31 @@ import (
 const (
 	usagePath = "/wham/usage"
 
-	// usageTimeout bounds a whole usage read, because Telegram updates are handled one at a time
-	// for the whole household. The read never refreshes the token: a refresh cut short after the
-	// token endpoint rotated the refresh token would lose it.
+	// Telegram updates are handled one at a time for the whole household, so a read must be short.
+	// It never refreshes the token: a refresh cut short after the token endpoint rotated the
+	// refresh token would lose it.
 	usageTimeout = 2 * time.Second
 	usageTTL     = time.Minute
 
 	maximumUsageBytes = 64 << 10
 )
 
-// ErrUsageUnavailable reports that the subscription's usage could not be read. It carries no
-// provider text: the response also holds account identifiers that must never surface.
+// Carries no provider text: the response also holds account identifiers that must never surface.
 var ErrUsageUnavailable = errors.New("ChatGPT usage unavailable")
 
-// UsageReader is what callers depend on to show a principal's subscription usage.
 type UsageReader interface {
-	// Usage returns the principal's usage, from the cache while it is fresh.
 	Usage(ctx context.Context, principalID string) (Usage, error)
-	// CachedUsage returns the last usage read for the principal without any network or
-	// credential work, if it is no older than maxAge.
+	// Does no network or credential work.
 	CachedUsage(principalID string, maxAge time.Duration) (Usage, bool)
 }
 
-// Usage is the part of the subscription's usage read that the application shows.
 type Usage struct {
 	PlanType     string
 	Allowed      bool
 	LimitReached bool
 	// Primary is the five-hour window and Secondary the weekly one; either is nil when absent.
-	Primary   *UsageWindow
-	Secondary *UsageWindow
-	// ModelAvailable maps a model id to whether the subscription can use it now.
+	Primary        *UsageWindow
+	Secondary      *UsageWindow
 	ModelAvailable map[string]bool
 	FetchedAt      time.Time
 }
@@ -62,8 +56,7 @@ type usageWindowBody struct {
 	ResetAt            int64   `json:"reset_at"`
 }
 
-// usageBody lists only the fields that are used. The response also holds account identifiers
-// and the email, which must stay undecoded.
+// The response also holds account identifiers and the email, which must stay undecoded.
 type usageBody struct {
 	PlanType  string `json:"plan_type"`
 	RateLimit *struct {
@@ -82,9 +75,7 @@ type usageEntry struct {
 	usage     Usage
 }
 
-// Usage reads the principal's own subscription usage. Errors are connection.ErrNotConnected,
-// ErrUnauthorized or ErrUsageUnavailable. Results are cached for about a minute per principal
-// and account; failures are not cached.
+// Failures are not cached.
 func (c *Client) Usage(ctx context.Context, principalID string) (Usage, error) {
 	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
 	defer cancel()

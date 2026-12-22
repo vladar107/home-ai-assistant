@@ -18,7 +18,6 @@ import (
 
 const weeklyJob = `{"name":"Weekly tasks","cron":"0 9 * * 1","prompt":"List my overdue tasks."}`
 
-// laneLanguage is the language of alice's active conversation in the main view.
 func (h *conversationHarness) laneLanguage() locale.ConversationLanguage {
 	h.t.Helper()
 	held, err := h.store.LaneLanguage(h.ctx, "alice", 0)
@@ -28,8 +27,6 @@ func (h *conversationHarness) laneLanguage() locale.ConversationLanguage {
 	return held
 }
 
-// setLaneLanguage sets the language of alice's active conversation in the main view, as the model
-// does when she writes in another language.
 func (h *conversationHarness) setLaneLanguage(tag string) {
 	h.t.Helper()
 	held := h.laneLanguage()
@@ -41,14 +38,12 @@ func (h *conversationHarness) setLaneLanguage(tag string) {
 	}
 }
 
-// openConversation runs one plain chat turn of alice's, which starts her conversation.
 func (h *conversationHarness) openConversation(runtime *controlledRuntime, updateID int64) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "hello"))
 	h.finishTurn(receive(h.t, h.ctx, runtime.calls), updateID, "hi")
 }
 
-// wantHelp asks for /help and checks the language its heading is written in.
 func (h *conversationHarness) wantHelp(updateID int64, language locale.Language) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "/help"))
@@ -57,10 +52,6 @@ func (h *conversationHarness) wantHelp(updateID int64, language locale.Language)
 	}
 }
 
-// A conversation in English of a user who chose Russian writes its fixed texts in English: the
-// "Done" message of a change made at once, a proposal and its buttons, and a command's reply. The
-// sweep's later edit of that proposal stays English after /new, while the next conversation starts
-// from the Russian choice.
 func TestAnEnglishConversationOfARussianUserWritesItsFixedTextsInEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -119,8 +110,6 @@ func TestAnEnglishConversationOfARussianUserWritesItsFixedTextsInEnglish(t *test
 	}
 }
 
-// A language the catalog does not have keeps the conversation's last English or Russian for its
-// fixed texts, and a conversation that holds none reads the choice.
 func TestAConversationInAnotherLanguageKeepsItsLastFixedLanguage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -155,8 +144,6 @@ func TestAConversationInAnotherLanguageKeepsItsLastFixedLanguage(t *testing.T) {
 	h.wantHelp(5, locale.Russian)
 }
 
-// A switch made during a turn reaches the fixed texts the rest of the turn writes, its goroutines
-// included: a proposal made after it is written and shown in the new language.
 func TestASwitchDuringATurnReachesTheRestOfTheTurn(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -193,9 +180,6 @@ func TestASwitchDuringATurnReachesTheRestOfTheTurn(t *testing.T) {
 	}
 }
 
-// The unattended work of a user who chose Russian stays Russian while their conversation is in
-// English: a scheduled review's proposal in that conversation's tab and a press on it, a watch's
-// alert, and a notice of mail to the assistant's address.
 func TestUnattendedWorkFollowsTheChoiceWhileTheConversationIsEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -260,8 +244,6 @@ func TestUnattendedWorkFollowsTheChoiceWhileTheConversationIsEnglish(t *testing.
 	}
 }
 
-// A proposal a scheduled run makes in the main tab is shown in the language the user chose, while
-// the conversation of that tab is in English.
 func TestAScheduledRunsProposalFollowsTheChoiceWhileTheConversationIsEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

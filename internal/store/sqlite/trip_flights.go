@@ -41,7 +41,6 @@ func (s *Store) LoadFlightState(ctx context.Context, principalID, tripID, bookin
 	return state, true, nil
 }
 
-// SaveFlightState replaces the booking's state, for a trip the principal owns.
 func (s *Store) SaveFlightState(ctx context.Context, state trip.FlightState) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("save flight state: SQLite store is not open")
@@ -95,9 +94,7 @@ func (s *Store) SaveFlightPauseNoticed(ctx context.Context, principalID string, 
 	return nil
 }
 
-// PruneFlightStates forgets the flight data of every leg that ended before the instant: its stored
-// lookup and the text of its changes in the sent log. The designator, the day, and the airport
-// codes stay, as identifiers. The state of a booking that is no longer on its trip is deleted.
+// The designator, the day, and the airport codes stay, as identifiers.
 func (s *Store) PruneFlightStates(ctx context.Context, before time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("prune flight states: SQLite store is not open")

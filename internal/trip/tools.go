@@ -26,11 +26,9 @@ const (
 
 	actionCancel = "cancel"
 	actionEndNow = "end_now"
-	// actionMove moves the trip to the tab of the turn and leaves its content alone.
-	actionMove = "move"
+	actionMove   = "move"
 
-	// listedTrips keeps a listing well inside the broker's result limit; one trip is read in
-	// full by its id.
+	// Keeps a listing well inside the broker's result limit.
 	listedTrips = 8
 
 	localLayout = "2006-01-02 15:04"
@@ -42,7 +40,6 @@ const listGuidance = "Trips: trip_list shows the user's upcoming and active trip
 	"search mail with gmail_search and the calendar with calendar_events, open each likely booking in full with gmail_read_message or calendar_read_event, never relying on a search snippet alone, " +
 	"and then report or add what you found. A passing mention of travel is no reason to search mail or the calendar."
 
-// scanOffLine ends a listing while the Trips scan could run but does not.
 const scanOffLine = "The Trips scan is off, so bookings in the user's mail and calendar are not found on their own; " +
 	"offer to turn it on in /settings under Trips, or search mail and calendar now."
 
@@ -84,8 +81,7 @@ type addArguments struct {
 	UseThisTab  bool               `json:"use_this_tab,omitempty"`
 }
 
-// addRecord is the canonical, confirmed form of trip_add. NamedTab is set by the tool, never by
-// the model: the trip was added in a tab the user named, which it then takes by itself.
+// NamedTab is set by the tool, never by the model.
 type addRecord struct {
 	addArguments
 	NamedTab bool `json:"named_tab,omitempty"`
@@ -117,13 +113,9 @@ type updateArguments struct {
 	UseThisTab       bool               `json:"use_this_tab"`
 }
 
-// updateRecord is the canonical, confirmed form of trip_update: the trip's full replacement
-// content, which may move it to the turn's tab too, or one of the actions that leave its content
-// alone.
 type updateRecord struct {
 	ID string `json:"id"`
-	// UpdatedAt is the trip's last update time when the change was proposed, so a confirmation
-	// cannot overwrite what changed since.
+	// A confirmation cannot overwrite what changed since the proposal.
 	UpdatedAt   string             `json:"updated_at,omitempty"`
 	Action      string             `json:"action,omitempty"`
 	Title       string             `json:"title,omitempty"`
@@ -196,25 +188,18 @@ var definitions = []tools.Definition{
 	},
 }
 
-// Proposer is the core approval service as the trip tools see it: it acts at once in a clean
-// chat turn and proposes for confirmation otherwise.
 type Proposer interface {
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
-// ScanState says whether the principal's Trips scan is off although it could run, because Google
-// mail or calendar is readable; the application implements it.
 type ScanState interface {
 	ScanOff(ctx context.Context, principalID string) (bool, error)
 }
 
-// ToolsConfig configures the trip tools.
 type ToolsConfig struct {
-	// Zone is the IANA time zone a trip gets when none is named; the scheduler's default zone.
 	Zone string
 }
 
-// Tools offers the trip tools to the model.
 type Tools struct {
 	service  *Service
 	proposer Proposer
@@ -239,12 +224,9 @@ func NewTools(cfg ToolsConfig, service *Service, proposer Proposer, logger *slog
 	return &Tools{service: service, proposer: proposer, zone: cfg.Zone, logger: logger}, nil
 }
 
-// SetScanState lets trip_list say when the Trips scan is off; nil says nothing. Call it before the
-// tools are used.
+// Call it before the tools are used.
 func (t *Tools) SetScanState(scans ScanState) { t.scans = scans }
 
-// Contribute offers trip_list everywhere and the write tools on chat turns when there is an
-// approval service.
 func (t *Tools) Contribute(ctx context.Context, _ string) (tools.Contribution, error) {
 	contribution := tools.Contribution{Guidance: listGuidance, Definitions: definitions[:1]}
 	if _, chat := outbox.ChatRequest(tools.TurnFrom(ctx)); chat && t.proposer != nil {
@@ -409,8 +391,6 @@ func (t *Tools) executeUpdate(ctx context.Context, principalID string, call tool
 	})
 }
 
-// checkMove reports whether the trip can move to the turn's tab; otherwise the result says why, or,
-// when the tab is already the trip's, that nothing changes.
 func (t *Tools) checkMove(ctx context.Context, principalID string, existing Trip) (bool, tools.Result) {
 	if text := tabMoveRefusal(existing, t.service.Now()); text != "" {
 		return false, tools.Result{Text: text, IsError: true}
@@ -518,8 +498,7 @@ func renderTrip(trip Trip, now time.Time) string {
 	return strings.Join(lines, "\n")
 }
 
-// reminderGap says why a booking with a check-in time has no reminder, as far as the stored
-// trip shows; a reminder the scheduler had no room for is not visible here.
+// A reminder the scheduler had no room for is not visible here.
 func reminderGap(trip Trip, booking Booking, now time.Time) string {
 	at := booking.CheckInAt.Truncate(time.Minute)
 	switch {
@@ -539,10 +518,7 @@ func sourceText(source string) string { return userSource(locale.English, source
 
 func unsetText(reason string) string { return userUnset(locale.English, reason) }
 
-// The texts of a trip proposal and of its executed change that the user reads; the model reads the
-// English ones written beside them.
 var (
-	// addTabLine and moveTabLine end a proposal whose trip is to use the tab it was made in.
 	addTabLine  = locale.T("The trip takes this tab.", "Поездка занимает эту вкладку.")
 	moveTabLine = locale.T("The trip moves to this tab.", "Поездка переносится в эту вкладку.")
 
@@ -604,7 +580,6 @@ var (
 	changeNotAvailable = locale.T("That action is no longer available.", "Это действие больше недоступно.")
 )
 
-// userTime writes a time the user reads: the compact layout in English, the Russian style otherwise.
 func userTime(language locale.Language, at time.Time) string {
 	if language == locale.Russian {
 		return locale.Date(language, at, locale.DayYearTime)
@@ -612,7 +587,7 @@ func userTime(language locale.Language, at time.Time) string {
 	return at.Format(localLayout)
 }
 
-// userEnd writes a trip's end as endLabel does: an end at midnight is the last day before it.
+// An end at midnight is shown as the last day before it.
 func userEnd(language locale.Language, start, end time.Time, location *time.Location) string {
 	local := end.In(location)
 	if local.Hour() == 0 && local.Minute() == 0 && local.Second() == 0 && end.After(start) {
@@ -660,7 +635,6 @@ func userUnset(language locale.Language, reason string) string {
 	return reason
 }
 
-// describeDraft renders a draft for a proposal: the trip and each booking in the trip's zone.
 func describeDraft(language locale.Language, draft Draft) string {
 	location := localtime.SavedZone(draft.Zone)
 	lines := []string{draftLine.FormatIn(language, draft.Title, draft.Destination,
@@ -682,8 +656,7 @@ func describeDraft(language locale.Language, draft Draft) string {
 	return strings.Join(lines, "\n")
 }
 
-// describeSaved tells what a write stored, which reminders were set, and which bookings got none. In
-// English it is the line the model reads; in Russian it is the user's.
+// The English text is the line the model reads; the Russian one is the user's.
 func describeSaved(language locale.Language, updated bool, result Result) string {
 	trip := result.Trip
 	location := localtime.SavedZone(trip.Zone)
@@ -731,8 +704,7 @@ func (t *Tools) ActionTools() []string {
 	return []string{toolAdd, toolUpdate}
 }
 
-// ExecuteApproved makes the confirmed change. The content is validated again by the service, and
-// the trip can have changed since the proposal.
+// The trip can have changed since the proposal, so the service validates the content again.
 func (t *Tools) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	language := locale.From(ctx)
 	english := locale.With(ctx, locale.English)
@@ -854,7 +826,6 @@ func (t *Tools) ExecuteApproved(ctx context.Context, record approval.Record) (ap
 	return approval.Outcome{Text: text, UserText: userText}, nil
 }
 
-// movedText tells what moving a trip to the turn's tab did.
 func movedText(language locale.Language, result Result) string {
 	if result.Move != nil && result.Move.Already {
 		return tripAlready.FormatIn(language, result.Trip.Title)
@@ -866,7 +837,6 @@ func movedText(language locale.Language, result Result) string {
 	return text
 }
 
-// draftFromAdd reads the local times of the arguments in their zone.
 func draftFromAdd(arguments addArguments) (Draft, string) {
 	zone := strings.TrimSpace(arguments.Timezone)
 	location, err := schedule.LoadZone(zone)
@@ -907,8 +877,6 @@ func bookingsFrom(arguments []bookingArguments, location *time.Location) ([]Book
 	return bookings, ""
 }
 
-// addFromDraft is the canonical argument form of a validated draft; booking IDs are kept for the
-// caller to use or drop.
 func addFromDraft(draft Draft) addArguments {
 	location := localtime.SavedZone(draft.Zone)
 	arguments := addArguments{
@@ -926,7 +894,6 @@ func addFromDraft(draft Draft) addArguments {
 	return arguments
 }
 
-// applyUpdate builds the full replacement draft of the trip from the changes asked for.
 func applyUpdate(existing Trip, arguments updateArguments) (Draft, string) {
 	draft := Draft{Title: existing.Title, Destination: existing.Destination, StartsAt: existing.StartsAt, EndsAt: existing.EndsAt, Zone: existing.Zone}
 	if arguments.Timezone != nil {
@@ -1038,8 +1005,7 @@ func changeBooking(booking Booking, change bookingChange, location *time.Locatio
 	return booking, ""
 }
 
-// parseLocal reads a local time in the location, or a date alone: the start of that day, or with
-// endOfDay the start of the next, so that a trip ending on a date includes it.
+// With endOfDay a date alone is the start of the next day, so a trip ending on a date includes it.
 func parseLocal(value string, location *time.Location, endOfDay bool) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	for _, layout := range []string{localLayout, "2006-01-02T15:04"} {

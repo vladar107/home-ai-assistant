@@ -19,7 +19,6 @@ const taskColumns = `id, principal_id, chat_id, request_message_id, title, brief
 	deadline, created_at, started_at, finished_at, delivered_at, thread_id, delivered_chunks,
 	COALESCE(model, ''), COALESCE(effort, ''), COALESCE(model_fallback, '')`
 
-// taskOpenWork is a task that still needs its worker: one to run, or a report to deliver.
 const taskOpenWork = `(status IN ('queued', 'running') OR (finished_at IS NOT NULL AND delivered_at IS NULL))`
 
 func (s *Store) CreateTask(ctx context.Context, created task.Task, maximumOpen int) (int, error) {

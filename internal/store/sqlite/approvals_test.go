@@ -13,8 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 )
 
-// Migration 027 rebuilds approvals for direct actions; records stored before it must survive
-// unchanged as proposals, and a direct record then lives beside them without joining a bundle.
 func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -136,7 +134,6 @@ func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 		t.Fatalf("claimed record = %+v %v, want done and undoing with its finish time", undoing, err)
 	}
 
-	// A restart while the Undo runs leaves the action done and lets a later press undo it.
 	expired, err = store.ExpireApprovals(ctx, now, true)
 	if err != nil || len(expired) != 1 || expired[0].ID != direct.ID || expired[0].Status != approval.StatusDone || expired[0].Reason != approval.ReasonUndoInterrupted {
 		t.Fatalf("restart sweep during an undo = %+v %v", expired, err)
@@ -156,9 +153,6 @@ func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	}
 }
 
-// Migration 054 flags a proposal whose message is a widget. A proposal stored before it, such as one
-// pending while the bot is upgraded, reads as a text message; the flag is then written with the
-// message and cleared with it.
 func TestMigrationApprovalWidgetsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -193,8 +187,6 @@ func TestMigrationApprovalWidgetsKeepsExistingRows(t *testing.T) {
 	foreignKeysHold(t, ctx, db)
 }
 
-// Migration 057 replaces the widget flag with the widget's kind: a proposal flagged as a widget
-// becomes a proposal widget, and one not flagged has no kind.
 func TestMigrationApprovalWidgetKindCarriesTheFlagOver(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -249,8 +241,6 @@ func TestMigrationApprovalWidgetKindCarriesTheFlagOver(t *testing.T) {
 	foreignKeysHold(t, ctx, db)
 }
 
-// Migration 071 flags a bundle offered silently. A record stored before it sounds, as it did; a
-// silent record keeps its flag in every read, the sweep's included, and a chat turn's does not get it.
 func TestMigrationApprovalSilentKeepsExistingRowsAndRoundTrips(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -313,8 +303,6 @@ func TestMigrationApprovalSilentKeepsExistingRowsAndRoundTrips(t *testing.T) {
 	foreignKeysHold(t, ctx, db)
 }
 
-// Moving a gone tab's offered proposals moves only the principal's pending ones with a heading, and
-// forgets the message a card already had, keeping its chat, so the sweep sends it again.
 func TestMoveOfferedApprovalsMovesOnlyOfferedCards(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -361,8 +349,6 @@ func TestMoveOfferedApprovalsMovesOnlyOfferedCards(t *testing.T) {
 	}
 }
 
-// ConfirmChosen confirms the kept pending records and ends the other pending ones as left out, in
-// one transaction. It changes nothing while no kept record is pending and unexpired.
 func TestConfirmChosenEndsTheOthersOnlyWhileAKeptRecordWaits(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -422,10 +408,6 @@ func TestConfirmChosenEndsTheOthersOnlyWhileAKeptRecordWaits(t *testing.T) {
 	}
 }
 
-// A shown message is recorded on the principal's records with its widget kind, and as a reply of
-// the principal's own request in that request's conversation; a request the store does not know, an
-// unattended run's, none, or another principal's records the message on the records alone, and a
-// message that shows none of the principal's records is recorded nowhere.
 func TestSetApprovalShownMessageRecordsAReplyOnlyForTheOwnersKnownRequest(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -490,8 +472,6 @@ func TestSetApprovalShownMessageRecordsAReplyOnlyForTheOwnersKnownRequest(t *tes
 	}
 }
 
-// A reply row that cannot be stored leaves the records as they were, since both are written in one
-// transaction.
 func TestSetApprovalShownMessageChangesNothingWhenTheReplyFails(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

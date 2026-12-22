@@ -51,7 +51,6 @@ func liveEdit(userID, messageID int64, updateID int64, started, edited time.Time
 	}}
 }
 
-// askTurn sends a text message and returns the message the model receives, answering the turn.
 func (h *conversationHarness) askTurn(runtime *controlledRuntime, updateID, userID int64, text string) string {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, text))
@@ -157,7 +156,6 @@ func TestLiveLocationFollowsEditsSilently(t *testing.T) {
 		t.Fatalf("stored = %+v %v %v", stored, found, err)
 	}
 
-	// Out-of-order delivery of an older edit, and an edited text message, change nothing.
 	edited := textUpdate(6, 101, "edited words")
 	edited.EditedMessage, edited.Message = edited.Message, nil
 	edited.EditedMessage.EditDate = start.Add(time.Minute).Unix()

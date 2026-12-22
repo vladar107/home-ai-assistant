@@ -84,8 +84,7 @@ func (s *Store) ReplaceMemory(ctx context.Context, principalID, id, text, source
 	return changed == 1, nil
 }
 
-// MergeMemory gives the principal's entry keep the text and source and removes the entries
-// removed, all or none; false means one of them is gone.
+// False means one of the entries is gone.
 func (s *Store) MergeMemory(ctx context.Context, principalID, keep, text, source string, removed []string, at time.Time) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("merge memory: SQLite store is not open")
@@ -134,10 +133,8 @@ func (s *Store) RemoveMemory(ctx context.Context, principalID, id string) (bool,
 	return removed == 1, nil
 }
 
-// ClearMemory deletes the principal's entries, procedures, and daily notes together, sets at as the
-// earliest time later notes may cover, and returns how many entries and procedures there were. The
-// notes are not counted, because /memory does not list them and the count is what it asks the user
-// to forget.
+// The notes are not counted, because /memory does not list them and the count is what it asks the
+// user to forget.
 func (s *Store) ClearMemory(ctx context.Context, principalID string, at time.Time) (int, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("clear memory: SQLite store is not open")
@@ -188,8 +185,8 @@ func (s *Store) MemoryEnabled(ctx context.Context, principalID string) (bool, er
 	return enabled == 1, nil
 }
 
-// SetMemoryEnabled sets the memory switch. Turning it back on from off sets the database's now as
-// the earliest time the daily notes may cover, so nothing said while memory was off reaches a note.
+// Turning memory back on sets now as the earliest time the daily notes may cover, so nothing said
+// while it was off reaches a note.
 func (s *Store) SetMemoryEnabled(ctx context.Context, principalID string, enabled bool) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set memory switch: SQLite store is not open")
@@ -222,7 +219,7 @@ func (s *Store) SetMemoryEnabled(ctx context.Context, principalID string, enable
 	return nil
 }
 
-// LearnFromFeedback is true for a principal who never changed the switch.
+// True for a principal who never changed the switch.
 func (s *Store) LearnFromFeedback(ctx context.Context, principalID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("load learning switch: SQLite store is not open")
@@ -238,7 +235,7 @@ func (s *Store) LearnFromFeedback(ctx context.Context, principalID string) (bool
 	return learn == 1, nil
 }
 
-// SetLearnFromFeedback keeps the memory switch as it is; a principal without a row has memory on.
+// A principal without a row has memory on.
 func (s *Store) SetLearnFromFeedback(ctx context.Context, principalID string, learn bool) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set learning switch: SQLite store is not open")
@@ -255,9 +252,7 @@ func (s *Store) SetLearnFromFeedback(ctx context.Context, principalID string, le
 	return nil
 }
 
-// MarkConversationExposed flags the session the chat request belongs to as having read
-// third-party content, and as externally exposed when that content came from outside the
-// household. Neither flag is ever cleared; /new starts a fresh session.
+// Neither flag is ever cleared; /new starts a fresh session.
 func (s *Store) MarkConversationExposed(ctx context.Context, principalID, requestID string, external bool) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("mark conversation exposed: SQLite store is not open")
@@ -274,8 +269,6 @@ func (s *Store) MarkConversationExposed(ctx context.Context, principalID, reques
 	return nil
 }
 
-// ConversationExternal reports whether the session the chat request belongs to has read text
-// written outside the household.
 func (s *Store) ConversationExternal(ctx context.Context, principalID, requestID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("load conversation external exposure: SQLite store is not open")
@@ -293,9 +286,7 @@ func (s *Store) ConversationExternal(ctx context.Context, principalID, requestID
 	return external == 1, nil
 }
 
-// MarkConversationSuspicious flags the session the chat request belongs to as having read
-// content the screener flagged as instructions aimed at the assistant. The flag is set once and
-// kept until /new starts a session.
+// The flag is never cleared; /new starts a fresh session.
 func (s *Store) MarkConversationSuspicious(ctx context.Context, principalID, requestID string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("mark conversation suspicious: SQLite store is not open")
@@ -311,8 +302,6 @@ func (s *Store) MarkConversationSuspicious(ctx context.Context, principalID, req
 	return nil
 }
 
-// ConversationSuspicious reports whether the session the chat request belongs to has read content
-// the screener flagged.
 func (s *Store) ConversationSuspicious(ctx context.Context, principalID, requestID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("load conversation suspicion: SQLite store is not open")
@@ -330,8 +319,7 @@ func (s *Store) ConversationSuspicious(ctx context.Context, principalID, request
 	return suspicious == 1, nil
 }
 
-// MarkConversationPrivate flags the session the chat request belongs to as having read Notion
-// page content or NAS file contents. The flag is set once and kept until /new starts a session.
+// The flag is never cleared; /new starts a fresh session.
 func (s *Store) MarkConversationPrivate(ctx context.Context, principalID, requestID string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("mark conversation private: SQLite store is not open")
@@ -347,8 +335,6 @@ func (s *Store) MarkConversationPrivate(ctx context.Context, principalID, reques
 	return nil
 }
 
-// ConversationPrivate reports whether the session the chat request belongs to has read Notion
-// page content or NAS file contents.
 func (s *Store) ConversationPrivate(ctx context.Context, principalID, requestID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("load conversation privacy: SQLite store is not open")
@@ -458,7 +444,6 @@ func (s *Store) ReplaceProcedure(ctx context.Context, principalID, id, title, st
 	return changed == 1, nil
 }
 
-// ReadProcedure returns the procedure as it is now and stamps when it was read.
 func (s *Store) ReadProcedure(ctx context.Context, principalID, id string, at time.Time) (memory.Procedure, bool, error) {
 	if s == nil || s.db == nil {
 		return memory.Procedure{}, false, fmt.Errorf("read procedure: SQLite store is not open")
@@ -490,7 +475,7 @@ func (s *Store) RemoveProcedure(ctx context.Context, principalID, id string) (bo
 	return removed == 1, nil
 }
 
-// LearnProcedures is true for a principal who never changed the switch.
+// True for a principal who never changed the switch.
 func (s *Store) LearnProcedures(ctx context.Context, principalID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("load procedure learning switch: SQLite store is not open")
@@ -506,7 +491,7 @@ func (s *Store) LearnProcedures(ctx context.Context, principalID string) (bool, 
 	return learn == 1, nil
 }
 
-// SetLearnProcedures keeps the memory switch as it is; a principal without a row has memory on.
+// A principal without a row has memory on.
 func (s *Store) SetLearnProcedures(ctx context.Context, principalID string, learn bool) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set procedure learning switch: SQLite store is not open")

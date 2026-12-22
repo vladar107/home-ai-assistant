@@ -13,7 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// recordingTabs stands for the Telegram side, which hears of each trip write.
 type recordingTabs struct {
 	mu      sync.Mutex
 	changed []string
@@ -41,8 +40,6 @@ func (r *recordingTabs) take() []string {
 	return taken
 }
 
-// A check-in reminder is delivered to its trip, and an edit through the scheduler, as
-// schedule_update makes one, keeps that.
 func TestCheckInRemindersGoToTheirTripAndKeepItWhenEdited(t *testing.T) {
 	t.Parallel()
 	tabs := &recordingTabs{}
@@ -82,10 +79,7 @@ func TestCheckInRemindersGoToTheirTripAndKeepItWhenEdited(t *testing.T) {
 	}
 }
 
-// At start every planned trip that has not ended gives its destination to those of its reminders
-// that exist without one, and changes nothing else: a reminder the user moved keeps its time, one
-// the user deleted stays deleted, and one whose check-in has just opened, which may still be
-// firing, is left as it is. Running it again changes nothing. Each such trip is handed to the tabs.
+// A reminder whose check-in has just opened may still be firing, so it is left as it is.
 func TestSettleOnlyGivesExistingRemindersTheirTrip(t *testing.T) {
 	t.Parallel()
 	tabs := &recordingTabs{}
@@ -104,8 +98,6 @@ func TestSettleOnlyGivesExistingRemindersTheirTrip(t *testing.T) {
 	hotel := trip.ReminderID(planned.ID, planned.Bookings[1].ID)
 	train := trip.ReminderID(planned.ID, planned.Bookings[2].ID)
 
-	// The user moved the hotel's reminder before reminders had a destination, and deleted the
-	// train's.
 	old := f.reminders("alice")[hotel]
 	for _, id := range []string{hotel, train} {
 		if _, err := f.schedules.Delete(t.Context(), "alice", id); err != nil {
@@ -149,7 +141,6 @@ func TestSettleOnlyGivesExistingRemindersTheirTrip(t *testing.T) {
 	}
 }
 
-// blockingTabs holds the first trip it hears of until released, as a slow Telegram would.
 type blockingTabs struct {
 	entered chan struct{}
 	release chan struct{}
@@ -173,8 +164,6 @@ func (b *blockingTabs) TakeTab(context.Context, trip.Trip, int64, bool) (trip.Ta
 	return trip.TabMove{Refusal: trip.TabsOffRefusal}, nil
 }
 
-// The tabs hear of a write after the trip service let go of its lock, so a slow Telegram holding
-// up one trip's tab never holds up another write.
 func TestTripWritesDoNotWaitForTheTabs(t *testing.T) {
 	t.Parallel()
 	tabs := &blockingTabs{entered: make(chan struct{}), release: make(chan struct{})}

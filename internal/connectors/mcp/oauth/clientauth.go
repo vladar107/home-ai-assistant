@@ -11,7 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/config"
 )
 
-// AuthMethod is how a client authenticates at the token and revocation endpoints.
 type AuthMethod string
 
 const (
@@ -20,24 +19,19 @@ const (
 	AuthClientSecretPost  AuthMethod = "client_secret_post"
 )
 
-// ClientAuth is the client every request after the consent screen authenticates as, with one
-// method for the token, refresh and revocation requests. Its secret never leaves the requests:
-// it is not printed, logged, or put in an error.
+// Its secret is never printed, logged, or put in an error.
 type ClientAuth struct {
 	id     string
 	secret string
 	method AuthMethod
 }
 
-// PublicClient is a client without a secret, such as a client metadata document's URL or a
-// dynamically registered client.
 func PublicClient(id string) ClientAuth {
 	return ClientAuth{id: id, method: AuthNone}
 }
 
-// RegisteredClient is the operator's pre-registered client of an entry. Without a secret file it
-// is public. With one it uses client_secret_basic, or client_secret_post when that is the only one
-// of the two the authorization server lists in token_endpoint_auth_methods_supported.
+// client_secret_post is used only when it is the only one of the two methods the authorization
+// server lists.
 func RegisteredClient(settings config.MCPOAuth, advertised []string) (ClientAuth, error) {
 	if settings.ClientID == "" {
 		return ClientAuth{}, ErrInvalidEntry
@@ -56,9 +50,7 @@ func RegisteredClient(settings config.MCPOAuth, advertised []string) (ClientAuth
 	return ClientAuth{id: settings.ClientID, secret: secret, method: method}, nil
 }
 
-// recordedClient rebuilds the client a grant was issued to from its recorded ID and
-// authentication method, for refresh and revocation without discovery. A method that needs a
-// secret reads the entry's secret file, and is refused when the entry has none.
+// Built from the grant's record, so refresh and revocation need no discovery.
 func recordedClient(settings config.MCPOAuth, clientID string, method AuthMethod) (ClientAuth, error) {
 	if clientID == "" {
 		return ClientAuth{}, ErrInvalidEntry
@@ -87,9 +79,8 @@ func (c ClientAuth) String() string       { return "OAuth client " + c.id + " ("
 func (c ClientAuth) GoString() string     { return c.String() }
 func (c ClientAuth) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
-// postAuthenticated sends form to endpoint through the guard, authenticated as the client. The
-// request is never retried once it may have reached the server, because a code or a refresh token
-// may be used only once.
+// Never retried once it may have reached the server, because a code or a refresh token may be used
+// only once.
 func postAuthenticated(ctx context.Context, guard *Guard, endpoint string, client ClientAuth, form url.Values) (*http.Response, error) {
 	switch client.method {
 	case AuthClientSecretPost:

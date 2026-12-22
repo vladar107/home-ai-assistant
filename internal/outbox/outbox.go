@@ -1,10 +1,6 @@
-// Package outbox holds an image a tool staged for the reply of the turn that called it, between the
-// call and the reply's delivery. The bytes live on disk under the principal's own directory, keyed
-// by the turn, beside the durable delivery row, so a restart in between still sends them; delivery
-// removes them, and a sweep collects what a cancelled or abandoned turn left behind. Chat turns and
-// scheduled runs keep their cards in separate subdirectories, so starting a new conversation
-// discards only the chat's; background tasks keep theirs apart too. A reply carries one photo, so
-// the tools that draw one stage it once per run.
+// The bytes live on disk beside the durable delivery row, so a restart before delivery still sends
+// them. Chat turns, scheduled runs, and tasks keep theirs apart, so starting a new conversation
+// discards only the chat's.
 package outbox
 
 import (
@@ -37,33 +33,27 @@ const (
 	taskKind     = "task"
 )
 
-// idPattern accepts the request and run identifiers turns are keyed by and nothing that could name
-// a path outside the principal's directory.
+// Must accept nothing that could name a path outside the principal's directory.
 var idPattern = regexp.MustCompile(`^[0-9a-f][0-9a-f-]{0,63}$`)
 
-// ChatTurn is the turn key of a conversation request.
 func ChatTurn(requestID string) string { return chatKind + "/" + requestID }
 
-// ChatRequest returns the conversation request a chat turn key names; any other turn reports false.
 func ChatRequest(turn string) (string, bool) {
 	requestID, found := strings.CutPrefix(turn, chatKind+"/")
 	return requestID, found && idPattern.MatchString(requestID)
 }
 
-// ScheduledTurn is the turn key of a scheduled run.
 func ScheduledTurn(runID string) string { return scheduleKind + "/" + runID }
 
-// TaskTurn is the turn key of a background task's runs.
 func TaskTurn(taskID string) string { return taskKind + "/" + taskID }
 
-// TaskRun is the key of one start of a background task, which its report run shares; a task that
-// resumes after a restart starts again under the next key. It names no card.
+// A task that resumes after a restart starts again under the next key.
 func TaskRun(taskID string, attempt int) string {
 	return taskKind + "/" + taskID + "/" + strconv.Itoa(attempt)
 }
 
-// Card is what one turn staged. A sent card has no bytes left: only whether its photo carried the
-// reply's first chunk as a caption, so a retried delivery sends neither again.
+// A sent card keeps only whether its photo carried the reply's first chunk as a caption, so a
+// retried delivery sends neither again.
 type Card struct {
 	PNG       []byte
 	Sent      bool
@@ -88,19 +78,15 @@ func New(directory string) (*Box, error) {
 	return &Box{root: root}, nil
 }
 
-// ErrImageStaged refuses a second image in one run of a turn, whichever tool staged the first.
 var ErrImageStaged = errors.New("This reply already has its one image, so this one was not added; give what it would have shown in the text.")
 
-// Once records whether one run of a turn has staged its image. Each run starts its own, so what a
-// run staged is tracked rather than what is on disk, and a re-run of the turn is not blocked by
-// the file its earlier run left.
+// Tracks what this run staged rather than what is on disk, so a re-run of the turn is not blocked
+// by the file its earlier run left.
 type Once struct {
 	mu     sync.Mutex
 	staged bool
 }
 
-// StageOnce stages the run's image unless the run already staged one, and then fails with
-// ErrImageStaged, leaving the staged image as it was.
 func (b *Box) StageOnce(once *Once, principalID, turn string, png []byte) error {
 	once.mu.Lock()
 	defer once.mu.Unlock()
@@ -114,8 +100,7 @@ func (b *Box) StageOnce(once *Once, principalID, turn string, png []byte) error 
 	return nil
 }
 
-// Stage keeps a PNG for the reply of the principal's turn. A later card of the same turn replaces
-// the earlier one; tools stage through StageOnce instead.
+// A later card of the same turn replaces the earlier one; tools stage through StageOnce instead.
 func (b *Box) Stage(principalID, turn string, png []byte) error {
 	if len(png) == 0 {
 		return fmt.Errorf("outbox card is empty")
@@ -137,7 +122,6 @@ func (b *Box) Stage(principalID, turn string, png []byte) error {
 	return writeAtomically(path, png)
 }
 
-// Card returns what the principal's turn staged, if anything.
 func (b *Box) Card(principalID, turn string) (Card, bool, error) {
 	sentPath, err := b.path(principalID, turn, sentSuffix)
 	if err != nil {
@@ -161,8 +145,6 @@ func (b *Box) Card(principalID, turn string) (Card, bool, error) {
 	}
 }
 
-// MarkSent records that the turn's photo reached the chat and whether its caption carried the
-// reply's first chunk, dropping the bytes.
 func (b *Box) MarkSent(principalID, turn string, captioned bool) error {
 	sentPath, err := b.path(principalID, turn, sentSuffix)
 	if err != nil {
@@ -181,8 +163,7 @@ func (b *Box) MarkSent(principalID, turn string, captioned bool) error {
 	return nil
 }
 
-// Remove forgets the turn's card once its reply is delivered or abandoned. What it cannot remove is
-// left for Sweep.
+// What it cannot remove is left for Sweep.
 func (b *Box) Remove(principalID, turn string) {
 	sentPath, err := b.path(principalID, turn, sentSuffix)
 	if err != nil {
@@ -192,9 +173,8 @@ func (b *Box) Remove(principalID, turn string) {
 	_ = os.Remove(strings.TrimSuffix(sentPath, sentSuffix) + stagedSuffix)
 }
 
-// Discard removes every card the principal's conversation has staged, as when they start a new
-// one. Cards of scheduled runs and background tasks belong to no conversation and stay for their
-// own delivery.
+// Cards of scheduled runs and background tasks belong to no conversation and stay for their own
+// delivery.
 func (b *Box) Discard(principalID string) {
 	directory, err := b.principalDirectory(principalID)
 	if err != nil {
@@ -210,8 +190,6 @@ func (b *Box) Discard(principalID string) {
 	}
 }
 
-// Sweep removes every file last written before the given time, whatever turn it belonged to. It
-// keeps going past what it cannot remove and reports all of it.
 func (b *Box) Sweep(before time.Time) error {
 	principals, err := os.ReadDir(b.root)
 	if err != nil {
@@ -283,7 +261,7 @@ func (b *Box) principalDirectory(principalID string) (string, error) {
 	return filepath.Join(b.root, name), nil
 }
 
-// writeAtomically replaces path in one rename, so delivery never reads half a card.
+// Replaces path in one rename, so delivery never reads half a card.
 func writeAtomically(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
 	if err != nil {

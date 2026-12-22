@@ -13,8 +13,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// proposeLongBatch runs one model turn that proposes count one-time jobs with long prompts and
-// returns the proposal messages Telegram received for the batch.
 func (h *conversationHarness) proposeLongBatch(runtime *controlledRuntime, updateID int64, count int) []sentMessage {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "schedule all of these"))
@@ -51,8 +49,6 @@ func (h *conversationHarness) proposeLongBatch(runtime *controlledRuntime, updat
 	return messages
 }
 
-// requireSplitBatch checks that the batch is several messages that each stay under Telegram's
-// limit, hold every item whole in exactly one of them, and carry buttons on the last alone.
 func requireSplitBatch(t *testing.T, messages []sentMessage, count int) (confirm, reject string) {
 	t.Helper()
 	if len(messages) < 3 {
@@ -96,10 +92,8 @@ func (h *conversationHarness) waitMessageRecorded(messageID int64) {
 	}
 }
 
-// expirePendingApprovals back-dates every pending approval so that the next sweep expires it, as a
-// lifetime running out would, without the test waiting for one. It first waits for the proposal's
-// last message to be recorded, because a sweep that finds a record without its message cannot edit
-// it.
+// A sweep that finds a record without its message cannot edit it, so wait for the proposal's last
+// message to be recorded first.
 func (h *conversationHarness) expirePendingApprovals(lastMessageID int64) {
 	h.t.Helper()
 	h.waitMessageRecorded(lastMessageID)

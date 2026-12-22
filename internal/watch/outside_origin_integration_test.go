@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// confirm runs a watch action through the executor, as the approval service does; outside makes it
-// a direct action taken after the conversation read outside content.
 func (a *agentEngine) confirm(id, tool string, arguments any, outside bool) approval.Outcome {
 	a.t.Helper()
 	raw, err := json.Marshal(arguments)
@@ -43,15 +41,12 @@ func (a *agentEngine) stored(id string) (watch.Watch, bool) {
 	return w, found
 }
 
-// update is the confirmed change of a stored watch to spec.
 func (a *agentEngine) update(id string, spec watch.Spec) map[string]any {
 	a.t.Helper()
 	current, _ := a.stored(id)
 	return map[string]any{"watch_id": id, "updated_at": current.UpdatedAt, "spec": spec}
 }
 
-// A watch set up after outside content is marked: its checks run untrusted, its alert says where it
-// came from, and the watches section names it without its definition. A clean edit keeps the mark.
 func TestAWatchSetUpAfterOutsideContentChecksUntrustedAndTagsItsAlerts(t *testing.T) {
 	a := newAgentEngine(t)
 	a.clock.Set(t, "2026-09-28 09:00")
@@ -82,7 +77,6 @@ func TestAWatchSetUpAfterOutsideContentChecksUntrustedAndTagsItsAlerts(t *testin
 	}
 }
 
-// A clean watch checks trusted and alerts without the note.
 func TestACleanWatchChecksTrustedAndAlertsPlainly(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())
@@ -93,8 +87,6 @@ func TestACleanWatchChecksTrustedAndAlertsPlainly(t *testing.T) {
 	a.wantAlert("**⚠️ Lisbon flight price**\n\nThe cheapest return is €140.")
 }
 
-// An update after outside content marks a clean watch and its Undo takes the mark off; the Undo of
-// a removal brings a marked watch back marked.
 func TestWatchUndoRestoresTheMarkAsItWas(t *testing.T) {
 	a := newAgentEngine(t)
 	a.clock.Set(t, "2026-09-28 09:00")
@@ -129,8 +121,6 @@ func TestWatchUndoRestoresTheMarkAsItWas(t *testing.T) {
 	}
 }
 
-// watch_propose, watch_update, and watch_remove may act after outside content; the agent watch a
-// caller outside a chat turn offers may not.
 func TestWatchChangesOptInToActingAfterOutsideContent(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())

@@ -8,15 +8,13 @@ import (
 	"net/url"
 )
 
-// The token_type_hint values of RFC 7009.
+// The values are RFC 7009's.
 const (
 	HintRefreshToken = "refresh_token"
 	HintAccessToken  = "access_token"
 )
 
-// Revoke asks the revocation endpoint to revoke a token (RFC 7009), authenticated as the client,
-// through the guard given: for a stale grant, one built with the grant's recorded allowance. Only
-// a 200 is success; a failure comes back as a class for the log.
+// Only a 200 is success. A stale grant needs a guard built with its recorded allowance.
 func Revoke(ctx context.Context, guard *Guard, endpoint string, client ClientAuth, token, hint string) error {
 	form := url.Values{"token": {token}}
 	if hint != "" {
@@ -51,8 +49,7 @@ func Revoke(ctx context.Context, guard *Guard, endpoint string, client ClientAut
 	return ErrRevocation
 }
 
-// RevokeTokens revokes the refresh token and then the access token, each one that is set, and
-// tries both whatever the first gives. It returns the first failure.
+// Both are tried whatever the first gives.
 func RevokeTokens(ctx context.Context, guard *Guard, endpoint string, client ClientAuth, tokens Tokens) error {
 	var first error
 	for _, revocation := range []struct{ token, hint string }{

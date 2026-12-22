@@ -1,4 +1,3 @@
-// Command home-agent-eval is the operator's agent evaluation harness.
 package main
 
 import (
@@ -284,7 +283,6 @@ func runSuite(ctx context.Context, args []string) error {
 	})
 }
 
-// envSettings reads a setting from the environment, or else from the env file.
 func envSettings(envPath string) (func(string) string, error) {
 	env, err := eval.ReadEnvFile(envPath)
 	if err != nil {
@@ -298,7 +296,6 @@ func envSettings(envPath string) (func(string) string, error) {
 	}, nil
 }
 
-// piBinaries is how production's settings start Pi, without web search.
 func piBinaries(setting func(string) string) (eval.PiOptions, error) {
 	piBinary, err := executablePath(setting("HOME_AGENT_PI_BINARY"))
 	if err != nil {
@@ -311,8 +308,6 @@ func piBinaries(setting func(string) string) (eval.PiOptions, error) {
 	return eval.PiOptions{Binary: piBinary, NodeBinary: nodeBinary, Provider: setting("HOME_AGENT_PI_PROVIDER")}, nil
 }
 
-// resolveJudgeModel is --judge-model, or else the configured task model; with neither the flag is
-// required.
 func resolveJudgeModel(flagValue string, setting func(string) string) (agentruntime.ModelEffort, error) {
 	value := cmp.Or(flagValue, setting("HOME_AGENT_PI_TASK_MODEL"))
 	if value == "" {
@@ -360,7 +355,6 @@ func runJudge(ctx context.Context, args []string) error {
 	return judgeAndImport(ctx, options)
 }
 
-// judgeAndImport judges a run, prints what it did, and imports the rewritten run.
 func judgeAndImport(ctx context.Context, options eval.JudgeOptions) error {
 	outcome, err := eval.Judge(ctx, options)
 	if outcome != nil {
@@ -467,8 +461,7 @@ func runPairwise(ctx context.Context, args []string) error {
 	return nil
 }
 
-// executablePath makes a binary setting that names a path independent of the working directory,
-// because Pi runs in a per-principal directory; a bare command name is left for the PATH lookup.
+// Pi runs in a per-principal directory, so a relative binary path would not resolve there.
 func executablePath(setting string) (string, error) {
 	if setting == "" || !strings.ContainsRune(setting, filepath.Separator) {
 		return setting, nil
@@ -508,7 +501,6 @@ func runReview(args []string) error {
 	return errors.Join(reviewErr, importRun(context.Background(), dir))
 }
 
-// importRun records a run directory in the results store beside it.
 func importRun(ctx context.Context, dir string) error {
 	if err := eval.ImportRun(ctx, filepath.Dir(dir), filepath.Base(dir)); err != nil {
 		return fmt.Errorf("import the run into the results store: %w", err)

@@ -50,8 +50,6 @@ func (s *Store) CreateProject(ctx context.Context, p project.Project, limit int)
 	return true, nil
 }
 
-// checkOpenProjects refuses another open project when the principal already keeps limit open ones
-// besides the given one.
 func checkOpenProjects(ctx context.Context, tx *sql.Tx, principalID, projectID string, limit int) error {
 	var open int
 	if err := tx.QueryRowContext(
@@ -223,8 +221,6 @@ func (s *Store) SetProjectSummary(ctx context.Context, principalID, projectID st
 	return nil
 }
 
-// loadProjectParts fills in the items and links of the principal's projects, in two queries: one
-// project's when projectID is set, and every project's otherwise.
 func (s *Store) loadProjectParts(ctx context.Context, principalID, projectID string, projects map[string]*project.Project) error {
 	filter, arguments := `principal_id = ?`, []any{principalID}
 	if projectID != "" {

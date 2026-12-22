@@ -39,8 +39,6 @@ const (
 //go:embed bridge.ts
 var bridgeExtension []byte
 
-// bridge is one turn's tool transport: a private directory holding the extension and the tool
-// definitions, and a loopback listener that accepts calls carrying the turn's bearer token.
 type bridge struct {
 	directory string
 	extension string
@@ -55,29 +53,23 @@ type bridge struct {
 	closed    chan struct{}
 }
 
-// bridgeTool is one tool of tools.json; a grouped tool names its group and is registered deferred.
 type bridgeTool struct {
 	agentruntime.ToolDeclaration
 	Group string `json:"group,omitempty"`
 }
 
-// bridgeManifest is tools.json for a turn with tool groups. A turn without any gets the plain list
-// of its tools instead, as before groups existed.
 type bridgeManifest struct {
 	Tools  []bridgeTool  `json:"tools"`
 	Groups []bridgeGroup `json:"groups"`
 	Loader bridgeLoader  `json:"loader"`
 }
 
-// bridgeGroup holds what load_tools answers for the group: Loaded on its first load, Reloaded when
-// the model already has its tools.
 type bridgeGroup struct {
 	Name     string `json:"name"`
 	Loaded   string `json:"loaded"`
 	Reloaded string `json:"reloaded"`
 }
 
-// bridgeLoader is load_tools as the model sees it, and its answer to a group the turn lacks.
 type bridgeLoader struct {
 	agentruntime.ToolDeclaration
 	Unknown string `json:"unknown"`
@@ -142,8 +134,6 @@ func (b *bridge) writeFiles(tools agentruntime.ToolSet) error {
 	return nil
 }
 
-// encodeTools renders tools.json: the list of tools for a set without groups, and otherwise the
-// tools with their groups, what loading each answers, and load_tools itself.
 func encodeTools(tools agentruntime.ToolSet) ([]byte, error) {
 	listed := make([]bridgeTool, 0, len(tools.Definitions))
 	for _, definition := range tools.Definitions {
@@ -176,7 +166,6 @@ func (b *bridge) environment() []string {
 	}
 }
 
-// close refuses further calls, cancels calls in flight, and removes the turn's files.
 func (b *bridge) close() {
 	b.cancel()
 	_ = b.server.Close()
@@ -237,8 +226,7 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}{result.Text, result.IsError})
 }
 
-// serveSearchCheck answers whether the search extension may send a query out. A turn without a
-// check refuses every query.
+// A turn without a check refuses every query.
 func (b *bridge) serveSearchCheck(w http.ResponseWriter, r *http.Request, body []byte) {
 	var search struct {
 		Query string `json:"query"`

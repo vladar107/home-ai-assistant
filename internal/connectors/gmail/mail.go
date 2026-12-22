@@ -13,11 +13,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 )
 
-// ErrMessageGone means the message was deleted since a search found it.
 var ErrMessageGone = errors.New("the message is no longer in the mailbox")
 
-// AccountWide reports whether a mail error would fail every message of the mailbox, as a rejected
-// grant or a rate limit does, rather than one message.
 func AccountWide(err error) bool {
 	if err == nil {
 		return false
@@ -29,15 +26,12 @@ func AccountWide(err error) bool {
 	return class == google.ErrorUnauthorized || class == google.ErrorRateLimited
 }
 
-// MailRef names one message a search found.
 type MailRef struct {
 	Account  string
 	ID       string
 	Received time.Time
 }
 
-// Mail is one message as code reads it: the sender's address, the subject, when Gmail received it,
-// its text without links, and whether the mailbox's owner sent it.
 type Mail struct {
 	MailRef
 	From    string
@@ -48,9 +42,8 @@ type Mail struct {
 
 var mailLink = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
 
-// SearchMail searches every mailbox the principal can read with Gmail's search syntax and returns
-// the newest limit matches, oldest first. A mailbox that cannot be searched fails the call, so a
-// caller that moves on after a search never skips mail it did not see. It is read-only.
+// A mailbox that cannot be searched fails the call, so a caller that moves on after a search never
+// skips mail it did not see.
 func (s *Service) SearchMail(ctx context.Context, principalID, query string, limit int) ([]MailRef, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || len([]rune(query)) > maximumQueryRunes || limit <= 0 {
@@ -92,16 +85,12 @@ func (s *Service) SearchMail(ctx context.Context, principalID, query string, lim
 	return found, nil
 }
 
-// ThreadMessage is one message of a thread as code lists it: when Gmail received it, and whether
-// the mailbox's owner sent it.
 type ThreadMessage struct {
 	ID       string
 	Received time.Time
 	Sent     bool
 }
 
-// ListThread lists the messages of one thread in one of the principal's mailboxes from their
-// metadata, without reading any text. It is read-only.
 func (s *Service) ListThread(ctx context.Context, principalID, address, threadID string) ([]ThreadMessage, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductMail)
 	if err != nil {
@@ -135,7 +124,6 @@ func (s *Service) ListThread(ctx context.Context, principalID, address, threadID
 	return listed, nil
 }
 
-// ReadMail reads one message a search found, or returns ErrMessageGone when it was deleted since.
 func (s *Service) ReadMail(ctx context.Context, principalID string, ref MailRef) (Mail, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductMail)
 	if err != nil {

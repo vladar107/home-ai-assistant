@@ -12,10 +12,8 @@ import (
 
 var _ flights.Units = (*Store)(nil)
 
-// ReserveFlightUnits adds the units to every limited scope of the period in one transaction, and
-// only when each stays within its limit and the period is not marked spent. It returns "" when it
-// added them, and otherwise the scope that refused, flights.ScopeSpent for a spent period. Earlier
-// periods are deleted on the way, since nothing reads them.
+// Returns "" when the units were added, and otherwise the scope that refused. Earlier periods are
+// deleted on the way, since nothing reads them.
 func (s *Store) ReserveFlightUnits(ctx context.Context, period string, units int, limits []flights.UnitLimit) (string, error) {
 	if s == nil || s.db == nil {
 		return "", fmt.Errorf("reserve flight units: SQLite store is not open")
@@ -61,7 +59,6 @@ func (s *Store) ReserveFlightUnits(ctx context.Context, period string, units int
 	return "", nil
 }
 
-// FlightUnitsUsed returns the units the scope spent in the period.
 func (s *Store) FlightUnitsUsed(ctx context.Context, period, scope string) (int, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("read flight units: SQLite store is not open")
@@ -69,7 +66,6 @@ func (s *Store) FlightUnitsUsed(ctx context.Context, period, scope string) (int,
 	return flightUnitsUsed(ctx, s.db, period, scope)
 }
 
-// MarkFlightPeriodSpent records that the marketplace has no units left for the period.
 func (s *Store) MarkFlightPeriodSpent(ctx context.Context, period string, at time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("mark flight period: SQLite store is not open")
@@ -82,7 +78,6 @@ func (s *Store) MarkFlightPeriodSpent(ctx context.Context, period string, at tim
 	return nil
 }
 
-// FlightPeriodSpent reports whether the period was marked spent.
 func (s *Store) FlightPeriodSpent(ctx context.Context, period string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("read flight period: SQLite store is not open")

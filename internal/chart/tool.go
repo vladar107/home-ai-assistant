@@ -23,20 +23,18 @@ const (
 	toolName     = "chart"
 	toolGroup    = "charts"
 	groupSummary = "Charts: show, plot, or compare something over time as a picture, such as a temperature, energy use, weight, or a metric, or what was unusual in it."
-	// toolTimeout covers up to four series fetched at once, each bounded by its source's own
-	// request limit, and the rendering.
+	// Covers up to four series fetched at once, each bounded by its source's own request limit, and
+	// the rendering.
 	toolTimeout = time.Minute
 
 	maximumTitleRunes = 80
 	maximumLabelRunes = 40
 	maximumUnitRunes  = 12
-	// MaximumValues bounds the points the model passes for one values series.
-	MaximumValues = 200
-	// maximumPoints bounds what one chart draws across its series, after fetching.
-	maximumPoints  = 2000
-	outliersShown  = 5
-	dateLayout     = "Mon 2 Jan 2006"
-	dateTimeLayout = "Mon 2 Jan 2006 15:04"
+	MaximumValues     = 200
+	maximumPoints     = 2000
+	outliersShown     = 5
+	dateLayout        = "Mon 2 Jan 2006"
+	dateTimeLayout    = "Mon 2 Jan 2006 15:04"
 
 	SourceHome    = "ha"
 	SourceMetrics = "grafana"
@@ -45,62 +43,53 @@ const (
 	noTurnText = "A chart can only be attached during a conversation turn."
 )
 
-// HomePeriods are the periods a Home Assistant series covers, in Home Assistant's time zone.
 var HomePeriods = []string{"today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year", "last_year", "last_7_days", "last_30_days", "last_90_days", "last_365_days", "all"}
 
-// HomeResolutions are the statistics buckets a Home Assistant series is read at.
 var HomeResolutions = []string{"hour", "day", "week", "month"}
 
-// defaultResolutions keeps an unnamed resolution to between a few dozen and a few hundred points.
+// Keeps an unnamed resolution to between a few dozen and a few hundred points.
 var defaultResolutions = map[string]string{
 	"today": "hour", "yesterday": "hour", "this_week": "hour", "last_week": "hour", "last_7_days": "hour",
 	"this_month": "day", "last_month": "day", "last_30_days": "day", "last_90_days": "day",
 	"this_year": "week", "last_year": "week", "last_365_days": "week", "all": "month",
 }
 
-// HomeQuery names one exposed sensor's statistics over a period, the whole period moved back by
-// the shift.
 type HomeQuery struct {
 	Sensor, Period, Resolution string
 	Shift                      Shift
 }
 
-// MetricsQuery is one PromQL range query ending at End, or now, moved back by the shift.
 type MetricsQuery struct {
 	Query, Range, End, Step string
 	Shift                   Shift
 }
 
-// Fetched is one series as its source returned it, at the times its values fell.
 type Fetched struct {
 	Points     []Point
 	Unit       string
 	Start, End time.Time
-	// Additive marks values that are each what their bucket added, such as energy per day, whose
-	// figure for the period is their total.
+	// Each value is what its bucket added, such as energy per day, so the figure for the period is
+	// their total.
 	Additive bool
 }
 
-// HomeSource reads Home Assistant's long-term statistics. Its errors are written for the model.
+// Its errors are written for the model.
 type HomeSource interface {
 	integration.Switched
 	ChartSeries(ctx context.Context, query HomeQuery) (Fetched, error)
 }
 
-// MetricsSource runs Prometheus range queries through Grafana for the principals the operator
-// allowed. Its errors are written for the model.
+// Its errors are written for the model.
 type MetricsSource interface {
 	integration.Switched
 	Allowed(principalID string) bool
 	ChartSeries(ctx context.Context, principalID string, query MetricsQuery) (Fetched, error)
 }
 
-// Images stages the chart for the reply of the run's turn, once per run.
 type Images interface {
 	StageOnce(once *outbox.Once, principalID, turn string, png []byte) error
 }
 
-// Telemetry records chart render metrics.
 type Telemetry interface {
 	RecordChartRender(ctx context.Context, outcome string, duration time.Duration)
 }
@@ -108,14 +97,13 @@ type Telemetry interface {
 type Config struct {
 	Images   Images
 	Switches integration.SwitchReader
-	// Home and Metrics are the sources besides the model's own values; nil leaves one out.
+	// A nil source is left out.
 	Home    HomeSource
 	Metrics MetricsSource
-	// Location is the zone the chart and its statistics show times in; nil means UTC.
+	// Nil means UTC.
 	Location *time.Location
 }
 
-// Service is the chart tool's provider.
 type Service struct {
 	images    Images
 	switches  integration.SwitchReader
@@ -144,14 +132,11 @@ func NewService(cfg Config, logger *slog.Logger) (*Service, error) {
 	return &Service{images: cfg.Images, switches: cfg.Switches, home: cfg.Home, metrics: cfg.Metrics, location: location, logger: logger}, nil
 }
 
-// SetTelemetry sets where render metrics are recorded, at wiring time before turns start.
+// Call it at wiring time, before turns start.
 func (s *Service) SetTelemetry(telemetry Telemetry) {
 	s.telemetry = telemetry
 }
 
-// Contribute offers the chart tool with the sources the principal may read now: their own values
-// always, Home Assistant while their home switch is on, and Grafana when the operator allowed them
-// and their Grafana switch is on.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	home, metrics, err := s.offered(ctx, principalID)
 	if err != nil {
@@ -284,27 +269,22 @@ type valueRequest struct {
 	Value *float64 `json:"value"`
 }
 
-// series is one requested series through fetching and summarising.
 type series struct {
 	request seriesRequest
 	label   string
 	unit    string
 	shift   Shift
 	fetched Fetched
-	// points are the fetched points with a number, at the times they fell.
 	points  []Point
 	summary Summary
 	drawn   int
 }
 
-// totals reports whether the series' values add up to something: amounts per bucket from Home
-// Assistant, or values the model passed. A total of temperatures would mean nothing.
+// A total of values such as temperatures would mean nothing.
 func (one *series) totals() bool {
 	return one.fetched.Additive || one.request.Source == SourceValues
 }
 
-// key is what a shifted series shares with the unshifted one it is compared with: the same
-// sensor or query, or the model's own values.
 func (one *series) key() string {
 	switch one.request.Source {
 	case SourceHome:
@@ -410,8 +390,7 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 	return tools.Result{Text: s.report(all)}, nil
 }
 
-// checkSeries validates one series and that its source is open to the principal now; the switch
-// is read again here because it may have changed since the turn's tools were collected.
+// The switch is read again here because it may have changed since the turn's tools were collected.
 func (s *Service) checkSeries(ctx context.Context, principalID string, requested seriesRequest) (*series, error) {
 	one := &series{request: requested, label: strings.Join(strings.Fields(requested.Label), " "), unit: strings.TrimSpace(requested.Unit), shift: Shift(requested.Shift)}
 	if one.label == "" || len([]rune(one.label)) > maximumLabelRunes {
@@ -503,8 +482,6 @@ func (s *Service) switchedOn(ctx context.Context, principalID string, sw integra
 	return nil
 }
 
-// fetchAll fetches every series at once, so the slowest bounds the wait, and reports the first
-// failure in the chart's order.
 func (s *Service) fetchAll(ctx context.Context, principalID string, all []*series) (int, error) {
 	failures := make([]error, len(all))
 	var group sync.WaitGroup
@@ -567,8 +544,7 @@ func (s *Service) parseTime(value string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// sourceUnit keeps a source's unit to a few printable characters, since it is the one text a
-// source adds to the result.
+// Kept short and printable, since it is the one text a source adds to the result.
 func sourceUnit(unit string) string {
 	var kept []rune
 	for _, r := range strings.TrimSpace(unit) {
@@ -589,7 +565,6 @@ func finite(points []Point) []Point {
 	return kept
 }
 
-// report is the tool result: every number the reply may state, computed from all fetched points.
 func (s *Service) report(all []*series) string {
 	var out strings.Builder
 	out.WriteString("The chart is ready and goes out as a photo with your reply, which becomes its caption; it is this reply's one image. " +
@@ -612,8 +587,8 @@ func (s *Service) report(all []*series) string {
 	return out.String()
 }
 
-// compare sets a shifted series against the unshifted one over only the span both cover once
-// shifted, so a period still under way is not set against the whole of an earlier one.
+// Compares only the span both series cover once shifted, so a period still under way is not set
+// against the whole of an earlier one.
 func (s *Service) compare(out *strings.Builder, base, earlier *series) {
 	from := base.points[0].At
 	if start := earlier.shift.Forward(earlier.points[0].At); start.After(from) {
@@ -736,7 +711,6 @@ func signed(value float64) string {
 	return text
 }
 
-// difference is current minus earlier, and as a share of earlier when that is not zero.
 func difference(current, earlier float64) string {
 	text := "a difference of " + signed(current-earlier)
 	if earlier != 0 {

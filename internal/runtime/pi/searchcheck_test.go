@@ -70,8 +70,6 @@ func TestSearchRunsOnlyWhenTheCheckAllowsIt(t *testing.T) {
 	}
 }
 
-// An empty query is the model's slip; it is told so rather than that search is down, and the check
-// never sees it.
 func TestEmptySearchQueryIsRefusedAsEmpty(t *testing.T) {
 	t.Parallel()
 	check := func(context.Context, string) agentruntime.SearchDecision {
@@ -153,8 +151,6 @@ func TestSearchCheckEndpointRequiresTheTurnToken(t *testing.T) {
 	<-finished
 }
 
-// The vendored extension is written in TypeScript, which only Node can run here, so its fail-closed
-// behaviour is exercised only where Node is installed.
 func TestVendoredExtensionRefusesUnlessTheCheckAllows(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")

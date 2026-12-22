@@ -66,8 +66,6 @@ func (b *logBuffer) String() string {
 	return b.buffer.String()
 }
 
-// grantWorld is a world where alice has connected the server: a grant row in a real store and a
-// credential record, with one clock for the store, the token sources and the simulator.
 type grantWorld struct {
 	*world
 	clock       *fakeClock
@@ -112,7 +110,6 @@ func newGrantWorld(t *testing.T) *grantWorld {
 	return g
 }
 
-// connect issues tokens for read and stores them as alice's grant.
 func (g *grantWorld) connect() {
 	g.t.Helper()
 	g.issued = g.as.Issue(oauthsim.ClientID, g.resource, "read")
@@ -141,7 +138,6 @@ func (g *grantWorld) source() *oauth.TokenSource {
 	return g.sourceOver(g.base)
 }
 
-// sourceOver is a token source whose refreshes reach the network through network.
 func (g *grantWorld) sourceOver(network netguard.Options) *oauth.TokenSource {
 	g.t.Helper()
 	source, err := oauth.NewTokenSource(oauth.TokenSourceConfig{
@@ -183,7 +179,6 @@ func (g *grantWorld) row() integration.MCPGrant {
 
 func (g *grantWorld) tokenRequests() int { return len(g.as.TokenRequests()) }
 
-// at sets the clock to the issued access token's expiry plus offset.
 func (g *grantWorld) at(offset time.Duration) { g.clock.Set(g.issued.Expires.Add(offset)) }
 
 func (g *grantWorld) wantToken(source *oauth.TokenSource, want string) {
@@ -588,8 +583,6 @@ func TestForceRefreshWithoutARefreshTokenAsksForAReconnect(t *testing.T) {
 	}
 }
 
-// recordConnectTerms saves alice's grant again with the outbound terms edit gives it, as a Connect
-// under another entry would have recorded them.
 func (g *grantWorld) recordConnectTerms(edit func(*integration.MCPGrant)) {
 	g.t.Helper()
 	grant := g.row()
@@ -713,15 +706,13 @@ func (g *grantWorld) setState(state integration.MCPGrantState) {
 	}
 }
 
-// dialHold holds the next connection a guard dials until it is released, so a test can act while
-// a refresh is on its way.
 type dialHold struct {
 	mu      sync.Mutex
 	release chan struct{}
 	entered chan struct{}
 }
 
-// hold arms the hold for the next dial. entered closes when that dial waits.
+// entered closes when that dial waits.
 func (h *dialHold) hold() (entered <-chan struct{}, release func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -746,8 +737,8 @@ func (h *dialHold) dial(ctx context.Context, network, address string) (net.Conn,
 	return dialByPort(ctx, network, address)
 }
 
-// refreshDuring starts a refresh, runs change while its request is held before it is sent, under
-// the grant's lock as a Connect or Disconnect takes it, and returns the refresh's outcome.
+// change runs under the grant's lock, as a Connect or Disconnect takes it, while the refresh's
+// request is held.
 func (g *grantWorld) refreshDuring(change func()) (string, error) {
 	g.t.Helper()
 	entered, release := g.holds.hold()
@@ -816,7 +807,6 @@ func TestReconnectDuringARefreshKeepsTheNewGrant(t *testing.T) {
 	g.wantRotationRevoked()
 }
 
-// wantRotationRevoked checks that the one refresh's tokens were revoked, and nothing else.
 func (g *grantWorld) wantRotationRevoked() {
 	g.t.Helper()
 	if g.as.Refreshes() != 1 {

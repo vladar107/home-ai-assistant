@@ -15,7 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// projectIconID is the memo among the icons the simulator offers in these tests.
 const projectIconID = "5000000000000000005"
 
 const dentistProject = `{"title":"Find a dentist","goal":"A dentist near home taking new patients",` +
@@ -27,8 +26,6 @@ type projectTabHarness struct {
 	clock   *testClock
 }
 
-// newProjectTabHarness runs Alice's and Bob's chats with the scheduler and projects whose tabs the
-// Telegram service keeps, with tabs on or off.
 func newProjectTabHarness(t *testing.T, topics bool) *projectTabHarness {
 	t.Helper()
 	runtime := newControlledRuntime()
@@ -43,7 +40,6 @@ func newProjectTabHarness(t *testing.T, topics bool) *projectTabHarness {
 	return &projectTabHarness{conversationHarness: h, runtime: runtime, clock: clock}
 }
 
-// startTurn sends Alice's message in the tab, zero for the main view, and returns the turn.
 func (h *projectTabHarness) startTurn(updateID, threadID int64, text string) runtimeCall {
 	h.t.Helper()
 	update := textUpdate(updateID, 101, text)
@@ -54,8 +50,6 @@ func (h *projectTabHarness) startTurn(updateID, threadID int64, text string) run
 	return receive(h.t, h.ctx, h.runtime.calls)
 }
 
-// endTurn answers the turn and takes its reply and, for a turn that acted, the "Done" message after
-// it, both in the tab.
 func (h *projectTabHarness) endTurn(call runtimeCall, updateID, threadID int64, acted bool) {
 	h.t.Helper()
 	call.answer <- agentruntime.RunResult{Response: "ok"}
@@ -111,8 +105,6 @@ func (h *projectTabHarness) projectSummaryMessage(projectID string) int64 {
 	return *messageID
 }
 
-// wantProjectTab takes the next tab the bot made and checks it is the project's, named after it,
-// recorded as fixed, and given the memo icon.
 func (h *projectTabHarness) wantProjectTab(name, projectID string) int64 {
 	h.t.Helper()
 	created := receive(h.t, h.ctx, h.tabs.created)
@@ -132,8 +124,6 @@ func (h *projectTabHarness) wantProjectTab(name, projectID string) int64 {
 	return created.threadID
 }
 
-// wantProjectSummary takes the next message and checks it is the project's summary in its tab,
-// plain and without link previews, pinned silently and recorded.
 func (h *projectTabHarness) wantProjectSummary(threadID int64, projectID, text string) sentMessage {
 	h.t.Helper()
 	summary := h.nextMessage()
@@ -158,11 +148,6 @@ func (h *projectTabHarness) expectNoNewTab() {
 	}
 }
 
-// A project started by conversation gets its own tab with its summary pinned. Talking there is
-// about the project, with its open items on every turn; checking one off edits the summary, a
-// reminder for the project arrives in the tab, and a nudge set for it is named when the project is
-// done. Deleting the tab forgets the summary, and the done project's messages then go to the
-// reminders tab. /projects lists it, and nothing about it reaches the logs.
 func TestAProjectHasATabWithItsSummaryPinned(t *testing.T) {
 	t.Parallel()
 	h := newProjectTabHarness(t, true)
@@ -293,7 +278,6 @@ func (h *projectTabHarness) landedJobDestination(jobID string) string {
 	return *destination
 }
 
-// seedProject stores an open project of the principal without telling its tabs.
 func (h *projectTabHarness) seedProject(principalID, id, title string) {
 	h.t.Helper()
 	now := h.clock.Now().UTC().Truncate(time.Millisecond)
@@ -304,9 +288,6 @@ func (h *projectTabHarness) seedProject(principalID, id, title string) {
 	}
 }
 
-// A job can be routed only to one of the user's own open projects, never to another user's, and a
-// job a trip routes keeps its trip. Another user's project is never shown, and a job of one user
-// that names another's project falls back to its feed.
 func TestProjectsStayWithTheirOwner(t *testing.T) {
 	t.Parallel()
 	h := newProjectTabHarness(t, true)
@@ -362,7 +343,6 @@ func TestProjectsStayWithTheirOwner(t *testing.T) {
 	}
 }
 
-// With tabs off, a project gets no tab or summary, and its reminders reach the main view.
 func TestProjectsWithTabsOffStayInTheMainView(t *testing.T) {
 	t.Parallel()
 	h := newProjectTabHarness(t, false)
@@ -384,8 +364,6 @@ func TestProjectsWithTabsOffStayInTheMainView(t *testing.T) {
 	}
 }
 
-// After outside content, a project change is only proposed. A direct change's Undo puts the project
-// back, and one changed since refuses it.
 func TestProjectChangesAreProposedAfterOutsideContentAndUndone(t *testing.T) {
 	t.Parallel()
 	h := newProjectTabHarness(t, false)
@@ -415,7 +393,6 @@ func TestProjectChangesAreProposedAfterOutsideContentAndUndone(t *testing.T) {
 		t.Fatalf("Undo of a project changed since = %q", answer)
 	}
 
-	// Undoing a move to the project puts the job back where it went before.
 	h.createJob("alice", "00000000000000f1", "Weekly check", "0 9 * * 1", "Say what is left.")
 	call = h.startTurn(4, 0, "put my weekly check in the shed project")
 	moved := h.wantDirect(toolCaller(t, call)("schedule_update", `{"job_id":"00000000000000f1","project_id":"`+id+`"}`), "schedule_update")
@@ -439,7 +416,6 @@ func TestProjectChangesAreProposedAfterOutsideContentAndUndone(t *testing.T) {
 	}
 }
 
-// directJobTurn runs one of Alice's clean turns that changes a job and returns its approval ID.
 func (h *projectTabHarness) directJobTurn(updateID int64, tool, arguments string) string {
 	h.t.Helper()
 	call := h.startTurn(updateID, 0, "change my job")
@@ -448,8 +424,6 @@ func (h *projectTabHarness) directJobTurn(updateID int64, tool, arguments string
 	return id
 }
 
-// exposedProposal runs one of Alice's turns that reads outside content and then calls the tool,
-// which only proposes, and returns the proposal's message.
 func (h *projectTabHarness) exposedProposal(updateID int64, tool, arguments string) sentMessage {
 	h.t.Helper()
 	call := h.startTurn(updateID, 0, "about my project")
@@ -465,7 +439,6 @@ func (h *projectTabHarness) exposedProposal(updateID int64, tool, arguments stri
 	return proposal
 }
 
-// confirm presses Confirm on the proposal and returns the proposal's message as it then reads.
 func (h *projectTabHarness) confirm(updateID int64, proposal sentMessage) editedMessage {
 	h.t.Helper()
 	accept, _ := approvalButtons(h.t, proposal.keyboard)
@@ -476,11 +449,6 @@ func (h *projectTabHarness) confirm(updateID int64, proposal sentMessage) edited
 	return edit
 }
 
-// A nudge routed to a project reads the project's open items on its run. Undoing an older change
-// to a job leaves a later move to a project alone, an Undo of a move the job has since left is
-// refused, and project_id none takes a job off its project. A project is checked again on Confirm:
-// a job confirmed after outside content goes to the project, and one confirmed after the project
-// closed, or for a job a trip has taken since, is refused.
 func TestProjectJobsFollowTheirProject(t *testing.T) {
 	t.Parallel()
 	h := newProjectTabHarness(t, false)

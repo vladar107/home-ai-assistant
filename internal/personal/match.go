@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// Match is one occurrence of a saved detail in a text, as byte offsets into it.
+// The offsets are in bytes.
 type Match struct {
 	Kind       Kind
 	Start, End int
@@ -18,8 +18,8 @@ type Match struct {
 
 type span struct{ start, end int }
 
-// Find returns every occurrence of the saved details in text, ordered by start. Matches of one kind
-// never overlap; an address match can overlap a phone or email match written inside it.
+// Matches of one kind never overlap; an address match can overlap a phone or email match written
+// inside it.
 func (d Details) Find(text string) []Match {
 	var matches []Match
 	for _, kind := range []Kind{Email, Phone, Address} {
@@ -31,7 +31,6 @@ func (d Details) Find(text string) []Match {
 	return matches
 }
 
-// KindsIn returns the kinds of saved detail text holds, in the order email, phone, address.
 func (d Details) KindsIn(text string) []Kind {
 	var kinds []Kind
 	for _, kind := range []Kind{Email, Phone, Address} {
@@ -42,7 +41,6 @@ func (d Details) KindsIn(text string) []Kind {
 	return kinds
 }
 
-// Contains reports whether text holds any saved detail.
 func (d Details) Contains(text string) bool {
 	for _, kind := range []Kind{Email, Phone, Address} {
 		if len(d.find(kind, text)) > 0 {
@@ -67,8 +65,7 @@ func (d Details) find(kind Kind, text string) []span {
 	return nil
 }
 
-// findEmail finds the saved address in any case, with any of its characters percent-encoded, as in
-// a mailto: link or a URL query.
+// Any character can be percent-encoded, as in a mailto: link or a URL query.
 func findEmail(text, email string) []span {
 	var spans []span
 	for i := 0; i < len(text); i++ {
@@ -103,7 +100,6 @@ func matchEncoded(text string, at int, want string) (int, bool) {
 	return p, true
 }
 
-// charAt returns the byte at p, decoding a %XX escape, and how many bytes of text it takes.
 func charAt(text string, p int) (byte, int) {
 	if text[p] == '%' && p+2 < len(text) && isHex(text[p+1]) && isHex(text[p+2]) {
 		return unhex(text[p+1])<<4 | unhex(text[p+2]), 3
@@ -148,8 +144,8 @@ func isLocalPartByte(c byte) bool {
 	return isAlnumByte(c) || strings.IndexByte("._+-%", c) >= 0
 }
 
-// digitGroup is a run of digits. wide marks a group that phoneRuns joined to the one before it
-// across a wide gap: a tab, a line break, several spaces or a lone comma.
+// wide marks a group joined to the one before it across a wide gap: a tab, a line break, several
+// spaces or a lone comma.
 type digitGroup struct {
 	start, end int
 	wide       bool
@@ -161,22 +157,16 @@ type phoneCandidate struct {
 	international bool
 }
 
-// findPhone finds the saved number written as any run of digit groups: with the country code after
-// + or 00, as bare digits, or as the national number with or without its trunk 0. The groups can
-// be joined by spaces, tabs, one line break, dots, dashes, one slash, a lone comma and brackets, as
-// phoneGap allows, and a (0) after the country code is ignored. Each start group takes the longest
-// run of groups that matches; a candidate holds at most three digits more than the saved number,
-// for a 00 and a (0). In a part of a run that starts with a country code, a later number must start
-// with a trunk 0, so the rest of +32 6 12345678 is not taken for a national number. A wide gap
-// starts a new part, since it can end one number and start the next.
+// After a country code, a later number in the same part must start with a trunk 0, so the rest of
+// +32 6 12345678 is not taken for a national number. A wide gap starts a new part, since it can end
+// one number and start the next.
 func findPhone(text, saved string) []span {
 	digits := saved[1:]
 	var spans []span
 	for _, run := range phoneRuns(text, digitGroups(text)) {
 		part, international, seen := 0, false, 0
 		for i := 0; i < len(run); {
-			// A part runs from its first group up to the next wide gap. i only grows, so seen keeps each
-			// group to one look.
+			// i only grows, so seen keeps each group to one look.
 			for k := seen; k <= i; k++ {
 				if k == 0 || run[k].wide {
 					part, international = k, false
@@ -211,8 +201,6 @@ func findPhone(text, saved string) []span {
 	return spans
 }
 
-// phoneMatches compares a candidate with the saved digits, and, written without a country code,
-// with the saved national significant number, with or without a trunk 0.
 func phoneMatches(saved string, candidate phoneCandidate) bool {
 	if candidate.digits == saved {
 		return true
@@ -224,8 +212,8 @@ func phoneMatches(saved string, candidate phoneCandidate) bool {
 	return len(national) >= 7 && (candidate.digits == national || candidate.digits == "0"+national)
 }
 
-// twoDigitCountryCodes holds the ITU calling codes of two digits. Calling codes are prefix-free: 1
-// and 7 are the only one-digit codes, and every code not listed here is three digits.
+// Calling codes are prefix-free: 1 and 7 are the only one-digit codes, and every code not listed
+// here is three digits.
 var twoDigitCountryCodes = map[string]bool{
 	"20": true, "27": true, "30": true, "31": true, "32": true, "33": true, "34": true, "36": true,
 	"39": true, "40": true, "41": true, "43": true, "44": true, "45": true, "46": true, "47": true,
@@ -261,7 +249,6 @@ func digitGroups(text string) []digitGroup {
 	return groups
 }
 
-// phoneRuns splits digit groups into runs of groups that a phone number could join.
 func phoneRuns(text string, groups []digitGroup) [][]digitGroup {
 	var runs [][]digitGroup
 	for i := 0; i < len(groups); {
@@ -280,12 +267,9 @@ func phoneRuns(text string, groups []digitGroup) [][]digitGroup {
 	return runs
 }
 
-// phoneGap reports whether the text between two digit groups can sit inside a phone number: at most
-// one bracket of each side and one separator mark, with a space allowed on either side of a mark
-// that is not a space itself, as in 030 - 12345678. A run of spaces and tabs with at most one line
-// break counts as one space. A lone comma joins groups too, as in 06,12345678, but a comma with a
-// space beside it separates the items of a list. wide reports a gap that joins only by these
-// widened rules, which can also sit between two numbers on separate lines or in a list.
+// A lone comma joins groups, as in 06,12345678, but a comma with a space beside it separates the
+// items of a list. wide marks a gap that can also sit between two numbers on separate lines or in a
+// list.
 func phoneGap(gap string) (joins, wide bool) {
 	if gap == "," {
 		return true, true
@@ -340,8 +324,7 @@ func isPhoneSeparator(r rune) bool {
 
 func isPhoneSpace(r rune) bool { return r == ' ' || r == '\u00a0' || r == '\u202f' }
 
-// readPhone reads the number the groups of a run spell, with a + (also %2B) or an opening bracket
-// before the first group. It refuses a number written straight after or before a letter or digit.
+// A + may also be written %2B.
 func readPhone(text string, run []digitGroup) (phoneCandidate, bool) {
 	first, last := run[0], run[len(run)-1]
 	start, opened, international := first.start, false, false
@@ -394,9 +377,8 @@ const (
 	postcodeRunesAfter  = 20
 )
 
-// findAddress finds the saved address by its postcode with the house number near it, or by its
-// street followed by the house number. Line breaks and the quote marks of a quoted mail count as
-// one space, so an address split over quoted lines still matches.
+// Line breaks and quote marks count as one space, so an address split over the lines of a quoted
+// mail still matches.
 func findAddress(text string, address PostalAddress) []span {
 	if !strings.Contains(text, address.Postcode[:4]) && !containsFold(text, streetPrefix(address.Street)) {
 		return nil
@@ -428,9 +410,8 @@ func findAddress(text string, address PostalAddress) []span {
 	return spans
 }
 
-// flatten returns text with each run of white space collapsed to one space, dropping the > quote
-// marks at the start of a line with it. starts and ends give, for each byte of the result, where
-// the text it came from starts and ends in the original.
+// starts and ends map each byte of the result to where the text it came from starts and ends in the
+// original.
 func flatten(text string) (string, []int, []int) {
 	var flat strings.Builder
 	flat.Grow(len(text))
@@ -464,7 +445,6 @@ func flatten(text string) (string, []int, []int) {
 	return flat.String(), starts, ends
 }
 
-// findPostcode finds the postcode in any case, with or without the space.
 func findPostcode(flat, postcode string) []span {
 	digits, letters := postcode[:4], postcode[4:]
 	var spans []span
@@ -490,8 +470,6 @@ func findPostcode(flat, postcode string) []span {
 	}
 }
 
-// numberNear finds the house number standing alone within the runes before or after the postcode,
-// taking the one nearest to it.
 func numberNear(flat, number string, postcode span) (span, bool) {
 	low := postcode.start
 	for range postcodeRunesBefore {
@@ -518,9 +496,8 @@ func numberNear(flat, number string, postcode span) (span, bool) {
 	return span{}, false
 }
 
-// houseNumbers finds the number within flat[low:high], not joined to a letter or digit before it
-// or a digit after it, so 12 is found in 12B but not in 112 or A12, and not part of a time, price
-// or decimal such as 12:30, 12.50 or 3,12.
+// Finds 12 in 12B but not in 112 or A12, nor in a time, price or decimal such as 12:30, 12.50 or
+// 3,12.
 func houseNumbers(flat, number string, low, high int) []span {
 	var spans []span
 	for offset := low; offset < high; {
@@ -550,13 +527,11 @@ func joinedNumber(flat string, start, end int) bool {
 
 var wordPattern = regexp.MustCompile(`[\p{L}\p{N}]+`)
 
-// streetPatterns caches each saved address's pattern by street and house number, so a search does
-// not compile it again. It grows by one entry per address a user saves.
+// Saves compiling a pattern on every search, and grows by only one entry per address a user saves.
 var streetPatterns sync.Map
 
-// streetAndNumber matches the street followed by the house number, ignoring case and punctuation:
-// a punctuation mark may stand between any two letters of a word, and up to three characters
-// between words. Its first group spans the street and the number.
+// A punctuation mark may stand between any two letters of a word, and up to three characters
+// between words.
 func streetAndNumber(address PostalAddress) *regexp.Regexp {
 	key := address.Street + "\x00" + address.HouseNumber
 	if cached, ok := streetPatterns.Load(key); ok {
@@ -579,8 +554,8 @@ func streetAndNumber(address PostalAddress) *regexp.Regexp {
 	return cached.(*regexp.Regexp)
 }
 
-// streetPrefix returns the street's first three characters, which any text the street pattern
-// matches holds in some case, or "" when they are not all ASCII letters.
+// Any text the street pattern matches holds this prefix in some case; it is "" when the characters
+// are not all ASCII letters.
 func streetPrefix(street string) string {
 	prefix := street[:min(3, len(street))]
 	if strings.ContainsFunc(prefix, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') }) {
@@ -589,8 +564,6 @@ func streetPrefix(street string) string {
 	return prefix
 }
 
-// containsFold reports whether text holds the ASCII prefix in any case. An empty prefix is always
-// held.
 func containsFold(text, prefix string) bool {
 	if prefix == "" {
 		return true

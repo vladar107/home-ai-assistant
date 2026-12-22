@@ -23,8 +23,8 @@ const (
 	maximumAPIBytes = 4 << 20
 )
 
-// apiError is a failed request reduced to a class; its text is safe for the model and the log,
-// since it never carries the address or the response body.
+// Its text is safe for the model and the log, since it never carries the address or the response
+// body.
 type apiError struct {
 	class string
 	text  string
@@ -67,7 +67,6 @@ func (c *client) request(ctx context.Context, path string, query url.Values) (*h
 	return request, nil
 }
 
-// fetch calls one endpoint under the fixed base and returns its body, at most limit bytes.
 func (c *client) fetch(ctx context.Context, path string, query url.Values, limit int64) ([]byte, error) {
 	request, err := c.request(ctx, path, query)
 	if err != nil {
@@ -118,9 +117,8 @@ func (c *client) getJSON(ctx context.Context, path string, query url.Values, int
 	return nil
 }
 
-// rangeReader reads a remote file through HTTP range requests in aligned blocks, so a zip reader
-// can pull a few entries out of an archive far too large to download. It stops after budget bytes,
-// which bounds the cost of an archive laid out in an unexpected way.
+// The archive is far too large to download, so a zip reader pulls a few entries through range
+// requests. The budget bounds the cost of an archive laid out in an unexpected way.
 type rangeReader struct {
 	ctx    context.Context
 	client *client
@@ -196,7 +194,7 @@ func (r *rangeReader) load(start int64) error {
 	return nil
 }
 
-// do sends one range request, refusing a server that answers with the whole file.
+// A server that answers with the whole file is refused.
 func (r *rangeReader) do(request *http.Request) ([]byte, string, error) {
 	response, err := r.client.http.Do(request)
 	if err != nil {
@@ -223,7 +221,6 @@ func (r *rangeReader) do(request *http.Request) ([]byte, string, error) {
 	return body, response.Header.Get("Content-Range"), nil
 }
 
-// parseContentRange reads "bytes <first>-<last>/<size>".
 func parseContentRange(value string) (first, size int64, ok bool) {
 	span, total, found := strings.Cut(strings.TrimPrefix(value, "bytes "), "/")
 	if !found {
@@ -259,7 +256,7 @@ func statusError(status int) error {
 	}
 }
 
-// transportError drops the underlying error, whose text names the address.
+// Drops the underlying error, whose text names the address.
 func transportError(err error) error {
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
@@ -280,7 +277,6 @@ func errorClass(err error) string {
 	return "other"
 }
 
-// modelText is the sentence the model sees for a failed request.
 func modelText(err error) string {
 	var failure *apiError
 	if errors.As(err, &failure) {

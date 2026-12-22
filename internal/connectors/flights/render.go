@@ -10,12 +10,9 @@ const (
 	dayLayout   = "Mon 2 Jan"
 	clockLayout = "15:04"
 
-	// delayedFrom is how many minutes late a departure must be for the tool to call it delayed.
 	delayedFrom = 5 * time.Minute
 )
 
-// StatusPhrase is how a leg's status opens its block: cancelled, may be cancelled, diverted,
-// landed, departed, schedule only, delayed, or on time, in that order of precedence.
 func StatusPhrase(leg Leg) string {
 	switch {
 	case leg.Status == StatusCanceled:
@@ -36,7 +33,6 @@ func StatusPhrase(leg Leg) string {
 	return "on time"
 }
 
-// render writes each leg as one block, in each airport's local time, and ends with the source.
 func render(asked string, legs []Leg) string {
 	blocks := make([]string, 0, len(legs)+1)
 	for _, leg := range legs {
@@ -60,8 +56,6 @@ func renderLeg(asked string, leg Leg) string {
 	return strings.Join(lines, "\n")
 }
 
-// movementLine is a departure or arrival: scheduled, then expected or actual, gate, and terminal
-// when known, each time in the airport's zone with the day when it is not the scheduled one.
 func movementLine(movement Movement) string {
 	location := movement.Airport.Location()
 	scheduled := movement.Scheduled.In(location)

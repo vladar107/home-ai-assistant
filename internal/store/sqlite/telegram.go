@@ -103,8 +103,6 @@ func (s *Store) BootstrapConfiguredPrincipals(ctx context.Context, configured []
 	return nil
 }
 
-// deleteRevokedPersonalValues empties the placeholder vault and deletes the saved personal details
-// of every principal left without an active Telegram identity.
 func deleteRevokedPersonalValues(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT DISTINCT principal_id FROM telegram_allowlist
@@ -208,11 +206,9 @@ func (s *Store) ResolveActivePrincipal(ctx context.Context, telegramUserID int64
 	}, nil
 }
 
-// ResolveActiveChat returns the private chat of a principal who is still allowlisted and enabled.
-// Telegram makes a private chat ID equal to the user ID, so the allowlist is the whole mapping.
-// The allowlist does not make principal_id unique, so a principal holding two active identities
-// is refused rather than resolved to whichever row came first: sending a file to a stale account
-// is worse than not sending it.
+// Telegram makes a private chat ID equal to the user ID. The allowlist does not make principal_id
+// unique, so two active identities are refused: sending a file to a stale account is worse than not
+// sending it.
 func (s *Store) ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error) {
 	if s == nil || s.db == nil {
 		return 0, false, fmt.Errorf("resolve active chat: SQLite store is not open")
@@ -252,7 +248,6 @@ func (s *Store) ResolveActiveChat(ctx context.Context, principalID string) (int6
 	return chats[0], true, nil
 }
 
-// LoadTelegramCursor returns the last update the bot committed, and whether it committed one.
 func (s *Store) LoadTelegramCursor(ctx context.Context, botUserID int64) (int64, bool, error) {
 	if s == nil || s.db == nil {
 		return 0, false, fmt.Errorf("load Telegram cursor: SQLite store is not open")

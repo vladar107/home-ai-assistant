@@ -17,8 +17,6 @@ import (
 )
 
 const (
-	// DefaultPairwiseBudget is the most model calls one pairwise comparison spends unless the
-	// command line raises it.
 	DefaultPairwiseBudget = 600
 
 	PairFirst  = "first"
@@ -35,16 +33,13 @@ const pairwiseInstructions = "You compare two recorded conversations of a privat
 
 var pairwiseSections = prompt.Sections{Intro: pairwiseInstructions}
 
-// PairwiseOptions says which two runs to compare and with which judge.
 type PairwiseOptions struct {
-	Profiles   Profiles
-	ResultsDir string
-	// First and Second are the run IDs, in the order the tally names them.
-	First, Second string
-	CasesDir      string
-	Registry      *Registry
-	Model         agentruntime.ModelEffort
-	// Budget is the most model calls the comparison may spend; zero means DefaultPairwiseBudget.
+	Profiles       Profiles
+	ResultsDir     string
+	First, Second  string
+	CasesDir       string
+	Registry       *Registry
+	Model          agentruntime.ModelEffort
 	Budget         int
 	MaxUsedPercent float64
 	Endpoints      Endpoints
@@ -53,8 +48,6 @@ type PairwiseOptions struct {
 	Out            io.Writer
 }
 
-// PairTally counts the pairs where the first run's reply was better, the second's, neither, or the
-// two orders gave no agreeing verdict.
 type PairTally struct {
 	First, Second, Tie, NoVerdict int
 }
@@ -72,40 +65,29 @@ func (t *PairTally) add(verdict string) {
 	}
 }
 
-// PairwiseCase is one case's tally.
 type PairwiseCase struct {
 	ID    string
 	Tally PairTally
 }
 
-// PairwiseResult is a finished pairwise comparison, written as pairwise.md.
 type PairwiseResult struct {
 	First, Second string
 	JudgeIdentity
-	Budget     int
-	ModelCalls int
-	Cases      []PairwiseCase
-	Overall    PairTally
-	// NotCompared lists the session-scoped questions, which pairwise refuses; Skipped the pairs
-	// with a reply from the judge's model; NotAsked those a stop left; Failed those whose call or
-	// cassette failed.
+	Budget                                 int
+	ModelCalls                             int
+	Cases                                  []PairwiseCase
+	Overall                                PairTally
 	NotCompared, Skipped, NotAsked, Failed []string
-	// Warnings are problems that did not stop the comparison, such as a session file it could not
-	// delete.
-	Warnings               []string
-	Stopped, StoppedDetail string
-	Path                   string
+	Warnings                               []string
+	Stopped, StoppedDetail                 string
+	Path                                   string
 }
 
-// replyPair is one comparison: the message in the runs' order and with the replies swapped.
 type replyPair struct {
 	caseID, label string
 	first, second string
 }
 
-// Pairwise compares the replies of two runs on the cases both played. For each reply-scoped
-// question it pairs trial n of one run with trial n of the other and asks the judge which reply
-// satisfies the question better, twice with the order swapped; only agreeing answers count.
 func Pairwise(ctx context.Context, opts PairwiseOptions) (*PairwiseResult, error) {
 	if opts.Model.Model == "" {
 		return nil, errors.New("the pairwise judge needs a model (--judge-model, or HOME_AGENT_PI_TASK_MODEL)")
@@ -151,8 +133,6 @@ func Pairwise(ctx context.Context, opts PairwiseOptions) (*PairwiseResult, error
 	return result, nil
 }
 
-// plan lists the pairs to ask about and records what cannot be compared. Each trial's cassette is
-// read once, whatever the number of questions.
 func (p *PairwiseResult) plan(first, second *Result, byID map[string]Case) []replyPair {
 	others := map[string]CaseResult{}
 	for _, c := range second.Cases {
@@ -202,7 +182,6 @@ func (p *PairwiseResult) plan(first, second *Result, byID map[string]Case) []rep
 	return pairs
 }
 
-// pairSide is trial n's cassette, when the trial has a reply to compare.
 func pairSide(dir string, trials []TrialResult, n int) (Cassette, error) {
 	for _, trial := range trials {
 		if trial.N != n {
@@ -277,8 +256,7 @@ func (p *PairwiseResult) ask(ctx context.Context, opts PairwiseOptions, budget i
 	return nil
 }
 
-// agreedPair is the verdict of a pair asked in both orders, in the first order's terms: the second
-// answer was given with the replies swapped. Answers that disagree, or an unknown, give none.
+// The second answer was given with the replies swapped, so its verdict is read the other way round.
 func agreedPair(asked, swapped string) string {
 	switch swapped {
 	case PairFirst:
@@ -292,7 +270,6 @@ func agreedPair(asked, swapped string) string {
 	return ""
 }
 
-// Markdown renders the tally.
 func (p *PairwiseResult) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Pairwise judge: %s and %s\n\n", p.First, p.Second)

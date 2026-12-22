@@ -114,7 +114,6 @@ const (
 
 var draftText = regexp.MustCompile(`^(.+) · [0-9]+s$`)
 
-// mailProvider contributes one tool marked with the mail activity.
 type mailProvider struct{}
 
 func (mailProvider) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -141,7 +140,6 @@ func newIndicatorHarness(t *testing.T, runtime *controlledRuntime) *conversation
 	return h
 }
 
-// waitDraft waits for a draft request after the first from whose label is the given one.
 func (h *conversationHarness) waitDraft(from int, label string) int {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -161,7 +159,6 @@ func (h *conversationHarness) waitDraft(from int, label string) int {
 	}
 }
 
-// waitAnyDraft waits for a draft request at index from and returns the index.
 func (h *conversationHarness) waitAnyDraft(from int) int {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -195,7 +192,6 @@ func (h *conversationHarness) waitIndicatorFailure(method string) {
 	}
 }
 
-// wantIndicatorsQuiet expects no typing or draft request once the turn has ended.
 func (h *conversationHarness) wantIndicatorsQuiet() {
 	h.t.Helper()
 	time.Sleep(10 * time.Millisecond)
@@ -209,8 +205,6 @@ func (h *conversationHarness) wantIndicatorsQuiet() {
 	}
 }
 
-// wantSteadyTyping expects typing to have been resent within a few intervals each time from the
-// first action on.
 func (h *conversationHarness) wantSteadyTyping(minimum int) {
 	h.t.Helper()
 	actions := h.chatActionTimes()
@@ -224,8 +218,6 @@ func (h *conversationHarness) wantSteadyTyping(minimum int) {
 	}
 }
 
-// waitTyping waits until at least minimum typing actions have been sent over at least span from the
-// first.
 func (h *conversationHarness) waitTyping(minimum int, span time.Duration) {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)

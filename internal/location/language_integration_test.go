@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// placeLanguageActor acts on every proposal at once, as a clean chat turn would, and keeps the
-// summary, the model's act result and the Undo payload.
 type placeLanguageActor struct {
 	clock     *clock
 	service   *location.Service

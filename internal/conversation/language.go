@@ -10,22 +10,17 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// minimumScriptLetters is how many letters a text needs before its script is told.
 const minimumScriptLetters = 20
 
-// Scripts a text is plainly written in, as RecordLanguageMismatch labels them.
 const (
 	ScriptLatin    = "latin"
 	ScriptCyrillic = "cyrillic"
 )
 
-// cyrillicLanguages are the primary subtags of the languages written in Cyrillic; every other tag
-// counts as Latin script.
+// Primary subtags; every other tag counts as Latin script.
 var cyrillicLanguages = []string{"ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn"}
 
-// textScript returns the script at least 80% of a text's letters are written in, Latin or
-// Cyrillic, and "" for a text of fewer than minimumScriptLetters letters or of mixed or other
-// scripts.
+// Needs at least 80% of the letters in one script; "" when the text is too short or mixed.
 func textScript(text string) string {
 	letters, latin, cyrillic := 0, 0, 0
 	for _, r := range text {
@@ -51,8 +46,6 @@ func textScript(text string) string {
 	return ""
 }
 
-// tagScript returns the script a language is written in by its tag's primary subtag, and "" for
-// no tag.
 func tagScript(tag string) string {
 	primary, _, _ := strings.Cut(strings.TrimSpace(tag), "-")
 	if primary == "" {
@@ -64,12 +57,8 @@ func tagScript(tag string) string {
 	return ScriptLatin
 }
 
-// conversationLanguage returns the tag of the language a chat request's conversation is written
-// in, for the turn's line. When the user's own message is plainly Cyrillic while that language is
-// not written in Cyrillic, it first switches the conversation and the rest of the request to
-// Russian. Only the user's message is read, so a wrong reply can never set the language, and no
-// other switch is made here: the model makes it with conversation_language. Without the
-// conversations' store it returns "" and the turn gets no line.
+// Only the user's message is read, so a wrong reply can never set the language. Every switch but
+// this plain-Cyrillic one is left to the model's conversation_language.
 func (s *Service) conversationLanguage(ctx context.Context, request Request) string {
 	if s.config.Conversations == nil {
 		return ""
@@ -95,9 +84,7 @@ func (s *Service) conversationLanguage(ctx context.Context, request Request) str
 	return locale.Russian.String()
 }
 
-// recordLanguageMismatch counts a chat reply written plainly in another script than its
-// conversation's language, read after the turn so a switch the model made counts, with the
-// turn's fixed language standing in for a missing tag as on the turn's line. It changes nothing.
+// Read after the turn so a switch the model made counts.
 func (s *Service) recordLanguageMismatch(ctx context.Context, request Request, reply string) {
 	written := textScript(reply)
 	if s.config.Conversations == nil || written == "" {

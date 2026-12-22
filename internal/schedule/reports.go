@@ -16,20 +16,17 @@ import (
 const (
 	toolReports = "job_reports"
 
-	reportRetention = 14 * 24 * time.Hour
-	reportsKept     = 200
-	// reportDigestWindow is how far back a turn that opens a conversation is told of reports.
+	reportRetention    = 14 * 24 * time.Hour
+	reportsKept        = 200
 	reportDigestWindow = 24 * time.Hour
 	reportsNoticed     = 5
 	reportExcerptRunes = 200
 	reportsListed      = 20
-	// reportResultBytes keeps a full report within the broker's result limit, with room for its
-	// heading.
+	// Keeps a full report within the broker's result limit, with room for its heading.
 	reportResultBytes = 15 << 10
 	maximumReportDays = 7
 )
 
-// Report is what a delivered run sent its owner. Its ID is the run's.
 type Report struct {
 	ID          string
 	PrincipalID string
@@ -37,19 +34,17 @@ type Report struct {
 	JobName     string
 	JobType     string
 	Text        string
-	// Private is true when the text may retell Notion page content or NAS file contents.
+	// The text may retell Notion page content or NAS file contents.
 	Private bool
-	// External is true when the run read outside content, so the text may carry it.
+	// The run read outside content, so the text may carry it.
 	External    bool
 	DeliveredAt time.Time
-	// Messages are the Telegram messages the report was sent as, and Destination the job's
-	// destination then; only saving uses them.
+	// Only saving uses Messages and Destination.
 	Messages    []Sent
 	Destination string
 }
 
-// Sent is one Telegram message a delivery went out as, with the tab it landed in: zero when it
-// went to the main view, as a send to a tab that is gone falls back there.
+// ThreadID is zero for the main view, where a send to a tab that is gone falls back.
 type Sent struct {
 	MessageID int64
 	ThreadID  int64
@@ -71,8 +66,8 @@ var reportsDefinition = tools.Definition{
 	ThirdParty: true,
 }
 
-// saveReport keeps a delivered run's report. A failure only costs later turns the report, so it
-// is logged rather than holding the run back, which would send the report again.
+// A failure only costs later turns the report, so it is logged rather than holding the run back,
+// which would send the report again.
 func (s *Service) saveReport(ctx context.Context, run Run, messages []Sent) {
 	report := Report{
 		ID:          run.ID,
@@ -95,9 +90,6 @@ func (s *Service) saveReport(ctx context.Context, run Run, messages []Sent) {
 	}
 }
 
-// SaveSentReport keeps a message a job's handler sent itself, such as one with buttons of its own,
-// as one of the job's reports, so later turns, replies to it, and job_reports read it as they read
-// a delivered run's. It is delivered now.
 func (s *Service) SaveSentReport(ctx context.Context, report Report) error {
 	report.DeliveredAt = s.now()
 	if strings.TrimSpace(report.Text) == "" {
@@ -108,13 +100,8 @@ func (s *Service) SaveSentReport(ctx context.Context, report Report) error {
 
 var _ conversation.Reports = (*Service)(nil)
 
-// TurnReports lists, one line each, the reports the principal has not heard of, and for a turn that
-// opens a conversation the rest of the last day's; the newest few are listed and the rest counted.
-// A report not yet heard of whose run read no outside content carries the start of its text; any
-// other is named by job, time, and id alone. A reply to a report's message gets that report in
-// full. Only report text counts as outside content, so a list of names and times alone does not
-// mark the conversation of every turn after an outside run's report as having read it. Failures
-// leave the reports out.
+// Only report text counts as outside content, so a list of names and times alone does not mark the
+// conversation of every turn after an outside run's report as having read it.
 func (s *Service) TurnReports(ctx context.Context, principalID string, turn conversation.ReportTurn) (string, bool, bool) {
 	var replied Report
 	var found bool
@@ -195,7 +182,6 @@ func reportSource(report Report) string {
 	return fmt.Sprintf("job %q (job id %s)", report.JobName, report.JobID)
 }
 
-// reportExcerpt is the start of a report on one line.
 func reportExcerpt(text string) string {
 	return clip.Runes(strings.Join(strings.Fields(text), " "), reportExcerptRunes)
 }
@@ -208,7 +194,6 @@ func (s *Service) formatReportTime(at time.Time) string {
 	return FormatOccurrence(at, location)
 }
 
-// contributeReports offers job_reports only to a principal who has a report to read.
 func (s *Service) contributeReports(ctx context.Context, principalID string, contribution *tools.Contribution) error {
 	exists, err := s.repository.HasJobReports(ctx, principalID)
 	if err != nil || !exists {
@@ -280,8 +265,6 @@ func (s *Service) executeReports(ctx context.Context, principalID string, call t
 	return tools.Result{Text: strings.Join(lines, "\n"), Private: private}, nil
 }
 
-// fullReports is the reports, newest first, in full while they fit in one result; the oldest are
-// cut, or left out, to stay within the broker's result limit.
 func (s *Service) fullReports(reports []Report) tools.Result {
 	var builder strings.Builder
 	builder.WriteString("Reports in full, newest first:")

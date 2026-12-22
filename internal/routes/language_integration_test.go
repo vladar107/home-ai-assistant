@@ -12,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/routes"
 )
 
-// routeLanguageStations are the station and stop names the NS and bus fixtures return.
 var routeLanguageStations = []string{"Amersfoort", "Schothorst", "Utrecht", "Centraal", "Stadhuis"}
 
 func routeLanguageCommute() routes.Spec {

@@ -1,6 +1,5 @@
-// Package tools is the core broker between connector modules and the model runtime. Connectors
-// contribute typed tools per principal; the broker offers a turn only what its principal is
-// granted, rechecks the grant before every call, bounds each call, and audits without content.
+// A turn is offered only what its principal is granted, the grant is rechecked before every call,
+// and audits never hold content.
 package tools
 
 import (
@@ -51,8 +50,7 @@ const (
 	RiskWrite RiskClass = "write"
 )
 
-// PersonalDetailsUse is what a tool may do with the user's own saved email address, phone number
-// and postal address. The zero value lets no call carry them.
+// The zero value lets no call carry the user's own saved details.
 type PersonalDetailsUse string
 
 const (
@@ -68,9 +66,7 @@ var (
 	accountPathPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
 )
 
-// Definition is a tool a connector contributes. InputSchema is a JSON Schema object validated by
-// the runtime before a call is executed. Timeout is optional; zero means the default callDeadline.
-// MaxResultBytes is optional too; zero means the default result cap.
+// Zero means the default for Timeout (callDeadline) and for MaxResultBytes.
 type Definition struct {
 	Name           string
 	Description    string
@@ -78,48 +74,38 @@ type Definition struct {
 	Risk           RiskClass
 	Timeout        time.Duration
 	MaxResultBytes int
-	// ThirdParty marks a tool whose result carries text written by someone outside the household,
-	// such as web pages or email; a call that returns, even with an error, marks the principal
-	// exposed and its result untrusted.
+	// The result carries text written by someone outside the household; a call that returns, even
+	// with an error, marks the principal exposed and its result untrusted.
 	ThirdParty bool
-	// Household marks a third-party tool whose text comes from the household's own devices. It
-	// still marks the conversation exposed for memory, but not externally exposed, so the actions
-	// that need confirmation after outside content stay immediate after it.
+	// Text from the household's own devices still marks the conversation exposed for memory, but
+	// not externally exposed, so the actions that need confirmation after outside content stay
+	// immediate.
 	Household bool
-	// Screen marks a result that may be sent, redacted, for injection screening; it requires
-	// ThirdParty.
+	// The result may be sent, redacted, for injection screening; requires ThirdParty.
 	Screen bool
-	// Private marks a tool whose result carries Notion page content or NAS file contents, or can
-	// replay them; a successful chat call marks the conversation private, so nothing it says later
-	// reaches TypeSafe.
+	// The result carries Notion page content or NAS file contents, or can replay them; a successful
+	// chat call marks the conversation private, so nothing it says later reaches TypeSafe.
 	Private bool
-	// OutsideBudget keeps the tool's calls out of the turn's call budget, so a turn that has spent
-	// its budget can still hand the rest of the work to it.
+	// Lets a turn that has spent its call budget still hand the rest of the work to the tool.
 	OutsideBudget bool
-	// Confirmed marks a tool whose result holds only text the user confirmed, so it is framed as
-	// theirs rather than as untrusted data; an error result keeps the usual framing. It excludes
-	// ThirdParty.
+	// The result holds only text the user confirmed, so it is framed as theirs rather than as
+	// untrusted data; an error result keeps the usual framing. It excludes ThirdParty.
 	Confirmed bool
-	// Activity names what a call of the tool is doing, for showing the user while the turn runs; it
-	// is one of the Activity keys or empty, and never reaches the model.
+	// One of the Activity keys or empty; it never reaches the model.
 	Activity string
-	// SourceLabel names what a call of the tool looked at, for explaining a reply later; nil
-	// records the tool's name alone.
+	// Nil records the tool's name alone.
 	SourceLabel SourceLabel
-	// DeferGroup names the contribution's group the tool belongs to: a chat turn declares the tool
-	// only once the model loads that group. Empty declares it always.
+	// A chat turn declares the tool only once the model loads this group; empty declares it always.
 	DeferGroup string
-	// PersonalDetails lets the tool's calls carry the user's own saved details; without it, a call
-	// that carries one is refused before the tool runs.
+	// Without it, a call that carries one of the user's own saved details is refused before the
+	// tool runs.
 	PersonalDetails PersonalDetailsUse
-	// AccountPaths are the arguments, as dot-separated object keys from the top such as
-	// anchor.account, that name one of the user's own accounts or calendars. The personal details
-	// check leaves them out, since a Google account address is often the user's saved email. A tool
-	// with the PersonalDetails flag is not checked, so it takes none.
+	// Dot-separated argument paths, such as anchor.account, that the personal details check leaves
+	// out, since a Google account address is often the user's saved email. A tool with the
+	// PersonalDetails flag is not checked, so it takes none.
 	AccountPaths []string
 }
 
-// Activity keys a connector's tools carry. A label belongs to a connector rather than to each tool.
 const (
 	ActivityWeb      = "web"
 	ActivityWeather  = "weather"
@@ -135,12 +121,8 @@ const (
 	ActivityServices = "services"
 )
 
-// Contribution is what a provider grants one principal at one moment. WriteGuidance describes the
-// write tools alone, so a read-only turn can leave it out with them. Groups describe the groups its
-// tools name in DeferGroup. A provider that defers tools moves their guidance into the group itself:
-// the broker never moves Guidance or WriteGuidance on its own. Notice is guidance a provider gives
-// without offering a tool, such as naming what the user could connect; read-only turns and turns
-// confined to a scope leave it out.
+// WriteGuidance is apart so a read-only turn can leave it out with the write tools. A provider that
+// defers tools must move their guidance into the group itself, because the broker never does.
 type Contribution struct {
 	Guidance      string
 	WriteGuidance string
@@ -149,11 +131,8 @@ type Contribution struct {
 	Groups        []Group
 }
 
-// Group is a set of a provider's tools that the model loads before it can call them. Name follows
-// the tool-name pattern and is unique across a turn's providers; Summary is one line of at most
-// maxGroupSummary characters naming what the user would ask for; Guidance is what the model reads
-// when it loads the group, offered whenever any of its tools is. WriteGuidance describes the group's
-// write tools alone and follows Guidance, so a read-only turn leaves it out with them.
+// Name must be unique across a turn's providers, and Summary is one line of at most maxGroupSummary
+// characters. WriteGuidance is apart so a read-only turn leaves it out with the write tools.
 type Group struct {
 	Name          string
 	Summary       string
@@ -166,11 +145,8 @@ type Call struct {
 	Arguments json.RawMessage
 }
 
-// Result is what the model may read. IsError marks a failure the model should adapt to; the text
-// must already be free of credentials and raw provider errors. Private marks a result that may
-// carry Notion page content or NAS file contents from a tool whose results are not always private.
-// External marks a result that carries text written after outside content, such as a job's
-// instructions set up then, from a tool whose results are otherwise the household's own.
+// Text must already be free of credentials and raw provider errors. Private and External mark one
+// result of a tool whose results are not always private or outside content.
 type Result struct {
 	Text     string
 	IsError  bool
@@ -178,41 +154,32 @@ type Result struct {
 	External bool
 }
 
-// Provider is the narrow interface a connector module implements. It never receives the
-// application, the store, or the runtime; the principal comes from the turn. A provider that also
-// implements integration.Switched is asked for its tools, and its tools are run, only while the
-// principal has its integration on.
+// A provider never receives the application, the store, or the runtime. One that also implements
+// integration.Switched is used only while the principal has its integration on.
 type Provider interface {
 	Contribute(context.Context, string) (Contribution, error)
 	Execute(context.Context, string, Call) (Result, error)
 }
 
-// ExposureRecorder remembers that a principal's turn has read third-party content.
 type ExposureRecorder interface {
 	MarkExposed(principalID string)
 }
 
-// TurnExposureRecorder remembers which turn read third-party content, and whether that content
-// came from outside the household, so what that turn's conversation may do afterwards can depend
-// on it.
 type TurnExposureRecorder interface {
 	MarkTurnExposed(ctx context.Context, principalID, turn string, external bool)
 }
 
-// TurnSuspicionRecorder remembers which turn read a result the screener flagged as instructions
-// aimed at the assistant, so its conversation's later actions wait for the user's confirmation. A
-// TurnExposureRecorder may also implement it.
+// The conversation's later actions then wait for the user's confirmation. A TurnExposureRecorder
+// may also implement it.
 type TurnSuspicionRecorder interface {
 	MarkTurnSuspicious(ctx context.Context, principalID, turn string)
 }
 
-// TurnPrivacyRecorder remembers which turn read private content, so what its conversation says
-// afterwards is kept from TypeSafe.
+// What the turn's conversation says afterwards is kept from TypeSafe.
 type TurnPrivacyRecorder interface {
 	MarkTurnPrivate(ctx context.Context, principalID, turn string)
 }
 
-// Screener judges whether third-party text addresses an AI assistant with instructions.
 type Screener interface {
 	Screen(ctx context.Context, principalID, tool, text string) (bool, error)
 }
@@ -240,8 +207,7 @@ func NewBroker(logger *slog.Logger) (*Broker, error) {
 	return &Broker{logger: logger}, nil
 }
 
-// Register adds a provider at wiring time, before turns start. A switched provider needs the
-// switches set first.
+// Call before turns start; a switched provider needs the switches set first.
 func (b *Broker) Register(provider Provider) error {
 	if provider == nil {
 		return fmt.Errorf("register tool provider: provider is nil")
@@ -253,86 +219,72 @@ func (b *Broker) Register(provider Provider) error {
 	return nil
 }
 
-// SetSwitches sets where the principals' integration switches are read, at wiring time before
-// providers are registered.
+// Call before providers are registered.
 func (b *Broker) SetSwitches(switches integration.SwitchReader) {
 	b.switches = switches
 }
 
-// SetPersonalDetails sets where the principals' own saved details are read, so a call that carries
-// one to a tool without the PersonalDetails flag is refused, at wiring time before turns start.
+// Call before turns start.
 func (b *Broker) SetPersonalDetails(reader personal.Reader) {
 	b.details = reader
 }
 
-// SetExposure sets where third-party results are recorded, at wiring time before turns start.
+// Call before turns start.
 func (b *Broker) SetExposure(recorder ExposureRecorder) {
 	b.exposure = recorder
 }
 
-// SetTurnExposure sets where the turn of a third-party result is recorded, at wiring time before
-// turns start.
+// Call before turns start.
 func (b *Broker) SetTurnExposure(recorder TurnExposureRecorder) {
 	b.turns = recorder
 }
 
-// SetTurnPrivacy sets where the turn of a private result is recorded, at wiring time before turns
-// start.
+// Call before turns start.
 func (b *Broker) SetTurnPrivacy(recorder TurnPrivacyRecorder) {
 	b.privacy = recorder
 }
 
-// Telemetry records per-call metrics and traces.
 type Telemetry interface {
 	StartToolCall(ctx context.Context, principal, tool string) (context.Context, func(outcome string))
 	RecordToolCall(ctx context.Context, principal, tool, outcome string, duration time.Duration)
 }
 
-// SetTelemetry sets where call metrics are recorded, at wiring time before turns start.
+// Call before turns start.
 func (b *Broker) SetTelemetry(telemetry Telemetry) {
 	b.telemetry = telemetry
 }
 
-// OutcomeRecorder keeps how each of a principal's calls ended, by tool name, for the weekly review.
 // It never sees a call's arguments or result.
 type OutcomeRecorder interface {
 	RecordToolOutcome(ctx context.Context, principal, tool, outcome string)
 }
 
-// SetOutcomes sets where call outcomes are kept, at wiring time before turns start.
+// Call before turns start.
 func (b *Broker) SetOutcomes(recorder OutcomeRecorder) {
 	b.outcomes = recorder
 }
 
-// SetGuidanceOverrides replaces the guidance of the provider that offers a named tool with the
-// text given for that name; the provider's write guidance and its groups' guidance are dropped with
-// it, while its groups stay. Only the evaluation harness calls it, to try a guidance variant;
-// production never does, so its guidance is unchanged.
+// Only the evaluation harness calls it, to try a guidance variant; production never does.
 func (b *Broker) SetGuidanceOverrides(overrides map[string]string) {
 	b.guidanceOverrides = overrides
 }
 
-// SetDeferral turns deferred tool groups on or off; they are on by default. Off, every set is
-// flattened: each tool is declared directly and group guidance joins the rest. Only the evaluation
-// harness calls it, to compare the two; production never does.
+// Only the evaluation harness calls it, to compare the two; production never does.
 func (b *Broker) SetDeferral(enabled bool) {
 	b.deferralOff = !enabled
 }
 
-// SetScreener sets who screens results of tools marked Screen, at wiring time before turns start.
+// Call before turns start.
 func (b *Broker) SetScreener(screener Screener) {
 	b.screener = screener
 }
 
-// ToolsFor returns the tools the principal is granted right now and an executor bound to that
-// principal for one turn. A principal without contributions receives an empty set.
 func (b *Broker) ToolsFor(ctx context.Context, principalID string) (agentruntime.ToolSet, error) {
 	return b.toolsFor(ctx, principalID, false)
 }
 
-// ReadOnlyToolsFor is ToolsFor limited to read tools, for a turn nobody is watching: a write tool
-// is neither offered nor callable, unless the run's scope names it among its writes, and guidance
-// is kept only from providers that still offer one.
+// For a turn nobody is watching: a write tool is neither offered nor callable unless the run's
+// scope names it among its writes.
 func (b *Broker) ReadOnlyToolsFor(ctx context.Context, principalID string) (agentruntime.ToolSet, error) {
 	return b.toolsFor(ctx, principalID, true)
 }
@@ -471,13 +423,10 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 	return set, nil
 }
 
-// definitionBytes is the size of a tool as the runtime declares it to the model.
 func definitionBytes(definition Definition) int {
 	return agentruntime.ToolDefinition{Name: definition.Name, Description: definition.Description, InputSchema: definition.InputSchema}.Declaration().Size()
 }
 
-// switchedOff reports whether the provider belongs to an integration the principal has off, and
-// which one.
 func (b *Broker) switchedOff(ctx context.Context, provider Provider, principalID string) (bool, integration.Switch, error) {
 	switched, ok := provider.(integration.Switched)
 	if !ok {
@@ -491,8 +440,6 @@ func (b *Broker) switchedOff(ctx context.Context, provider Provider, principalID
 	return !enabled, sw, nil
 }
 
-// validateGroups checks a contribution's groups against the names the turn's earlier providers
-// took, adds its own to them, and returns the names it describes.
 func validateGroups(groups []Group, taken map[string]bool) (map[string]bool, error) {
 	described := make(map[string]bool, len(groups))
 	for _, group := range groups {
@@ -572,8 +519,6 @@ func validateDefinition(definition Definition) error {
 	return nil
 }
 
-// toolBinding is the provider a tool was contributed by, the call deadline it asked for, and how
-// its results are treated.
 type toolBinding struct {
 	provider        Provider
 	deadline        time.Duration
@@ -590,9 +535,8 @@ type toolBinding struct {
 	accountPaths    []string
 }
 
-// turnExecutor binds one turn to its principal and the grant collected when the turn started. The
-// turn key and run record are kept here rather than trusted to arrive on the contexts the runtime
-// calls with.
+// The turn key and run record are kept here rather than trusted to arrive on the contexts the
+// runtime calls with.
 type turnExecutor struct {
 	broker      *Broker
 	principalID string
@@ -601,12 +545,10 @@ type turnExecutor struct {
 	log         *CallLog
 	bindings    map[string]toolBinding
 	budget      int32
-	// scope, when set, is what the tools were confined to; its binding goes into every call.
-	scope *Scope
-	// handoff names a tool outside the budget that the exhausted-budget result points to.
+	scope       *Scope
+	// A tool outside the budget that the exhausted-budget result points to.
 	handoff string
-	// calls counts the calls charged to the budget; attempts counts every budgeted call, failed
-	// ones included, against the hard ceiling.
+	// calls are charged to the budget; attempts also count failed calls, against the hard ceiling.
 	calls    atomic.Int32
 	attempts atomic.Int32
 }
@@ -654,9 +596,8 @@ func (e *turnExecutor) Execute(ctx context.Context, call agentruntime.ToolCall) 
 	return result, nil
 }
 
-// execute charges the call to the turn's budget. A call that ends in an error gives its slot back,
-// so a mistyped place or a failing service does not cost the rest of the turn; the ceiling of
-// budgetCeilingFactor times the budget, failed calls included, still bounds a looping model.
+// A call that ends in an error gives its slot back, so a mistyped place or a failing service does
+// not cost the rest of the turn; the ceiling, failed calls included, still bounds a looping model.
 func (e *turnExecutor) execute(ctx context.Context, call agentruntime.ToolCall) (string, string, agentruntime.ToolResult, string) {
 	binding, known := e.bindings[call.Name]
 	charged := !binding.outsideBudget
@@ -671,14 +612,10 @@ func (e *turnExecutor) execute(ctx context.Context, call agentruntime.ToolCall) 
 	return outcome, screened, result, label
 }
 
-// CallLog is where the executor keeps what it learned of each call: the log the tools were
-// collected under, or its own.
 func (e *turnExecutor) CallLog() *CallLog {
 	return e.log
 }
 
-// perform runs a call that the budget allows; the label names what the call looked at, once the
-// provider was asked.
 func (e *turnExecutor) perform(ctx context.Context, call agentruntime.ToolCall, binding toolBinding, known bool) (string, string, agentruntime.ToolResult, string) {
 	if !known {
 		return "unknown_tool", "", agentruntime.ToolResult{Text: prompt.ToolUnavailable, IsError: true}, ""
@@ -711,15 +648,12 @@ func (e *turnExecutor) perform(ctx context.Context, call agentruntime.ToolCall, 
 	return outcome, screened, result, label
 }
 
-// savedDetails is one read of the principal's saved details for a call; read is false when the
-// broker has no reader or neither the gate nor the call's label needs them.
 type savedDetails struct {
 	read    bool
 	details personal.Details
 	err     error
 }
 
-// savedDetails reads the principal's saved details once for the call, for the gate and the label.
 func (e *turnExecutor) savedDetails(ctx context.Context, binding toolBinding) savedDetails {
 	if e.broker.details == nil || (binding.personalDetails != "" && binding.label == nil) {
 		return savedDetails{}
@@ -728,9 +662,8 @@ func (e *turnExecutor) savedDetails(ctx context.Context, binding toolBinding) sa
 	return savedDetails{read: true, details: details, err: err}
 }
 
-// withoutPersonalDetails replaces each saved detail in a call's label with its fixed placeholder,
-// since labels are stored in turn traces and a lookup tool may name the user's own email. A label
-// that cannot be checked is dropped.
+// Labels are stored in turn traces and a lookup tool may name the user's own email. A label that
+// cannot be checked is dropped.
 func withoutPersonalDetails(label string, saved savedDetails) string {
 	if label == "" || !saved.read {
 		return label
@@ -757,8 +690,6 @@ func withoutPersonalDetails(label string, saved savedDetails) string {
 	return out.String()
 }
 
-// call runs a granted call through its provider; provided is what the provider returned, before the
-// broker framed it for the model.
 func (e *turnExecutor) call(ctx context.Context, call agentruntime.ToolCall, binding toolBinding) (string, string, agentruntime.ToolResult, Result) {
 	deadline := binding.deadline
 	if deadline <= 0 {
@@ -815,8 +746,6 @@ func (e *turnExecutor) call(ctx context.Context, call agentruntime.ToolCall, bin
 	}
 }
 
-// markExposed records a third-party or External result on the principal, the run, and the turn's
-// conversation; the run also remembers the addresses an outside result names.
 func (e *turnExecutor) markExposed(ctx context.Context, binding toolBinding, result Result) {
 	_, chat := outbox.ChatRequest(e.turn)
 	if chat && e.broker.exposure != nil {
@@ -831,7 +760,6 @@ func (e *turnExecutor) markExposed(ctx context.Context, binding toolBinding, res
 	}
 }
 
-// markSuspicious records a flagged result on the run and on the turn's conversation.
 func (e *turnExecutor) markSuspicious(ctx context.Context) {
 	if e.run != nil {
 		e.run.MarkSuspicious()
@@ -841,8 +769,7 @@ func (e *turnExecutor) markSuspicious(ctx context.Context) {
 	}
 }
 
-// markPrivate records a private call on the turn's conversation and on the run, whose report
-// carries what the call read into a later chat turn.
+// The run is marked too, because its report carries what the call read into a later chat turn.
 func (e *turnExecutor) markPrivate(ctx context.Context, binding toolBinding, result Result) {
 	if !binding.private && !result.Private {
 		return
@@ -855,7 +782,7 @@ func (e *turnExecutor) markPrivate(ctx context.Context, binding toolBinding, res
 	}
 }
 
-// screen fails open: a screening error leaves the result as it is.
+// Fails open: a screening error leaves the result as it is.
 func (e *turnExecutor) screen(ctx context.Context, tool, text string) string {
 	screenCtx, cancel := context.WithTimeout(ctx, screenTimeout)
 	defer cancel()
@@ -873,11 +800,9 @@ func (e *turnExecutor) screen(ctx context.Context, tool, text string) string {
 	}
 }
 
-// checkPersonalDetails refuses a call to a tool without the PersonalDetails flag whose arguments
-// carry one of the principal's saved details, and fails closed when the details cannot be read; it
-// returns the outcome and the model's text, or an empty outcome to let the call run. The arguments
-// are already resolved from placeholders, so a token for a saved value is caught as the value.
-// Neither the arguments nor the details are logged.
+// Fails closed when the details cannot be read, and logs neither the arguments nor the details. The
+// arguments are already resolved from placeholders, so a token for a saved value is caught as the
+// value.
 func (e *turnExecutor) checkPersonalDetails(ctx context.Context, call agentruntime.ToolCall, binding toolBinding, saved savedDetails) (string, string) {
 	if binding.personalDetails != "" || !saved.read {
 		return "", ""
@@ -894,17 +819,13 @@ func (e *turnExecutor) checkPersonalDetails(ctx context.Context, call agentrunti
 	return "", ""
 }
 
-// argumentFrame is an object or array the argument walk is inside, with the object's current key.
 type argumentFrame struct {
 	object, wantKey bool
 	key             string
 }
 
-// argumentTexts returns what the personal details check matches in a call's arguments: every
-// string, every number as written and every object key, at any depth, and then the string and
-// number values joined by line breaks in the order written, so an address split over several
-// arguments is matched too. Everything at or under an account path is left out. Arguments that do
-// not decode are returned whole as well.
+// The values are also matched joined by line breaks, so an address split over several arguments is
+// caught. Arguments that do not decode are returned whole as well.
 func argumentTexts(arguments json.RawMessage, accountPaths []string) []string {
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.UseNumber()
@@ -994,7 +915,7 @@ func granted(contribution Contribution, name string) bool {
 	return false
 }
 
-// loggableToolName keeps arbitrary model-chosen names out of logs.
+// Keeps arbitrary model-chosen names out of logs.
 func loggableToolName(name string) string {
 	if toolNamePattern.MatchString(name) {
 		return name

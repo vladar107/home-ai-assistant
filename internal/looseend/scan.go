@@ -24,44 +24,31 @@ import (
 )
 
 const (
-	// MaximumScanMessages is how many messages one scan opens, new mail and backfill together; the
-	// rest wait for the next scan.
-	MaximumScanMessages = 20
-	// MaximumScanSentMessages is how many messages the user sent since the last scan one scan offers,
-	// the newest; its own budget beside MaximumScanMessages.
+	MaximumScanMessages     = 20
 	MaximumScanSentMessages = 10
-	// CalendarWindow is how far ahead the scan reads calendar events.
-	CalendarWindow = 60 * 24 * time.Hour
+	CalendarWindow          = 60 * 24 * time.Hour
 
-	// scanTaskName is the name the scan's turn is framed with, the daily job's.
-	scanTaskName = "Loose ends"
-	// maximumScanEvents is how many calendar events one scan offers the model to read.
+	scanTaskName      = "Loose ends"
 	maximumScanEvents = 10
-	// maximumScanListed is how many open items the prompt lists for closing.
 	maximumScanListed = 50
 	maximumScanItems  = 40
 	maximumScanCloses = 20
-	// maximumEventIDBytes is the longest event ID offered, so a calendar cursor stays within its
-	// column.
+	// Keeps a calendar cursor within its database column.
 	maximumEventIDBytes = 1024
-	// maximumDeclinedEvents is how many declined events the scan state remembers, within its
-	// column; past it the oldest are forgotten and may be offered once more.
+	// Keeps the scan state within its database column; past it the oldest are forgotten and may be
+	// offered once more.
 	maximumDeclinedEvents = 256
-	// maximumScanStalls is how many scans in a row may make no progress on new mail before it is
-	// skipped.
-	maximumScanStalls = 2
-	scanBudget        = 60
-	scanLookBack      = 7 * 24 * time.Hour
+	maximumScanStalls     = 2
+	scanBudget            = 60
+	scanLookBack          = 7 * 24 * time.Hour
 	// scanOverlap reaches back past where the last scan read, for mail Gmail indexed late; a
 	// message tracked twice is a duplicate.
 	scanOverlap      = 5 * time.Minute
 	maximumScanBytes = 128 << 10
 )
 
-// deadlineWords are what the backfill's Gmail search looks for, in the interface languages; Gmail
-// matches whole words, so the common forms are listed. deadlineStems find the same in an event's
-// description, without "return", which a calendar uses for return trips far more often than for
-// return windows.
+// Gmail matches whole words, so the common forms are listed. The stems leave out "return", which a
+// calendar uses for return trips far more often than for return windows.
 var (
 	deadlineWords = []string{
 		"cancel", "cancellation", "cancelled", "canceled", "refund", "refundable", "return", "returns", "renew", "renewal", "renews",
@@ -71,52 +58,43 @@ var (
 	deadlineStems = []string{"cancel", "refund", "renew", "trial", "expir", "отмен", "возврат", "продл", "пробн", "истек", "истеч"}
 )
 
-// ScanChecker runs one model turn with read-only tools that stages nothing for the user; the
-// application adapts the turn engine's RunCheck to it.
 type ScanChecker interface {
 	RunCheck(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
-// ScanAccess says whether the principal's mail and calendar can be read now.
 type ScanAccess interface {
 	MailReadable(ctx context.Context, principalID string) (bool, error)
 	CalendarReadable(ctx context.Context, principalID string) (bool, error)
 }
 
-// ScanMail is the code-side Gmail search; it is the Gmail service.
 type ScanMail interface {
 	SearchMail(ctx context.Context, principalID, query string, limit int) ([]gmail.MailRef, error)
 }
 
-// CalendarEvent is one calendar event as the scan reads it in code.
 type CalendarEvent struct {
 	Account    string
 	CalendarID string
 	ID         string
 	Start      time.Time
-	// Description is the event's own text, written by whoever made the event.
-	Description string
-	// Organizer is the organiser's address, and OrganizerSelf whether that is the user.
+	// Written by whoever made the event.
+	Description   string
 	Organizer     string
 	OrganizerSelf bool
-	// Updated is when the event last changed, as Google reports it.
-	Updated string
+	Updated       string
 }
 
-// ScanCalendar lists the principal's calendar events between two instants, with the accounts it
-// read; complete is false when the list is not whole, and nothing is then concluded from it.
+// complete is false when the list is not whole; nothing may then be concluded from it.
 type ScanCalendar interface {
 	CalendarEvents(ctx context.Context, principalID string, from, to time.Time) (events []CalendarEvent, accounts []string, complete bool, err error)
 }
 
-// IntakeRecords says whether the inbox intake recorded a message, which then belongs to it.
+// A message the inbox intake recorded belongs to it, not to the scan.
 type IntakeRecords interface {
 	IntakeMailRecorded(ctx context.Context, principalID, account, messageID string) (bool, error)
 }
 
-// ScanConfig is what the scan needs besides the loose ends service. Details are the user's own
-// saved contact details: an item that holds one is dropped, as the tool broker refuses a loose end
-// that carries one.
+// Details are the user's own saved contact details: an item that holds one is dropped, as the tool
+// broker refuses it too.
 type ScanConfig struct {
 	Checker  ScanChecker
 	Access   ScanAccess
@@ -126,12 +104,8 @@ type ScanConfig struct {
 	Details  personal.Reader
 }
 
-// FailedError is a scan whose model turn gave no reply it could use, so nothing was recorded from
-// it. Kind and Text are the turn's own failure, or Kind "unreadable" without Text for a reply that
-// was not the JSON asked for. SkippedFrom and SkippedUntil are set when that was the second scan in
-// a row to fail on the same new mail, which is then skipped and not read again. Kind "stalled" is
-// a scan whose reply was used, but which was the second in a row to read none of the new mail it
-// left, which is skipped the same way.
+// Kind is the turn's own failure, "unreadable" for a reply that was not the JSON asked for, or
+// "stalled" for a used reply that again read none of the new mail it left.
 type FailedError struct {
 	Kind         string
 	Text         string
@@ -141,8 +115,6 @@ type FailedError struct {
 
 func (e *FailedError) Error() string { return "the loose ends scan failed: " + e.Kind }
 
-// Scan is the daily scan of a principal's mail and calendar for loose ends: one unattended
-// read-only model turn, whose reply code validates against what the turn opened.
 type Scan struct {
 	service *Service
 	config  ScanConfig
@@ -161,9 +133,6 @@ func NewScan(cfg ScanConfig, service *Service, logger *slog.Logger) (*Scan, erro
 	return &Scan{service: service, config: cfg, logger: logger}, nil
 }
 
-// ScanOffer is what one scan asks the model to read: new inbox mail from From, opening at most
-// Budget messages of it, the backfill messages, the messages the user sent, and the calendar events
-// code found, and the open items a message may close.
 type ScanOffer struct {
 	Mail     bool
 	From     time.Time
@@ -174,8 +143,8 @@ type ScanOffer struct {
 	Open     []Item
 }
 
-// ScanPrompt asks for strict JSON, so code, not the model, validates and decides what is tracked
-// and closed. Times are shown in location, the job's zone.
+// The reply is strict JSON so that code, not the model, validates and decides what is tracked and
+// closed.
 func ScanPrompt(offer ScanOffer, location *time.Location, language locale.Language) string {
 	var text strings.Builder
 	text.WriteString("Find the user's loose ends: deadlines in their mail and calendar that need nothing from them unless they change their mind. Each is one of these kinds: " +
@@ -263,48 +232,32 @@ type scanClose struct {
 	MessageID string `json:"message_id"`
 }
 
-// mailKey names a message across a principal's mailboxes.
 type mailKey struct{ account, id string }
 
-// backfillCandidate is one message of the backfill window; owned is set for one the inbox intake
-// recorded, which the scan passes over without offering it.
+// owned marks a message the inbox intake recorded, which the scan passes over without offering it.
 type backfillCandidate struct {
 	ref   gmail.MailRef
 	owned bool
 }
 
-// scanRun is one principal's scan.
 type scanRun struct {
 	*Scan
-	principalID string
-	started     time.Time
-	state       ScanState
-	mailOn      bool
-	// since is where new mail is read from, and fresh how many new inbox messages the pre-check
-	// found, at most MaximumScanMessages.
-	since time.Time
-	fresh int
-	// backfill is the backfill window's next messages, newest first, and drained is set when no
-	// more are left in the window after them.
-	backfill []backfillCandidate
-	drained  bool
-	// sent is the messages the user sent since the cursor, the newest MaximumScanSentMessages.
-	sent []gmail.MailRef
-	// calendarRead is set when the calendar was read whole, with its digest; events are the ones
-	// offered the model, and calendarCursor the key of the last of them while more wait for the
-	// next scan.
+	principalID    string
+	started        time.Time
+	state          ScanState
+	mailOn         bool
+	since          time.Time
+	fresh          int
+	backfill       []backfillCandidate
+	drained        bool
+	sent           []gmail.MailRef
 	calendarRead   bool
 	digest         string
 	events         []CalendarEvent
 	calendarCursor string
-	// listed holds the declined key of every event in the window read whole.
-	listed map[string]bool
+	listed         map[string]bool
 }
 
-// Scan runs one principal's scan at now: it reads new inbox mail, the mail the user sent, the
-// backfill window, and the calendar's next CalendarWindow, and runs the model turn only when there
-// is something to read. It sends the user nothing, and a turn that gives no usable reply is a
-// *FailedError.
 func (s *Scan) Scan(ctx context.Context, principalID string, now time.Time) error {
 	mailOn, err := s.config.Access.MailReadable(ctx, principalID)
 	if err != nil {
@@ -340,10 +293,7 @@ func (s *Scan) Scan(ctx context.Context, principalID string, now time.Time) erro
 	return run.check(ctx)
 }
 
-// findMail counts the new inbox messages since the cursor, never more than a week back, finds the
-// messages the user sent since then, and finds the backfill window's next messages, newest first,
-// in what room new mail leaves of the budget. Sent messages past their budget are not offered
-// later: the cursor waits only for inbox mail.
+// Sent messages past their budget are not offered later: the cursor waits only for inbox mail.
 func (r *scanRun) findMail(ctx context.Context) error {
 	r.since = r.state.ReadUntil
 	if earliest := r.started.Add(-scanLookBack); r.since.Before(earliest) {
@@ -409,11 +359,7 @@ func (r *scanRun) offeredBackfill() []gmail.MailRef {
 	return offered
 }
 
-// readCalendar reads the calendar's next CalendarWindow. Read whole, it closes the open calendar
-// items whose event is gone from it, and, when its digest changed, offers the events whose
-// description mentions a deadline, which no item tracks in any status and which the model did not
-// decline as they are now, in order of their keys, at most maximumScanEvents a scan, until every
-// one was offered.
+// Only a calendar read whole may close the items whose event is gone from it.
 func (r *scanRun) readCalendar(ctx context.Context) error {
 	events, accounts, complete, err := r.config.Calendar.CalendarEvents(ctx, r.principalID, r.started, r.started.Add(CalendarWindow))
 	if err != nil {
@@ -478,15 +424,11 @@ func (r *scanRun) readCalendar(ctx context.Context) error {
 	return nil
 }
 
-// calendarKey orders events by their start, then by account and ID.
 func calendarKey(event CalendarEvent) string {
 	return strings.Join([]string{event.Start.UTC().Format("2006-01-02T15:04:05Z"), event.Account, event.ID}, "\x00")
 }
 
-// keepCalendar records what the scan offered of the calendar: the key of the last event offered
-// while more wait, with the digest left as it was so the next scan goes on, or else the digest. It
-// remembers the events declined, and forgets the declined events no longer in the window as they
-// were declined, so a changed event is offered again.
+// While more events wait, the digest is left as it was so the next scan goes on.
 func (r *scanRun) keepCalendar(next *ScanState, declined []CalendarEvent) {
 	if !r.calendarRead {
 		return
@@ -513,7 +455,7 @@ func (r *scanRun) keepCalendar(next *ScanState, declined []CalendarEvent) {
 	next.CalendarDigest, next.CalendarCursor = r.digest, ""
 }
 
-// declinedKey names an event as it is now, by its account, ID, and update time.
+// Includes the update time, so a changed event is offered again.
 func declinedKey(event CalendarEvent) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{event.Account, event.ID, event.Updated}, "\x00")))
 	return hex.EncodeToString(sum[:16])
@@ -524,8 +466,6 @@ func mentionsDeadline(text string) bool {
 	return slices.ContainsFunc(deadlineStems, func(stem string) bool { return strings.Contains(text, stem) })
 }
 
-// calendarDigest is a hash of the events' IDs and update times, which changes when an event is
-// added, removed, or changed.
 func calendarDigest(events []CalendarEvent) string {
 	lines := make([]string, 0, len(events))
 	for _, event := range events {
@@ -536,8 +476,6 @@ func calendarDigest(events []CalendarEvent) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// finishWithoutTurn records a scan that found nothing for the model to read: new mail is read up to
-// now, the intake's backfill messages are passed over, and the calendar digest is kept.
 func (r *scanRun) finishWithoutTurn(ctx context.Context) error {
 	next := r.state
 	if r.mailOn {
@@ -549,13 +487,8 @@ func (r *scanRun) finishWithoutTurn(ctx context.Context) error {
 	return r.service.SaveScanState(ctx, r.principalID, next)
 }
 
-// advanceBackfill moves the backfill window's newest edge past the candidates consumed, newest
-// first: those the intake owns and those opened whose items no per-scan or per-sender cap held
-// back. It stops at the first one not consumed, which the next scan offers again, and drains the
-// window once every one is consumed and none is left after them. When maximumScanStalls scans in a
-// row consume none, the first is skipped, so a message no scan gets through, such as one that
-// cannot be read, does not cost a turn every day. A first candidate a cap held back was read, so it
-// is no stall.
+// After maximumScanStalls scans that consume nothing, the first message is skipped, so one that
+// cannot be read does not cost a turn every day. One a cap held back was read, so it is no stall.
 func (r *scanRun) advanceBackfill(ctx context.Context, next *ScanState, opened func(mailKey) bool, capped map[mailKey]bool) {
 	if next.BackfillUntil.IsZero() || next.BackfillBefore.IsZero() {
 		return
@@ -581,7 +514,6 @@ func (r *scanRun) advanceBackfill(ctx context.Context, next *ScanState, opened f
 	}
 }
 
-// check runs the model turn and records what it found.
 func (r *scanRun) check(ctx context.Context) error {
 	open, err := r.service.List(ctx, r.principalID, "")
 	if err != nil {
@@ -685,9 +617,8 @@ func (r *scanRun) check(ctx context.Context) error {
 	return nil
 }
 
-// unreadable counts a reply that was not the JSON asked for as a stall. The first leaves where the
-// scan read alone, so the next scan tries the same mail; the second in a row skips the new mail,
-// the backfill messages, and the calendar events offered, so they are not tried again.
+// The first failure leaves the position alone, so the next scan tries the same mail; the second in
+// a row skips it.
 func (r *scanRun) unreadable(ctx context.Context) error {
 	next := r.state
 	next.Stalls++
@@ -708,11 +639,8 @@ func (r *scanRun) unreadable(ctx context.Context) error {
 	return failed
 }
 
-// readTo is where the next scan starts reading new mail, and whether this one made no progress, as
-// the inbox intake decides it. With every message read, it is when this scan started. With messages
-// left, it is newest, Gmail's own received time of the newest received message read in full, never
-// a time the model reports; when no read moved past since, the window stays and the scan stalled. A
-// budget the model ran out of leaves messages even when the model says none are left.
+// newest is Gmail's own received time, never a time the model reports. An exhausted budget leaves
+// messages even when the model says none are left.
 func readTo(reply scanReply, exhausted bool, newest, since, started time.Time) (time.Time, bool) {
 	left := max(reply.Left, 0)
 	if left == 0 && !exhausted {
@@ -732,9 +660,7 @@ func (r *scanRun) sentKeys() map[mailKey]bool {
 	return keys
 }
 
-// close closes the open items a message opened in full this scan cancels or completes, when its
-// sender is the item's counterpart and Gmail's DMARC check passed for it, so a forged sender cannot
-// close an item. Closing is silent.
+// Gmail's DMARC check must have passed, so a forged sender cannot close an item.
 func (r *scanRun) close(ctx context.Context, closes []scanClose, closable map[string]Item, calls *tools.CallLog) (int, error) {
 	closed := 0
 	for index, found := range closes {
@@ -774,15 +700,8 @@ func (r *scanRun) close(ctx context.Context, closes []scanClose, closable map[st
 	return closed, nil
 }
 
-// drafts turns the reply's items into drafts in the order they are tracked, new mail and calendar
-// before the backfill, and the backfill in the order it was offered, newest first, so a cap holds
-// back the backfill items the window reaches last, which the next scan offers again.
-// Each draft's origin is its message or event. A mail item counts only when its message was opened
-// in full this scan and the inbox intake has no record of it; its counterpart comes from its sender,
-// registrable domain, whatever the model says. A promise counts only from a sent message offered and
-// opened in full, with its first recipient as the counterpart, and nothing else counts from one. A
-// calendar item counts only for an event offered, with its organiser's registrable domain, or none
-// when the user organised it.
+// The backfill goes last and newest first, so a cap holds back only items the next scan offers
+// again. Counterparts come from the message or event, whatever the model says.
 func (r *scanRun) drafts(ctx context.Context, items []scanItem, calls *tools.CallLog) ([]Draft, []mailKey, int, error) {
 	backfill := map[mailKey]int{}
 	for rank, ref := range r.offeredBackfill() {
@@ -891,8 +810,8 @@ func (r *scanRun) drafts(ctx context.Context, items []scanItem, calls *tools.Cal
 	return drafts, origins, dropped, nil
 }
 
-// details are the principal's saved contact details, none without a reader. A failed read fails the
-// scan, which leaves where it read alone, so the next scan reads the same mail again.
+// A failed read fails the scan, which leaves its position alone, so the next scan reads the same
+// mail again.
 func (r *scanRun) details(ctx context.Context) (personal.Details, error) {
 	if r.config.Details == nil {
 		return personal.Details{}, nil
@@ -904,7 +823,7 @@ func (r *scanRun) details(ctx context.Context) (personal.Details, error) {
 	return details, nil
 }
 
-// publicMailDomains are public mailbox providers, whose domain says nothing of who a sender is.
+// The domain of a public mailbox provider says nothing of who a sender is.
 var publicMailDomains = map[string]bool{
 	"gmail.com": true, "googlemail.com": true, "outlook.com": true, "hotmail.com": true, "live.com": true, "msn.com": true,
 	"yahoo.com": true, "ymail.com": true, "icloud.com": true, "me.com": true, "mac.com": true, "aol.com": true,
@@ -912,10 +831,8 @@ var publicMailDomains = map[string]bool{
 	"yandex.ru": true, "yandex.com": true, "mail.ru": true,
 }
 
-// counterpartOf is who an item found in a message or an event is with, from the sender's or the
-// organiser's address: its registrable domain, or the whole address at a public mailbox provider.
-// Google Calendar's own addresses, such as a group calendar's or an unknown organiser's, give
-// none, and so does an address too long to keep whole.
+// Google Calendar's own addresses, such as a group calendar's or an unknown organiser's, give no
+// counterpart.
 func counterpartOf(address string) string {
 	address = strings.ToLower(strings.TrimSpace(address))
 	domain := registrableDomain(address)
@@ -932,8 +849,6 @@ func counterpartOf(address string) string {
 	return domain
 }
 
-// sameCounterpart reports whether a sender is an item's counterpart: the same address for a
-// counterpart that is one, and otherwise the same registrable domain.
 func sameCounterpart(sender, counterpart string) bool {
 	if strings.Contains(counterpart, "@") {
 		return sender != "" && strings.EqualFold(strings.TrimSpace(sender), strings.TrimSpace(counterpart))
@@ -942,8 +857,6 @@ func sameCounterpart(sender, counterpart string) bool {
 	return domain != "" && !publicMailDomains[domain] && strings.EqualFold(domain, registrableDomain(counterpart))
 }
 
-// registrableDomain is the registrable domain of an address or a host, such as example.com for
-// news.example.com, or "" when it has none.
 func registrableDomain(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	if at := strings.LastIndex(value, "@"); at >= 0 {
@@ -960,7 +873,6 @@ func registrableDomain(value string) string {
 	return domain
 }
 
-// decodeScan reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeScan(text string) (scanReply, bool) {
 	return modelreply.Decode[scanReply](text, maximumScanBytes)
 }

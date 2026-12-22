@@ -86,8 +86,6 @@ func TestHeadsUpNotesFitTheJobLimit(t *testing.T) {
 	}
 }
 
-// A Heads-up run follows the built-in method with the user's notes after it, and reads its own
-// reports of the last days in full; another job's run gets only its own instructions.
 func TestHeadsUpRunsTheMethodWithTheUsersNotes(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -220,8 +218,7 @@ func TestHeadsUpSwitchCreatesResumesAndDeletesItsJob(t *testing.T) {
 	}
 }
 
-// The Heads-up prompt asks for about a dozen lookups, so its runs get more tool calls than another
-// job's turn.
+// The Heads-up prompt asks for about a dozen lookups.
 func TestHeadsUpRunsGetALargerToolBudget(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

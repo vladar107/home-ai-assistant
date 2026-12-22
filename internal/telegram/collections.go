@@ -47,7 +47,6 @@ var (
 	CollectionDeletedNote    = locale.T("Deleted the collection.", "Коллекция удалена.")
 )
 
-// CollectionController is implemented by the collection service; nil leaves /collections out.
 type CollectionController interface {
 	Collections(context.Context, string) ([]collection.Collection, error)
 	Collection(ctx context.Context, principalID, collectionID string) (collection.Collection, []collection.Record, bool, error)
@@ -56,8 +55,6 @@ type CollectionController interface {
 	RecordLine(collection.Collection, collection.Record) string
 }
 
-// renderCollections lists the principal's collections with their record counts and a button to
-// open each.
 func renderCollections(ctx context.Context, principalID string, controller CollectionController) (string, InlineKeyboard, error) {
 	collections, err := controller.Collections(ctx, principalID)
 	if err != nil {
@@ -83,9 +80,6 @@ func renderCollections(ctx context.Context, principalID string, controller Colle
 	return strings.Join(lines, "\n"), keyboard, nil
 }
 
-// renderCollection lists one page of a collection's records, oldest first, with Delete buttons
-// numbered like the list. A page past the end shows the last one; false means the principal has no
-// such collection.
 func renderCollection(ctx context.Context, principalID string, controller CollectionController, collectionID string, page int) (string, InlineKeyboard, bool, error) {
 	found, records, exists, err := controller.Collection(ctx, principalID, collectionID)
 	if err != nil || !exists {
@@ -148,8 +142,7 @@ func renderCollectionConfirmation(ctx context.Context, principalID string, contr
 		}}, true, nil
 }
 
-// clipUnits cuts text to at most limit UTF-16 units, as Telegram counts a message, ending a cut
-// text with an ellipsis.
+// Telegram counts a message in UTF-16 units.
 func clipUnits(text string, limit int) string {
 	if utf16Length(text) <= limit {
 		return text
@@ -170,8 +163,8 @@ type collectionPress struct {
 	page   int
 }
 
-// collectionCallback is col:list:<page> for the list, and col:<action>:<id>:<page> for an action
-// on one collection, or on one record for a record's delete.
+// The form is col:list:<page> for the list, and col:<action>:<id>:<page> for an action on one
+// collection or record.
 func collectionCallback(action, id string, page int) string {
 	if id == "" {
 		return collectionCallbackPrefix + ":" + action + ":" + strconv.Itoa(page)
@@ -179,8 +172,8 @@ func collectionCallback(action, id string, page int) string {
 	return collectionCallbackPrefix + ":" + action + ":" + id + ":" + strconv.Itoa(page)
 }
 
-// parseCollectionCallback accepts only the fixed vocabulary, so a stale or forged button does
-// nothing beyond refreshing the view.
+// Only the fixed vocabulary is accepted, so a stale or forged button does nothing beyond refreshing
+// the view.
 func parseCollectionCallback(data string) (collectionPress, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return collectionPress{}, false
@@ -211,9 +204,8 @@ func parseCollectionCallback(data string) (collectionPress, bool) {
 	return press, true
 }
 
-// processCollectionPress acts on the principal's own collections and refreshes the /collections
-// message from current state, so a button on an outdated view cannot touch anything but the
-// principal's own records.
+// The message is refreshed from current state, so a button on an outdated view cannot touch
+// anything but the principal's own records.
 func (s *Service) processCollectionPress(ctx context.Context, callback *CallbackQuery, principalID string, press collectionPress) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "collections." + press.action}
 	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID

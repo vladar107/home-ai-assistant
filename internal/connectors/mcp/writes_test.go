@@ -75,7 +75,6 @@ func taskTool(properties ...string) mcpsim.Tool {
 	return mcpsim.Tool{Name: "create_task", Description: "Creates a task.", InputSchema: map[string]any{"type": "object", "properties": fields}}
 }
 
-// writeSim serves a read tool and a create tool whose results the outcome must never repeat.
 func writeSim(t *testing.T) *mcpsim.Simulator {
 	sim := mcpsim.New(t)
 	sim.SetTools([]mcpsim.Tool{searchTool("search"), taskTool("title", "project")}, 0)
@@ -98,7 +97,6 @@ func newWriteFixture(t *testing.T, servers ...config.MCPServer) *fixture {
 	return f
 }
 
-// pending is the principal's only pending proposal.
 func (f *fixture) pending(principalID string) approval.Record {
 	f.t.Helper()
 	records, err := f.store.PendingApprovals(f.ctx, principalID, 0)
@@ -111,7 +109,6 @@ func (f *fixture) pending(principalID string) approval.Record {
 	return records[0]
 }
 
-// confirm presses Confirm as the principal and returns the record as it ended.
 func (f *fixture) confirm(principalID string, record approval.Record) approval.Record {
 	f.t.Helper()
 	if _, err := f.approvals.Press(f.ctx, principalID, approval.ActionConfirm, record.ID); err != nil {
@@ -242,8 +239,7 @@ func TestWriteSummaryCannotForgeLinesAndRepeatedKeysAreRefused(t *testing.T) {
 	}
 }
 
-// An object or array argument reaches the summary without control or format characters, and one
-// too long to show whole is refused rather than clipped, since the call would carry all of it.
+// A long value is refused rather than clipped, since the call would carry all of it.
 func TestNestedArgumentsAreShownCleanAndLongOnesRefused(t *testing.T) {
 	sim := writeSim(t)
 	f := newWriteFixture(t, writeServer(sim))
@@ -266,8 +262,6 @@ func TestNestedArgumentsAreShownCleanAndLongOnesRefused(t *testing.T) {
 	}
 }
 
-// Neither a catalog write nor the project tool of a server with suggestions reaches a turn nobody
-// watches, confined or not.
 func TestWritesNeverReachUnattendedTurns(t *testing.T) {
 	sim := boardSim(t, boardTask(nil))
 	f := newWriteFixture(t, boardServer(sim))
@@ -358,8 +352,8 @@ func TestConfirmFailsClosedWhenTheToolChanged(t *testing.T) {
 				t.Fatalf("the changed tool was called %d times", len(calls))
 			}
 
-			// The failed Confirm dropped the cached list, so the next turn offers the tool as it
-			// is now, and a proposal made against it runs.
+			// The failed Confirm dropped the cached list, so the next turn offers the tool as it is
+			// now.
 			set := f.turn("alice")
 			if test.reason != "schema_changed" {
 				if slices.Contains(names(set), createTask) {
@@ -416,8 +410,8 @@ func TestConfirmAfterSendingReportsOnlyWhatIsKnown(t *testing.T) {
 	}
 }
 
-// expiring is a context whose deadline passes only when expire is called, so a test can time a
-// call out once it was sent, whatever the machine's load.
+// The deadline passes only when expire is called, so a test can time a call out once it was sent,
+// whatever the machine's load.
 type expiring struct {
 	context.Context
 	done chan struct{}

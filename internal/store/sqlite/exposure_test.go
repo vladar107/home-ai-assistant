@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// A session exposed before migration 017 may have read text from outside the household, so it
-// starts as external; a session that read nothing stays clean. Marking then records household
-// content for memory alone, and outside content for both flags.
 func TestConversationExternalExposure(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -107,8 +104,6 @@ func TestConversationExternalExposure(t *testing.T) {
 	}
 }
 
-// A session from before migration 020 may have read private content, so it starts as private; a
-// session created afterwards, as /new creates one, starts clean. Marking sets the flag once.
 func TestConversationPrivate(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

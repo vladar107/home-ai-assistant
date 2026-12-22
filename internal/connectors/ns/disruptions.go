@@ -8,9 +8,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/transit"
 )
 
-// Disruptions lists what NS reports in effect at at, under the principal's own trains switch:
-// calamities first, then disruptions, then engineering works. An empty station asks about the whole
-// country; a zero at means now.
+// An empty station asks about the whole country; a zero at means now.
 func (s *Service) Disruptions(ctx context.Context, principalID, stationQuery string, at time.Time) ([]transit.Disruption, error) {
 	enabled, err := s.Enabled(ctx, principalID)
 	if err != nil {

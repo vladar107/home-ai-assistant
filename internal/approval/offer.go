@@ -13,26 +13,19 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// Offer sends proposals that no chat turn made, such as a scheduled job's, to the principal's chat
-// at once, as one bundle shown under heading in the given tab. Like a turn's first proposal it
-// replaces the tab's pending bundle, and it stays confirmable for lifetime. Nobody asked for these
-// proposals, so the intent check is skipped, and confirming them continues no conversation and
-// leaves no notice for the tab's next turn. A delivery that fails is retried by the sweep until the
-// bundle expires; the records are returned either way. Offered under a routine context, it is sent
-// without a notification, and so is the sweep's resend.
+// Nobody asked for these proposals, so the intent check is skipped and confirming them continues no
+// conversation. The records are returned even when delivery fails, because the sweep retries it.
 func (s *Service) Offer(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []Proposal) ([]Record, error) {
 	return s.offer(ctx, principalID, chatID, threadID, heading, lifetime, proposals, false, false)
 }
 
-// OfferIfIdle is Offer that leaves a tab alone while a bundle there still waits for the user, a
-// chat turn's or one offered before, and then returns ErrBundleWaiting. The check and the offer
-// hold the proposal lock together, so a chat turn proposing in the same tab is never replaced.
+// The check and the offer hold the proposal lock together, so a chat turn proposing in the same tab
+// is never replaced.
 func (s *Service) OfferIfIdle(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []Proposal) ([]Record, error) {
 	return s.offer(ctx, principalID, chatID, threadID, heading, lifetime, proposals, true, false)
 }
 
-// OfferSilentlyIfIdle is OfferIfIdle whose messages are sent without a notification, and so is the
-// sweep's resend of any that failed, since the flag is stored with the records.
+// The flag is stored with the records, so the sweep's resend is silent too.
 func (s *Service) OfferSilentlyIfIdle(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []Proposal) ([]Record, error) {
 	return s.offer(ctx, principalID, chatID, threadID, heading, lifetime, proposals, true, true)
 }
@@ -81,9 +74,8 @@ func (s *Service) offer(ctx context.Context, principalID string, chatID, threadI
 		})
 	}
 
-	// The bundle is stored whole or not at all, and a turn proposing in the same tab never joins it,
-	// since joinable refuses a bundle with a heading. The lock is held until the message is recorded,
-	// as afterDelivery holds it.
+	// A turn proposing in the same tab never joins this bundle, since joinable refuses one with a
+	// heading. The lock is held until the message is recorded, as in afterDelivery.
 	proposing := s.proposalLock(principalID)
 	proposing.Lock()
 	if ifIdle {
@@ -113,7 +105,6 @@ func (s *Service) offer(ctx context.Context, principalID string, chatID, threadI
 	return records, err
 }
 
-// offered reports whether a bundle was offered outside a chat turn.
 func offered(bundle []Record) bool {
 	return len(bundle) > 0 && bundle[0].Heading != ""
 }

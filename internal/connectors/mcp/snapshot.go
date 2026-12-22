@@ -21,23 +21,22 @@ const (
 	maximumBackoff = 5 * time.Minute
 )
 
-// listEntry is one cached tool list: a server's for a server without keys, a principal's for a
-// keyed one. Its lock is never held across a request.
+// Its lock is never held across a request.
 type listEntry struct {
 	mu          sync.Mutex
 	fingerprint string
 	mapped      []mappedTool
 	fetched     time.Time
 	listed      bool
-	// attempted reports that a refresh finished, well or not; until then a turn waits for one.
+	// A refresh finished, well or not; until then a turn waits for one.
 	attempted bool
 	failures  int
 	retryAt   time.Time
-	// refreshing is closed when the refresh in flight ends; nil when none is.
+	// Closed when the refresh in flight ends; nil when none is.
 	refreshing chan struct{}
 }
 
-// reset forgets the list of a replaced key; the caller holds the entry's lock.
+// The caller holds the entry's lock.
 func (e *listEntry) reset(fingerprint string) {
 	e.fingerprint, e.mapped, e.fetched, e.listed, e.attempted = fingerprint, nil, time.Time{}, false, false
 	e.failures, e.retryAt, e.refreshing = 0, time.Time{}, nil
@@ -59,9 +58,7 @@ func (e *listEntry) has(name string) bool {
 	return false
 }
 
-// listKey is where a server's list and the session that refreshes it are kept: shared for a
-// server without keys, since listing tools carries nothing of the user, and per principal for a
-// keyed or oauth one.
+// Shared for a server without keys, since listing tools carries nothing of the user.
 func listKey(principalID string, server config.MCPServer) sessionKey {
 	if server.Auth == config.MCPAuthKey || server.Auth == config.MCPAuthOAuth {
 		return sessionKey{server: server.Name, principal: principalID}
@@ -80,12 +77,8 @@ func (s *Service) listEntryFor(key sessionKey) *listEntry {
 	return entry
 }
 
-// toolList returns the server's mapped tools at once when it has a list under an hour old,
-// refreshing it in the background once it is five minutes old and out of backoff. A list never
-// refreshed, or one that aged past the hour while nobody asked, makes the turn wait, for at most
-// the refresh timeout; before waiting, the refreshes of the principal's other lists that are due
-// start too, so a turn that must wait waits for them together. A list that failed and has nothing
-// to serve is skipped and retried in the background after its backoff.
+// A list never refreshed or past the hour makes the turn wait, for at most the refresh timeout. The
+// principal's other due refreshes start first, so the turn waits for them together.
 func (s *Service) toolList(ctx context.Context, principalID string, key sessionKey, server config.MCPServer, cred credential, gen generation) []mappedTool {
 	entry := s.listEntryFor(key)
 	entry.mu.Lock()
@@ -116,8 +109,7 @@ func (s *Service) toolList(ctx context.Context, principalID string, key sessionK
 	return entry.staleOrNil(s.now())
 }
 
-// startIfDueLocked returns the entry's list when it is fresh, and otherwise starts its refresh
-// unless one is running or the entry is in backoff. The caller holds the entry's lock.
+// The caller holds the entry's lock.
 func (s *Service) startIfDueLocked(entry *listEntry, key sessionKey, server config.MCPServer, cred credential, gen generation) ([]mappedTool, bool) {
 	if entry.fingerprint != cred.fingerprint {
 		entry.reset(cred.fingerprint)
@@ -132,8 +124,6 @@ func (s *Service) startIfDueLocked(entry *listEntry, key sessionKey, server conf
 	return nil, false
 }
 
-// refreshDue starts the refresh of every other list the principal's turn will ask for that is
-// due, without waiting for any of them.
 func (s *Service) refreshDue(ctx context.Context, principalID, except string) {
 	for _, p := range s.providers {
 		if p.server.Name == except || !p.server.Allows(principalID) {
@@ -155,8 +145,7 @@ func (s *Service) refreshDue(ctx context.Context, principalID, except string) {
 	}
 }
 
-// startRefresh runs one refresh of the entry in the background and returns the channel closed when
-// it ends, or nil when the service is not running. The caller holds the entry's lock.
+// Returns nil when the service is not running. The caller holds the entry's lock.
 func (s *Service) startRefresh(entry *listEntry, key sessionKey, server config.MCPServer, cred credential, gen generation) chan struct{} {
 	done := make(chan struct{})
 	if !s.track(func(lifecycle context.Context) { s.refresh(lifecycle, entry, done, key, server, cred, gen) }) {
@@ -217,7 +206,7 @@ func (s *Service) listTools(ctx context.Context, key sessionKey, server config.M
 	return client.ListTools(ctx)
 }
 
-// warm starts the first refresh of a server without keys, so the first turn rarely waits.
+// The first turn then rarely waits.
 func (s *Service) warm(server config.MCPServer) {
 	key := listKey("", server)
 	gen := s.generation(key)
@@ -229,15 +218,13 @@ func (s *Service) warm(server config.MCPServer) {
 	}
 }
 
-// dropList forgets the cached list for the key, so the next turn waits for a fresh one.
 func (s *Service) dropList(key sessionKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.lists, key)
 }
 
-// offers reports whether the cached list for the key, when there is one, still offers the name,
-// so a tool the list dropped as malformed or colliding is not run either.
+// A tool the list dropped as malformed or colliding must not run either.
 func (s *Service) offers(key sessionKey, name string) bool {
 	s.mu.Lock()
 	entry := s.lists[key]

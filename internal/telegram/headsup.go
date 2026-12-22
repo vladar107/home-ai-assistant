@@ -18,7 +18,6 @@ const (
 )
 
 var (
-	// HeadsUpTooManyNote explains why the switch could not create its job.
 	HeadsUpTooManyNote = locale.T("You already have the maximum number of scheduled jobs. Remove one in /jobs, then turn Heads-up on.", "У тебя уже максимальное число заданий по расписанию. Удали одно в /jobs, а затем включи оповещения.")
 
 	headsUpName      = locale.T("Heads-up", "Оповещения")
@@ -34,14 +33,11 @@ var (
 	PhrasePrivacyLine = locale.T("The Dutch phrases of the day you were sent are kept, also after you turn the phrase off, so none is sent twice; /export includes them.", "Присланные фразы дня на нидерландском хранятся, и после выключения фразы тоже, чтобы ни одна не повторилась; /export их включает.")
 )
 
-// PhraseHistory reports whether a principal was ever sent a Dutch phrase, which is kept after the
-// phrase is turned off.
+// The phrases sent are kept after the phrase is turned off.
 type PhraseHistory interface {
 	HasDutchPhrases(ctx context.Context, principalID string) (bool, error)
 }
 
-// NewHeadsUpSection is the page that turns the principal's daily heads-up job on and off, and,
-// while it is on, the Dutch phrase that ends it.
 func NewHeadsUpSection(schedules ScheduleController, phrase SwitchController, history PhraseHistory, logger *slog.Logger, telemetry Telemetry) Section {
 	return headsUpSection{schedules: schedules, phrase: phrase, history: history, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -58,7 +54,6 @@ func (h headsUpSection) prefix() string { return headsUpSectionPrefix }
 
 func (h headsUpSection) helpTopic() string { return "heads_up" }
 
-// enabled is true while the principal's Heads-up job exists and is not paused.
 func (h headsUpSection) enabled(ctx context.Context, principalID string) (bool, error) {
 	jobs, err := h.schedules.Jobs(ctx, principalID)
 	if err != nil {
@@ -176,7 +171,6 @@ func (h headsUpSection) act(ctx context.Context, principalID string, _ int64, ac
 	}
 }
 
-// privacy adds the phrase's line while the phrase is on or the principal holds phrases sent before.
 func (h headsUpSection) privacy(ctx context.Context, principalID string) ([]string, error) {
 	on, err := h.phrase.Enabled(ctx, principalID)
 	if err != nil {

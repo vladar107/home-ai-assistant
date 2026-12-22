@@ -8,8 +8,7 @@ import (
 
 const phrasesTable = "dutch_phrases"
 
-// Exporter is the Dutch phrases section of a user's export: every phrase they were sent, so a
-// restored account never sends one of them again.
+// Exports every phrase sent, so a restored account never sends one of them again.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}
@@ -20,8 +19,6 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds each phrase whose date and normalized form the principal holds no phrase for, through
-// the same checks a new phrase passes.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, phrasesTable)
 	if err != nil {
@@ -64,8 +61,8 @@ func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables e
 	return nil
 }
 
-// textColumns reports whether every text column the file sets holds a string, so a value that
-// reads as "" is one the file left out or wrote empty, not a number or another type.
+// A value that reads as "" must be one the file left out or wrote empty, not a number or another
+// type.
 func textColumns(row export.Row) bool {
 	for _, column := range []string{"local_date", "phrase", "usage", "translation", "usage_translation", "note", "created_at"} {
 		if _, isText := row[column].(string); !isText && !row.Null(column) {

@@ -32,8 +32,6 @@ func upcoming(t *testing.T, expression, from string, count int) []string {
 	return formatted
 }
 
-// Daylight saving is where a naive cron misbehaves: the missing hour in spring and the repeated
-// hour in autumn. These pin what a job actually does on both days.
 func TestScheduleAcrossDaylightSaving(t *testing.T) {
 	// Spring: 02:30 does not exist on 29 March, so that day has no run.
 	if got := strings.Join(upcoming(t, "30 2 * * *", "2026-03-28 12:00", 2), " "); got != "03-30 00:30Z 03-31 00:30Z" {
@@ -43,7 +41,6 @@ func TestScheduleAcrossDaylightSaving(t *testing.T) {
 	if got := strings.Join(upcoming(t, "30 2 * * *", "2026-10-24 12:00", 2), " "); got != "10-25 00:30Z 10-26 01:30Z" {
 		t.Fatalf("autumn 02:30 = %s", got)
 	}
-	// A morning job keeps its local time on both sides of each change.
 	if got := strings.Join(upcoming(t, "0 9 * * *", "2026-10-24 12:00", 2), " "); got != "10-25 08:00Z 10-26 08:00Z" {
 		t.Fatalf("autumn 09:00 = %s", got)
 	}

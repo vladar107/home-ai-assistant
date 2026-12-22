@@ -22,8 +22,6 @@ import (
 
 var eventTokenPattern = regexp.MustCompile(`hae_[A-Za-z0-9_-]{43}`)
 
-// newEventsHarness runs the chat with inbound events on, and the events endpoint on a listener of
-// its own, as the application mounts it.
 func newEventsHarness(t *testing.T, runtime agentruntime.AgentRuntime, options harnessOptions) (*conversationHarness, string) {
 	t.Helper()
 	options.events = true
@@ -35,8 +33,6 @@ func newEventsHarness(t *testing.T, runtime agentruntime.AgentRuntime, options h
 	return h, server.URL + "/api/events"
 }
 
-// addEventSource adds a source through /settings and returns its token, taken from the message
-// that showed it, and that message's ID.
 func (h *conversationHarness) addEventSource(updateID, userID int64, name string) (string, int64) {
 	h.t.Helper()
 	h.requestSettings(updateID, userID)
@@ -75,7 +71,6 @@ func (h *conversationHarness) allInboundEvents() int {
 	return h.countRows(`SELECT count(*) FROM inbound_events`)
 }
 
-// waitEventOutcome waits for the event's delivery to end with the outcome.
 func (h *conversationHarness) waitEventOutcome(eventID, outcome string) {
 	h.t.Helper()
 	for {
@@ -150,7 +145,6 @@ func TestEventsReachOnlyTheirSourcesOwnerAndNeedAValidToken(t *testing.T) {
 		t.Fatalf("rejected posts recorded %d events", recorded)
 	}
 
-	// Event text reaches the chat as it is: nothing in it becomes formatting or a link.
 	text := "Disk **full** <b>now</b> [details](https://example.com/x) `rm -rf`\n> quoted"
 	status, reply := postEvent(t, url, "Bearer "+alice, eventBody("Nightly *backup* <i>failed</i>", text, "warning", ""))
 	if status != http.StatusAccepted || reply.ID == "" || reply.Duplicate {
@@ -177,7 +171,6 @@ func TestEventsReachOnlyTheirSourcesOwnerAndNeedAValidToken(t *testing.T) {
 		t.Fatalf("alice has %d events", counted)
 	}
 
-	// A paused source is refused and records nothing; resumed, it is taken again.
 	sourceID := h.eventSourceID("alice", "Backups")
 	if edit := h.press(20, 101, settingsMessageID(1), "events:pause:"+sourceID); !strings.Contains(edit.text, "Backups: forward, paused") {
 		t.Fatalf("paused page = %q", edit.text)
@@ -191,7 +184,6 @@ func TestEventsReachOnlyTheirSourcesOwnerAndNeedAValidToken(t *testing.T) {
 	}
 	h.press(21, 101, settingsMessageID(1), "events:resume:"+sourceID)
 
-	// A new token replaces the old one at once.
 	h.push(callbackUpdate(22, 101, settingsMessageID(1), "events:token:"+sourceID))
 	h.wantAnswer(22)
 	shown := h.nextMessage()
@@ -208,7 +200,6 @@ func TestEventsReachOnlyTheirSourcesOwnerAndNeedAValidToken(t *testing.T) {
 	}
 	h.nextMessage()
 
-	// A token pasted into the chat is deleted and never reaches the model.
 	h.push(textUpdate(23, 101, "is this right? "+rotated))
 	if deleted := receive(t, h.ctx, h.deletes); deleted.chatID != 101 || deleted.messageID != requestMessageID(23) {
 		t.Fatalf("deleted %+v", deleted)
@@ -217,7 +208,6 @@ func TestEventsReachOnlyTheirSourcesOwnerAndNeedAValidToken(t *testing.T) {
 		t.Fatalf("guard reply = %+v", guard)
 	}
 
-	// A principal taken off the allowlist loses their sources' tokens with it.
 	if _, err := h.db.ExecContext(h.ctx, `UPDATE telegram_allowlist SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 second') WHERE principal_id = 'alice'`); err != nil {
 		t.Fatal(err)
 	}
@@ -266,14 +256,12 @@ func TestEventBodiesDuplicatesAndTheHourlyLimit(t *testing.T) {
 		}
 	}
 
-	// A body that trickles in past the read deadline is cut off, with a token or without one.
 	trickle(t, url, bearer, http.StatusBadRequest)
 	trickle(t, url, "Bearer hae_"+strings.Repeat("B", 43), http.StatusUnauthorized)
 	if recorded := h.allInboundEvents(); recorded != 0 {
 		t.Fatalf("rejected bodies recorded %d events", recorded)
 	}
 
-	// The same dedupe key within the hour is counted but delivered once.
 	status, first := postEvent(t, url, bearer, eventBody("Backup failed", "", "warning", "backup-1"))
 	if status != http.StatusAccepted || first.Duplicate {
 		t.Fatalf("first post = %d %+v", status, first)
@@ -299,7 +287,6 @@ func TestEventBodiesDuplicatesAndTheHourlyLimit(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	// Posts at once still admit exactly the hourly limit.
 	second, _ := h.addEventSource(20, 101, "Second")
 	sourceID := h.eventSourceID("alice", "Second")
 	statuses := make(chan int, events.HourlyLimit+10)
@@ -327,8 +314,6 @@ func TestEventBodiesDuplicatesAndTheHourlyLimit(t *testing.T) {
 	}
 }
 
-// trickle sends a post whose body arrives a byte at a time, and wants it refused with the status
-// long before the body could have been read to its end.
 func trickle(t *testing.T, url, authorization string, want int) {
 	t.Helper()
 	address := strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/api/events")
@@ -409,7 +394,6 @@ func TestAssessedEventsAreToldOnlyWhenWorthIt(t *testing.T) {
 	}
 	h.waitEventOutcome(worded, events.OutcomeDelivered)
 
-	// An assessment without a decision, or a failed turn, forwards the event as it is.
 	failed := assessed("Backup stuck", "info", "I am not sure.")
 	if delivered := h.nextMessage(); delivered.text != "ℹ️ <b>Backups</b>\n<b>Backup stuck</b>\n\nTook 3h instead of 1h." || !delivered.silent {
 		t.Fatalf("forwarded after a failed assessment = %+v, want it silent", delivered)
@@ -421,7 +405,6 @@ func TestAssessedEventsAreToldOnlyWhenWorthIt(t *testing.T) {
 	}
 	h.waitEventOutcome(broken, events.OutcomeDelivered)
 
-	// The next chat turn hears of the delivered events as outside content.
 	h.push(textUpdate(5, 101, "what did the backup say?"))
 	call := receive(t, h.ctx, runtime.calls)
 	if !strings.Contains(call.request.Message, `The user's event source "Backups" just sent them this message`) ||
@@ -467,7 +450,6 @@ func TestATokenMessageDueDuringARestartIsDeletedAfterStart(t *testing.T) {
 	}
 }
 
-// assessSource makes the principal's only source assess its events.
 func (h *conversationHarness) assessSource(updateID, userID int64, principalID, name string) {
 	h.t.Helper()
 	sourceID := h.eventSourceID(principalID, name)
@@ -588,7 +570,6 @@ func TestPendingEventsAreRetriedSurviveRestartsAndAgeOut(t *testing.T) {
 	token, _ := h.addEventSource(1, 101, "Backups")
 	bearer := "Bearer " + token
 
-	// A transient failure is retried on a later cycle.
 	h.failNextSend()
 	status, retried := postEvent(t, url, bearer, eventBody("Backup failed", "", "warning", ""))
 	if status != http.StatusAccepted {
@@ -603,7 +584,6 @@ func TestPendingEventsAreRetriedSurviveRestartsAndAgeOut(t *testing.T) {
 	}
 	h.waitEventOutcome(retried.ID, events.OutcomeDelivered)
 
-	// One that cannot be sent for an hour is dropped.
 	h.failNextSend()
 	status, late := postEvent(t, url, bearer, eventBody("Backup late", "", "info", ""))
 	if status != http.StatusAccepted {
@@ -616,7 +596,6 @@ func TestPendingEventsAreRetriedSurviveRestartsAndAgeOut(t *testing.T) {
 	h.events.Wake()
 	h.waitEventOutcome(late.ID, events.OutcomeDropped)
 
-	// One posted while the service is down is sent after it starts.
 	h.stop()
 	status, waiting := postEvent(t, url, bearer, eventBody("Backup during restart", "", "info", ""))
 	if status != http.StatusAccepted {
@@ -631,7 +610,6 @@ func TestPendingEventsAreRetriedSurviveRestartsAndAgeOut(t *testing.T) {
 		t.Fatal("a dropped event was sent after the restart")
 	}
 
-	// Events are pruned 30 days after they arrived.
 	clock.Set(t, "2026-10-28T09:02:00+01:00")
 	h.events.Wake()
 	for h.allInboundEvents() != 0 {

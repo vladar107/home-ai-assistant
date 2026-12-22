@@ -31,7 +31,6 @@ type station struct {
 	forms []string
 }
 
-// fetchStations reads the NS station list for the directory.
 func (s *Service) fetchStations(ctx context.Context) ([]station, error) {
 	records, err := s.client.stations(ctx)
 	if err != nil {
@@ -62,14 +61,12 @@ func stationsFrom(records []stationRecord) []station {
 	return list
 }
 
-// resolution is a station name matched against the directory: one station, or the candidates the
-// model has to choose from.
 type resolution struct {
 	station    station
 	found      bool
 	candidates []station
-	// named lists the stations whose names occur inside a query that matched none, such as the
-	// town in a bus stop's name.
+	// Stations whose names occur inside a query that matched none, such as the town in a bus stop's
+	// name.
 	named []station
 }
 
@@ -118,9 +115,8 @@ func resolveStation(list []station, query string) resolution {
 	return resolution{named: namedStations(list, normalized)}
 }
 
-// namedStations finds the stations one of whose forms occurs as whole words in a normalized query.
 // A station whose form lies inside another hit's longer form is dropped, so "amsterdam science
-// park" names Amsterdam Science Park and not every station called Amsterdam.
+// park" does not name every station called Amsterdam.
 func namedStations(list []station, normalized string) []station {
 	padded := " " + normalized + " "
 	type hit struct {
@@ -172,7 +168,6 @@ func inCountry(list []station, land string) []station {
 	return kept
 }
 
-// resolutionError is the sentence the model sees when a name does not pick out one station.
 func resolutionError(role, query string, match resolution) string {
 	if len(match.candidates) == 0 {
 		text := fmt.Sprintf("No NS station matches %s %q; NS tools only know railway stations, so plan a leg to or from a bus, tram, or metro stop separately.",

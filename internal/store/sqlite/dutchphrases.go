@@ -113,7 +113,6 @@ func (s *Store) InsertDutchPhrase(ctx context.Context, phrase dutchphrase.Phrase
 	return inserted == 1, nil
 }
 
-// HasDutchPhrases reports whether the principal was ever sent a Dutch phrase.
 func (s *Store) HasDutchPhrases(ctx context.Context, principalID string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("check Dutch phrases: SQLite store is not open")

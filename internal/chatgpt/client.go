@@ -1,7 +1,5 @@
-// Package chatgpt calls the ChatGPT backend endpoints a principal's own subscription reaches
-// beyond the conversation Pi holds: transcription of voice and hosted image generation. Neither
-// endpoint is documented, so every response is checked before it is trusted. The client keeps no
-// credentials; each call carries the requesting principal's own.
+// Neither endpoint is documented, so every response is checked before it is trusted. The client
+// keeps no credentials; each call carries the requesting principal's own.
 package chatgpt
 
 import (
@@ -29,11 +27,11 @@ import (
 const (
 	DefaultBaseURL = "https://chatgpt.com/backend-api"
 
-	// originator matches what Pi sends for the same subscription, so these requests look like
-	// the client the account already uses.
+	// Matches what Pi sends for the same subscription, so these requests look like the client the
+	// account already uses.
 	originator = "pi"
-	// userAgent names this application. Cloudflare challenges the Go default on some backend
-	// paths, such as transcription, before the credential is even read.
+	// Cloudflare challenges the Go default on some backend paths, such as transcription, before the
+	// credential is even read.
 	userAgent = "home-ai-assistant (+https://github.com/vladar107/home-ai-assistant)"
 
 	transcribePath = "/transcribe"
@@ -41,22 +39,19 @@ const (
 
 	maximumTranscriptBytes = 64 << 10
 	maximumErrorBytes      = 4 << 10
-	// maximumEventBytes bounds one streamed event, which carries a whole base64 image.
+	// One streamed event carries a whole base64 image.
 	maximumEventBytes = 32 << 20
 
 	imageInstructions = "You are an image generator. Create exactly the image the user describes."
 )
 
 var (
-	// ErrUnauthorized reports that the subscription refused the credential.
 	ErrUnauthorized = errors.New("ChatGPT refused the credential")
-	// ErrUsageLimit reports that the subscription's usage limit is reached.
-	ErrUsageLimit = errors.New("ChatGPT usage limit reached")
-	// ErrNoImage reports that the request finished without a picture, usually a refusal.
-	ErrNoImage = errors.New("ChatGPT returned no image")
+	ErrUsageLimit   = errors.New("ChatGPT usage limit reached")
+	ErrNoImage      = errors.New("ChatGPT returned no image")
 )
 
-// Credentials resolves a principal's own subscription; it never falls back to anyone else's.
+// It never falls back to anyone else's subscription.
 type Credentials interface {
 	Credential(ctx context.Context, principalID string) (connection.Credential, error)
 	// CurrentCredential never refreshes: it fails with connection.ErrCredentialStale instead.
@@ -119,14 +114,13 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Audio is one recording to transcribe.
 type Audio struct {
 	FileName string
 	MimeType string
 	Data     []byte
 }
 
-// Transcribe returns what the recording says. An empty result means it holds no speech.
+// An empty result means the recording holds no speech.
 func (c *Client) Transcribe(ctx context.Context, principalID string, audio Audio) (string, error) {
 	if len(audio.Data) == 0 {
 		return "", fmt.Errorf("audio to transcribe is empty")
@@ -174,21 +168,17 @@ func (c *Client) Transcribe(ctx context.Context, principalID string, audio Audio
 	return strings.TrimSpace(*decoded.Text), nil
 }
 
-// Image is a picture passed to or returned from image generation.
 type Image struct {
 	MimeType string
 	Data     []byte
 }
 
-// ImageRequest asks for one picture. References are pictures to edit or draw from.
 type ImageRequest struct {
 	Model      string
 	Prompt     string
 	References []Image
 }
 
-// GenerateImage draws one picture through the hosted image tool of the Responses endpoint.
-// ErrNoImage carries the model's explanation, such as a refusal, when one was given.
 func (c *Client) GenerateImage(ctx context.Context, principalID string, imageRequest ImageRequest) (Image, error) {
 	if strings.TrimSpace(imageRequest.Model) == "" || strings.TrimSpace(imageRequest.Prompt) == "" {
 		return Image{}, fmt.Errorf("image request needs a model and a prompt")
@@ -315,8 +305,6 @@ func readImageStream(body io.Reader) (Image, error) {
 	return Image{}, ErrNoImage
 }
 
-// readEvents hands each server-sent event's data to handle, joining multi-line data as the
-// protocol requires.
 func readEvents(body io.Reader, handle func([]byte) error) error {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64<<10), maximumEventBytes)
@@ -373,7 +361,7 @@ func (c *Client) newRequest(ctx context.Context, principalID, path, contentType 
 	return request, nil
 }
 
-// do sends a request and turns a refusal into an error that never carries the credential.
+// The error never carries the credential.
 func (c *Client) do(request *http.Request) (*http.Response, error) {
 	response, err := c.httpClient.Do(request)
 	if err != nil {

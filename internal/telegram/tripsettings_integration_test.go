@@ -16,8 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// newTripSettingsHarness is newTripTabHarness with Google configured, which the Trips page needs,
-// and no account connected.
 func newTripSettingsHarness(t *testing.T) (*tripTabHarness, *googlesim.Simulator) {
 	t.Helper()
 	runtime := newControlledRuntime()
@@ -32,8 +30,6 @@ func newTripSettingsHarness(t *testing.T) (*tripTabHarness, *googlesim.Simulator
 	return &tripTabHarness{conversationHarness: h, runtime: runtime, clock: clock, trips: h.trips, notifier: h.tripNotifier}, sim
 }
 
-// addTripTitled plans a trip without bookings that starts the given time after the example trip
-// does, and takes the tab and the summary it gets.
 func (h *tripTabHarness) addTripTitled(title string, later time.Duration) (trip.Trip, sentMessage) {
 	h.t.Helper()
 	draft := h.exampleDraft("")
@@ -44,9 +40,6 @@ func (h *tripTabHarness) addTripTitled(title string, later time.Duration) (trip.
 	return planned, h.wantSummary(tab, planned.ID, h.summaryOf(planned.ID))
 }
 
-// tripsPageIn sends /settings in the tab, zero for the main view, opens the page that holds the
-// Trips section there, and returns the page with the settings message's ID. It consumes two update
-// IDs.
 func (h *tripTabHarness) tripsPageIn(firstUpdateID, threadID int64) (editedMessage, int64) {
 	h.t.Helper()
 	request := textUpdate(firstUpdateID, 101, "/settings")
@@ -64,7 +57,6 @@ func (h *tripTabHarness) tripsPageIn(firstUpdateID, threadID int64) (editedMessa
 	return h.pressIn(firstUpdateID+1, threadID, overview.messageID, settingsNavPrefix+":tools"), overview.messageID
 }
 
-// pressIn presses a button of the settings message in the tab and returns the refreshed page.
 func (h *tripTabHarness) pressIn(updateID, threadID, messageID int64, data string) editedMessage {
 	h.t.Helper()
 	h.push(tabPress(updateID, threadID, messageID, data))
@@ -83,7 +75,6 @@ func (h *tripTabHarness) settingsEdit(messageID int64) editedMessage {
 
 func tripTabButton(tripID string) string { return "trips:tab:" + tripID }
 
-// tripMoveButtons is the buttons of the page that move a trip, in order.
 func tripMoveButtons(page editedMessage) []string {
 	return slices.DeleteFunc(buttonData(page.keyboard), func(data string) bool { return !strings.HasPrefix(data, "trips:tab:") })
 }
@@ -99,9 +90,6 @@ func buttonTitled(keyboard InlineKeyboard, data string) string {
 	return ""
 }
 
-// The Trips page opened in a tab Alice named offers the tab to her planned trip, although no mail
-// can be read and the scan is off. The press moves the trip there with its summary, says so on the
-// page, and a later notice of the trip arrives there; a second press changes nothing.
 func TestTheTripsPageMovesATripToTheTabItIsOpenedIn(t *testing.T) {
 	t.Parallel()
 	h, _ := newTripSettingsHarness(t)
@@ -148,8 +136,7 @@ func TestTheTripsPageMovesATripToTheTabItIsOpenedIn(t *testing.T) {
 	if recorded := h.summaryMessage(planned.ID); recorded == first.messageID || h.tripTab(planned.ID) != userTab {
 		t.Fatalf("a second press moved the trip: summary %d, tab %d", recorded, h.tripTab(planned.ID))
 	}
-	// The first press is recorded by the time the second is answered, under one command whatever
-	// the trip.
+	// The first press is recorded by the time the second is answered.
 	if logs := h.logs.String(); !strings.Contains(logs, "command=trips.tab") || strings.Contains(logs, "command=trips.tab:") {
 		t.Fatalf("the press is not recorded as trips.tab:\n%s", logs)
 	}
@@ -157,8 +144,6 @@ func TestTheTripsPageMovesATripToTheTabItIsOpenedIn(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-// In the main view and in a feed's tab the page has no button and says where to open the settings
-// instead, and a forged press there moves nothing.
 func TestTheTripsPageOffersNoTabWhereATripCannotGo(t *testing.T) {
 	t.Parallel()
 	h, _ := newTripSettingsHarness(t)
@@ -200,9 +185,6 @@ func TestTheTripsPageOffersNoTabWhereATripCannotGo(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-// A button pressed after another trip took the tab is refused with the reason, one for a trip that
-// is no longer planned says so, and one whose ID no trip could have is no button of the page;
-// none moves anything.
 func TestAPressAfterTheTabStoppedBeingUsableIsRefused(t *testing.T) {
 	t.Parallel()
 	h, _ := newTripSettingsHarness(t)
@@ -245,8 +227,6 @@ func TestAPressAfterTheTabStoppedBeingUsableIsRefused(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-// The five nearest planned trips get a button, nearest first, and a sixth gets none; the buttons
-// are there with mail readable and the scan off too.
 func TestTheTripsPageOffersItsTabToFiveTrips(t *testing.T) {
 	t.Parallel()
 	h, sim := newTripSettingsHarness(t)
@@ -275,8 +255,6 @@ func TestTheTripsPageOffersItsTabToFiveTrips(t *testing.T) {
 	}
 }
 
-// changingTrips is the trips of a principal whose one planned trip stops being planned the moment
-// it is asked to move, and is refused in the words the trip tools give the model.
 type changingTrips struct {
 	planned []trip.Trip
 }
@@ -294,8 +272,6 @@ func (c *changingTrips) UseTab(context.Context, string, string, int64) (trip.Res
 	return trip.Result{Rejection: "That trip is cancelled and cannot be changed."}, nil
 }
 
-// A trip cancelled between the page and the press is answered with the page's own note, not with
-// the refusal written for the model.
 func TestAPressForATripCancelledMeanwhileSaysItIsNoLongerPlanned(t *testing.T) {
 	t.Parallel()
 	trips := &changingTrips{planned: []trip.Trip{{ID: "0123abcd", Title: "Example trip", Status: trip.StatusPlanned}}}

@@ -24,9 +24,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// ExcludedFromExport names every table with a principal_id column that no export section holds,
-// and why. A test holds each such table to being exported or listed here, so a new table cannot be
-// left out of the export silently.
+// A test holds each table with a principal_id column to being exported or listed here, so a new one
+// cannot be left out silently.
 var ExcludedFromExport = map[string]string{
 	"model_connections":           "a model subscription's credentials",
 	"google_accounts":             "a Google account's credentials",
@@ -79,9 +78,7 @@ var ExcludedFromExport = map[string]string{
 	"personal_details":            "the user's own contact details, which the user saves again after a restore",
 }
 
-// buildExports registers every section of a user's export, in the order they restore: each after
-// every section whose records it refers to. Places, routes, trips, collections, and intake records
-// come before the projects that link them, and all of them before the jobs and watches.
+// Sections restore in this order, so each must come after every section whose records it refers to.
 func (a *Assembly) buildExports() error {
 	exports, err := export.NewService(export.Config{
 		KeyPath: filepath.Join(a.in.DataDir, export.KeyFileName), Location: a.location, Now: a.in.Core.Now,
@@ -90,8 +87,8 @@ func (a *Assembly) buildExports() error {
 	if err != nil {
 		return fmt.Errorf("initialize export: %w", err)
 	}
-	// A place watch or a job on a place is written while its places cannot be deleted, as saving one
-	// in conversation is.
+	// A place watch or a job on a place is written while its places cannot be deleted, as saving
+	// one in conversation is.
 	if a.Locations != nil {
 		locations, store := a.Locations, a.in.Store
 		exports.SetGuard(export.RefPlace, func(ctx context.Context, principalID string, ids []string, write func() error) error {
@@ -150,17 +147,10 @@ func (a *Assembly) buildExports() error {
 
 const switchesTable = "integration_switches"
 
-// switchesExporter is the integration switches section of a user's export: each integration the
-// user turned on or off, MCP servers included. The connections themselves, and their tokens and
-// keys, are never in it. A switch already chosen here is left as it is. A restored mcp-<server>
-// switch grants nothing while the catalog has no server of that name, but it applies to a server
-// the operator later adds under the same name; a server outside the user's principal list refuses
-// its tools where they are offered and run, whatever the switch says. A proposal-widget switch, from
-// an export made before it became the Widgets switch, is restored as that. It lives here because
-// the integration package sits below the approvals that the export package builds on.
+// Connections, tokens, and keys are never in it. A restored mcp-<server> switch also applies to a
+// server the operator later adds under that name, but the server's principal list still decides.
 type switchesExporter struct{}
 
-// renamedSwitches maps a switch's former name in an older export to its name now.
 var renamedSwitches = map[string]string{"proposal-widget": integration.WidgetsSwitch.Integration}
 
 func (switchesExporter) Section() export.Section {
@@ -209,9 +199,8 @@ const mcpProjectsTable = "mcp_suggestion_projects"
 
 var mcpServerName = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
 
-// mcpProjectsExporter is the section of the projects on MCP servers that the assistant's task
-// suggestions go to, one per server. A server that already has a project here keeps it. A restored
-// project is used only once the user connects that server.
+// A server that already has a project here keeps it, and a restored project is used only once the
+// user connects that server.
 type mcpProjectsExporter struct{}
 
 func (mcpProjectsExporter) Section() export.Section {
@@ -252,7 +241,6 @@ func (mcpProjectsExporter) Plan(ctx context.Context, plan *export.Planning, _ in
 
 const languageTable = "principal_languages"
 
-// languageExporter is the language section of a user's export: the interface language they chose.
 // A language already chosen here is left as it is.
 type languageExporter struct {
 	restored func(ctx context.Context, principalID string)
@@ -297,8 +285,7 @@ func languageName(language locale.Language) string {
 	return "English"
 }
 
-// parcelExporter is the parcels section; a restore starts the loop's silent baseline. Without parcel
-// cards the section still restores, and nothing is started.
+// Without parcel cards the section still restores, and nothing is started.
 func (a *Assembly) parcelExporter() export.Exporter {
 	if a.ParcelLoop == nil {
 		return parcel.Exporter()

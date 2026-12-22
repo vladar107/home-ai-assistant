@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 )
 
-// A user who chose Russian gets a proposal widget with Russian buttons and a Russian status line
-// once it is rejected, confirmed or expired by the sweep; the templates carry both languages' labels.
 func TestRussianUserGetsRussianProposalWidgets(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{languages: true, approvalSweep: 100 * time.Millisecond})
@@ -58,8 +56,6 @@ func TestRussianUserGetsRussianProposalWidgets(t *testing.T) {
 	}
 }
 
-// With widgets off, a Russian user's proposal comes with Russian buttons whose callbacks are the
-// same as in English.
 func TestRussianUserGetsRussianProposalButtons(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{languages: true})
@@ -79,8 +75,6 @@ func TestRussianUserGetsRussianProposalButtons(t *testing.T) {
 	}
 }
 
-// A user with no language keeps the data of today: it names no language, so the widget draws from
-// the template's English labels.
 func TestEnglishWidgetDataNamesNoLanguage(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{languages: true})

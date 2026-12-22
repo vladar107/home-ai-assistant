@@ -13,8 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// stationsGateway is an NS gateway that knows the recorded station list and nothing else, which is
-// all saving a route needs.
 func stationsGateway(t *testing.T) string {
 	t.Helper()
 	stations, err := os.ReadFile(filepath.Join("..", "connectors", "ns", "testdata", "stations.json"))
@@ -32,9 +30,6 @@ func stationsGateway(t *testing.T) string {
 	return server.URL
 }
 
-// A route is saved, changed one leg at a time, and removed only on Confirm, with summaries built
-// from the route as it will be stored; /jobs lists it with a delete button that works only for its
-// owner.
 func TestRouteIsSavedChangedAndRemovedOnConfirm(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

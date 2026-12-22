@@ -29,9 +29,8 @@ var (
 	axisColour    = color.NRGBA{R: 184, G: 190, B: 199, A: 255}
 )
 
-// palette keeps every series colour at least 4.5:1 against the background, so a line, a bar, and
-// a marker's value all stay legible, in four clearly different hues; a comparison is also told
-// apart by its dashes rather than by colour alone.
+// Every colour is at least 4.5:1 against the background, so lines, bars and marker values stay
+// legible.
 var palette = [MaximumSeries]color.NRGBA{
 	{R: 36, G: 98, B: 201, A: 255},
 	{R: 194, G: 65, B: 12, A: 255},
@@ -66,23 +65,19 @@ const (
 	dashLength   = 16
 	dashGap      = 10
 	barShare     = 0.8
-	// lighterBar is the opacity of a comparison bar, which keeps a full-colour outline.
-	lighterBar = 0.4
-	barOutline = 2
-	// minimumBarWidth keeps a bar visible when many share the plot, at the cost of touching.
+	lighterBar   = 0.4
+	barOutline   = 2
+	// Keeps a bar visible when many share the plot, at the cost of touching.
 	minimumBarWidth = 2
 
-	// timeTicks is the most labels the time axis holds before they would run together.
+	// More labels would run together.
 	timeTicks  = 7
 	valueTicks = 5
-	// maximumValueTicks bounds the tick loop: a nice step gives at most twice valueTicks, plus the
-	// headroom steps.
+	// Bounds the tick loop: a nice step gives at most twice valueTicks, plus the headroom steps.
 	maximumValueTicks = 2*valueTicks + 3
-	// headroom is the share of an axis kept free beyond its extremes.
-	headroom = 0.08
+	headroom          = 0.08
 )
 
-// Render draws the chart as a Width × Height PNG.
 func Render(c Chart) ([]byte, error) {
 	if err := c.check(); err != nil {
 		return nil, err
@@ -113,10 +108,8 @@ type painter struct {
 	faces    map[faceKey]font.Face
 	location *time.Location
 	pending  []markerLabel
-	// placed are the boxes of the marker values drawn so far.
-	placed []image.Rectangle
-	// raster is reused for every shape, sized to the box each one covers.
-	raster *vector.Rasterizer
+	placed   []image.Rectangle
+	raster   *vector.Rasterizer
 }
 
 type faceKey struct {
@@ -142,13 +135,11 @@ func (p *painter) face(bold bool, size float64) font.Face {
 	return face
 }
 
-// plot is the area the series are drawn in and the scales that place them there.
 type plot struct {
 	left, right, top, bottom float64
 	times                    timeAxis
 	axes                     []valueAxis
-	// slot is the width in pixels a bar group may take.
-	slot float64
+	slot                     float64
 }
 
 func (p *painter) draw(c Chart) error {
@@ -223,7 +214,6 @@ func (a plot) x(at time.Time) float64 {
 	return a.left + float64(at.Sub(a.times.start))/float64(a.times.end.Sub(a.times.start))*(a.right-a.left)
 }
 
-// barOffset is where the bar of series index of count sits from its time, in pixels.
 func (a plot) barOffset(index, count int) (offset, width float64) {
 	group := a.slot * barShare
 	width = math.Max(group/float64(count), minimumBarWidth)
@@ -298,8 +288,6 @@ func (p *painter) bars(series Series, axis valueAxis, area plot, colour color.NR
 	p.paint(colour, outline)
 }
 
-// markers mark the lowest and the highest point with their value, the highest above it and the
-// lowest below it, so neither needs a word.
 func (p *painter) markers(c Chart, index int, series Series, axis valueAxis, area plot) {
 	low, high := series.Points[0], series.Points[0]
 	for _, point := range series.Points {
@@ -345,7 +333,7 @@ func (p *painter) markers(c Chart, index int, series Series, axis valueAxis, are
 	}
 }
 
-// markerLabel is a marker's value, drawn once every marker is, so no marker covers a value.
+// Values are drawn once every marker is, so no marker covers one.
 type markerLabel struct {
 	text      string
 	left      int
@@ -353,8 +341,6 @@ type markerLabel struct {
 	colour    color.Color
 }
 
-// label draws a marker's value at the first of the baselines, or of the steps beyond them, where
-// it stays inside the plot and clear of the values already drawn.
 func (p *painter) label(face font.Face, text string, left int, baselines []int, colour color.Color) {
 	height := capHeight(face)
 	width := measure(face, text)
@@ -421,8 +407,7 @@ func (p *painter) text(face font.Face, text string, x, baseline int, colour colo
 	drawer.DrawString(text)
 }
 
-// halo draws the text in the background colour around where it goes, so a value stays legible
-// over a line or a grid line.
+// Keeps a value legible over a line or a grid line.
 func (p *painter) halo(face font.Face, text string, x, baseline int) {
 	for _, offset := range []image.Point{{-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-2, -2}, {2, 2}, {-2, 2}, {2, -2}} {
 		p.text(face, text, x+offset.X, baseline+offset.Y, background)
@@ -433,8 +418,7 @@ func (p *painter) fill(area image.Rectangle, colour color.Color) {
 	draw.Draw(p.canvas, area, image.NewUniform(colour), image.Point{}, draw.Over)
 }
 
-// paint fills the shapes in one colour, rasterizing only the box they cover. Every shape is added
-// with the same winding, so where they overlap the rasterizer covers the pixel once rather than
+// Every shape has the same winding, so the rasterizer covers an overlapped pixel once rather than
 // cancelling it out.
 func (p *painter) paint(colour color.Color, shapes [][]vec) {
 	low, high := vec{math.Inf(1), math.Inf(1)}, vec{math.Inf(-1), math.Inf(-1)}
@@ -464,7 +448,6 @@ func (p *painter) paint(colour color.Color, shapes [][]vec) {
 	p.raster.Draw(p.canvas, box, image.NewUniform(colour), image.Point{})
 }
 
-// stroke is a polyline of the given width as shapes, with round joins and ends.
 func stroke(points []vec) [][]vec {
 	var shapes [][]vec
 	half := lineWidth / 2.0
@@ -484,7 +467,6 @@ func stroke(points []vec) [][]vec {
 	return shapes
 }
 
-// dashes cuts a polyline into the pieces a dashed line draws.
 func dashes(points []vec) [][]vec {
 	var pieces [][]vec
 	var current []vec
@@ -535,7 +517,7 @@ func rectangle(left, top, right, bottom float64) []vec {
 	return []vec{{left, top}, {right, top}, {right, bottom}, {left, bottom}}
 }
 
-// polygon adds a closed shape, always clockwise on screen, relative to the rasterizer's origin.
+// Always clockwise on screen, so overlapping shapes do not cancel out.
 func polygon(rasterizer *vector.Rasterizer, points []vec, origin vec) {
 	area := 0.0
 	for index, point := range points {
@@ -553,18 +535,15 @@ func polygon(rasterizer *vector.Rasterizer, points []vec, origin vec) {
 	rasterizer.ClosePath()
 }
 
-// valueAxis is one unit's scale, widened to round ticks.
 type valueAxis struct {
 	low, high, step float64
 	ticks           []float64
-	// scale and suffix shorten large numbers, such as 12k for 12000.
-	scale    float64
-	suffix   string
-	decimals int
+	scale           float64
+	suffix          string
+	decimals        int
 }
 
-// newValueAxis fails rather than loop or overflow when the values leave no finite, positive span
-// to divide, which Chart.check already rules out for values within the chartable magnitudes.
+// Fails rather than loop or overflow when the values leave no finite, positive span to divide.
 func newValueAxis(c Chart, unit string) (valueAxis, error) {
 	low, high := math.Inf(1), math.Inf(-1)
 	for _, series := range c.Series {
@@ -672,8 +651,6 @@ func (a valueAxis) labelWidth(face font.Face) int {
 	return widest
 }
 
-// timeAxis spans every drawn point; slot is the smallest spacing between them, which a bar group
-// takes.
 type timeAxis struct {
 	start, end time.Time
 	slot       time.Duration
@@ -708,7 +685,6 @@ type timeTick struct {
 	label string
 }
 
-// tickRule is a spacing of time labels: a whole number of minutes or days, or of months.
 type tickRule struct {
 	minutes, days, months int
 }
@@ -724,8 +700,7 @@ func (r tickRule) approximate() time.Duration {
 	return time.Duration(r.minutes)*time.Minute + time.Duration(r.days)*24*time.Hour + time.Duration(r.months)*30*24*time.Hour
 }
 
-// ticks are the time labels: local clock times within a day, dates across days, and months or
-// years beyond, all written with numbers so no language is assumed.
+// Written with numbers only, so no language is assumed.
 func (a timeAxis) ticks(location *time.Location) []timeTick {
 	span := a.end.Sub(a.start)
 	rule := tickRules[len(tickRules)-1]
@@ -793,8 +768,6 @@ func clean(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// fit returns text unchanged when it fits in width pixels, and otherwise the longest prefix that
-// fits with an ellipsis appended.
 func fit(face font.Face, text string, width int) string {
 	if measure(face, text) <= width {
 		return text
@@ -809,13 +782,11 @@ func fit(face font.Face, text string, width int) string {
 	return "…"
 }
 
-// displayNumber writes a value for the image, with a true minus sign, which reads better than a
-// hyphen at display sizes.
+// A true minus sign reads better than a hyphen at display sizes.
 func displayNumber(value float64) string {
 	return strings.Replace(formatNumber(value), "-", "−", 1)
 }
 
-// formatNumber keeps about four significant digits for the value's size.
 func formatNumber(value float64) string {
 	decimals := 0
 	switch magnitude := math.Abs(value); {

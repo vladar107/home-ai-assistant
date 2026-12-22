@@ -11,8 +11,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// homeLangAllowed are the Latin-letter words the Russian texts may hold: the product name, the
-// command, and the names Home Assistant and the test supply.
 var homeLangAllowed = []string{"Home", "Assistant", "/new", "ha_turn_on", "Turns", "on", "a", "device", "or", "entity", "area", "Room", "name", "Living", "TV", "lock", "front_door", "code", "unlock", "Front", "door", "entity_id", "ha_nonexistent", "ha", "turn", "new", "Runs", "at", "once", "the", "household", "s", "devices"}
 
 func homeLangRequire(t *testing.T, text string, want ...string) {
@@ -40,9 +38,6 @@ func (f *fixture) homeLangCall(name string, arguments any) agentruntime.ToolResu
 	return result
 }
 
-// After outside content a Russian user reads the proposal of an action, and of a confirmed
-// device's service call, in Russian; the model's result stays English, and so does the outcome
-// text the record keeps.
 func TestHomeAssistantProposalsAndOutcomesReadInRussian(t *testing.T) {
 	t.Parallel()
 	sim := newSimulator(livingTV)

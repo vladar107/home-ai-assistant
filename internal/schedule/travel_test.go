@@ -40,7 +40,6 @@ func (discardingDeliverer) SendMessageDraft(context.Context, int64, int64, strin
 	return nil
 }
 
-// tripWindow is traveling for every instant inside [from, to).
 type tripWindow struct {
 	mu       sync.Mutex
 	from, to time.Time
@@ -166,8 +165,6 @@ func (f *travelFixture) job(id string) schedule.Job {
 	return job
 }
 
-// tick moves the clock and waits until the job's next run has moved past the given instant, which
-// is how a finished tick shows.
 func (f *travelFixture) tick(at time.Time, jobID string, advancedPast time.Time) {
 	f.t.Helper()
 	f.set(at)
@@ -430,7 +427,7 @@ func TestARenamedHeadsUpOnTheOldScheduleIsMoved(t *testing.T) {
 	}
 }
 
-// The text Heads-up jobs were created with before the method moved into code, as stored in them.
+// As stored in Heads-up jobs before the method moved into code.
 const legacyHeadsUpText = "Look at the user's calendar for today and tomorrow, their jobs, watches, and saved routes, " +
 	"transit disruptions on the trips those imply, the weather where they will be, Home Assistant devices that need attention " +
 	"(doors left open, errors, low batteries, a full bin), health and energy trends worth knowing, and pending reminders. " +

@@ -64,9 +64,7 @@ func TestResearchStoreCheckValidation(t *testing.T) {
 	}
 }
 
-// The Research job runs on the case's clock with the seeded brief, notes, and finds in its message;
-// the scripted runtime's reply is no JSON, so the run is quiet and keeps the notes, and the research
-// store check reads what is kept.
+// The scripted runtime's reply is no JSON, so the run is quiet and keeps the notes.
 func TestRunJobReadsTheSeededResearch(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{sections: map[string]any{
@@ -104,8 +102,6 @@ func TestRunJobReadsTheSeededResearch(t *testing.T) {
 	}
 }
 
-// A run whose reply is not the JSON asked for keeps no notes, so notes_written fails it even when
-// the run was quiet as a silent case wants.
 func TestNotesWrittenFailsARunThatWroteNoNotes(t *testing.T) {
 	t.Parallel()
 	w := newTestWorld(t, worldConfig{sections: map[string]any{

@@ -267,7 +267,6 @@ func (s *Store) ResetPresence(ctx context.Context, principalID string, liveMessa
 	return nil
 }
 
-// checkPlaceRoom refuses a place beyond the principal's limit or with a name another of theirs has.
 func checkPlaceRoom(ctx context.Context, tx *sql.Tx, place location.Place, limit int) error {
 	var count int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM places WHERE principal_id = ? AND deleted_at IS NULL`, place.PrincipalID).Scan(&count); err != nil {
@@ -279,8 +278,7 @@ func checkPlaceRoom(ctx context.Context, tx *sql.Tx, place location.Place, limit
 	return checkPlaceName(ctx, tx, place)
 }
 
-// checkPlaceName refuses a name another of the principal's places has, so the unique index is
-// never what turns a confirmed place down.
+// The unique index must never be what turns a confirmed place down.
 func checkPlaceName(ctx context.Context, tx *sql.Tx, place location.Place) error {
 	var taken bool
 	if err := tx.QueryRowContext(

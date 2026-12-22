@@ -7,8 +7,6 @@ import (
 	"unicode"
 )
 
-// SetClock replaces the clock that newer_than, older_than and the date operators of a search are
-// read against; the default is time.Now. The clock's zone is the zone of after: and before: dates.
 func (s *Simulator) SetClock(now func() time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -25,11 +23,6 @@ func (s *Simulator) clock() time.Time {
 	return now()
 }
 
-// matchesQuery reports whether the message answers a Gmail search. It understands what the assistant
-// sends: plain words and quoted phrases matched against subject, sender and snippet, the operators
-// from:, to:, subject:, label:, in:, is:unread, is:read, newer_than:, older_than:, after: and
-// before:, negation with -, grouping with parentheses, and OR (also as braces). Terms of a search
-// are joined by AND, as in Gmail.
 func matchesQuery(message Message, query string, now time.Time) bool {
 	parser := &searchParser{tokens: tokenize(query)}
 	node := parser.parseAll()
@@ -43,8 +36,6 @@ type searchParser struct {
 	pos    int
 }
 
-// tokenize splits a search into words, quoted phrases (kept with their quotes, and an operator's
-// quoted value kept with its operator), parentheses and braces.
 func tokenize(query string) []string {
 	var tokens []string
 	var current strings.Builder
@@ -214,7 +205,7 @@ func labelMatcher(label string) matcher {
 	return func(m Message, _ time.Time) bool { return contains(m.Labels, want) }
 }
 
-// parseAge reads Gmail's 3d, 2m (months), 1y, and the hours the assistant also writes as 12h.
+// In a Gmail age m means months; the assistant also writes hours, as in 12h.
 func parseAge(value string) (time.Duration, bool) {
 	if len(value) < 2 {
 		return 0, false
@@ -237,7 +228,6 @@ func parseAge(value string) (time.Duration, bool) {
 	return 0, false
 }
 
-// dateMatcher reads YYYY/MM/DD, YYYY-MM-DD or epoch seconds; a date is midnight in the clock's zone.
 func dateMatcher(after bool, value string) (matcher, bool) {
 	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && len(value) > 8 {
 		at := time.Unix(seconds, 0)

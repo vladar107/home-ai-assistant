@@ -412,8 +412,6 @@ func (parcelOffers) Offer(context.Context, string, int64, int64, string, time.Du
 	return nil, nil
 }
 
-// The parcel section carries a user's parcels, numbers, tombstones, and postcode to a fresh
-// database without the card messages and stopped parcels, and restoring it twice adds nothing.
 func TestParcelExportRestoresIntoAnotherDatabase(t *testing.T) {
 	t.Parallel()
 	source, ctx := openTestStore(t)

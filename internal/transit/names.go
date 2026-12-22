@@ -5,8 +5,7 @@ import (
 	"unicode"
 )
 
-// Normalize folds a station or stop name for matching: lower case, no accents, and punctuation as
-// spaces, so "'s-Hertogenbosch" and "s Hertogenbosch" meet.
+// Lets "'s-Hertogenbosch" and "s Hertogenbosch" match.
 func Normalize(name string) string {
 	var builder strings.Builder
 	space := false

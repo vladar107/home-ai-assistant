@@ -31,7 +31,6 @@ const (
 	primary       = "primary"
 )
 
-// ownGrants hands each principal only their own accounts and records every token asked for.
 type ownGrants struct {
 	mu     sync.Mutex
 	owned  map[string][]google.Account
@@ -74,7 +73,6 @@ func (g *ownGrants) accountFor(token string) (string, bool) {
 	return account, ok
 }
 
-// recordingDeliverer keeps every message the scheduler sends.
 type recordingDeliverer struct {
 	mu   sync.Mutex
 	sent []string
@@ -92,7 +90,6 @@ func (d *recordingDeliverer) SendMessageDraft(context.Context, int64, int64, str
 	return nil
 }
 
-// SendReminder records a reminder sent with its snooze buttons.
 func (d *recordingDeliverer) SendReminder(_ context.Context, _ int64, _, text string) (int64, int64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -106,7 +103,6 @@ func (d *recordingDeliverer) messages() []string {
 	return append([]string(nil), d.sent...)
 }
 
-// gate holds the events requests of one account until it is released, as a slow calendar does.
 type gate struct {
 	base    http.RoundTripper
 	mu      sync.Mutex
@@ -149,8 +145,7 @@ type anchorFixture struct {
 	turns int
 }
 
-// cleanChat reports every call made under a chat turn as the user's own clean chat request, so a
-// reminder is set at once.
+// Every call counts as the user's own clean chat request, so a reminder is set at once.
 type cleanChat struct{}
 
 func (cleanChat) UserChatRequest(ctx context.Context) (string, bool) {
@@ -293,7 +288,6 @@ func (f *anchorFixture) runs(jobID string) []time.Time {
 	return times
 }
 
-// waitFor polls until done holds, bounded by the test's own context rather than a fixed time.
 func (f *anchorFixture) waitFor(what string, done func() bool) {
 	f.t.Helper()
 	for !done() {
@@ -319,8 +313,6 @@ func at(day, hour, minute int) time.Time {
 	return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC)
 }
 
-// A reminder 30 minutes before an event fires once at that time, follows the event when it moves,
-// and no run exists before it is due.
 func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary, calendarsim.Event{ID: "dentist", Summary: "Dentist", Start: at(5, 10, 0), End: at(5, 11, 0)})
@@ -362,7 +354,6 @@ func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 		t.Fatalf("runs = %v, messages %q", runs, f.sent.messages())
 	}
 
-	// A snoozed reminder keeps the time it was snoozed to, however the event moves after.
 	snoozed, ok, err := f.scheduler.Snooze(f.ctx, "alice", job.ID, schedule.SnoozeHour)
 	if err != nil || !ok || !snoozed.RunAt.Equal(at(5, 11, 31)) {
 		t.Fatalf("snooze = %+v %v %v", snoozed, ok, err)
@@ -377,7 +368,6 @@ func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 	}
 }
 
-// A cancelled event finishes its reminder and tells the user once.
 func TestACancelledEventFinishesTheReminderWithOneLine(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary, calendarsim.Event{ID: "checkup", Summary: "Checkup", Start: at(5, 12, 0), End: at(5, 13, 0)})
@@ -407,8 +397,6 @@ func TestACancelledEventFinishesTheReminderWithOneLine(t *testing.T) {
 	}
 }
 
-// A calendar_match reminder runs for each matching event in turn, never for others, stays
-// enabled between them, and resumes at the next match after a pause.
 func TestAReminderBeforeEachMatchingEventRunsForEachInTurn(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary,
@@ -463,8 +451,6 @@ func TestAReminderBeforeEachMatchingEventRunsForEachInTurn(t *testing.T) {
 	}
 }
 
-// An event that moves after its reminder ran never runs the reminder a second time; the next match
-// is the next event.
 func TestAMatchedEventMovedAfterItsRunIsNotRunAgain(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary,
@@ -498,8 +484,6 @@ func TestAMatchedEventMovedAfterItsRunIsNotRunAgain(t *testing.T) {
 	}
 }
 
-// A calendar that hangs holds up only its owner's anchors: another principal's confirmation within
-// 30 minutes of its run still moves that job.
 func TestAHangingCalendarDoesNotHoldUpAnotherPrincipalsAnchors(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary, calendarsim.Event{ID: "p1", Summary: "Planning", Start: at(6, 10, 0), End: at(6, 11, 0)})
@@ -527,8 +511,6 @@ func TestAHangingCalendarDoesNotHoldUpAnotherPrincipalsAnchors(t *testing.T) {
 	close(f.gate.release)
 }
 
-// A calendar that answers slowly holds up only its own owner's anchor, never another principal's
-// due reminder.
 func TestASlowCalendarDoesNotDelayAnotherPrincipalsDueJob(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary, calendarsim.Event{ID: "p1", Summary: "Planning", Start: at(6, 10, 0), End: at(6, 11, 0)})
@@ -555,7 +537,6 @@ func TestASlowCalendarDoesNotDelayAnotherPrincipalsDueJob(t *testing.T) {
 	close(f.gate.release)
 }
 
-// One principal's anchor is never resolved with another's calendars.
 func TestAnotherPrincipalsCalendarIsNeverRead(t *testing.T) {
 	f := newAnchorFixture(t)
 	f.sim.AddEvents(aliceCalendar, primary, calendarsim.Event{ID: "secret", Summary: "Private", Start: at(5, 15, 0), End: at(5, 16, 0)})

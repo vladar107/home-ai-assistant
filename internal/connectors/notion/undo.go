@@ -18,16 +18,14 @@ const truncatedRichText = 25
 
 var _ approval.Undoer = (*Service)(nil)
 
-// updateUndo is what reverses a direct property update: the values the page held just before it,
-// in the shape a write sends.
+// The values the page held just before the update, in the shape a write sends.
 type updateUndo struct {
 	PageID   string                     `json:"page_id"`
 	Previous map[string]json.RawMessage `json:"previous"`
 }
 
-// captureUndo reads the page just before a direct update and keeps the values the update replaces.
-// It returns nothing when the page cannot be read, or when a written or replaced value is of a kind
-// that cannot be written back or recognised later, so such an update has no Undo.
+// Returns nothing when a value could not be written back or recognised later, so such an update has
+// no Undo.
 func (s *Service) captureUndo(ctx context.Context, token string, arguments updateArguments) json.RawMessage {
 	page, err := s.client.Page(ctx, token, arguments.PageID)
 	if err != nil {
@@ -58,13 +56,11 @@ var (
 	undoRestored   = locale.T("Restored the previous values.", "Прежние значения возвращены.")
 )
 
-// undoRefusal keeps the English reason for the record and the user's language for the user.
+// The record keeps the English reason; the user reads their own language.
 func undoRefusal(ctx context.Context, message locale.Text) *approval.UndoRefusal {
 	return &approval.UndoRefusal{Reason: message.FormatIn(locale.English), UserReason: message.Format(ctx)}
 }
 
-// Undo writes back the values a direct update replaced, while the page still holds the values the
-// update wrote.
 func (s *Service) Undo(ctx context.Context, record approval.Record, payload json.RawMessage) (approval.Outcome, error) {
 	var undo updateUndo
 	var arguments updateArguments
@@ -108,8 +104,7 @@ func (s *Service) Undo(ctx context.Context, record approval.Record, payload json
 	return approval.Outcome{Text: undoRestored.FormatIn(locale.English), UserText: undoRestored.Format(ctx)}, nil
 }
 
-// propertyValue is a property value in either shape: a page read names its type, and a write may
-// name it or carry only the value key.
+// A page read names the value's type, while a write may carry only the value key.
 type propertyValue struct {
 	kind  string
 	value json.RawMessage
@@ -160,8 +155,8 @@ func comparableCurrent(raw json.RawMessage) (string, bool) {
 	return comparable(property)
 }
 
-// comparable renders a property value in a form that is the same for what a write sent and what a
-// later read returns, so Undo can tell whether the property still holds what was written.
+// Must render what a write sent and what a later read returns alike, so Undo can tell whether the
+// property still holds what was written.
 func comparable(property propertyValue) (string, bool) {
 	null := string(property.value) == "null"
 	var rendered string
@@ -260,8 +255,7 @@ func comparable(property propertyValue) (string, bool) {
 	return property.kind + ":" + rendered, true
 }
 
-// comparableInstant puts a date with a time into one zone, since Notion may return it with an
-// offset it was not written with; a plain date is kept as written.
+// Notion may return a time with an offset it was not written with.
 func comparableInstant(value string) string {
 	if instant, err := time.Parse(time.RFC3339, value); err == nil {
 		return instant.UTC().Format(time.RFC3339)
@@ -269,8 +263,6 @@ func comparableInstant(value string) string {
 	return value
 }
 
-// requestValue converts a property value from a page read into the value a write sends, for the
-// kinds a write accepts and a read returns whole. Anything else cannot be written back.
 func requestValue(raw json.RawMessage) (json.RawMessage, bool) {
 	property, ok := parseCurrent(raw)
 	if !ok {

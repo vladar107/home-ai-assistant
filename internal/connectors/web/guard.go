@@ -27,15 +27,13 @@ var (
 	errURLTooLong       = errors.New("the address is too long")
 )
 
-// Resolver looks up the addresses of a host name; *net.Resolver satisfies it.
 type Resolver = netguard.Resolver
 
-// DialFunc opens a connection to an address the guard has already approved.
+// Receives only addresses the guard has already approved.
 type DialFunc = netguard.DialFunc
 
-// guard is the only way this package reaches the network. It refuses anything but http and https
-// on the standard ports, and the shared guard resolves every host itself so that each connection,
-// including every redirect hop, goes only to a public address.
+// The only way this package may reach the network: every connection, including every redirect hop,
+// goes only to a public address.
 type guard struct {
 	client *http.Client
 }
@@ -56,9 +54,8 @@ func newGuard(resolver Resolver, dial DialFunc) (*guard, error) {
 	return &guard{client: client}, nil
 }
 
-// checkURL refuses what the dialer cannot see: the scheme, credentials in the address, a port
-// the host name alone would not imply, and an address longer than one the model may ask for,
-// which would otherwise become the base of every link on the page.
+// Refuses what the dialer cannot see. An overlong address would otherwise become the base of every
+// link on the page.
 func checkURL(target *url.URL) error {
 	if target == nil || (target.Scheme != "http" && target.Scheme != "https") || target.User != nil || target.Hostname() == "" {
 		return errUnsupportedURL
@@ -73,7 +70,6 @@ func checkURL(target *url.URL) error {
 	return errUnsupportedURL
 }
 
-// response is a fetched body with the address it finally came from.
 type response struct {
 	finalURL    *url.URL
 	status      int
@@ -81,7 +77,7 @@ type response struct {
 	body        io.ReadCloser
 }
 
-// get sends a GET through the guard; the caller closes the body.
+// The caller closes the body.
 func (g *guard) get(ctx context.Context, target *url.URL, accept string) (response, error) {
 	if err := checkURL(target); err != nil {
 		return response{}, err
@@ -99,7 +95,6 @@ func (g *guard) get(ctx context.Context, target *url.URL, accept string) (respon
 	return response{finalURL: resp.Request.URL, status: resp.StatusCode, contentType: resp.Header.Get("Content-Type"), body: resp.Body}, nil
 }
 
-// readLimited reads a whole body, failing with errTooLarge past limit bytes.
 func readLimited(body io.Reader, limit int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
@@ -111,8 +106,7 @@ func readLimited(body io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// failureText turns a guard or transport error into something the model can act on, without the
-// raw error, which can carry resolver and socket details.
+// The raw error can carry resolver and socket details, so the model never sees it.
 func failureText(err error) string {
 	switch {
 	case errors.Is(err, errPrivateAddress):

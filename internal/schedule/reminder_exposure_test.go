@@ -35,10 +35,6 @@ func (p *recordingProposer) Act(ctx context.Context, principalID string, proposa
 	return approval.ProposedText, err
 }
 
-// outsideProposer stands in for the approval service at its boundary. In a clean turn it makes each
-// change at once through the scheduler's executor. After outside content it makes a change that
-// opted in at once with the outside origin, as one the intent gate judged requested, and proposes
-// the rest.
 type outsideProposer struct {
 	service   *schedule.Service
 	external  bool
@@ -70,8 +66,6 @@ func (p *outsideProposer) Act(ctx context.Context, principalID string, proposal 
 	return outcome.Text, nil
 }
 
-// probeRunner is the turn engine of a scheduled run: it records whether each run's turn was told
-// that its instructions are untrusted, by the job name the turn's message carries.
 type probeRunner struct {
 	mu        sync.Mutex
 	untrusted map[string]bool
@@ -95,7 +89,6 @@ func (r *probeRunner) told(name string) (bool, bool) {
 	return untrusted, ran
 }
 
-// textDeliverer keeps the text of every report it sends.
 type textDeliverer struct {
 	mu   sync.Mutex
 	sent []string
@@ -199,7 +192,6 @@ func (f *outsideFixture) job(id string) (schedule.Job, bool) {
 	return job, found
 }
 
-// undoLast undoes the change the proposer made last.
 func (f *outsideFixture) undoLast() (approval.Outcome, error) {
 	f.t.Helper()
 	last := len(f.proposer.acted) - 1
@@ -208,7 +200,6 @@ func (f *outsideFixture) undoLast() (approval.Outcome, error) {
 
 const reminderArguments = `{"text":"Call mom","at":"2026-10-04 17:00"}`
 
-// In a clean turn a reminder is set at once with an Undo that deletes it while it has not gone off.
 func TestReminderIsSetAtOnceAndUndone(t *testing.T) {
 	f := newOutsideFixture(t)
 
@@ -227,7 +218,6 @@ func TestReminderIsSetAtOnceAndUndone(t *testing.T) {
 	}
 }
 
-// A reminder that already went off is not deleted by an Undo.
 func TestReminderUndoIsRefusedOnceItWentOff(t *testing.T) {
 	f := newOutsideFixture(t)
 	f.call("reminder_set", reminderArguments)
@@ -245,7 +235,6 @@ func TestReminderUndoIsRefusedOnceItWentOff(t *testing.T) {
 	}
 }
 
-// After outside content a reminder never acts at once, so its text waits for the user's Confirm.
 func TestReminderAfterOutsideContentIsProposedAndConfirmedLater(t *testing.T) {
 	f := newOutsideFixture(t)
 	f.proposer.external = true

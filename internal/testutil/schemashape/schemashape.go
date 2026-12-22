@@ -1,6 +1,5 @@
-// Package schemashape pins the shape of tool input schemas, their descriptions left out, so a
-// definition's wording can change without hiding a change to the schema itself. It imports no
-// application package, so a package's own tests can use it on its unexported definitions.
+// It imports no application package, so a package's own tests can use it on its unexported
+// definitions.
 package schemashape
 
 import (
@@ -11,8 +10,6 @@ import (
 	"testing"
 )
 
-// Check compares each named schema, without its string descriptions, against the golden file at
-// path. With update set it rewrites the file instead.
 func Check(t testing.TB, path string, update bool, schemas map[string]json.RawMessage) {
 	t.Helper()
 	shapes := make(map[string]any, len(schemas))
@@ -46,8 +43,7 @@ func Check(t testing.TB, path string, update bool, schemas map[string]json.RawMe
 	}
 }
 
-// withoutDescriptions drops every string member named description. A property named description
-// is an object, so it stays.
+// A property named description is an object, so it stays.
 func withoutDescriptions(value any) any {
 	switch value := value.(type) {
 	case map[string]any:

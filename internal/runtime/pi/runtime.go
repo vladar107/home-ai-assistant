@@ -27,8 +27,7 @@ const (
 	maximumResponseBytes = 256 << 10
 	processStopGrace     = 2 * time.Second
 	versionTimeout       = 30 * time.Second
-	// defaultStallTimeout is how long a turn may hear nothing from Pi before it counts as stalled.
-	// Pi's own retry events count as activity, so its backoff does not trip it.
+	// Pi's own retry events count as activity, so its backoff does not trip this.
 	defaultStallTimeout = 45 * time.Second
 	turnDirectoryPrefix = "turn-"
 	systemPromptFile    = "system-prompt.md"
@@ -46,24 +45,19 @@ var lockdownFlags = []string{
 }
 
 type Config struct {
-	Binary     string
-	NodeBinary string
-	Provider   string
-	// Model is the default pair, for runs whose request names none.
+	Binary          string
+	NodeBinary      string
+	Provider        string
 	Model           agentruntime.ModelEffort
 	ExpectedVersion string
 	ProfilesDir     string
-	// WebSearchExtension is the entry file of the vendored search extension; empty disables web
-	// search.
+	// Empty disables web search.
 	WebSearchExtension string
-	// StallTimeout overrides the silence that marks a turn as stalled; zero keeps the default.
+	// Zero keeps the default.
 	StallTimeout time.Duration
-	// StopGrace is how long a stop waits after closing Pi's input before it interrupts Pi; zero
-	// means 2s, and New refuses a negative one. The waits after the interrupt and after the kill
-	// keep their own margins.
+	// Zero means 2s.
 	StopGrace time.Duration
-	// Logger receives the per-call warning about Pi's own retries; nil discards it.
-	Logger *slog.Logger
+	Logger    *slog.Logger
 }
 
 type Runtime struct {
@@ -84,23 +78,18 @@ type Runtime struct {
 	gates   map[string]*sessionGate
 }
 
-// Telemetry receives one record per assistant message, timed from its message_start, and one span
-// per model call, which also covers calls that never finish.
 type Telemetry interface {
 	RecordModelCall(ctx context.Context, principal, provider, model, effort, stopReason string, duration time.Duration)
 	RecordModelTokens(ctx context.Context, principal, provider, model, effort, kind string, tools, firstCall bool, input, output, cacheRead, cacheWrite int64)
-	// StartModelCall returns the call's span context, a function that records one Pi retry by
-	// category, and one that ends the call with its outcome.
+	// The first function records one Pi retry by category, and the second ends the call with its
+	// outcome.
 	StartModelCall(ctx context.Context, principal string) (context.Context, func(string), func(string))
 	ContextLogger(ctx context.Context, logger *slog.Logger) *slog.Logger
-	// RecordModelStall counts a turn that went silent, by outcome: retried_ok, retried_failed, or
-	// not_retried.
+	// outcome is retried_ok, retried_failed, or not_retried.
 	RecordModelStall(ctx context.Context, principal, outcome string)
-	// RecordModelProcesses changes the count of Pi processes of a kind, chat, task, or background,
-	// in a state, running or waiting for a slot.
+	// kind is chat, task, or background; state is running or waiting.
 	RecordModelProcesses(ctx context.Context, kind, state string, delta int64)
-	// RecordToolGroupLoad counts one load_tools call by the group it named: one of the turn's
-	// groups, or "unknown".
+	// group is one of the turn's groups, or "unknown".
 	RecordToolGroupLoad(ctx context.Context, principal, group string)
 }
 
@@ -207,8 +196,7 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	return r, nil
 }
 
-// removeStaleTurnDirectories deletes the per-turn bridge and prompt directories a killed process
-// left behind. It runs before the runtime exists, when no turn can be using one.
+// Safe only before the runtime exists, when no turn can be using one of these directories.
 func removeStaleTurnDirectories(profilesDir string, logger *slog.Logger) {
 	for _, pattern := range []string{"bridge-*", turnDirectoryPrefix + "*"} {
 		directories, err := filepath.Glob(filepath.Join(profilesDir, "*", pattern))
@@ -346,8 +334,8 @@ func (r *Runtime) recordStall(ctx context.Context, principal, outcome string) {
 	}
 }
 
-// stallError reports a turn that heard nothing from Pi before it did anything a second run would
-// repeat: no tool call started and no text reached the sink.
+// Only for a turn that did nothing a second run would repeat: no tool call started and no text
+// reached the sink.
 type stallError struct{}
 
 func (e *stallError) Error() string {
@@ -358,9 +346,8 @@ func (e *stallError) Unwrap() error {
 	return agentruntime.ErrStalled
 }
 
-// writeSystemPrompt keeps the prompt, which carries the principal's memory and jobs, off Pi's
-// command line, where any user of the host could read it. Pi reads --system-prompt as a file when
-// the path exists.
+// Any user of the host can read a command line, and the prompt carries the principal's memory and
+// jobs. Pi reads --system-prompt as a file when the path exists.
 func writeSystemPrompt(turnDir, prompt string) (string, error) {
 	path := filepath.Join(turnDir, systemPromptFile)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -377,7 +364,6 @@ func writeSystemPrompt(turnDir, prompt string) (string, error) {
 	return path, nil
 }
 
-// piProcess is a running Pi in RPC mode.
 type piProcess struct {
 	cmd        *exec.Cmd
 	stdin      io.WriteCloser
@@ -389,8 +375,7 @@ type piProcess struct {
 	done       chan struct{}
 }
 
-// startProcess starts Pi and the reading of its events, each at most limit bytes long. The caller
-// ends the process with stopProcess and then calls release.
+// The caller ends the process with stopProcess and then calls release.
 func (r *Runtime) startProcess(ctx context.Context, args, environment []string, workDir string, limit int) (*piProcess, error) {
 	cmd := exec.CommandContext(ctx, r.binary, args...)
 	cmd.Dir = workDir
@@ -441,13 +426,11 @@ func (r *Runtime) startProcess(ctx context.Context, args, environment []string, 
 	return process, nil
 }
 
-// release ends the reading of events.
 func (p *piProcess) release() {
 	close(p.done)
 	_ = p.stdout.Close()
 }
 
-// attempt runs one Pi process for the turn.
 func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink, args, environment []string, workDir string, toolsEnabled bool, effort string) (agentruntime.RunResult, error) {
 	process, err := r.startProcess(ctx, args, environment, workDir, eventLimit(request.Images))
 	if err != nil {
@@ -562,8 +545,7 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 	}
 }
 
-// promptImages renders the turn's pictures as Pi's ImageContent blocks, the only non-text input
-// its RPC prompt accepts.
+// Pi's RPC prompt accepts no non-text input but ImageContent blocks.
 func promptImages(images []agentruntime.Image) []map[string]string {
 	if len(images) == 0 {
 		return nil
@@ -586,12 +568,9 @@ func promptImages(images []agentruntime.Image) []map[string]string {
 	return encoded
 }
 
-// principalDirectories resolves the principal's own agent directory. Pi reads auth.json only from
-// there, so a directory that is missing or shared means the subscription is not connected for this
-// principal rather than that the runtime is broken.
-//
-// The working directory must stay the same across turns: Pi resumes a session by id only among
-// the sessions recorded for the current working directory, and creates a new session otherwise.
+// Pi reads auth.json only from the principal's own directory, so a missing or shared one means no
+// connected subscription. The working directory must stay the same across turns: Pi resumes a
+// session by id only among those recorded for it, and creates a new one otherwise.
 func (r *Runtime) principalDirectories(principalID string) (string, string, string, error) {
 	name, err := agentruntime.ProfileDirectoryName(principalID)
 	if err != nil {
@@ -613,8 +592,7 @@ func (r *Runtime) principalDirectories(principalID string) (string, string, stri
 	return agentDir, sessionDir, workDir, nil
 }
 
-// SessionDirectory is where Pi keeps the principal's session files, for reading their history. It
-// is not created here, so a principal who never had a turn has none.
+// Not created here, so a principal who never had a turn has none.
 func (r *Runtime) SessionDirectory(principalID string) (string, error) {
 	name, err := agentruntime.ProfileDirectoryName(principalID)
 	if err != nil {
@@ -658,7 +636,6 @@ type rpcToolResult struct {
 	} `json:"content"`
 }
 
-// text joins the text parts of a tool result.
 func (r *rpcToolResult) text() string {
 	if r == nil {
 		return ""
@@ -710,7 +687,7 @@ var failureCategories = []struct {
 	{"no api key", agentruntime.FailureAuth},
 }
 
-// providerFailure reports the actionable category of a failed turn; anything else is left to Pi's own retry.
+// A failure without a category is left to Pi's own retry.
 func providerFailure(event rpcEvent) (agentruntime.FailureCategory, bool) {
 	var text string
 	switch event.Type {
@@ -801,8 +778,8 @@ func unfinishedOutcome(ctx context.Context) string {
 	return "failed"
 }
 
-// eventLimit is the longest event a turn may emit. Pi repeats the prompt's images, which it may
-// re-encode, in the events that carry the user's message.
+// Pi repeats the prompt's images, which it may re-encode, in the events that carry the user's
+// message.
 func eventLimit(images []agentruntime.Image) int {
 	limit := maximumEventBytes
 	for _, image := range images {
@@ -831,8 +808,6 @@ func scanEvents(reader io.Reader, limit int, events chan<- rpcEvent, scanErrors 
 	scanErrors <- scanner.Err()
 }
 
-// turnState accumulates one turn's reply. A turn with tools may span several assistant messages
-// around tool calls; their texts are joined by a blank line.
 type turnState struct {
 	toolsEnabled       bool
 	sink               agentruntime.EventSink
@@ -853,11 +828,9 @@ type turnState struct {
 	usage              agentruntime.Usage
 	modelCall          *modelCall
 	completedCalls     int
-	// groups are the turn's deferred tool groups by name.
-	groups map[string]bool
-	// agentDir is the principal's Pi profile, where the models Pi offers are saved.
-	agentDir string
-	provider string
+	groups             map[string]bool
+	agentDir           string
+	provider           string
 }
 
 func groupNames(groups []agentruntime.ToolGroup) map[string]bool {
@@ -868,8 +841,7 @@ func groupNames(groups []agentruntime.ToolGroup) map[string]bool {
 	return names
 }
 
-// recordGroupLoad counts a load_tools call by the group it names, keeping the label to the turn's
-// groups.
+// Keeps the metric label to the turn's groups.
 func (s *turnState) recordGroupLoad(ctx context.Context, arguments json.RawMessage) {
 	if s.telemetry == nil {
 		return
@@ -884,10 +856,8 @@ func (s *turnState) recordGroupLoad(ctx context.Context, arguments json.RawMessa
 	s.telemetry.RecordToolGroupLoad(ctx, s.principal, group)
 }
 
-// modelCall lasts from the moment control passes to the model until its outcome is known: an
-// assistant message that succeeded, a failure Pi will not retry, or the end of the turn. Pi's own
-// retries and their backoff stay inside the call. turn_start precedes every assistant request,
-// after the prompt and after each tool batch.
+// Pi's own retries and their backoff stay inside one call. turn_start precedes every assistant
+// request, after the prompt and after each tool batch.
 type modelCall struct {
 	ctx      context.Context
 	retried  func(string)
@@ -931,8 +901,7 @@ func (s *turnState) closeModelCall(outcome string) {
 	)
 }
 
-// saveOfferedModels records the provider's models from Pi's answer to get_available_models. A
-// failed answer or save keeps the previous list and never fails the turn.
+// A failed answer or save keeps the previous list and never fails the turn.
 func (s *turnState) saveOfferedModels(event rpcEvent) {
 	if !event.Success || s.agentDir == "" {
 		s.logger.Warn("pi.models.unavailable", "principal_id", s.principal)
@@ -1089,7 +1058,6 @@ func (s *turnState) recordAssistantMessage(ctx context.Context, message *rpcMess
 	}
 }
 
-// messageUsage is one assistant message's share of a turn's usage.
 func messageUsage(message *rpcMessage) agentruntime.Usage {
 	usage := agentruntime.Usage{ModelCalls: 1}
 	if message.Usage != nil {
@@ -1115,17 +1083,14 @@ func (s *turnState) appendText(ctx context.Context, delta string) error {
 	return nil
 }
 
-// sessionSnapshot records the size of each of a session's files before a turn, so a stalled turn
-// can be undone: Pi appends the user's message to the file during the turn, and its RPC has no
-// command that removes it.
+// Pi appends the user's message to the file during the turn and its RPC cannot remove it, so a
+// stalled turn is undone from the recorded file sizes.
 type sessionSnapshot map[string]int64
 
 func sessionFiles(sessionDir, sessionID string) ([]string, error) {
 	return filepath.Glob(filepath.Join(sessionDir, "*_"+sessionID+".jsonl"))
 }
 
-// DeleteSession removes a session's files once no turn holds it, for a one-off run that is never
-// resumed.
 func (r *Runtime) DeleteSession(ctx context.Context, principalID, sessionID string) error {
 	sessionDir, err := r.SessionDirectory(principalID)
 	if err != nil {
@@ -1165,8 +1130,7 @@ func snapshotSession(sessionDir, sessionID string) (sessionSnapshot, error) {
 	return snapshot, nil
 }
 
-// restore cuts the session back to its pre-turn state: files the turn created are removed and
-// files that existed are truncated to their old size. Pi must have stopped.
+// Pi must have stopped.
 func (s sessionSnapshot) restore(sessionDir, sessionID string) error {
 	paths, err := sessionFiles(sessionDir, sessionID)
 	if err != nil {
@@ -1187,7 +1151,6 @@ func (s sessionSnapshot) restore(sessionDir, sessionID string) error {
 	return nil
 }
 
-// stopProcess ends Pi and reports whether it was reaped in time, with what its wait returned.
 func (r *Runtime) stopProcess(cmd *exec.Cmd, stdin io.Closer, waitResult <-chan error) (bool, error) {
 	_ = stdin.Close()
 	select {
@@ -1240,7 +1203,6 @@ func isRealDirectory(info os.FileInfo) bool {
 	return info.Mode()&os.ModeSymlink == 0 && info.IsDir()
 }
 
-// firstLine keeps a failed command's report to one short line for the startup error.
 func firstLine(output []byte) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
 	if len(line) > 200 {

@@ -1,6 +1,3 @@
-// Package notionsim is a loopback simulator of the Notion API endpoints the connector uses. It
-// models tokens with the pages and data sources shared with each of them, records every request
-// without its bearer token in logs, and can fail the next request on demand.
 package notionsim
 
 import (
@@ -35,23 +32,21 @@ type Page struct {
 	URL          string
 	LastEdited   string
 	DataSourceID string
-	// TitleName is the name of the page's title property; empty means Name.
-	TitleName  string
-	Properties map[string]any
-	Blocks     []map[string]any
+	TitleName    string
+	Properties   map[string]any
+	Blocks       []map[string]any
 }
 
 type DataSource struct {
-	ID    string
-	Title string
-	URL   string
-	// TitleName is the name of the title property of the data source and its rows; empty means Name.
+	ID         string
+	Title      string
+	URL        string
 	TitleName  string
 	Properties map[string]any
 }
 
-// Database is a container of data sources, as Notion has modelled databases since API version
-// 2025-09-03. Its ID is what a child_database block in page content carries.
+// Notion has modelled a database as a container of data sources since API version 2025-09-03; its
+// ID is what a child_database block in page content carries.
 type Database struct {
 	ID          string
 	Title       string
@@ -64,7 +59,6 @@ type DataSourceRef struct {
 	Name string
 }
 
-// Request is one recorded call with the bearer token that made it and the decoded JSON body.
 type Request struct {
 	Method  string
 	Path    string
@@ -129,10 +123,8 @@ func (s *Simulator) ShareDataSource(token string, dataSource DataSource) {
 	s.dsShares[dataSource.ID] = append(s.dsShares[dataSource.ID], token)
 }
 
-// FailNext makes the next request answer with the status (and Retry-After when given) before
-// normal handling resumes.
-// ShareDatabase makes a database container reachable by the token. Its data sources must be
-// shared separately, the way Notion shares the rows rather than the container.
+// The database's data sources must be shared separately, the way Notion shares the rows rather than
+// the container.
 func (s *Simulator) ShareDatabase(token string, database Database) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -141,8 +133,6 @@ func (s *Simulator) ShareDatabase(token string, database Database) {
 	s.dbShares[database.ID] = append(s.dbShares[database.ID], token)
 }
 
-// SetDataSourceProperties replaces the schema of a shared data source, the way an option removed
-// in Notion changes the schema between a proposal and its confirmation.
 func (s *Simulator) SetDataSourceProperties(id string, properties map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -380,7 +370,6 @@ func (s *Simulator) query(w http.ResponseWriter, token string, dataSource *DataS
 	writeList(w, results, body)
 }
 
-// Pages returns a snapshot of every page the simulator holds, in creation order.
 func (s *Simulator) Pages() []Page {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -497,7 +486,6 @@ func (s *Simulator) appendBlocks(w http.ResponseWriter, page *Page, body map[str
 	writeList(w, results, nil)
 }
 
-// normalizeInput turns a property value input (which may omit "type") into the response shape.
 func normalizeInput(name string, property map[string]any) map[string]any {
 	normalized := map[string]any{"id": "prop-" + name}
 	for key, value := range property {
@@ -538,9 +526,7 @@ func inputTextPlain(parts []any) string {
 	return builder.String()
 }
 
-// blocksAt resolves the children of a page or of a nested block. A block ID is built as
-// "<parent id>-block-<index>", so the same walk reaches any depth. A block that exists without
-// children resolves to an empty list, as Notion answers for a childless block.
+// Notion answers an empty list for a childless block.
 func (s *Simulator) blocksAt(token, id string) ([]map[string]any, bool) {
 	if page := s.sharedPage(token, id); page != nil {
 		return page.Blocks, true
@@ -561,8 +547,7 @@ func (s *Simulator) blocksAt(token, id string) ([]map[string]any, bool) {
 	return children, true
 }
 
-// blockChildren writes one level of blocks. A block's own children are held under the "children"
-// key, which Notion never returns; it is reported as has_children and served on request instead.
+// Notion never returns a block's own children; it reports has_children and serves them on request.
 func (s *Simulator) blockChildren(w http.ResponseWriter, blocks []map[string]any, parentID string, query url.Values) {
 	results := make([]any, 0, len(blocks))
 	for index, block := range blocks {
@@ -588,11 +573,9 @@ func (s *Simulator) blockChildren(w http.ResponseWriter, blocks []map[string]any
 	writeList(w, results, body)
 }
 
-// filterMatches supports equality filters on status, select, checkbox, and rich_text/title
-// values, which is enough to prove pass-through; anything else matches nothing.
+// Equality filters are enough to prove pass-through; anything else matches nothing.
 func filterMatches(page *Page, filter map[string]any) bool {
 	property, _ := filter["property"].(string)
-	// A row's title is kept apart from its other properties, as the sort reads it.
 	if condition, isTitle := filter["title"].(map[string]any); isTitle && property == cmp.Or(page.TitleName, "Name") {
 		return page.Title == condition["equals"]
 	}
@@ -624,8 +607,7 @@ func filterMatches(page *Page, filter map[string]any) bool {
 	return false
 }
 
-// sortKey is the text a row sorts by for a property: dates and rich text as they read, numbers
-// zero-padded so that text order follows numeric order, an empty value first.
+// Numbers are zero-padded so that text order follows numeric order.
 func sortKey(page *Page, property string) string {
 	if page.TitleName == property || (page.TitleName == "" && property == "Name") {
 		return page.Title
@@ -687,8 +669,7 @@ func numberMatches(have any, condition map[string]any) bool {
 	return false
 }
 
-// dateMatches compares a date property's start with the filter's date as text, which is right for
-// the ISO dates and date-times a case seeds in one zone.
+// Comparing as text is right for the ISO dates and date-times a case seeds in one zone.
 func dateMatches(have any, condition map[string]any) bool {
 	date, _ := have.(map[string]any)
 	start, present := date["start"].(string)
@@ -831,7 +812,6 @@ func richText(text string) map[string]any {
 		"annotations": map[string]any{"bold": false, "italic": false, "strikethrough": false, "underline": false, "code": false, "color": "default"}}
 }
 
-// TitleProperty and the helpers below build Notion-shaped property values for test fixtures.
 func TitleProperty(text string) map[string]any {
 	return map[string]any{"id": "title", "type": "title", "title": []any{richText(text)}}
 }
@@ -856,8 +836,6 @@ func SchemaProperty(kind string) map[string]any {
 	return map[string]any{"id": "prop-" + kind, "name": kind, "type": kind, kind: map[string]any{}}
 }
 
-// SchemaPropertyWithOptions builds the schema of a select, status, or multi-select property with
-// the options it accepts.
 func SchemaPropertyWithOptions(kind string, options ...string) map[string]any {
 	values := make([]any, 0, len(options))
 	for _, option := range options {
@@ -881,14 +859,14 @@ func Bullet(text string) map[string]any {
 	return map[string]any{"type": "bulleted_list_item", "bulleted_list_item": map[string]any{"rich_text": []any{richText(text)}, "color": "default"}}
 }
 
-// ChildDatabase is an inline table inside a page. Its block ID is the database ID, which is what
-// the connector must surface for the table's rows to be reachable.
+// The block ID is the database ID, which the connector must surface for the table's rows to be
+// reachable.
 func ChildDatabase(databaseID, title string) map[string]any {
 	return map[string]any{"type": "child_database", "id": databaseID, "child_database": map[string]any{"title": title}}
 }
 
-// Table is a simple table drawn inside a page. Its rows are nested children rather than siblings,
-// which is why they are only reachable one level deeper than the page's own content.
+// The rows are nested children rather than siblings, so they are only reachable one level deeper
+// than the page's own content.
 func Table(rows ...map[string]any) map[string]any {
 	width := 0
 	if len(rows) > 0 {

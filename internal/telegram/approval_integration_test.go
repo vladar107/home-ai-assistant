@@ -30,7 +30,6 @@ func writableNotionSimulator(t *testing.T) *notionsim.Simulator {
 	return sim
 }
 
-// enableNotionWrites switches writes on from the settings message and returns the refreshed view.
 func (h *conversationHarness) enableNotionWrites(settingsUpdate, pressUpdate, userID int64) editedMessage {
 	h.t.Helper()
 	h.requestSettings(settingsUpdate, userID)
@@ -41,8 +40,7 @@ func (h *conversationHarness) enableNotionWrites(settingsUpdate, pressUpdate, us
 	return edit
 }
 
-// proposeTurn runs one model turn that makes the given write call and returns the proposal message.
-// An update is made at once in a clean turn, so its turn has read outside text first.
+// An update is made at once in a clean turn, so its turn reads outside text first.
 func (h *conversationHarness) proposeTurn(runtime *controlledRuntime, updateID int64, tool, arguments string) sentMessage {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "please write to notion"))
@@ -75,8 +73,6 @@ func (h *conversationHarness) proposeTurn(runtime *controlledRuntime, updateID i
 	return proposal
 }
 
-// continueTurn answers the turn a confirming press queues with the silent reply, and waits until
-// the turn is finished without anything sent.
 func (h *conversationHarness) continueTurn(runtime *controlledRuntime, updateID int64) runtimeCall {
 	h.t.Helper()
 	call := receive(h.t, h.ctx, runtime.calls)
@@ -134,7 +130,6 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 	h.installNotionToken("alice", aliceNotionToken)
 	h.start()
 
-	// Writes off: no write tool is offered, and an injected write call creates no record.
 	h.push(textUpdate(1, 101, "add a task"))
 	call := receive(t, h.ctx, runtime.calls)
 	if len(call.request.Tools.Definitions) != len(chatTools(nil))+5 {
@@ -189,7 +184,6 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 		t.Fatalf("buttons name approval %s, want %s", approvalID(confirmData), pending.ID)
 	}
 
-	// Another principal's press is ignored.
 	h.push(callbackUpdate(5, 202, proposal.messageID, confirmData))
 	h.wantAnswer(5)
 	h.waitOffset(6)
@@ -233,7 +227,6 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 		t.Fatalf("approval status after confirm = %s", status)
 	}
 
-	// A stale press only re-renders the final state.
 	h.push(callbackUpdate(7, 101, proposal.messageID, confirmData))
 	h.wantAnswer(7)
 	if edit := h.nextEdit(); !strings.Contains(edit.text, "Done. Created page") {
@@ -243,7 +236,6 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 		t.Fatal("a stale press executed the proposal again")
 	}
 
-	// Reject leaves Notion untouched.
 	rejected := h.proposeTurn(runtime, 8, "notion_update_page", `{"page_id":"page-groceries","properties":{"Status":{"status":{"name":"Done"}}}}`)
 	wantUpdate := "Notion · update page\n<b><a href=\"https://notion.so/page-groceries\">Groceries</a></b>\nStatus: Open → Done\n\nExpires in"
 	if !strings.HasPrefix(rejected.text, wantUpdate) {
@@ -259,7 +251,6 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 		t.Fatal("a rejected update reached Notion")
 	}
 
-	// A newer proposal replaces the pending one, which is reported in its own message.
 	first := h.proposeTurn(runtime, 10, "notion_append_blocks", `{"page_id":"page-groceries","paragraphs":["Remember bread"]}`)
 	second := h.proposeTurn(runtime, 11, "notion_append_blocks", `{"page_id":"page-groceries","paragraphs":["And eggs"]}`)
 	if edit := h.nextEdit(); edit.messageID != first.messageID || !strings.Contains(edit.text, "Replaced by a newer proposal") {
@@ -281,14 +272,11 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 		t.Fatalf("append requests = %d, want 1", countRequests(sim, "PATCH", "/v1/blocks/page-groceries/children"))
 	}
 
-	// The turn the confirmation queues starts from what became of the proposal, so the model never
-	// guesses at it.
 	continued := h.continueTurn(runtime, 13)
 	if !strings.HasPrefix(continued.request.Message, "[system] The user confirmed your notion_append_blocks proposal and it was executed. Appended 1 paragraph(s) to page page-groceries.\n\n") {
 		t.Fatalf("turn after a confirmed proposal = %q", continued.request.Message)
 	}
 
-	// The outcome is reported once, so a later turn carries no stale notice.
 	h.push(textUpdate(15, 101, "anything else?"))
 	repeated := receive(t, h.ctx, runtime.calls)
 	if repeated.request.Message != "anything else?" {
@@ -298,7 +286,6 @@ func TestNotionWritesAreProposedConfirmedAndExecutedOnce(t *testing.T) {
 	h.wantReply(101, 15, "no")
 	h.waitState(15, "delivered")
 
-	// Writes off again removes the write tools.
 	h.requestSettings(20, 101)
 	if edit := h.press(21, 101, settingsMessageID(20), "notion:writes-off"); !strings.Contains(edit.text, localetest.English(NotionWritesOffReply)) {
 		t.Fatalf("settings after disabling writes = %+v", edit)
@@ -327,7 +314,6 @@ func TestNotionProposalsExpireFailSafelyAndDoNotSurviveRestart(t *testing.T) {
 	h.start()
 	h.enableNotionWrites(1, 2, 101)
 
-	// Expiry is reported in the proposal message and nothing is written.
 	expiring := h.proposeTurn(runtime, 3, "notion_create_page", `{"parent_type":"page","parent_id":"page-groceries","title":"Child"}`)
 	h.expirePendingApprovals(expiring.messageID)
 	if edit := h.nextEdit(); edit.messageID != expiring.messageID || !strings.Contains(edit.text, "Expired; nothing was written.") {
@@ -343,8 +329,7 @@ func TestNotionProposalsExpireFailSafelyAndDoNotSurviveRestart(t *testing.T) {
 		t.Fatalf("expired approval = %s/%s", status, reason)
 	}
 
-	// A restart expires a pending proposal instead of leaving it confirmable. The press is confirmed
-	// first, or Telegram would hand it over again.
+	// The press is confirmed before the restart, or Telegram would hand it over again.
 	h.waitOffset(5)
 	h.stop()
 	h.start()
@@ -364,7 +349,6 @@ func TestNotionProposalsExpireFailSafelyAndDoNotSurviveRestart(t *testing.T) {
 		t.Fatal("an expired proposal reached Notion")
 	}
 
-	// An ambiguous create failure is never retried and the user is told to check Notion.
 	ambiguous := h.proposeTurn(runtime, 9, "notion_create_page", `{"parent_type":"data_source","parent_id":"ds-tasks","title":"Maybe"}`)
 	ambiguousConfirm, _ := approvalButtons(t, ambiguous.keyboard)
 	sim.FailNext(503, "")
@@ -381,7 +365,6 @@ func TestNotionProposalsExpireFailSafelyAndDoNotSurviveRestart(t *testing.T) {
 		t.Fatalf("ambiguous approval = %s/%s", status, reason)
 	}
 
-	// A transient update failure is retried once.
 	update := h.proposeTurn(runtime, 11, "notion_update_page", `{"page_id":"page-groceries","properties":{"Status":{"status":{"name":"Done"}}}}`)
 	updateConfirm, _ := approvalButtons(t, update.keyboard)
 	sim.FailNext(503, "")
@@ -400,9 +383,6 @@ func TestNotionProposalsExpireFailSafelyAndDoNotSurviveRestart(t *testing.T) {
 	h.assertNotionSecretHidden(aliceNotionToken)
 }
 
-// A press that runs the actions continues the request on its own, and a rejection leaves the
-// outcome for the user's next turn instead. A press while a turn runs continues once that turn is
-// delivered.
 func TestConfirmContinuesTheRequestUnlessRejected(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -524,7 +504,6 @@ func TestProposalsOfOneTurnAreConfirmedTogetherAndRunPastAFailure(t *testing.T) 
 		t.Fatalf("update order = %v", order)
 	}
 
-	// The turn the confirmation queues answers about the outcome, quoting the proposal.
 	informed := receive(t, h.ctx, runtime.calls)
 	if !strings.HasPrefix(informed.request.Message, "[system] Your 2 proposals were shown and resolved together. (1) Your notion_update_page proposal was confirmed but failed: ") ||
 		!strings.Contains(informed.request.Message, "(2) The user confirmed your notion_update_page proposal and it was executed. Updated.") ||

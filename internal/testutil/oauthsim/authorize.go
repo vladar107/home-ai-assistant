@@ -11,15 +11,11 @@ import (
 	"time"
 )
 
-// IssMode is what iss a redirect from the authorize endpoint carries (RFC 9207).
 type IssMode int
 
 const (
-	// IssFollowMetadata sends the true issuer when the metadata advertises
-	// authorization_response_iss_parameter_supported, and no iss otherwise.
 	IssFollowMetadata IssMode = iota
 	IssCorrect
-	// IssWrong sends WrongIssuer.
 	IssWrong
 	IssAbsent
 )
@@ -33,23 +29,18 @@ type issuedCode struct {
 	expires   time.Time
 }
 
-// SetDenied makes the user decline consent: the authorize endpoint redirects with
-// error=access_denied.
 func (s *Simulator) SetDenied(denied bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.denied = denied
 }
 
-// SetIss chooses the iss of authorize redirects, successful or not.
 func (s *Simulator) SetIss(mode IssMode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.iss = mode
 }
 
-// Visit opens an authorization URL as the user's browser would after the user acts on the consent
-// screen, and returns the address the browser is sent to, without following it.
 func (s *Simulator) Visit(authorizationURL string) (string, error) {
 	response, err := s.Client().Get(authorizationURL)
 	if err != nil {
@@ -62,8 +53,7 @@ func (s *Simulator) Visit(authorizationURL string) (string, error) {
 	return response.Header.Get("Location"), nil
 }
 
-// serveAuthorize answers 400 without redirecting when the client or its redirect URI is unknown,
-// as RFC 6749 requires, and otherwise redirects with a code or an error.
+// RFC 6749 requires an answer without a redirect when the client or its redirect URI is unknown.
 func (s *Simulator) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	s.mu.Lock()

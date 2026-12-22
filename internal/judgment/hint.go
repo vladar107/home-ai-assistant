@@ -11,8 +11,7 @@ import (
 )
 
 const (
-	// hintConfidence is the least confidence at which a suggested tool is passed on; calibrate it
-	// with the labelled run in plan 0029.
+	// Calibrate it with the labelled run in plan 0029.
 	hintConfidence     = 0.7
 	hintNone           = "none"
 	hintDescriptionMax = 300
@@ -21,28 +20,22 @@ const (
 	routeCheckTool = "route_check"
 )
 
-// SavedRoutes names a principal's saved routes for the tool hint, one entry per route with its
-// name and weekdays, such as "work (Mon–Fri)". An entry holds nothing else of the route.
+// An entry may hold nothing of the route but its name and weekdays, such as "work (Mon–Fri)".
 type SavedRoutes interface {
 	RouteNames(ctx context.Context, principalID string) ([]string, error)
 }
 
-// ToolHinter names the tool a message most likely needs.
 type ToolHinter struct {
 	client *Client
 	optIn  OptIn
 	routes SavedRoutes
 }
 
-// NewToolHinter returns a hinter; with nil routes the hint never sees saved routes.
 func NewToolHinter(client *Client, optIn OptIn, routes SavedRoutes) *ToolHinter {
 	return &ToolHinter{client: client, optIn: optIn, routes: routes}
 }
 
-// Hint returns the name of the most likely tool, or "" when the principal has not opted in, no
-// tool clearly fits, or the answer is not confident enough. earlier is the conversation just before
-// message. answered reports whether TypeSafe was asked and gave an answer, so a turn can tell a
-// hint that saw no fitting tool from one that never ran.
+// answered lets a turn tell a hint that saw no fitting tool from one that never ran.
 func (h *ToolHinter) Hint(ctx context.Context, principalID, message string, earlier []turnstate.Line, tools []agentruntime.ToolDefinition) (name string, answered bool, err error) {
 	enabled, err := h.optIn.JudgmentsEnabled(ctx, principalID)
 	if err != nil || !enabled || len(tools) == 0 {
@@ -90,8 +83,7 @@ func (h *ToolHinter) Hint(ctx context.Context, principalID, message string, earl
 	return name, true, nil
 }
 
-// savedRoutes is the principal's redacted route names and weekdays, empty when there are none. A
-// failed read leaves the routes out, so the hint still runs.
+// A failed read leaves the routes out, so the hint still runs.
 func (h *ToolHinter) savedRoutes(ctx context.Context, principalID string) Redacted {
 	if h.routes == nil {
 		return Redacted{}

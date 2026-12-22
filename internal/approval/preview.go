@@ -27,16 +27,11 @@ var (
 	previewNumbered = locale.T("Preview %[1]d of %[2]d: %[3]s", "Предпросмотр %[1]d из %[2]d: %[3]s")
 )
 
-// PreviewPressed is what a Preview press did.
 type PreviewPressed struct {
-	// Text is the short answer shown to the pressing user.
-	Text string
-	// Owned is false for a press on another principal's proposal, which is ignored.
+	Text  string
 	Owned bool
 }
 
-// buttons is the callback data of the bundle's buttons; Preview is offered while a pending item can
-// be previewed.
 func (s *Service) buttons(ctx context.Context, bundle []Record) Buttons {
 	id := bundle[0].BundleID
 	buttons := Buttons{Confirm: callbackData(ActionConfirm, id), Reject: callbackData(ActionReject, id), Language: s.language(ctx, bundle[0])}
@@ -46,7 +41,6 @@ func (s *Service) buttons(ctx context.Context, bundle []Record) Buttons {
 	return buttons
 }
 
-// previewable returns the bundle's pending records whose executor can preview them, in order.
 func (s *Service) previewable(ctx context.Context, bundle []Record) []Record {
 	var records []Record
 	for _, record := range bundle {
@@ -67,10 +61,8 @@ func (s *Service) previewer(tool string) (Previewer, bool) {
 	return previewer, ok
 }
 
-// Preview handles a Preview press by the pressing principal: it starts previews of the bundle's
-// previewable items, one after another, each posted as a reply to the proposal message. One preview
-// runs per bundle at a time, and the trigger names the press, so a press Telegram delivers again
-// gets the first answer and starts nothing.
+// The trigger names the press, so a press Telegram delivers again gets the first answer and starts
+// nothing.
 func (s *Service) Preview(ctx context.Context, principalID, approvalID, trigger string, chatID, messageID int64) (PreviewPressed, error) {
 	s.mu.Lock()
 	answer, seen := s.pressed[trigger]
@@ -133,8 +125,7 @@ func (s *Service) answerPreview(trigger, text string) PreviewPressed {
 	return PreviewPressed{Text: text, Owned: true}
 }
 
-// rememberPress keeps a press's answer for as long as its bundle could be waiting. The caller holds
-// s.mu.
+// The caller holds s.mu.
 func (s *Service) rememberPress(trigger, text string) {
 	now := s.now()
 	for key, answer := range s.pressed {
@@ -145,7 +136,6 @@ func (s *Service) rememberPress(trigger, text string) {
 	s.pressed[trigger] = previewAnswer{text: text, at: now}
 }
 
-// runPreviews previews each item in order, stopping once the bundle is no longer waiting.
 func (s *Service) runPreviews(ctx context.Context, bundleID string, items []Record, chatID, messageID int64) {
 	defer func() {
 		s.mu.Lock()

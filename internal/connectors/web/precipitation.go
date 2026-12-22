@@ -12,34 +12,30 @@ import (
 )
 
 const (
-	// precipitationSlots is how many 15-minute slots one precipitation forecast covers: the six
-	// hours a weather watch may look ahead, the slot the request falls in, and the 10 minutes a
-	// forecast is reused, with a slot to spare.
+	// The six hours a weather watch may look ahead, the slot the request falls in, and the 10
+	// minutes a forecast is reused, with a slot to spare.
 	precipitationSlots = 27
 	minutelyLayout     = "2006-01-02T15:04"
 )
 
-// Place is a named place as geocoding found it.
 type Place struct {
 	Name      string
 	Latitude  float64
 	Longitude float64
 }
 
-// PrecipitationSlot is the forecast precipitation in the 15 minutes from Start.
+// Covers the 15 minutes from Start.
 type PrecipitationSlot struct {
 	Start time.Time
 	MM    float64
 }
 
-// WeatherEnabled reports whether the principal's web access, which the forecast goes through, is
-// on.
+// The forecast goes through the principal's web access, so that switch decides.
 func (s *Service) WeatherEnabled(ctx context.Context, principalID string) (bool, error) {
 	return s.switches.Enabled(ctx, principalID, Switch)
 }
 
-// FindPlace finds a place name as weather_forecast and weather_card do: one of the principal's
-// saved places, or else geocoded; an empty name is the household's home.
+// An empty name is the household's home.
 func (s *Service) FindPlace(ctx context.Context, principalID, name string) (Place, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -69,7 +65,6 @@ func (s *Service) FindPlace(ctx context.Context, principalID, name string) (Plac
 	return Place{Name: placeName(resolved.place), Latitude: resolved.Latitude, Longitude: resolved.Longitude}, nil
 }
 
-// savedPlace is the principal's saved place with the name, if there is one.
 func (s *Service) savedPlace(ctx context.Context, principalID, name string) (Place, bool, error) {
 	if s.places == nil {
 		return Place{}, false, nil
@@ -77,8 +72,6 @@ func (s *Service) savedPlace(ctx context.Context, principalID, name string) (Pla
 	return s.places.FindSavedPlace(ctx, principalID, name)
 }
 
-// Precipitation is Open-Meteo's 15-minute precipitation forecast at the coordinates for the next
-// six hours, in slots that start on the quarter hour.
 func (s *Service) Precipitation(ctx context.Context, principalID string, latitude, longitude float64) ([]PrecipitationSlot, error) {
 	if !validCoordinates(latitude, longitude) {
 		return nil, fmt.Errorf("the coordinates are out of range")

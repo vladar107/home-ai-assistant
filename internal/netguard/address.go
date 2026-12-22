@@ -31,8 +31,6 @@ var embeddingPrefixes = []struct {
 	{netip.MustParsePrefix("2002::/16"), 2},
 }
 
-// publicAddress reports whether an address is somewhere on the public internet rather than in
-// the home, on the host itself, or in a range that is not routable at all.
 func publicAddress(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	if !addr.IsValid() || addr.Zone() != "" ||
@@ -58,8 +56,8 @@ func publicAddress(addr netip.Addr) bool {
 	return true
 }
 
-// homeAddress reports whether an address is in an RFC 1918 or unique local range, the only
-// private ranges an allowed origin may reach; loopback, link-local and translated forms are not.
+// The only private ranges an allowed origin may reach; loopback, link-local and translated forms
+// are not.
 func homeAddress(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	return addr.IsValid() && addr.Zone() == "" && addr.IsPrivate()

@@ -26,19 +26,16 @@ const promptSectionHeading = "Saved routes: the user's saved journeys, oldest fi
 
 var _ turn.Section = PromptSection{}
 
-// PromptSection is the routes section of the system prompt over the repository alone.
 type PromptSection struct {
 	repository Repository
 	logger     *slog.Logger
 }
 
-// NewPromptSection returns the section over the principal's stored routes.
 func NewPromptSection(repository Repository, logger *slog.Logger) PromptSection {
 	return PromptSection{repository: repository, logger: logger}
 }
 
-// PromptSection lists the principal's saved routes for the system prompt, each with its weekdays,
-// arrival target, and legs. Routes are ordered by creation, so an edit keeps a route in its place.
+// Routes are ordered by creation, so an edit keeps a route in its place.
 func (s PromptSection) PromptSection(ctx context.Context, principalID string) string {
 	routes, err := s.repository.ListRoutes(ctx, principalID)
 	if err != nil {

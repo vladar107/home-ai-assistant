@@ -17,8 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// recordingProvider offers a plain write tool and a lookup read tool, and keeps the arguments that
-// reach each.
 type recordingProvider struct {
 	mu       sync.Mutex
 	received map[string][]string
@@ -39,7 +37,6 @@ func (p *recordingProvider) Execute(_ context.Context, _ string, call tools.Call
 	return tools.Result{Text: "done"}, nil
 }
 
-// tokenCaller plays a model that sends the same arguments, holding a vault token, to each tool.
 type tokenCaller struct {
 	arguments string
 	results   map[string]agentruntime.ToolResult
@@ -60,8 +57,6 @@ type discardEvents struct{}
 
 func (discardEvents) Emit(context.Context, agentruntime.Event) error { return nil }
 
-// An ordinary vault token for the user's saved number resolves through the placeholder layer, and
-// the broker behind it refuses the call, whether hiding is on or off.
 func TestAVaultTokenForTheSavedNumberIsRefusedBehindThePlaceholderLayer(t *testing.T) {
 	t.Parallel()
 	for _, hide := range []bool{true, false} {
@@ -76,7 +71,7 @@ func TestAVaultTokenForTheSavedNumberIsRefusedBehindThePlaceholderLayer(t *testi
 			if err := store.SetPersonalDetail(ctx, "alice", personal.Phone, "+31 6 12345678"); err != nil {
 				t.Fatal(err)
 			}
-			// The number as a mail signature would write it, tokenized as plan 0170 does.
+			// The number as a mail signature would write it, not as it was saved.
 			suffix, err := store.PlaceholderToken(ctx, "alice", "phone", "06-1234 5678")
 			if err != nil {
 				t.Fatal(err)

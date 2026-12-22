@@ -267,8 +267,7 @@ func TestLowercaseBearerIsAccepted(t *testing.T) {
 	}
 }
 
-// cannedEndpoint is an HTTPS endpoint, reached as auth.example.org through the guard, that answers
-// every request with status and body, for answers the simulator does not give.
+// For answers the simulator does not give.
 func cannedEndpoint(t *testing.T, status int, body string) (*oauth.Guard, string) {
 	t.Helper()
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

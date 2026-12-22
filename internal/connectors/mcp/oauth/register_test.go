@@ -21,7 +21,6 @@ import (
 
 const registeredClientName = "home agent test client"
 
-// registry is a discovered dynamic world with the household's stored registrations.
 type registry struct {
 	*flow
 	store     *sqlite.Store
@@ -35,8 +34,6 @@ func newRegistry(t *testing.T) *registry {
 	return &registry{flow: newFlow(t, nil), store: store, registrar: oauth.NewRegistrar(store, registeredClientName, slog.New(slog.DiscardHandler))}
 }
 
-// connect plays one user's Connect: the household's client, consent, and the code exchange, with
-// a failed exchange handed to the registrar.
 func (r *registry) connect() (oauth.ClientAuth, *oauth.Pending, oauth.Tokens, error) {
 	r.t.Helper()
 	client, err := r.registrar.Client(r.t.Context(), r.guard, r.found, oauthsim.RedirectURL)
@@ -61,7 +58,6 @@ func (r *registry) stored(issuer, redirect string) (integration.MCPClient, bool)
 	return row, found
 }
 
-// refresh refreshes a grant at the token endpoint as the public client clientID.
 func (r *registry) refresh(clientID, refreshToken string) int {
 	r.t.Helper()
 	form := url.Values{

@@ -87,8 +87,6 @@ func TestVoiceFailuresAreAnsweredWithoutATurn(t *testing.T) {
 	h.wantReply(101, 4, "still here")
 }
 
-// A turn that would pass the conversation's limit is refused once instead of being retried, which
-// would transcribe the recording again and hold every later update.
 func TestVoiceTurnThatWouldNotFitIsRefusedOnce(t *testing.T) {
 	t.Parallel()
 	sim := chatgptsim.New(t)

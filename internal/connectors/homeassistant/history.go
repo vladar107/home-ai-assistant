@@ -13,14 +13,13 @@ import (
 
 const maximumHistoryPoints = 60
 
-// historyBuckets runs finest to coarsest: a period with too many points moves to the next one.
+// Finest to coarsest: a period with too many points moves to the next one.
 var historyBuckets = []string{"day", "week", "month"}
 
-// historyEpoch precedes any recorded statistic, so "all" starts from the first one.
+// Precedes any recorded statistic, so "all" starts from the first one.
 var historyEpoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// historyBounds converts a named period to explicit times in Home Assistant's time zone, because
-// the per-bucket statistics command takes no calendar periods. Weeks start on Monday.
+// The per-bucket statistics command takes no calendar periods. Weeks start on Monday.
 func historyBounds(period string, now time.Time, location *time.Location) (time.Time, time.Time) {
 	now = now.In(location)
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
@@ -63,8 +62,6 @@ type statisticPoint struct {
 	State  *float64 `json:"state"`
 }
 
-// statistics reads one statistic per bucket of the period: the mean, the change, and the state,
-// whichever the sensor keeps.
 func (s *Service) statistics(ctx context.Context, entityID string, start, end time.Time, bucket string) ([]statisticPoint, error) {
 	results, err := s.client.websocketCommands(ctx, map[string]any{
 		"type":          "recorder/statistics_during_period",
@@ -84,8 +81,6 @@ func (s *Service) statistics(ctx context.Context, entityID string, start, end ti
 	return series[entityID], nil
 }
 
-// statisticOf picks what a series of buckets shows: the mean of a measurement, or what a counter
-// added in each bucket, which reports changes, or else the state.
 func statisticOf(points []statisticPoint) (pick func(statisticPoint) *float64, changes bool) {
 	switch {
 	case points[0].Mean != nil:
@@ -97,7 +92,6 @@ func statisticOf(points []statisticPoint) (pick func(statisticPoint) *float64, c
 	}
 }
 
-// unitOf is the sensor's unit of measurement, or empty when it has none or cannot be read.
 func (s *Service) unitOf(ctx context.Context, entityID string) string {
 	var state stateObject
 	if err := s.client.getJSON(ctx, "/api/states/"+entityID, &state); err != nil {
@@ -106,8 +100,6 @@ func (s *Service) unitOf(ctx context.Context, entityID string) string {
 	return state.unit()
 }
 
-// historyPoints answers a trend: one value per bucket from the statistics of the period, using the
-// next coarser bucket while a bucket would give more than maximumHistoryPoints.
 func (s *Service) historyPoints(ctx context.Context, snap *snapshot, arguments historyArguments, entityID string) tools.Result {
 	location := snap.location
 	if location == nil {

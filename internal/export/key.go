@@ -8,18 +8,14 @@ import (
 	"path/filepath"
 )
 
-// KeyFileName is the export key's file in the data directory.
 const KeyFileName = "export.key"
 
 const keyBytes = 32
 
-// errNoKey reports that the installation has never exported, so it holds no key to verify with.
 var errNoKey = errors.New("export key does not exist")
 
-// loadKey reads the installation's export key, creating it when create is set and there is none.
-// The key is a regular file of exactly keyBytes, readable by the owner alone. A key file that is
-// there but unreadable is never replaced, since a new key would make every earlier export
-// unrestorable; the operator restores it from the data backup instead.
+// A key file that is there but unreadable is never replaced, since a new key would make every
+// earlier export unrestorable; the operator restores it from the data backup instead.
 func loadKey(path string, create bool) ([]byte, error) {
 	info, err := os.Lstat(path)
 	switch {
@@ -43,9 +39,8 @@ func loadKey(path string, create bool) ([]byte, error) {
 	return key, nil
 }
 
-// createKey writes a new key to a temporary file beside path, syncs it, and links it into place,
-// so the key file never exists half written. When another creator linked theirs first, its key is
-// the installation's.
+// The key is linked into place so the file never exists half written. When another creator linked
+// theirs first, that key is the installation's.
 func createKey(path string) ([]byte, error) {
 	key := make([]byte, keyBytes)
 	if _, err := rand.Read(key); err != nil {

@@ -20,8 +20,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// sourceProvider grants one read tool whose label is the source it reads; a source starting with
-// "broken" fails.
 type sourceProvider struct{}
 
 func (sourceProvider) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -45,9 +43,6 @@ func (sourceProvider) Execute(_ context.Context, _ string, call tools.Call) (too
 	return tools.Result{Text: "read " + arguments.Source}, nil
 }
 
-// piCall is one tool call the fake runtime makes as Pi reports it: a start event with the call's id
-// and arguments, the call through the bridge unless it is the runtime's own web search, and an end
-// event with the error flag. failed fails a web search, which never reaches the broker.
 type piCall struct {
 	id, name, arguments string
 	failed              bool
@@ -75,7 +70,6 @@ func (h *conversationHarness) finishCall(call runtimeCall, tool piCall) {
 	}
 }
 
-// runCalls starts and finishes each call in turn.
 func (h *conversationHarness) runCalls(call runtimeCall, calls ...piCall) {
 	h.t.Helper()
 	for _, tool := range calls {
@@ -84,14 +78,12 @@ func (h *conversationHarness) runCalls(call runtimeCall, calls ...piCall) {
 	}
 }
 
-// replyUpdate is the user's message replying to one of the bot's messages.
 func replyUpdate(id, userID int64, text string, replied sentMessage) Update {
 	update := textUpdate(id, userID, text)
 	update.Message.ReplyToMessage = &Message{MessageID: replied.messageID, Chat: Chat{ID: userID, Type: ChatTypePrivate}, Text: replied.text}
 	return update
 }
 
-// waitTurnMessage waits until the delivered message is linked to its turn's trace.
 func (h *conversationHarness) waitTurnMessage(messageID int64) {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -118,8 +110,6 @@ func (h *conversationHarness) waitRecentReply(recent *turnstate.Registry, princi
 	}
 }
 
-// explain asks why about the message, answers the explanation turn, and returns that turn's
-// request and the reply.
 func (h *conversationHarness) explain(runtime *controlledRuntime, updateID int64, question string, replied sentMessage, explanation string) (agentruntime.RunRequest, sentMessage) {
 	h.t.Helper()
 	sent := strings.Count(h.logs.String(), "provenance.reply.sent")
@@ -150,12 +140,6 @@ func wantContains(t *testing.T, what, text string, parts ...string) {
 	}
 }
 
-// A chat turn's calls are kept in the order the runtime started them, each matched to its own
-// end and to the broker's label by its call id, even when parallel calls end in another order;
-// the runtime's own web search is kept with its query, and a failed call as failed. /why and a
-// short "why?" in reply explain the turn from that record, the user's own message is quoted to the
-// explanation, and nothing of the record reaches the logs. Another user, a message without a
-// record, and /why without a reply get no record.
 func TestWhyExplainsAChatTurnFromItsTrace(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -172,7 +156,6 @@ func TestWhyExplainsAChatTurnFromItsTrace(t *testing.T) {
 	timetable := piCall{id: "call-timetable", name: "source_read", arguments: `{"source":"timetable-sigma"}`}
 	retry := piCall{id: "call-retry", name: turn.WebSearchTool, arguments: `{"query":"rail strike kappa"}`, failed: true}
 	h.runCalls(chat, search)
-	// Two calls in parallel: the second ends first.
 	h.startCall(chat, broken)
 	h.startCall(chat, timetable)
 	h.finishCall(chat, timetable)
@@ -212,8 +195,6 @@ func TestWhyExplainsAChatTurnFromItsTrace(t *testing.T) {
 		"3. source_read — “timetable-sigma”: succeeded", "4. web_search — “rail strike kappa”: failed",
 		"It read content from outside the household", "the search found no strike", provenance.CaveatLine)
 
-	// A short question about the message's sources is recognised the same way, and a second one
-	// while the answer is still being written is turned away.
 	h.push(replyUpdate(3, 101, "How do you know?", reply))
 	pending := receive(t, h.ctx, runtime.calls)
 	h.push(replyUpdate(7, 101, "/why", reply))
@@ -235,7 +216,6 @@ func TestWhyExplainsAChatTurnFromItsTrace(t *testing.T) {
 	h.wantReply(101, 8, "Because no strike is announced.")
 	h.waitState(8, "delivered")
 
-	// Bob replying to alice's message, a message without a record, and /why without a reply.
 	update := textUpdate(9, 202, "/why")
 	update.Message.ReplyToMessage = &Message{MessageID: reply.messageID, Chat: Chat{ID: 202, Type: ChatTypePrivate}, Text: reply.text}
 	h.push(update)
@@ -255,7 +235,6 @@ func TestWhyExplainsAChatTurnFromItsTrace(t *testing.T) {
 	}
 }
 
-// A scheduled report is explained from its run's trace.
 func TestWhyExplainsAScheduledReport(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -276,7 +255,6 @@ func TestWhyExplainsAScheduledReport(t *testing.T) {
 	wantContains(t, "answer", answer.text, "A scheduled run", "1. source_read — “timetable-delta”: succeeded", "The digest read the timetable.")
 }
 
-// A background task's report is explained from the trace of the start that wrote it.
 func TestWhyExplainsABackgroundTaskReport(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -300,8 +278,6 @@ func TestWhyExplainsABackgroundTaskReport(t *testing.T) {
 	wantContains(t, "answer", answer.text, "A background task", "1. source_read — “timetable-epsilon”: succeeded", "The task read one timetable.")
 }
 
-// An agent watch's alert is explained from its check turn, and a code-checked alert from the
-// watch's rules with no model turn at all.
 func TestWhyExplainsWatchAlerts(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -342,8 +318,6 @@ func TestWhyExplainsWatchAlerts(t *testing.T) {
 	}
 }
 
-// A runtime without call ids still has its calls kept, matched to their ends by the name the start
-// gave, even a model-invented name that is kept as "invalid".
 func TestWhyKeepsCallsOfARuntimeWithoutIDs(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -373,8 +347,6 @@ func TestWhyKeepsCallsOfARuntimeWithoutIDs(t *testing.T) {
 	}
 }
 
-// A turn of a hundred calls is answered in full: the record lists the first calls and counts the
-// rest, and an answer longer than one message is split, its first part replying to the question.
 func TestWhyAnswersATraceOfAHundredCalls(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -419,8 +391,6 @@ func TestWhyAnswersATraceOfAHundredCalls(t *testing.T) {
 	}
 }
 
-// An event the assessment decided on is explained as outside content; one forwarded after the
-// assessment failed has no record.
 func TestWhyExplainsAnAssessedEvent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

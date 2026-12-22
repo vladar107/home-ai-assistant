@@ -9,20 +9,14 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/looseend"
 )
 
-// looseEndScanEvents bounds the calendar events one Loose ends scan lists for its digest.
 const looseEndScanEvents = 1000
 
-// looseEndScanner builds the Loose ends scan, which the daily job runs after the nudges. It runs on
-// the principal's own subscription with read-only tools, as the inbox check does, and reads mail and
-// the calendar in code through the Google connectors once they are set up.
 func (a *Assembly) looseEndScanner(service *looseend.Service) (*looseend.Scan, error) {
 	return looseend.NewScan(looseend.ScanConfig{
 		Checker: tripScanChecker{a.Turns}, Access: a.tripState, Mail: looseEndMail{a: a}, Calendar: looseEndCalendar{state: a.tripState}, Intake: a.in.Store, Details: a.in.Store,
 	}, service, a.in.Logger)
 }
 
-// looseEndMail is the Gmail search the Loose ends scan runs in code, and the thread listing its
-// nudges read.
 type looseEndMail struct{ a *Assembly }
 
 func (m looseEndMail) SearchMail(ctx context.Context, principalID, query string, limit int) ([]gmail.MailRef, error) {
@@ -39,8 +33,6 @@ func (m looseEndMail) ListThread(ctx context.Context, principalID, account, thre
 	return m.a.gmail.ListThread(ctx, principalID, account, threadID)
 }
 
-// looseEndCalendar lists the calendar events the Loose ends scan reads in code, with the accounts
-// whose calendars it read.
 type looseEndCalendar struct{ state *tripScanState }
 
 func (c looseEndCalendar) CalendarEvents(ctx context.Context, principalID string, from, to time.Time) ([]looseend.CalendarEvent, []string, bool, error) {

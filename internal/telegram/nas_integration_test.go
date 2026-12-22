@@ -13,8 +13,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// nasRootsFor mounts a read-only home and a writable inbox for alice, the way the deployment
-// mounts the household's own directories into the container.
 func nasRootsFor(t *testing.T, writable bool) []nas.PrincipalRoots {
 	t.Helper()
 	home, inbox := t.TempDir(), t.TempDir()
@@ -38,9 +36,8 @@ func toolNames(set agentruntime.ToolSet) []string {
 	return names
 }
 
-// The settings section is the whole user-facing surface of the connector: it names the folders a
-// user can reach and switches saving on and off. There is nothing to connect or disconnect,
-// because access is a set of mounted directories rather than an account.
+// There is nothing to connect or disconnect, because access is a set of mounted directories rather
+// than an account.
 func TestSettingsShowsNASFoldersAndSavingSwitch(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{nasRoots: nasRootsFor(t, true)})
@@ -70,7 +67,6 @@ func TestSettingsShowsNASFoldersAndSavingSwitch(t *testing.T) {
 	}
 }
 
-// A user with no writable root must not be offered a switch that cannot do anything.
 func TestSettingsHidesSavingSwitchWithoutAWritableRoot(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{nasRoots: nasRootsFor(t, false)})
@@ -87,8 +83,6 @@ func TestSettingsHidesSavingSwitchWithoutAWritableRoot(t *testing.T) {
 	}
 }
 
-// A user the operator did not configure sees the NAS section report exactly that, and gets no
-// buttons that would imply otherwise, even though another user has folders.
 func TestSettingsReportsNoNASFoldersForAnUnconfiguredUser(t *testing.T) {
 	t.Parallel()
 	roots := nasRootsFor(t, true)
@@ -107,9 +101,6 @@ func TestSettingsReportsNoNASFoldersForAnUnconfiguredUser(t *testing.T) {
 	}
 }
 
-// The whole outbound path in one turn: the model asks for a file by name, the bytes leave the
-// mounted root through the real Telegram client, and the user gets the file itself rather than an
-// account of it. Nothing is read to make that happen.
 func TestSendingANASFileDeliversADocumentToTheChat(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -139,7 +130,6 @@ func TestSendingANASFileDeliversADocumentToTheChat(t *testing.T) {
 	if document.chatID != 101 || document.name != "Payslip.pdf" || string(document.data) != "%PDF-1.7 payslip" {
 		t.Fatalf("document = %+v", document)
 	}
-	// The model never saw the bytes; only Telegram did.
 	if strings.Contains(result.Text, "%PDF") {
 		t.Fatalf("the file's content reached the model: %+v", result)
 	}
@@ -149,8 +139,6 @@ func TestSendingANASFileDeliversADocumentToTheChat(t *testing.T) {
 	h.waitState(1, "delivered")
 }
 
-// A file the assistant cannot deliver must leave the model able to say so, and must not put a
-// document in the chat.
 func TestARefusedSendDeliversNoDocument(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

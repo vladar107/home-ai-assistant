@@ -142,8 +142,6 @@ func (s *Store) SetScheduledJobDestination(ctx context.Context, principalID, job
 	return affectedOne(result, "changed scheduled job")
 }
 
-// ScheduledJobsWithCron returns every principal's unfinished recurring jobs with the given cron
-// expression.
 func (s *Store) ScheduledJobsWithCron(ctx context.Context, cron string) ([]schedule.Job, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list scheduled jobs: SQLite store is not open")

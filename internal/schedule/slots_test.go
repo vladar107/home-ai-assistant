@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
 
-// heldTurn answers a model turn at once, except for the held principal, whose turns wait as they
-// would behind that principal's chat turn until released.
 type heldTurn struct {
 	held    string
 	release chan struct{}

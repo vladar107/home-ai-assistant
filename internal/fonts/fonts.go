@@ -1,5 +1,3 @@
-// Package fonts embeds the Inter typefaces the rendered images draw their text with, parsed once
-// for every renderer.
 package fonts
 
 import (
@@ -13,12 +11,10 @@ import (
 //go:embed inter/*.ttf
 var files embed.FS
 
-// Set is the regular and semibold weights of Inter.
 type Set struct {
 	Regular, SemiBold *opentype.Font
 }
 
-// Inter returns the parsed fonts; the error can only come from a broken embed.
 var Inter = sync.OnceValues(func() (Set, error) {
 	var set Set
 	var err error

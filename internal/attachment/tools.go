@@ -37,8 +37,8 @@ var (
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the reading tools only while the principal's active session holds files, so a
-// conversation without attachments carries no extra tools or guidance.
+// Offered only while the session holds files, so other conversations carry no extra tools or
+// guidance.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	records, err := s.activeRecords(ctx, principalID)
 	if err != nil {
@@ -135,8 +135,7 @@ func (s *Service) executeRead(ctx context.Context, principalID string, arguments
 
 var unavailableResult = tools.Result{Text: "That file is no longer available. Ask the user to send it again.", IsError: true}
 
-// window serves one read of a file's text. For a PDF the offsets count bytes of the extracted
-// text, not of the file, and the header says so.
+// For a PDF the offsets count bytes of the extracted text, not of the file.
 func window(record Record, data []byte, offset int64, extracted bool) tools.Result {
 	if offset >= int64(len(data)) {
 		if extracted {
@@ -198,7 +197,7 @@ func (s *Service) activeRecords(ctx context.Context, principalID string) ([]Reco
 	return s.repository.ListSessionAttachments(ctx, principalID, sessionID)
 }
 
-// wholeRunes drops a multi-byte rune the size limit cut in half.
+// The size limit can cut a multi-byte rune in half.
 func wholeRunes(chunk []byte) []byte {
 	for len(chunk) > 0 {
 		if r, size := utf8.DecodeLastRune(chunk); r != utf8.RuneError || size > 1 {

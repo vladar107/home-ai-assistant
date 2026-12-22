@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// summaryRunes keeps a summary well inside Telegram's 4096-character limit.
+	// Well inside Telegram's 4096-character limit.
 	summaryRunes = 3500
 
 	SummaryEnded     = "Trip ended."
@@ -28,15 +28,11 @@ var (
 	summaryBookingRefNone = locale.T("- %s, %s (%s). No check-in time.", "- %[1]s, %[2]s (%[3]s). Время регистрации неизвестно.")
 )
 
-// Summary is the plain text pinned in a trip's tab, in English.
 func Summary(trip Trip, now time.Time) string {
 	return SummaryIn(locale.English, trip, now)
 }
 
-// SummaryIn is the plain text pinned in a trip's tab: the trip, its bookings with their references,
-// and when each check-in opens, which is when its reminder fires if one could be set, with times in
-// the trip's zone. A trip that ended or was cancelled says so first, where the pinned bar shows it.
-// It is built from the validated fields of the trip only.
+// A trip that ended or was cancelled says so first, where the pinned bar shows it.
 func SummaryIn(language locale.Language, trip Trip, now time.Time) string {
 	location := localtime.SavedZone(trip.Zone)
 	var lines []string

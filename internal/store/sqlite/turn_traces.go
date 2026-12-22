@@ -10,9 +10,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// SaveTurnTrace stores a turn's trace. A trace already kept under the key, such as a background
-// task's run before its report run, gains the new calls after its own and takes the newer run's
-// kind, finish time, and model; outside and private content once read stays marked.
+// A key can already hold a trace, such as a background task's run before its report run; outside
+// and private content once read must stay marked.
 func (s *Store) SaveTurnTrace(ctx context.Context, trace turn.Trace) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("save turn trace: SQLite store is not open")
@@ -64,8 +63,6 @@ func (s *Store) SaveTurnTrace(ctx context.Context, trace turn.Trace) error {
 	return nil
 }
 
-// RecordTurnMessage links a delivered Telegram message to the principal's trace under the key. A key
-// without a trace, such as a reminder's run, links nothing.
 func (s *Store) RecordTurnMessage(ctx context.Context, principalID, key string, chatID, messageID int64) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("record turn message: SQLite store is not open")
@@ -83,9 +80,6 @@ func (s *Store) RecordTurnMessage(ctx context.Context, principalID, key string, 
 	return nil
 }
 
-// TurnTraceByMessage returns the trace of the turn that delivered the principal's message, with its
-// calls in order. Nothing is found for another principal's message, nor for one whose trace was
-// pruned or never kept.
 func (s *Store) TurnTraceByMessage(ctx context.Context, principalID string, chatID, messageID int64) (turn.Trace, bool, error) {
 	if s == nil || s.db == nil {
 		return turn.Trace{}, false, fmt.Errorf("load turn trace: SQLite store is not open")
@@ -137,9 +131,7 @@ func (s *Store) TurnTraceByMessage(ctx context.Context, principalID string, chat
 	return trace, true, nil
 }
 
-// PruneTurnTraces removes every trace finished before before, with its calls and linked messages,
-// and the traces of checks and assessments finished before unlinkedBefore that no delivered message
-// is linked to: most checks raise no alert.
+// Most checks raise no alert, so traces that no delivered message is linked to are pruned sooner.
 func (s *Store) PruneTurnTraces(ctx context.Context, before, unlinkedBefore time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("prune turn traces: SQLite store is not open")
@@ -156,8 +148,6 @@ func (s *Store) PruneTurnTraces(ctx context.Context, before, unlinkedBefore time
 	return nil
 }
 
-// ReplySession returns the runtime session a delivered chat reply of the principal belongs to and
-// when it was sent, so the conversation's history can say what the user asked before it.
 func (s *Store) ReplySession(ctx context.Context, principalID string, messageID int64) (string, time.Time, bool, error) {
 	if s == nil || s.db == nil {
 		return "", time.Time{}, false, fmt.Errorf("query reply session: SQLite store is not open")

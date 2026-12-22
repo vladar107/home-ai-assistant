@@ -31,9 +31,7 @@ const (
 	maximumScanSpan     = 120 * 24 * time.Hour
 )
 
-// ScanPrompt asks for strict JSON so code, not the model, validates, deduplicates, and decides
-// what is offered. days is how far back it searches mail, and today is the scan's date in the
-// user's location.
+// Strict JSON lets code, not the model, validate, deduplicate, and decide what is offered.
 func ScanPrompt(days int, today time.Time) string {
 	first := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
 	window := func(offset int) string {
@@ -62,26 +60,21 @@ func ScanPrompt(days int, today time.Time) string {
 		`If there is nothing, reply {"trips":[]}.`
 }
 
-// Checker runs one model turn without staging anything for the user; the application adapts the
-// turn engine to it.
+// It must not stage anything for the user.
 type Checker interface {
 	RunCheck(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
-// Suggester stores a trip found in mail or a calendar; it is *Service.
 type Suggester interface {
 	Suggest(ctx context.Context, principalID string, draft Draft) (Result, error)
-	// Forget deletes a suggested trip whose card could not be sent.
+	// Deletes a suggested trip whose card could not be sent.
 	Forget(ctx context.Context, principalID, id string) error
 }
 
-// MailCheck says whether the principal's mail can be read now; the application implements it over
-// the Google accounts.
 type MailCheck interface {
 	MailReadable(ctx context.Context, principalID string) (bool, error)
 }
 
-// ScanLog keeps when each principal's last successful scan started; it is the SQLite store.
 type ScanLog interface {
 	LastTripScan(ctx context.Context, principalID string) (time.Time, bool, error)
 	RecordTripScan(ctx context.Context, principalID string, startedAt time.Time) error
@@ -111,9 +104,8 @@ type scanBooking struct {
 	CalendarEventID string `json:"calendar_event_id"`
 }
 
-// ScanJobType is the job type of the Trips scan. A scan the user asks for also asks updates, when
-// not nil, for a check of their trips near or under way. details are the user's own saved contact
-// details: a trip that holds one is dropped, as the tool broker refuses a trip that carries one.
+// details are the user's own saved contact details: a trip that holds one is dropped, as the tool
+// broker refuses a trip that carries one. updates may be nil.
 func ScanJobType(checker Checker, scans ScanLog, mail MailCheck, trips Suggester, details personal.Reader, cards CardSender, sender Sender, updates UpdateRequests, now func() time.Time, logger *slog.Logger) schedule.JobType {
 	return schedule.JobType{
 		Name:            schedule.TripScanType,
@@ -123,7 +115,6 @@ func ScanJobType(checker Checker, scans ScanLog, mail MailCheck, trips Suggester
 	}
 }
 
-// ScanConfig is the stored configuration of a Trips scan job, which holds nothing.
 func ScanConfig() json.RawMessage { return json.RawMessage(`{}`) }
 
 type scan struct {
@@ -270,13 +261,10 @@ func foundText(created, updated int) string {
 	return strings.Join(parts, " ")
 }
 
-// decodeScan reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeScan(text string) (scanReply, bool) {
 	return modelreply.Decode[scanReply](text, maximumScanBytes)
 }
 
-// draft turns one candidate into a draft, or reports it invalid. The service validates the text
-// fields and computes fingerprints; this checks the instants and their order.
 func (s scan) draft(candidate scanTrip) (Draft, bool) {
 	now := s.now()
 	starts, ok := parseInstant(candidate.StartsAt)
@@ -318,7 +306,6 @@ func (s scan) draft(candidate scanTrip) (Draft, bool) {
 	return draft, true
 }
 
-// storedText is the text of a trip and its bookings that the trip would keep.
 func storedText(draft Draft) string {
 	texts := []string{draft.Title, draft.Destination}
 	for _, booking := range draft.Bookings {
@@ -339,7 +326,6 @@ func parseInstant(value string) (time.Time, bool) {
 	return at, err == nil
 }
 
-// updateLine says what a repeated find changed on a known trip.
 func updateLine(result Result) string {
 	trip := result.Trip
 	location := localtime.SavedZone(trip.Zone)

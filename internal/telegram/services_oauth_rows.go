@@ -34,8 +34,7 @@ var (
 	servicesRevokeFailedNote  = locale.T("The service did not confirm revoking the access, so it may still need removing in the service itself.", "Сервис не подтвердил отзыв доступа, поэтому его, возможно, ещё нужно убрать в самом сервисе.")
 )
 
-// oauthRow is the buttons and the explanation of an oauth server's row for its grant. A grant that
-// is lost, changed or refused is reconnected or removed, not switched.
+// A grant that is lost, changed or refused is reconnected or removed, not switched.
 func oauthRow(ctx context.Context, status mcp.ServerStatus, toggle, connect, disconnect InlineButton) ([]InlineButton, string) {
 	reconnect := InlineButton{Text: servicesReconnectButton.Format(ctx, status.Title), CallbackData: connect.CallbackData}
 	switch status.Grant {
@@ -58,8 +57,8 @@ func oauthRow(ctx context.Context, status mcp.ServerStatus, toggle, connect, dis
 	}
 }
 
-// beginSignIn answers a Connect or Reconnect press with the consent link as a button, never in the
-// text. A refusal is told in a note without the service's own words.
+// The consent link goes only in a button, never in the text, and a refusal is told without the
+// service's own words.
 func (s servicesSection) beginSignIn(ctx context.Context, principalID string, status mcp.ServerStatus) (settingsOutcome, error) {
 	link, err := s.services.BeginAuthorization(ctx, principalID, status.Name)
 	if err != nil {
@@ -92,8 +91,7 @@ func (s servicesSection) disconnectSignIn(ctx context.Context, principalID strin
 	return s.removeGrant(ctx, principalID, status.Name, servicesRemovedNote.Format(ctx, status.Title))
 }
 
-// disconnectOrphan removes a grant of a server the principal no longer uses; a press for anything
-// else is a stale or forged button.
+// A press for anything but an orphan grant is a stale or forged button.
 func (s servicesSection) disconnectOrphan(ctx context.Context, principalID, server string) (settingsOutcome, error) {
 	orphans, err := s.services.OrphanGrants(ctx, principalID)
 	if err != nil {

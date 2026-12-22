@@ -10,8 +10,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// noticesEngine is an engine whose service knows the owner's chosen language and whose rewrite
-// hands the text back, so what the code wrote is what is read.
 func noticesEngine(t *testing.T, chosen *locale.Language) (*engine, *fakeRewriter) {
 	t.Helper()
 	e := newEngine(t)
@@ -34,9 +32,6 @@ func noticesEngine(t *testing.T, chosen *locale.Language) (*engine, *fakeRewrite
 	return e, rewriter
 }
 
-// A Russian user's watch with no language of its own is rewritten into Russian, and its fixed
-// recovery and failure lines are written in Russian before that; an English user's watch never
-// reaches the model and keeps its English lines.
 func TestRussianUsersWatchNoticesAreWrittenAndRewrittenInRussian(t *testing.T) {
 	russian := locale.Russian
 	e, rewriter := noticesEngine(t, &russian)

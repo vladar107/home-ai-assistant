@@ -8,37 +8,26 @@ import (
 	"slices"
 )
 
-// RegistrationReply is how the registration endpoint answers (RFC 7591).
 type RegistrationReply int
 
 const (
-	// RegistrationPublic registers a public client with token_endpoint_auth_method none.
 	RegistrationPublic RegistrationReply = iota
-	// RegistrationWithSecret registers the client with token_endpoint_auth_method none but also
-	// answers a client_secret.
 	RegistrationWithSecret
-	// RegistrationOtherMethod registers the client with token_endpoint_auth_method
-	// private_key_jwt.
 	RegistrationOtherMethod
-	// RegistrationRefused answers 400 invalid_client_metadata.
 	RegistrationRefused
 )
 
-// Registration is one request to the registration endpoint. ClientID is empty when nothing was
-// registered.
 type Registration struct {
 	Request  map[string]any
 	ClientID string
 	Status   int
 }
 
-// ClientMetadata is the client ID metadata document served at ClientMetadataURL.
 type ClientMetadata struct {
 	ClientID     string
 	RedirectURIs []string
 }
 
-// SetRegistration chooses how the registration endpoint answers.
 func (s *Simulator) SetRegistration(reply RegistrationReply) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -51,8 +40,6 @@ func (s *Simulator) Registrations() []Registration {
 	return slices.Clone(s.registrations)
 }
 
-// SetClientMetadata changes the client ID metadata document. The server accepts the document's
-// client only while its ClientID equals ClientMetadataURL, and only for its RedirectURIs.
 func (s *Simulator) SetClientMetadata(document ClientMetadata) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -75,8 +62,6 @@ func (s *Simulator) serveClientMetadata(w http.ResponseWriter) {
 	})
 }
 
-// serveRegistration registers a native public client that asked for token_endpoint_auth_method
-// none and named at least one redirect URI.
 func (s *Simulator) serveRegistration(w http.ResponseWriter, r *http.Request) {
 	var request map[string]any
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))

@@ -22,16 +22,13 @@ import (
 )
 
 const (
-	// RestoreTool is the confirmed action that restores a previewed file.
-	RestoreTool = "export_restore"
-	// RestoreLifetime is how long a previewed restore waits for the user's confirmation.
+	RestoreTool     = "export_restore"
 	RestoreLifetime = 15 * time.Minute
 
 	fileLayout = "2006-01-02"
 )
 
 var (
-	// RestoreHeading is what the confirmation of a restore is shown under.
 	RestoreHeading = locale.T("Restore from your export", "Восстановление из твоего экспорта")
 )
 
@@ -44,19 +41,14 @@ var (
 	skipUnknownField  = locale.T("it holds a field this version does not know", "в ней есть поле, которого эта версия не знает")
 )
 
-// Files sends a file to a principal's own chat.
 type Files interface {
 	SendFile(ctx context.Context, principalID string, file delivery.File) error
 }
 
-// Offers shows a proposal to its principal for confirmation, outside any chat turn.
 type Offers interface {
 	Offer(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []approval.Proposal) ([]approval.Record, error)
 }
 
-// Config configures the export service. KeyPath is the export key's file in the data directory;
-// Location is the zone the file's date is read in; Now is the clock, time.Now without it; Lifetime
-// is how long a previewed restore waits for confirmation, RestoreLifetime without it.
 type Config struct {
 	KeyPath  string
 	Location *time.Location
@@ -64,7 +56,6 @@ type Config struct {
 	Lifetime time.Duration
 }
 
-// Service exports a principal's sections into one signed file and restores such a file.
 type Service struct {
 	cfg       Config
 	store     Store
@@ -74,20 +65,16 @@ type Service struct {
 	exporters []Exporter
 	guards    map[string]func(ctx context.Context, principalID string, ids []string, store func() error) error
 
-	mu sync.Mutex
-	// key is the export key once read or created.
-	key []byte
-	// held is each principal's one previewed file while its restore waits for confirmation; a
-	// newer preview replaces it, and it is dropped when its confirmation can no longer come.
+	mu   sync.Mutex
+	key  []byte
 	held map[string]heldFile
 	// restoring serializes restores, so two confirmations never plan against each other's writes.
 	restoring sync.Mutex
 }
 
 type heldFile struct {
-	digest string
-	data   []byte
-	// additions is what the preview the user confirms said the restore adds.
+	digest    string
+	data      []byte
 	additions string
 	expires   time.Time
 }
@@ -120,8 +107,8 @@ func NewService(cfg Config, store Store, files Files, offers Offers, logger *slo
 	}, nil
 }
 
-// Register adds a section. Sections restore in the order they are registered, so a section is
-// registered after every section whose records it refers to.
+// Sections restore in the order they are registered, so register a section after every section
+// whose records it refers to.
 func (s *Service) Register(exporter Exporter) error {
 	if exporter == nil {
 		return errors.New("export section is nil")
@@ -149,7 +136,6 @@ func (s *Service) Register(exporter Exporter) error {
 	return nil
 }
 
-// Sections describes the registered sections in restore order.
 func (s *Service) Sections() []Section {
 	sections := make([]Section, 0, len(s.exporters))
 	for _, exporter := range s.exporters {
@@ -172,13 +158,11 @@ func (s *Service) loadKey(create bool) ([]byte, error) {
 	return key, nil
 }
 
-// File is an export ready to send.
 type File struct {
 	Name string
 	Data []byte
 }
 
-// Export builds the principal's file, creating the installation's export key on the first export.
 func (s *Service) Export(ctx context.Context, principalID string) (File, error) {
 	key, err := s.loadKey(true)
 	if err != nil {
@@ -212,7 +196,6 @@ func (s *Service) Export(ctx context.Context, principalID string) (File, error) 
 	return File{Name: "home-assistant-export-" + at.In(s.cfg.Location).Format(fileLayout) + ".zip", Data: data}, nil
 }
 
-// SendExport builds the principal's file and sends it to their own chat as a document.
 func (s *Service) SendExport(ctx context.Context, principalID string) error {
 	file, err := s.Export(ctx, principalID)
 	if err != nil {
@@ -221,8 +204,6 @@ func (s *Service) SendExport(ctx context.Context, principalID string) error {
 	return s.files.SendFile(ctx, principalID, delivery.File{Name: file.Name, Size: int64(len(file.Data)), Body: io.NopCloser(bytes.NewReader(file.Data))})
 }
 
-// open reads and verifies a file for the principal and returns it with the key that verified it; a
-// file that is not the principal's own, as this installation exported it, is a *Refusal.
 func (s *Service) open(principalID string, data []byte) (*archive, []byte, error) {
 	key, err := s.loadKey(false)
 	if errors.Is(err, errNoKey) {
@@ -238,8 +219,7 @@ func (s *Service) open(principalID string, data []byte) (*archive, []byte, error
 	return a, key, err
 }
 
-// derive is the ID a record of the table takes when another principal holds its own: keyed with
-// the installation's export key, so restoring the same file again finds it, and nobody without the
+// Keyed with the export key, so restoring the same file again finds the ID, and nobody without the
 // key can tell which ID it will be.
 func derive(key []byte, principalID string) func(table, id string, attempt int) string {
 	return func(table, id string, attempt int) string {
@@ -250,13 +230,11 @@ func derive(key []byte, principalID string) func(table, id string, attempt int) 
 	}
 }
 
-// Report is what restoring a file adds, finds already there, and skips, section by section.
 type Report struct {
 	ExportedAt time.Time
 	Sections   []SectionResult
 }
 
-// Additions is how many records the restore adds.
 func (r Report) Additions() int {
 	total := 0
 	for _, section := range r.Sections {
@@ -267,9 +245,8 @@ func (r Report) Additions() int {
 	return total
 }
 
-// run plans every section of the file in restore order and, with apply, restores each in its own
-// transaction right after planning it. A section that fails leaves nothing behind, and the
-// sections after it see its records as missing, so nothing refers to them dangling.
+// Each section restores in its own transaction right after it is planned, so the sections after a
+// failed one see its records as missing and nothing refers to them dangling.
 func (s *Service) run(ctx context.Context, principalID string, a *archive, key []byte, apply bool) (Report, error) {
 	report := Report{ExportedAt: a.manifest.ExportedAt}
 	known := map[string]map[string]string{}
@@ -324,9 +301,7 @@ func (s *Service) run(ctx context.Context, principalID string, a *archive, key [
 	return report, nil
 }
 
-// readable leaves out, and lists as skipped, each record of the section's tables that holds a
-// column the table does not have or a value no column can hold, so one such record never fails
-// the whole section.
+// Unreadable records are skipped one by one, so one of them never fails the whole section.
 func (s *Service) readable(ctx context.Context, plan *Planning, section Section, tables Tables) (Tables, error) {
 	result := make(Tables, len(tables))
 	for table, rows := range tables {
@@ -362,8 +337,6 @@ func (s *Service) readable(ctx context.Context, plan *Planning, section Section,
 	return result, nil
 }
 
-// write stores a section's rows in one transaction within its limits, under the guard of each
-// record its rows refer to that must not be deleted meanwhile.
 func (s *Service) write(ctx context.Context, principalID string, plan *Planning) error {
 	store := func() error { return s.store.RestoreRows(ctx, principalID, plan.writes, plan.limits) }
 	kinds := make([]string, 0, len(plan.guards))
@@ -382,9 +355,8 @@ func (s *Service) write(ctx context.Context, principalID string, plan *Planning)
 	return store()
 }
 
-// SetGuard keeps records of a kind, such as saved places, from being deleted while a section that
-// refers to them is written; guard runs store while the principal's records with the IDs cannot
-// be deleted, and fails without running it when one is gone. It is set at wiring time.
+// guard must run store while the records cannot be deleted, and fail without running it when one is
+// gone.
 func (s *Service) SetGuard(kind string, guard func(ctx context.Context, principalID string, ids []string, store func() error) error) {
 	s.guards[kind] = guard
 }
@@ -400,11 +372,9 @@ func merge(into, from map[string]map[string]string) {
 	}
 }
 
-// Preview is what restoring a file would do, as the user reads it before confirming.
 type Preview struct {
-	// Pages are the preview's messages, in order, to be sent as plain text.
-	Pages []string
-	// Summary is the confirmation's text.
+	// These must be sent as plain text.
+	Pages     []string
 	Summary   string
 	Additions int
 	digest    string
@@ -412,8 +382,6 @@ type Preview struct {
 	data      []byte
 }
 
-// PreviewRestore verifies the principal's file and plans restoring it without changing anything.
-// A file that is not restored at all is a *Refusal, whose text tells the user why.
 func (s *Service) PreviewRestore(ctx context.Context, principalID string, data []byte) (Preview, error) {
 	a, key, err := s.open(principalID, data)
 	if err != nil {
@@ -436,8 +404,7 @@ func (s *Service) PreviewRestore(ctx context.Context, principalID string, data [
 	}, nil
 }
 
-// fingerprint names exactly what the report adds, so a confirmation can tell that it still adds
-// what the user was shown.
+// A confirmation compares this to tell that the file still adds what the user was shown.
 func (r Report) fingerprint() string {
 	hash := sha256.New()
 	for _, section := range r.Sections {
@@ -455,9 +422,7 @@ type restoreArguments struct {
 	Digest string `json:"digest"`
 }
 
-// OfferRestore holds the previewed file and asks the principal to confirm restoring it, in the
-// chat and tab given. The file is held in memory only, one per principal, until its confirmation
-// can no longer come.
+// The file is held in memory only, one per principal, until its confirmation can no longer come.
 func (s *Service) OfferRestore(ctx context.Context, principalID string, chatID, threadID int64, preview Preview) error {
 	if preview.Additions == 0 || preview.digest == "" {
 		return errors.New("the preview adds nothing to confirm")
@@ -486,8 +451,7 @@ func (s *Service) OfferRestore(ctx context.Context, principalID string, chatID, 
 	return nil
 }
 
-// inUserLanguage reads the context in the language the principal chose in /settings, as the offer's
-// buttons are shown, which an offer without a request cannot take from the update.
+// An offer without a request cannot take the language from the update.
 func (s *Service) inUserLanguage(ctx context.Context, principalID string) context.Context {
 	withLanguage, err := locale.ForPrincipal(ctx, s.store, principalID)
 	if err != nil {
@@ -496,7 +460,6 @@ func (s *Service) inUserLanguage(ctx context.Context, principalID string) contex
 	return withLanguage
 }
 
-// release forgets the principal's held file when it is still the one with the digest.
 func (s *Service) release(principalID, digest string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -507,9 +470,8 @@ func (s *Service) release(principalID, digest string) {
 
 func (s *Service) ActionTools() []string { return []string{RestoreTool} }
 
-// ExecuteApproved restores the file the principal confirmed, as long as it is still held: it is
-// kept in memory only, so a restart forgets it and the user sends it again. A file that would no
-// longer add exactly what the preview showed is not restored.
+// The file is kept in memory only, so a restart forgets it and the user sends it again. One that
+// would no longer add exactly what the preview showed is not restored.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	if record.Tool != RestoreTool {
 		return approval.Outcome{}, &approval.ActionError{Reason: "unavailable", Text: "That action is no longer available."}
@@ -536,19 +498,14 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 	return approval.Outcome{Text: restoredText(locale.With(ctx, locale.English), report), UserText: restoredText(ctx, report)}, nil
 }
 
-// RestoreGoneText is the outcome of a confirmation whose file is no longer held.
 var RestoreGoneText = locale.T("I no longer hold that file, so nothing was restored; send it again with /restore.", "Этого файла у меня больше нет, поэтому ничего не восстановлено; отправь его снова с /restore.")
 
-// ErrChanged refuses a confirmed restore that would no longer add what its preview showed.
 var ErrChanged = newRefusal("changed", locale.T("What this file would add changed since you saw the preview, so nothing was restored; send it again with /restore to see what it adds now.", "То, что добавит этот файл, изменилось с момента предпросмотра, поэтому ничего не восстановлено; отправь его снова с /restore, чтобы увидеть, что он добавит теперь."))
 
-// Restore verifies the principal's file and restores it, section by section.
 func (s *Service) Restore(ctx context.Context, principalID string, data []byte) (Report, error) {
 	return s.restore(ctx, principalID, data, "")
 }
 
-// restore is Restore that, given the additions a preview showed, first checks that the file still
-// adds exactly those.
 func (s *Service) restore(ctx context.Context, principalID string, data []byte, additions string) (Report, error) {
 	a, key, err := s.open(principalID, data)
 	if err != nil {

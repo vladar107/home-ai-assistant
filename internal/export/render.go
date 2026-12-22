@@ -51,8 +51,6 @@ var (
 	}
 )
 
-// labelOf is a section's label in the context's language; a section this file does not know keeps
-// the label its exporter gave.
 func labelOf(ctx context.Context, section SectionResult) string {
 	return labelNamed(ctx, section.Section, section.Label)
 }
@@ -64,9 +62,8 @@ func labelNamed(ctx context.Context, name, label string) string {
 	return label
 }
 
-// previewText is the preview as plain text. It retells what the user's file holds, so it is sent
-// with no markup read from it: a link, a quote, or code in a memory entry shows as written and can
-// hide nothing.
+// Sent with no markup read from it, so a link, a quote, or code in a memory entry shows as written
+// and can hide nothing.
 func (s *Service) previewText(ctx context.Context, report Report) string {
 	var builder strings.Builder
 	builder.WriteString(previewHeading.Format(ctx, report.ExportedAt.In(s.cfg.Location).Format(previewLayout)))
@@ -113,7 +110,6 @@ func sectionCounts(ctx context.Context, section SectionResult) string {
 	return strings.Join(parts, ", ")
 }
 
-// summaryText is the confirmation, short enough for one message whatever the file holds.
 func (s *Service) summaryText(ctx context.Context, report Report) string {
 	var parts []string
 	for _, section := range report.Sections {
@@ -125,8 +121,7 @@ func (s *Service) summaryText(ctx context.Context, report Report) string {
 		recordsCount.Format(ctx, report.Additions()), report.ExportedAt.In(s.cfg.Location).Format(previewLayout), strings.Join(parts, ", "))
 }
 
-// restoredText is the outcome of a confirmed restore in the context's language. The model's record
-// of what happened is the English one.
+// This is for the user; the model's record of what happened is the English one.
 func restoredText(ctx context.Context, report Report) string {
 	var restored, failed []string
 	skipped := 0
@@ -158,8 +153,6 @@ func restoredText(ctx context.Context, report Report) string {
 	return text
 }
 
-// pages splits the preview into messages at line breaks, cutting a line only when it alone is
-// longer than a page, and numbers them when there is more than one.
 func pages(text string) []string {
 	var result []string
 	var page strings.Builder
@@ -190,7 +183,6 @@ func pages(text string) []string {
 	return result
 }
 
-// cut splits a line longer than a page into pieces that fit one.
 func cut(line string) []string {
 	if utf16Units(line) <= pageUnits {
 		return []string{line}

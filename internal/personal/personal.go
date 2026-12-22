@@ -1,6 +1,4 @@
-// Package personal holds a user's own contact details, saved in /settings: one email address, one
-// phone number and one postal address. It normalizes and validates them, and finds them in text
-// however they are written, so hiding, the tool gate, the mail card and the settings section agree
+// Hiding, the tool gate, the mail card and the settings section all use this package, so they agree
 // on what counts as the user's own detail.
 package personal
 
@@ -15,7 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// Kind is the kind of a saved detail.
 type Kind string
 
 const (
@@ -24,25 +21,22 @@ const (
 	Address Kind = "address"
 )
 
-// PostalAddress is a saved address: the text as the user typed it and the parts parsed from it.
 type PostalAddress struct {
 	Text        string
 	Street      string
 	HouseNumber string
 	Addition    string
-	// Postcode is four digits and two capital letters, without a space.
+	// Four digits and two capital letters, without a space.
 	Postcode string
 }
 
-// Details is one principal's saved details. A field is empty when that detail is not saved. Email
-// is lowercased and Phone is + and digits.
+// Email is lowercased and Phone is + and digits.
 type Details struct {
 	Email   string
 	Phone   string
 	Address PostalAddress
 }
 
-// Has reports whether the detail of the kind is saved.
 func (d Details) Has(kind Kind) bool {
 	switch kind {
 	case Email:
@@ -55,8 +49,6 @@ func (d Details) Has(kind Kind) bool {
 	return false
 }
 
-// Value returns the saved detail of the kind as it is shared, the address as typed, or "" when it
-// is not saved.
 func (d Details) Value(kind Kind) string {
 	switch kind {
 	case Email:
@@ -69,12 +61,11 @@ func (d Details) Value(kind Kind) string {
 	return ""
 }
 
-// Reader returns a principal's saved details, the zero Details when none are saved.
 type Reader interface {
 	PersonalDetails(ctx context.Context, principalID string) (Details, error)
 }
 
-// The validation errors. Their text can be shown to the user as a hint.
+// Their text can be shown to the user as a hint.
 var (
 	ErrInvalidEmail   = errors.New("this is not one plain email address such as name@example.com")
 	ErrInvalidPhone   = errors.New("this is not a phone number")
@@ -92,8 +83,6 @@ const (
 	maximumPhoneDigits  = 15
 )
 
-// Normalize validates text as a detail of the kind and returns the value to store: an email
-// lowercased, a phone as + and digits, an address as typed without surrounding space.
 func Normalize(kind Kind, text string) (string, error) {
 	switch kind {
 	case Email:
@@ -107,8 +96,6 @@ func Normalize(kind Kind, text string) (string, error) {
 	return "", fmt.Errorf("%w %q", errUnknownKind, kind)
 }
 
-// normalizeEmail returns the lowercased address of text, which must be one plain addr-spec, with
-// or without angle brackets.
 func normalizeEmail(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	if strings.ContainsFunc(text, unicode.IsControl) {
@@ -122,9 +109,6 @@ func normalizeEmail(text string) (string, error) {
 	return strings.ToLower(parsed.Address), nil
 }
 
-// normalizePhone returns text as + and digits. The number must start with its country code,
-// written as + or 00, optionally after tel:, and may group its digits with spaces, dots, dashes, one
-// slash or brackets; a (0) after the country code is dropped.
 func normalizePhone(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	text = trimPrefixFold(text, "tel:")
@@ -162,10 +146,6 @@ var (
 	spaceRuns       = regexp.MustCompile(`\s+`)
 )
 
-// ParseAddress parses one or more lines into a street with a house number, an optional addition and
-// a postcode. The addition is a letter or a few, written attached as in 12B, apart as in 12 B, or
-// after a dash, or a number after a dash, as in 12-2. The postcode is four digits and two letters in
-// either case, with or without a space. A town and a name line may be present and are not parsed.
 func ParseAddress(text string) (PostalAddress, error) {
 	text = strings.TrimSpace(text)
 	if utf8.RuneCountInString(text) > maximumAddressRunes {
@@ -188,8 +168,8 @@ func ParseAddress(text string) (PostalAddress, error) {
 	return street, nil
 }
 
-// parseStreet finds the street and house number on one line first, so a name line before it is not
-// read as part of the street, and then over all lines, for a number written on its own line.
+// One line is tried first, so a name line before it is not read as part of the street; all lines
+// then cover a number written on its own line.
 func parseStreet(text string) (PostalAddress, bool) {
 	for line := range strings.Lines(text) {
 		if address, ok := matchStreet(line); ok {

@@ -34,12 +34,10 @@ import (
 
 var _ mcp.Telemetry = (*observability.Telemetry)(nil)
 
-// flowMarker is in every value the injected randomness hands out, so the verifiers and states
-// drawn from it can be searched for.
+// In every value the injected randomness hands out, so the verifiers and states drawn from it can
+// be searched for.
 const flowMarker = "mcp-flow-marker"
 
-// markedRandom hands out 32-byte blocks, each flowMarker and a count, and remembers each block as
-// Begin encodes it: the verifiers and states it drew.
 type markedRandom struct {
 	mu    sync.Mutex
 	count int
@@ -71,7 +69,6 @@ type counted struct {
 	kind, server, outcome string
 }
 
-// countingTelemetry records every count the service makes.
 type countingTelemetry struct {
 	mu     sync.Mutex
 	counts []counted
@@ -113,9 +110,6 @@ func (c *countingTelemetry) labels() string {
 	return fmt.Sprint(c.counts)
 }
 
-// flowWorld is an oauth catalog entry whose MCP server and authorization server are reached by
-// public-looking names, with a real store, credential root, switches and broker, and a service
-// that connects by paste.
 type flowWorld struct {
 	t               *testing.T
 	ctx             context.Context
@@ -137,13 +131,10 @@ type flowWorld struct {
 	repository      *failingRepository
 	service         *mcp.Service
 	broker          *tools.Broker
-	// writes builds an approval service with every rebuild, so write tools are offered and run.
-	writes    bool
-	approvals *approval.Service
+	writes          bool
+	approvals       *approval.Service
 }
 
-// newFlowWorld builds the world with the authorization server known as issuerHost and the entry a
-// dynamic one with the maximum read and write; the server's metadata names read only.
 func newFlowWorld(t *testing.T, issuerHost string) *flowWorld {
 	t.Helper()
 	httpretry.WithoutWaits(t)
@@ -195,8 +186,6 @@ func newFlowWorld(t *testing.T, issuerHost string) *flowWorld {
 	return w
 }
 
-// assertNothingLeaked fails when a token, a code, a verifier or a state reached a log line or a
-// counter's labels.
 func (w *flowWorld) assertNothingLeaked() {
 	secrets := append([]string{oauthsim.Marker, flowMarker}, w.random.values()...)
 	for _, captured := range []string{w.logs.String(), w.telemetry.labels()} {
@@ -208,7 +197,6 @@ func (w *flowWorld) assertNothingLeaked() {
 	}
 }
 
-// moveIssuer publishes the authorization server's metadata under host, at its own port.
 func (w *flowWorld) moveIssuer(host string) {
 	w.issuer = rehost(w.t, w.as.Issuer(), host)
 	w.as.EditMetadata(func(m *oauthsim.Metadata) {
@@ -220,8 +208,6 @@ func (w *flowWorld) moveIssuer(host string) {
 	})
 }
 
-// rebuild replaces the service and broker over the same store, credentials, clock and logs, as a
-// restart with this catalog does.
 func (w *flowWorld) rebuild(servers ...config.MCPServer) {
 	w.t.Helper()
 	if w.service != nil {
@@ -274,8 +260,7 @@ func (w *flowWorld) begin(principalID string) string {
 	return link
 }
 
-// browse plays the user's browser on the consent link and returns the address it ends on. The
-// simulator knows itself only by its loopback address, so the link is opened there, and an iss
+// The simulator knows itself only by its loopback address, so the link is opened there, and an iss
 // naming that address is put back under the pinned issuer's name.
 func (w *flowWorld) browse(link string) string {
 	w.t.Helper()
@@ -354,7 +339,6 @@ func (w *flowWorld) turn(principalID string) agentruntime.ToolSet {
 	return set
 }
 
-// call runs the tool through the broker as a turn does.
 func (w *flowWorld) call(principalID, tool string) agentruntime.ToolResult {
 	w.t.Helper()
 	set := w.turn(principalID)
@@ -369,7 +353,7 @@ func (w *flowWorld) call(principalID, tool string) agentruntime.ToolResult {
 	return result
 }
 
-// execute runs the tool straight on the provider, as Execute does when a turn offered it earlier.
+// Bypasses the broker, as when a turn offered the tool earlier.
 func (w *flowWorld) execute(principalID, tool string) tools.Result {
 	w.t.Helper()
 	for _, provider := range w.service.Providers() {
@@ -386,7 +370,6 @@ func (w *flowWorld) execute(principalID, tool string) tools.Result {
 	return tools.Result{}
 }
 
-// bearers are the bearer tokens the MCP server received, in order.
 func (w *flowWorld) bearers() []string {
 	var tokens []string
 	for _, request := range w.sim.Requests() {

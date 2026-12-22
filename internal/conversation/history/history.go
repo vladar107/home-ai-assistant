@@ -1,7 +1,5 @@
-// Package history reads a principal's earlier conversations from the session files Pi keeps, for
-// conversation titles and for the model's search and read tools. Nothing is copied out of the
-// files: every title, match, and excerpt is read when it is asked for, with the placeholders the
-// model saw resolved to their real values.
+// Nothing is copied out of Pi's session files: every title, match, and excerpt is read when it is
+// asked for.
 package history
 
 import (
@@ -24,27 +22,22 @@ import (
 )
 
 const (
-	// maximumSessions bounds how many of a principal's conversations a search scans or a read can
-	// reach, newest first.
 	maximumSessions = 200
-	// maximumFileBytes and maximumLineBytes do not count the bytes of photos, which are never held
-	// in memory. A longer entry is skipped.
+	// The bytes of photos do not count, since they are never held in memory. A longer entry is
+	// skipped.
 	maximumFileBytes = 32 << 20
 	maximumLineBytes = 4 << 20
 	titleRunes       = 60
 )
 
-// Sessions lists the principal's conversations as the store knows them.
 type Sessions interface {
 	ConversationSessions(ctx context.Context, principalID string, limit int) ([]conversation.SessionRecord, error)
 }
 
-// Directories locates the principal's Pi session files.
 type Directories interface {
 	SessionDirectory(principalID string) (string, error)
 }
 
-// Placeholders resolves the placeholders in session text against the principal's own vault.
 type Placeholders interface {
 	ResolveText(ctx context.Context, principalID, text string) (string, error)
 }
@@ -63,7 +56,7 @@ type Service struct {
 
 var _ conversation.History = (*Service)(nil)
 
-// NewService reads history in the household's time zone; a nil location means UTC.
+// A nil location means UTC.
 func NewService(sessions Sessions, directories Directories, placeholders Placeholders, location *time.Location, telemetry Telemetry) (*Service, error) {
 	if sessions == nil {
 		return nil, fmt.Errorf("conversation history sessions are required")
@@ -83,7 +76,6 @@ func NewService(sessions Sessions, directories Directories, placeholders Placeho
 	return &Service{sessions: sessions, directories: directories, placeholders: placeholders, location: location, telemetry: telemetry}, nil
 }
 
-// Title is the first thing the user wrote in the session, on one line and cut to 60 characters.
 func (s *Service) Title(ctx context.Context, principalID, runtimeSessionID string) (string, error) {
 	var title string
 	err := s.messages(ctx, principalID, runtimeSessionID, func(message message) bool {
@@ -96,18 +88,15 @@ func (s *Service) Title(ctx context.Context, principalID, runtimeSessionID strin
 	return title, err
 }
 
-// Exchange is a reply the session recorded and the user's message before it, or "" when the session
-// holds none before the reply. Found is false when the reply was not recorded.
+// Found is false when the reply was not recorded.
 type Exchange struct {
 	User  string
 	Reply string
 	Found bool
 }
 
-// Exchanges finds, for each send time, the reply the session recorded last at or before it and the
-// user's message before that, reading the session's files once. Pi records no request IDs, so a
-// reply is found by time: when the last message recorded by then is the user's, the reply itself was
-// not recorded, as for a turn that failed, and nothing is found rather than an older reply.
+// Pi records no request IDs, so a reply is found by time. When the last message by then is the
+// user's, the turn failed and nothing is found rather than an older reply.
 func (s *Service) Exchanges(ctx context.Context, principalID, runtimeSessionID string, sentAt []time.Time) ([]Exchange, error) {
 	var recorded []message
 	if err := s.messages(ctx, principalID, runtimeSessionID, func(current message) bool {
@@ -136,11 +125,8 @@ func (s *Service) Exchanges(ctx context.Context, principalID, runtimeSessionID s
 	return exchanges, nil
 }
 
-// LatestMessage returns the last thing the principal wrote themselves in the tab, zero for the main
-// view, or with anywhere in whichever tab they wrote last; false when they wrote nothing that the
-// session files still hold. A tab's conversations are those last active in it, newest first. A
-// message the user forwarded is someone else's text, so it does not count, and neither does any
-// message of a private conversation, since the caller hands the text to turns that are not private.
+// A forwarded message is someone else's text, and the caller hands the result to turns that are not
+// private, so neither forwarded messages nor private conversations count.
 func (s *Service) LatestMessage(ctx context.Context, principalID string, threadID int64, anywhere bool) (string, bool, error) {
 	sessions, err := s.sessions.ConversationSessions(ctx, principalID, maximumSessions)
 	if err != nil {
@@ -171,13 +157,11 @@ const (
 	roleAssistant = "assistant"
 )
 
-// message is one user or assistant message as the user saw it: the [system] lines the application
-// adds to a turn, tool calls, tool results, and reasoning are not part of it.
+// Holds only what the user saw: no [system] lines, tool calls, tool results, or reasoning.
 type message struct {
-	role string
-	at   time.Time
-	text string
-	// forwarded marks a user message the application told the turn was forwarded.
+	role      string
+	at        time.Time
+	text      string
 	forwarded bool
 }
 
@@ -192,15 +176,14 @@ type sessionEntry struct {
 	} `json:"message"`
 }
 
-// messages calls visit with each message of the session in the order Pi recorded them, until
-// visit returns false. A session can span several files: before plan 0015 each working directory
-// got its own, so the files are read oldest first by their timestamped names.
+// A session can span several files, because each working directory once got its own; they are read
+// oldest first by their timestamped names.
 func (s *Service) messages(ctx context.Context, principalID, runtimeSessionID string, visit func(message) bool) error {
 	return s.entries(ctx, principalID, runtimeSessionID, false, visit)
 }
 
-// entries is messages that, with empty set, also visits the user messages left with no text of the
-// user's own, so a caller can still tell where each turn started.
+// With empty set it also visits user messages left with no text of the user's own, so a caller can
+// still tell where each turn started.
 func (s *Service) entries(ctx context.Context, principalID, runtimeSessionID string, empty bool, visit func(message) bool) error {
 	directory, err := s.directories.SessionDirectory(principalID)
 	if err != nil {
@@ -291,12 +274,11 @@ func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessio
 	}
 }
 
-// imageData opens the bytes of an image block. Quotes inside a JSON string are escaped, so it never
-// matches text a message quotes.
+// Quotes inside a JSON string are escaped, so this never matches text a message quotes.
 var imageData = []byte(`"data":"`)
 
-// readLine returns the next line without the image bytes it carries, or nil for one that is still
-// longer than maximumLineBytes, which is skipped.
+// Returns nil for a line still longer than maximumLineBytes without its image bytes, which is
+// skipped.
 func readLine(reader *bufio.Reader) ([]byte, error) {
 	var line []byte
 	oversized, inData, escaped := false, false, false
@@ -365,7 +347,7 @@ func (s *Service) readMessage(entry sessionEntry, empty bool) (message, bool) {
 	return message{role: entry.Message.Role, at: at.In(s.location), text: text, forwarded: forwarded}, true
 }
 
-// contentText joins the text blocks of a message; a user message may also be a plain string.
+// A user message's content may also be a plain string.
 func contentText(content json.RawMessage) string {
 	var plain string
 	if json.Unmarshal(content, &plain) == nil {
@@ -387,11 +369,10 @@ func contentText(content json.RawMessage) string {
 	return strings.Join(texts, "\n")
 }
 
-// attachedPrefix opens the list of files the application appends to a turn's message.
 const attachedPrefix = "[Attached by the user]"
 
-// userText removes what the application added to the user's message: the [system] paragraphs
-// before it and the list of attached files after it.
+// The application adds [system] paragraphs before the user's message and the list of attached files
+// after it.
 func userText(text string) string {
 	paragraphs := strings.Split(text, "\n\n")
 	kept := paragraphs[:0]

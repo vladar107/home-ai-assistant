@@ -1,6 +1,4 @@
-// Package daycard draws the day card: a weather-widget style picture with the header forecast,
-// one tile per leg of the day, and optional train status rows. It is language-neutral; every word
-// on the card comes from the caller, and the renderer only formats temperatures.
+// Language-neutral: every word on the card comes from the caller.
 package daycard
 
 import (
@@ -22,7 +20,6 @@ import (
 )
 
 const (
-	// Width is the card's width in pixels; its height follows the content.
 	Width = 1080
 
 	MaximumLegs   = 4
@@ -34,25 +31,20 @@ var (
 	ErrTrainCount = errors.New("a day card holds at most " + strconv.Itoa(MaximumTrains) + " trains")
 )
 
-// Card is the content of one day card.
 type Card struct {
-	// Title is the top line, such as "Пн 12.10 · Den Haag → Zwolle".
-	Title string
-	// HeaderLabel says where and when the header forecast applies, such as "Den Haag · 07:00".
+	Title          string
 	HeaderLabel    string
 	Icon           Condition
 	Night          bool
 	Temperature    float64
 	FeelsLike      float64
 	FeelsLikeLabel string
-	// Summary is one sentence about the day; it wraps to at most two lines.
+	// Wraps to at most two lines.
 	Summary string
 	Legs    []Leg
-	// Trains are drawn as one status row each below the legs; there may be none.
-	Trains []Train
+	Trains  []Train
 }
 
-// TrainStatus is the colour of a train row's status pill.
 type TrainStatus int
 
 const (
@@ -61,7 +53,6 @@ const (
 	TrainDisrupted
 )
 
-// Train is one travel direction's status, such as "Туда" with "+12 мин" and "08:10 → 09:02".
 type Train struct {
 	Label  string
 	Status TrainStatus
@@ -69,21 +60,16 @@ type Train struct {
 	Times  string
 }
 
-// Leg is one tile, such as a place and its hours.
 type Leg struct {
-	// Label is the place and its hours, such as "Den Haag · 07–09"; the part after the last " · "
-	// goes on the tile's second line.
+	// The part after the last " · " goes on the tile's second line.
 	Label       string
 	Icon        Condition
 	Night       bool
 	Temperature float64
-	// Detail is the tile's bottom text, such as "3.4 мм · порывы 47" or "dry"; it wraps to at most
-	// two lines.
+	// Wraps to at most two lines.
 	Detail string
 }
 
-// Render draws the card as a PNG that is Width pixels wide and as tall as its content. Text that
-// does not fit is cut with an ellipsis.
 func Render(card Card) ([]byte, error) {
 	if len(card.Legs) == 0 || len(card.Legs) > MaximumLegs {
 		return nil, ErrLegCount
@@ -222,7 +208,7 @@ func (p *painter) face(bold bool, size float64) font.Face {
 	return face
 }
 
-// cardLayout holds everything that decides the card's height, measured before the canvas exists.
+// Measured before the canvas exists, since it decides the card's height.
 type cardLayout struct {
 	summary     []string
 	tiles       []tileText
@@ -278,7 +264,7 @@ func detailOffset(text font.Face) int {
 	return 36 + capHeight(text)
 }
 
-// fitLabel cuts the place rather than the time in a label such as "Den Haag · 07:00".
+// Cuts the place rather than the time.
 func fitLabel(face font.Face, label string, width int) string {
 	place, hours := splitLabel(label)
 	if hours == "" || measure(face, label) <= width {
@@ -291,7 +277,6 @@ func fitLabel(face font.Face, label string, width int) string {
 	return place + suffix
 }
 
-// splitLabel separates "Den Haag · 07–09" into the place and the hours.
 func splitLabel(label string) (place, hours string) {
 	index := strings.LastIndex(label, " · ")
 	if index < 0 {
@@ -435,8 +420,7 @@ func (p *painter) icon(icon *image.NRGBA, centerX, centerY int) {
 	draw.Draw(p.canvas, image.Rectangle{Min: origin, Max: origin.Add(size)}, icon, image.Point{}, draw.Over)
 }
 
-// degrees rounds to a whole degree and uses a true minus sign, which reads better than a hyphen
-// at display sizes.
+// A true minus sign reads better than a hyphen at display sizes.
 func degrees(value float64) string {
 	rounded := int(math.Round(value))
 	if rounded < 0 {
@@ -457,8 +441,6 @@ func clean(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// fit returns text unchanged when it fits in width pixels, and otherwise the longest prefix that
-// fits with an ellipsis appended.
 func fit(face font.Face, text string, width int) string {
 	if measure(face, text) <= width {
 		return text
@@ -473,8 +455,6 @@ func fit(face font.Face, text string, width int) string {
 	return ""
 }
 
-// wrap breaks text into at most lines lines of width pixels, cutting the last line with an
-// ellipsis when the text is longer.
 func wrap(face font.Face, text string, width, lines int) []string {
 	words := strings.Fields(text)
 	var result []string
@@ -494,8 +474,7 @@ func wrap(face font.Face, text string, width, lines int) []string {
 	return result
 }
 
-// wrapDetail breaks a tile's detail into at most two lines, preferring the " · " separators so a
-// value stays next to its unit, such as "порывы 32".
+// Prefers the " · " separators so a value stays next to its unit.
 func wrapDetail(face font.Face, text string, width int) []string {
 	parts := strings.Split(text, " · ")
 	for split := len(parts) - 1; split > 0; split-- {

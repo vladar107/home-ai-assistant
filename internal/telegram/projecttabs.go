@@ -8,39 +8,27 @@ import (
 )
 
 const (
-	// projectTabIcon is the emoji of a project tab's icon, used when Telegram's icon set offers it.
-	projectTabIcon = "📝"
-	// projectTabFallbackName names the tab of a project whose title leaves nothing a tab can show.
+	projectTabIcon         = "📝"
 	projectTabFallbackName = "Project"
 )
 
-// ProjectReader is what the project tabs need of the projects: one project, the record of its
-// summary message, and its summary as of today.
 type ProjectReader interface {
 	Project(ctx context.Context, principalID, id string) (project.Project, bool, error)
-	// SetSummaryMessage records the message that sums the project up in its tab.
 	SetSummaryMessage(ctx context.Context, principalID, id string, messageID int64) error
 	Summary(project.Project) string
 }
 
-// ProjectFeeds keeps each project's tab in step with the project; the service's Tabs implement it.
 type ProjectFeeds interface {
-	// SummarizeProject gives an open project its tab when it has none, and keeps its pinned
-	// summary and the tab's name current.
 	SummarizeProject(ctx context.Context, principalID string, chatID int64, projectID string)
 }
 
 var _ ProjectFeeds = (*Tabs)(nil)
 
-// SummarizeProject keeps a project's tab in step after a write to the project: an open project
-// without a tab gets one, its summary is edited, or sent and pinned again when it is gone, and the
-// tab is renamed when the title changed. A failure is logged and left to the next write.
+// A failure is logged and left to the next write.
 func (s *Tabs) SummarizeProject(ctx context.Context, principalID string, chatID int64, projectID string) {
 	s.summarize(ctx, thread.ObjectProject, principalID, chatID, projectID)
 }
 
-// projectKind is the projects as their tabs see them. A project keeps its tab whatever becomes of
-// it, until the user closes it; only an active or paused one is given one.
 func projectKind(projects ProjectReader) objectKind {
 	return objectKind{
 		kind: thread.ObjectProject, icon: projectTabIcon, fallbackName: projectTabFallbackName,
@@ -59,8 +47,6 @@ func projectKind(projects ProjectReader) objectKind {
 	}
 }
 
-// ProjectNotifier keeps each project's tab in step with the project in the principal's active
-// chat. Its messages carry no markup and no link previews.
 type ProjectNotifier struct {
 	Chats TripChats
 	// Feeds keeps the tabs; nil leaves projects without tabs.
@@ -69,8 +55,7 @@ type ProjectNotifier struct {
 
 var _ project.Tabs = ProjectNotifier{}
 
-// ProjectChanged keeps the project's tab and its summary in step with a write to the project. A
-// failure is logged by the resolver and leaves the next write to try again.
+// A failure is logged by the resolver and leaves the next write to try again.
 func (n ProjectNotifier) ProjectChanged(ctx context.Context, changed project.Project) {
 	if n.Feeds == nil || n.Chats == nil {
 		return

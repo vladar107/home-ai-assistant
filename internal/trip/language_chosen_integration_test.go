@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// chosenRewriter rewrites into a named language as well as after a sample, and keeps what it was
-// asked.
 type chosenRewriter struct {
 	fakeRewriter
 	languages []string
@@ -24,9 +22,6 @@ func (r *chosenRewriter) RewriteAlert(_ context.Context, _, language, text strin
 	return r.answer, r.err
 }
 
-// A user who never wrote has a trip's messages rewritten into the language they chose when that is
-// Russian, a user who wrote keeps the language of what they wrote, and a user who never chose
-// keeps the English text.
 func TestATripMessageFollowsTheChosenLanguageWhenThereIsNoSample(t *testing.T) {
 	t.Parallel()
 	original := "Trip Example trip to Example City has started (until Fri 2026-10-09 15:00). Nothing is paused."
@@ -75,8 +70,6 @@ func TestATripMessageFollowsTheChosenLanguageWhenThereIsNoSample(t *testing.T) {
 
 func ptr(language locale.Language) *locale.Language { return &language }
 
-// A change proposed earlier that no longer applies is refused in words that read fully in Russian
-// for the user and stay English for the model.
 func TestAStaleTripChangeReadsInRussianForTheUserAndEnglishForTheModel(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

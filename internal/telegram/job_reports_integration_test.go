@@ -34,10 +34,6 @@ func replyTo(update Update, messageID int64) Update {
 	return update
 }
 
-// A delivered report is kept: the next chat turn is told of it once, even after a restart, by
-// heading alone when its run read outside content and otherwise by excerpt; a reply to its message
-// quotes it in full; job_reports reads it; and a new conversation starts with the last day's
-// reports. Nothing of it reaches another user.
 func TestJobReportsReachLaterTurns(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -163,10 +159,6 @@ func TestJobReportsReachLaterTurns(t *testing.T) {
 	h.wantReply(202, 7, "no idea")
 }
 
-// A report's text reaches a later turn only when its run read no outside content. A household
-// report comes by excerpt and leaves the conversation clean; a fresh report whose run read a web
-// page comes by heading alone and leaves it clean too, so a write the user asks for there is done at
-// once; a reply to that report quotes it and marks the conversation as having read outside content.
 func TestJobReportMarksConversationOnlyWhenItsRunWasExternal(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -248,7 +240,6 @@ func TestJobReportMarksConversationOnlyWhenItsRunWasExternal(t *testing.T) {
 	}
 }
 
-// A reminder's message is kept as its report too, so a reply to it is understood.
 func TestReplyToReminderQuotesIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -283,8 +274,6 @@ func (h *conversationHarness) optionalReportID(text string) string {
 	return id
 }
 
-// Chat turns carry the user's own jobs, with the start of each prompt, in the system prompt; a
-// change to a job changes it, and a scheduled turn, which has its own prompt, goes without.
 func TestChatTurnsKnowTheUsersJobs(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -368,10 +357,6 @@ func eastbrookDeparture() watch.Spec {
 	}
 }
 
-// Chat turns, background tasks, and scheduled turns carry the user's saved routes and enabled
-// watches after their jobs, in creation order, so an edit keeps a route in place and an unchanged
-// store gives the same text. A scheduled turn has no jobs section, a paused watch is left out, and
-// nothing of another user's appears.
 func TestTurnsKnowTheUsersRoutesAndWatches(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

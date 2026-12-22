@@ -1,6 +1,3 @@
-// Package simkit holds the small pieces every seeded loopback fake shares: strict seed decoding, a
-// loopback HTTP server that works outside tests, and JSON answers. A fake built on it is started
-// from a seed by a command or a test alike.
 package simkit
 
 import (
@@ -20,8 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 )
 
-// Decode reads a seed into into, rejecting unknown fields and trailing data. An empty seed leaves
-// into untouched, so every fake works with no seed at all.
 func Decode(seed json.RawMessage, into any) error {
 	if len(bytes.TrimSpace(seed)) == 0 {
 		return nil
@@ -37,8 +32,6 @@ func Decode(seed json.RawMessage, into any) error {
 	return nil
 }
 
-// Object checks that raw, a part of the seed passed through to the client as the service's own
-// JSON, is an object.
 func Object(name string, raw json.RawMessage) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
@@ -47,7 +40,6 @@ func Object(name string, raw json.RawMessage) error {
 	return nil
 }
 
-// Server is a loopback HTTP server a fake runs on.
 type Server struct {
 	http *http.Server
 	url  string
@@ -55,7 +47,6 @@ type Server struct {
 	done chan struct{}
 }
 
-// Serve starts handler on a random loopback port.
 func Serve(handler http.Handler) (*Server, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -73,10 +64,8 @@ func Serve(handler http.Handler) (*Server, error) {
 	return s, nil
 }
 
-// URL is the server's base address without a trailing slash.
 func (s *Server) URL() string { return s.url }
 
-// Close stops the server and drops its open connections.
 func (s *Server) Close() {
 	s.once.Do(func() {
 		_ = s.http.Close()
@@ -84,17 +73,14 @@ func (s *Server) Close() {
 	})
 }
 
-// Cleanup closes the server when the test ends.
 func (s *Server) Cleanup(t testing.TB) { t.Cleanup(s.Close) }
 
-// WriteJSON answers with value as JSON under status.
 func WriteJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-// UnknownParameters returns the sorted names of the query parameters that are not in allowed.
 func UnknownParameters(query url.Values, allowed ...string) []string {
 	var unknown []string
 	for name := range query {
@@ -106,8 +92,6 @@ func UnknownParameters(query url.Values, allowed ...string) []string {
 	return unknown
 }
 
-// AlwaysOn is an integration switch reader that has every switch on, for driving a connector
-// without a store.
 type AlwaysOn struct{}
 
 func (AlwaysOn) Enabled(context.Context, string, integration.Switch) (bool, error) { return true, nil }

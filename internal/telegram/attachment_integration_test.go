@@ -247,7 +247,6 @@ func TestFilesOfARefusedMessageAreNotKept(t *testing.T) {
 	}))
 	call := receive(t, h.ctx, runtime.calls)
 
-	// The turn is still running, so the next message is refused as busy and keeps nothing.
 	second := []byte("second note\n")
 	h.addFile("doc-b", "documents/file_b.txt", second)
 	h.push(documentUpdate(2, 101, "and this", MediaFile{
@@ -262,8 +261,6 @@ func TestFilesOfARefusedMessageAreNotKept(t *testing.T) {
 	h.wantReply(101, 1, "read")
 }
 
-// Photos and files sent together are one turn, whether Telegram delivers them in one batch or splits
-// them between several, and a text sent after them stays out of it.
 func TestPhotosAndFilesSentTogetherAreOneTurn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -328,7 +325,7 @@ func TestConversationHoldsAnyNumberOfFiles(t *testing.T) {
 	h.wantReply(101, 12, "twelve")
 	h.waitState(12, "delivered")
 
-	// Eleven files declared as 20 MB each: one turn takes 200 MB of them and leaves the last one out.
+	// Eleven files declared as 20 MB each, of which one turn takes 200 MB.
 	h.push(h.largeFiles(13, 23)...)
 	call = receive(t, h.ctx, runtime.calls)
 	if !strings.Contains(call.request.Message, "doc-22.txt") || strings.Contains(call.request.Message, "doc-23.txt") {
@@ -385,8 +382,6 @@ func TestMediaThatDoesNotShareATurn(t *testing.T) {
 	}
 }
 
-// Someone who keeps sending photos holds the other updates back for a few quiet periods, not for as
-// long as the photos come. Each batch here arrives with its own request.
 func TestThePollerStopsWaitingForMorePhotos(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -459,7 +454,6 @@ func TestOneUnusableFileDoesNotCostTheOthers(t *testing.T) {
 	}
 }
 
-// failingCursors fails the first advance once the test lets it, as a busy database would.
 type failingCursors struct {
 	cursorStore
 	fail chan struct{}
@@ -499,7 +493,6 @@ func TestPhotosAnsweredBeforeAFailedCursorAdvanceAreNotAnsweredAgain(t *testing.
 	h.wantReply(101, 2, "a jar")
 	h.waitState(2, "delivered")
 
-	// The next photo arrives with the batch that is fetched again after the failure.
 	h.push(h.photo(3, 101, "the back"))
 	close(fail)
 	call = receive(t, h.ctx, runtime.calls)
@@ -546,7 +539,6 @@ func TestNewSessionRemovesStoredAttachments(t *testing.T) {
 	}
 }
 
-// photo is a photo message whose bytes, unlike any other's, the simulator serves.
 func (h *conversationHarness) photo(id, userID int64, caption string) Update {
 	fileID := fmt.Sprintf("photo-%d", id)
 	h.addFile(fileID, "photos/"+fileID+".jpg", photoBytes(id))
@@ -555,7 +547,6 @@ func (h *conversationHarness) photo(id, userID int64, caption string) Update {
 
 func photoBytes(id int64) []byte { return fmt.Appendf(nil, "\xff\xd8\xff\xe0 photo %d", id) }
 
-// largeFiles are alice's text files with these update IDs, declared as 20 MB but served as a line.
 func (h *conversationHarness) largeFiles(first, last int64) []Update {
 	var updates []Update
 	for id := first; id <= last; id++ {
@@ -566,7 +557,6 @@ func (h *conversationHarness) largeFiles(first, last int64) []Update {
 	return updates
 }
 
-// wantImages expects the turn to carry the photos of these updates, in this order.
 func wantImages(t *testing.T, call runtimeCall, ids ...int64) {
 	t.Helper()
 	var got, want []string

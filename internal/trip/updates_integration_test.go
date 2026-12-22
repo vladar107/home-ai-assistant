@@ -22,9 +22,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// updateChecker answers every check with the same reply. With gate set a check waits for it or for
-// its context to end, and then answers anyway, so a test can tell that the reply was ignored. With
-// exhaust set it first spends the turn's call budget through a real broker.
+// With gate set it answers even after its context ends, so a test can tell that the reply was
+// ignored.
 type updateChecker struct {
 	mu       sync.Mutex
 	reply    string
@@ -81,11 +80,8 @@ func (c *updateChecker) turns() []string {
 	return append([]string(nil), c.messages...)
 }
 
-// aliceMailbox is the one mailbox the fake mail reader knows.
 const aliceMailbox = "alice@example.test"
 
-// updateAccess says what can be read, and reads mail as Gmail would: a message it holds as it is,
-// one with an error as that error, and any other as a provider's notice about a booking.
 type updateAccess struct {
 	mailOff, webOff, scanOff atomic.Bool
 
@@ -117,7 +113,6 @@ func (a *updateAccess) ReadMail(_ context.Context, _ string, ref gmail.MailRef) 
 	return mail, nil
 }
 
-// hold makes the mailbox hold the message under the ID.
 func (a *updateAccess) hold(id string, mail gmail.Mail) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -142,7 +137,6 @@ func (a *updateAccess) read() []string {
 	return append([]string(nil), a.reads...)
 }
 
-// SearchMail is not reached by a check without the watch for booking mail; watchedMailbox searches.
 func (a *updateAccess) SearchMail(context.Context, string, string, int) ([]gmail.MailRef, error) {
 	return nil, nil
 }
@@ -155,7 +149,6 @@ func (a *updateAccess) ScanEnabled(context.Context, string) (bool, error) {
 	return !a.scanOff.Load(), nil
 }
 
-// tripTab is the tab a trip's messages go to.
 type tripTab struct {
 	tab atomic.Int64
 }
@@ -191,8 +184,6 @@ type updateFixture struct {
 	logs    *logBuffer
 }
 
-// newUpdateFixture checks trips with the household in the fixture's zone; the clock starts at
-// 13:00 there. The trips' messages go to the main view until a test names a tab.
 func newUpdateFixture(t *testing.T) *updateFixture {
 	t.Helper()
 	f := newFixture(t)
@@ -221,7 +212,6 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 	return u
 }
 
-// cycle runs one cycle and waits for the check it started, if any.
 func (u *updateFixture) cycle() {
 	u.t.Helper()
 	u.loop.Cycle(u.t.Context())
@@ -232,7 +222,6 @@ func (u *updateFixture) later(by time.Duration) {
 	u.clock.Set(u.clock.Now().Add(by))
 }
 
-// news returns the update messages sent, leaving out the trips' start and end notices.
 func (u *updateFixture) news() []string {
 	var found []string
 	for _, text := range u.sender.texts() {
@@ -243,7 +232,6 @@ func (u *updateFixture) news() []string {
 	return found
 }
 
-// nextDay moves the clock a day on, past the wait between checks and to the same local hour.
 func (u *updateFixture) nextDay() {
 	u.later(24 * time.Hour)
 }
@@ -266,8 +254,6 @@ func updatesJSON(t *testing.T, updates []map[string]any) string {
 	return string(encoded)
 }
 
-// news is an item that is sent: one about the trip's first booking, of a kind code sends for its
-// source.
 func news(source, origin, reference, text string) map[string]any {
 	item := map[string]any{"source": source, "origin": origin, "reference": reference, "booking": 1, "kind": "disrupted", "text": text}
 	if source == trip.UpdateSourceMail {
@@ -276,7 +262,6 @@ func news(source, origin, reference, text string) map[string]any {
 	return item
 }
 
-// labelled is an item with the labels given.
 func labelled(source, reference string, booking any, kind string) map[string]any {
 	item := map[string]any{"source": source, "origin": "Example Desk", "reference": reference, "booking": booking, "kind": kind, "text": "Item " + reference + " changed."}
 	if source == trip.UpdateSourceMail {
@@ -285,12 +270,10 @@ func labelled(source, reference string, booking any, kind string) map[string]any
 	return item
 }
 
-// booked is a trip with a flight on its first day, the booking news items name.
 func booked(startDay, endDay int) trip.Draft {
 	return draft(startDay, endDay, booking(trip.KindFlight, "Flight to Example City", "ABC123", days(startDay), time.Time{}))
 }
 
-// logged is the last trip.updates.done line.
 func (u *updateFixture) logged() string {
 	lines := strings.Split(u.logs.String(), "\n")
 	for index := len(lines) - 1; index >= 0; index-- {
@@ -336,7 +319,6 @@ func TestTripUpdatesCheckOnlyTripsInTheWindowWithTheScanOn(t *testing.T) {
 	}
 }
 
-// Before the trip starts the household's hours count, and once it started the trip's own.
 func TestTripUpdatesRunInDaytimeWhereTheUserIs(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -587,8 +569,6 @@ func TestTripUpdatesCarryNoLinksAndNameTheirOrigin(t *testing.T) {
 	}
 }
 
-// Without mail the check still reads the other sources, and the next check with mail reads as far
-// back as a first one.
 func TestTripUpdatesWithoutMailKeepTheMailHorizon(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -618,8 +598,6 @@ func TestTripUpdatesWithoutMailKeepTheMailHorizon(t *testing.T) {
 	}
 }
 
-// A manual scan asks for a check of the trips in the window then; a trip that enters the window
-// later keeps to the daytime rule until the next scan.
 func TestAScanRequestCoversOnlyTheTripsInTheWindowThen(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -647,8 +625,6 @@ func TestAScanRequestCoversOnlyTheTripsInTheWindowThen(t *testing.T) {
 	}
 }
 
-// Mail that did not fit in a message keeps the mail horizon where it was, so the next check still
-// reads it.
 func TestMailLeftOverByTheCapKeepsTheMailHorizon(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -675,8 +651,8 @@ func TestMailLeftOverByTheCapKeepsTheMailHorizon(t *testing.T) {
 	}
 }
 
-// Telegram limits a message to 4096 UTF-16 code units, which characters outside the basic plane
-// count twice in. An item is one sentence of at most 200 characters, so five of the widest fit.
+// Telegram limits a message to 4096 UTF-16 code units, and characters outside the basic plane count
+// twice.
 func TestTripUpdateMessagesFitTelegramsLimit(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -712,7 +688,6 @@ func (s cancellingSender) Send(ctx context.Context, principalID, tripID, text st
 	return err
 }
 
-// A message that was delivered is recorded even when shutdown begins right after the send.
 func TestADeliveredUpdateIsRecordedWhenShutdownFollowsTheSend(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -747,8 +722,6 @@ func TestADeliveredUpdateIsRecordedWhenShutdownFollowsTheSend(t *testing.T) {
 	}
 }
 
-// With web search off the check neither asks for a search nor mentions the web, and with nothing
-// to read it runs no turn.
 func TestTripUpdatesWithoutWebSearchLeaveTheWebOut(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -774,8 +747,6 @@ func TestTripUpdatesWithoutWebSearchLeaveTheWebOut(t *testing.T) {
 	}
 }
 
-// The turn labels each item, and code sends a web item only when it cancels or disrupts one of the
-// trip's bookings, and a mail item when it cancels anything or changes or disrupts a booking.
 func TestOnlyNewsThatChangesABookingIsSent(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -813,8 +784,6 @@ func TestOnlyNewsThatChangesABookingIsSent(t *testing.T) {
 	}
 }
 
-// A reply written before the labels were asked for names no booking and no kind, so nothing in it
-// is sent, and its items count as filtered rather than invalid.
 func TestAReplyWithoutLabelsSendsNothing(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -837,9 +806,6 @@ func TestAReplyWithoutLabelsSendsNothing(t *testing.T) {
 	}
 }
 
-// Code reads each mail item before it is sent. Mail the user sent, and a forward, whose news someone
-// in the conversation already had, is not sent, and neither is mail that cannot be read or that is
-// in no mailbox of theirs.
 func TestMailTheUserAlreadyHasIsNotSent(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -878,8 +844,6 @@ func TestMailTheUserAlreadyHasIsNotSent(t *testing.T) {
 	}
 }
 
-// A turn that fails or answers in prose sends nothing, and one that runs out of calls sends what it
-// found; each leaves mail and the web unread for the next check.
 func TestAFailedTurnSendsNothingAndKeepsTheMailHorizon(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)
@@ -926,8 +890,6 @@ func TestTripUpdatesDropTappableWords(t *testing.T) {
 	}
 }
 
-// The message reaches the next turn in the tab it went to once, and no turn in another tab, in
-// the main view, or of another principal; without a tab of its own it reaches the main view.
 func TestTheNextTurnInTheTripsTabIsToldOfTheTripUpdate(t *testing.T) {
 	t.Parallel()
 	u := newUpdateFixture(t)

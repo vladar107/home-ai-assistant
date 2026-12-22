@@ -6,17 +6,16 @@ import (
 	"time"
 )
 
-// Directory is reference data, such as a station or stop list, fetched on first use and again once
-// it is older than Lifetime. Concurrent callers wait on one fetch instead of repeating it.
+// Concurrent callers wait on one fetch instead of repeating it.
 type Directory[T any] struct {
 	Fetch    func(context.Context) (T, error)
 	Now      func() time.Time
 	Lifetime time.Duration
-	// RetryDelay keeps a failing refresh from costing a request on every call while the stale data
-	// still answers.
+	// Keeps a failing refresh from costing a request on every call while the stale data still
+	// answers.
 	RetryDelay time.Duration
-	// Interrupted turns the context error of a caller that stopped waiting for another caller's
-	// fetch into the error it returns.
+	// Turns the context error of a caller that stopped waiting for another caller's fetch into the
+	// error it returns.
 	Interrupted func(error) error
 
 	mu         sync.Mutex
@@ -27,19 +26,17 @@ type Directory[T any] struct {
 	refresh    *refresh[T]
 }
 
-// refresh is one fetch that concurrent callers wait on instead of repeating.
 type refresh[T any] struct {
 	done  chan struct{}
 	value T
 	err   error
-	// abandoned marks a fetch that failed because its caller gave up, which says nothing about the
-	// service, so waiters try again themselves.
+	// The fetch failed because its caller gave up, which says nothing about the service, so waiters
+	// try again themselves.
 	abandoned bool
 }
 
-// Load returns the data, or the zero value when none was ever fetched. A refresh that fails while
-// older data is at hand returns that data together with the refresh error, so the caller can log
-// it and carry on.
+// A refresh that fails while older data is at hand returns that data together with the error, so
+// the caller can log it and carry on.
 func (d *Directory[T]) Load(ctx context.Context) (T, error) {
 	for {
 		d.mu.Lock()

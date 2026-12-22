@@ -22,9 +22,8 @@ import (
 
 type recordingRuntime struct {
 	requests []agentruntime.RunRequest
-	// called keeps the result of the one tool call a run makes while call names a tool.
-	call   string
-	called []string
+	call     string
+	called   []string
 }
 
 func (r *recordingRuntime) Run(ctx context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -84,8 +83,6 @@ func (p scopedProvider) Execute(ctx context.Context, _ string, call tools.Call) 
 	return tools.Result{Text: call.Name + " bound to " + bound}, nil
 }
 
-// A confined check is offered only its scope's tools, bound to the scope, with no web search,
-// memory, place, or collections; a plain check is offered everything, as before.
 func TestARunConfinedToAScopeSeesOnlyItsTools(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -149,9 +146,6 @@ func (turnKeyProvider) Execute(ctx context.Context, _ string, _ tools.Call) (too
 	return tools.Result{Text: "turn key " + strconv.Quote(tools.TurnFrom(ctx))}, nil
 }
 
-// A Research turn runs on the given model with read tools, memory, and web search, but its tools
-// see no turn key, so nothing they stage can go out with a reply, and its reply is left as the
-// model wrote it, with no sources named under it.
 func TestAResearchTurnStagesNothing(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -184,8 +178,6 @@ func TestAResearchTurnStagesNothing(t *testing.T) {
 	}
 }
 
-// searchingRuntime sends one web search query through the turn's search check, on the turn's
-// context as the Pi bridge does, and keeps the decision.
 type searchingRuntime struct {
 	query     string
 	decisions []agentruntime.SearchDecision
@@ -196,7 +188,7 @@ func (r *searchingRuntime) Run(ctx context.Context, request agentruntime.RunRequ
 	return agentruntime.RunResult{Final: "done"}, nil
 }
 
-// noConversations is an exposure store an unattended run never reaches: it has no chat turn.
+// An unattended run has no chat turn, so it never reaches the exposure store.
 type noConversations struct{ exposure.Repository }
 
 type noProposals struct{}
@@ -205,9 +197,6 @@ func (noProposals) Propose(context.Context, string, approval.Proposal) (approval
 	return approval.Record{}, errors.New("an unattended run proposed a search")
 }
 
-// A Research turn whose message carries outside content starts as external, so the search check
-// holds a query that could carry data out from its first search, before any tool read anything; a
-// turn over clean inputs searches freely.
 func TestAResearchTurnStartedExternalHasItsSearchesChecked(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -241,8 +230,6 @@ func TestAResearchTurnStartedExternalHasItsSearchesChecked(t *testing.T) {
 	}
 }
 
-// runProbe is a read tool that reports what its run record says: whether the run is external, and
-// whether fetch_page could open the address the job's instructions name.
 type runProbe struct{}
 
 const probedAddress = "https://fares.example.com/deals"
@@ -261,9 +248,6 @@ func (runProbe) Execute(ctx context.Context, _ string, _ tools.Call) (tools.Resu
 	return tools.Result{Text: fmt.Sprintf("external=%v seen=%v", run.External(), run.Seen(probedAddress))}, nil
 }
 
-// A run marked untrusted starts external and trusts nothing in its message, so the address its
-// job names is not one fetch_page may open, and its reply counts as outside content; an ordinary
-// scheduled run trusts its job's instructions.
 func TestAnUntrustedScheduledRunStartsExternalWithNoTrustedInstruction(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

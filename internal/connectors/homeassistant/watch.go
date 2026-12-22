@@ -30,10 +30,8 @@ var (
 	_ watch.InstantChecker = (*Service)(nil)
 )
 
-// visible returns the entities the assistant can see, by entity ID with their friendly names: the
-// ones labelled ConfirmLabel and the ones exposed to Assist. The live context names exposed
-// entities without IDs, so a name counts only when, within the entry's domain, it belongs to
-// exactly one entity; an ambiguous name makes none of them visible.
+// The live context names exposed entities without IDs, so a name counts only when it belongs to
+// exactly one entity in its domain.
 func (s *snapshot) visible() map[string]string {
 	s.visibleOnce.Do(func() {
 		s.visibleIDs = make(map[string]string)
@@ -68,8 +66,6 @@ func matchVisible(visible map[string]string, name string) []string {
 	return matches
 }
 
-// Resolve checks that a home watch looks at one entity the assistant can see and that its
-// condition fits the entity's state, and returns the spec with the entity ID and friendly name.
 func (s *Service) Resolve(ctx context.Context, principalID string, spec watch.Spec) (watch.Spec, error) {
 	enabled, err := s.enabled(ctx, principalID)
 	if err != nil {
@@ -156,7 +152,6 @@ func (s *Service) Resolve(ctx context.Context, principalID string, spec watch.Sp
 	return spec, nil
 }
 
-// unknownDevice refuses a name that matches no visible device, listing the closest ones.
 func unknownDevice(name string, visible map[string]string) error {
 	lowered := strings.ToLower(name)
 	var near []string
@@ -191,9 +186,8 @@ func sharesWord(a, b string) bool {
 	return false
 }
 
-// Evaluate checks one home watch against Home Assistant's current states, which all of a cycle's
-// home watches read once. A state Home Assistant cannot report, or an entity the assistant no
-// longer sees, fails the check rather than counting as normal, so it never clears an alert.
+// A state Home Assistant cannot report, or an entity the assistant no longer sees, fails the check
+// rather than counting as normal, so it never clears an alert.
 func (s *Service) Evaluate(ctx context.Context, principalID string, w watch.Watch, occ watch.Occurrence) (watch.Observation, error) {
 	condition := w.Condition
 	if condition == nil {
@@ -245,9 +239,7 @@ func (s *Service) Evaluate(ctx context.Context, principalID string, w watch.Watc
 	return watch.Observation{State: watchHolding, Triggered: true, Headline: holdingHeadline(name, *condition, entity), Since: since}, nil
 }
 
-// CheckAt compares the entity's current state with a job's condition once. A condition that must
-// hold for some minutes needs a watch's history, so it is refused, and a home switched off fails
-// the check rather than skipping it.
+// A condition that must hold for some minutes needs a watch's history, so it is refused.
 func (s *Service) CheckAt(ctx context.Context, principalID string, spec watch.Spec, _ time.Time) (watch.Verdict, error) {
 	condition := spec.Condition
 	if condition == nil || condition.ForMinutes > 0 {
@@ -333,10 +325,8 @@ func conditionHolds(condition watch.Condition, entity stateObject) (bool, error)
 	return value < *condition.Below, nil
 }
 
-// heldSince is when the condition started holding. Once it was holding, the stored start stays:
-// a Home Assistant restart moves every last_changed. A numeric value carries no useful change
-// time, so its start is the first check that saw it hold; a state is seeded from the entity's own
-// last_changed.
+// The stored start stays, because a Home Assistant restart moves every last_changed. A numeric
+// value carries no useful change time, so its start is the first check that saw it hold.
 func heldSince(condition watch.Condition, entity stateObject, occ watch.Occurrence, now time.Time) time.Time {
 	if !occ.Since.IsZero() && (occ.Previous == watchPending || occ.Previous == watchHolding) {
 		return occ.Since
@@ -395,8 +385,6 @@ func plural(count int, word string) string {
 	return word + "s"
 }
 
-// binaryState maps the words people use for a binary sensor to the on or off Home Assistant
-// reports.
 func binaryState(word string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(word)) {
 	case "on", "open", "opened", "detected", "wet", "motion":
@@ -418,8 +406,6 @@ var binaryWords = map[string][2]string{
 	"presence":    {"detected", "clear"},
 }
 
-// displayState is the entity's state as a person says it: a binary sensor's on and off become
-// open and closed, wet and dry, or detected and clear by its device class.
 func displayState(entity stateObject) string {
 	if domainOfEntity(entity.EntityID) != "binary_sensor" {
 		return entity.State

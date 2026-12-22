@@ -1,7 +1,3 @@
-// Package mcpsim is a loopback stand-in for a Model Context Protocol server on the streamable
-// HTTP transport. A test chooses the revision it answers, whether it keeps sessions, its tools and
-// call results, how it frames answers, and the failures it injects. Every request it receives is
-// recorded so a test can assert what was and was not sent on the wire.
 package mcpsim
 
 import (
@@ -30,29 +26,24 @@ const (
 	Revision20250326 = "2025-03-26"
 	Revision20241105 = "2024-11-05"
 
-	// ServerErrorText appears in every error body the simulator writes, so a test can check that
-	// nothing a server said reaches an error or a log.
+	// It is in every error body, so a test can check that nothing a server said reaches an error or
+	// a log.
 	ServerErrorText = "synthetic-server-error-text"
-	// Instructions is what initialize answers as the server's instructions.
-	Instructions = "synthetic-server-instructions"
+	Instructions    = "synthetic-server-instructions"
 )
 
-// Revisions are the revisions the simulator knows, newest first.
 var Revisions = []string{Revision20251125, Revision20250618, Revision20250326, Revision20241105}
 
 type Tool struct {
 	Name        string
 	Title       string
 	Description string
-	// InputSchema defaults to an empty object schema.
 	InputSchema map[string]any
-	// RawInputSchema, when set, is sent as the schema instead, so a test can send one that is not
-	// an object.
+	// Lets a test send a schema that is not an object.
 	RawInputSchema json.RawMessage
 	Annotations    map[string]any
 }
 
-// Content is one item of a tool result, written to the wire as given.
 type Content map[string]any
 
 func Text(text string) Content { return Content{"type": "text", "text": text} }
@@ -79,8 +70,6 @@ type Result struct {
 	Structured any
 }
 
-// Request is one HTTP request the simulator received. Kind is "request", "notification",
-// "response", or empty for a request without a JSON-RPC body.
 type Request struct {
 	HTTPMethod      string
 	Header          http.Header
@@ -90,8 +79,7 @@ type Request struct {
 	SessionID       string
 	ProtocolVersion string
 	Params          json.RawMessage
-	// ErrorCode is the code of the JSON-RPC error a client sent back, when it sent one.
-	ErrorCode int
+	ErrorCode       int
 }
 
 type message struct {
@@ -139,8 +127,6 @@ type Simulator struct {
 	toolScopes    map[string][]string
 }
 
-// New starts a stateless simulator that answers the revision the client asks for when it knows
-// it, as JSON, with no tools.
 func New(t testing.TB) *Simulator {
 	t.Helper()
 	s := start()
@@ -148,7 +134,6 @@ func New(t testing.TB) *Simulator {
 	return s
 }
 
-// NewTLS is New serving HTTPS with a certificate from oauthsim's test root; see Client.
 func NewTLS(t testing.TB) *Simulator {
 	t.Helper()
 	s := newSimulator()
@@ -159,7 +144,6 @@ func NewTLS(t testing.TB) *Simulator {
 	return s
 }
 
-// start runs a simulator that its caller closes.
 func start() *Simulator {
 	s := newSimulator()
 	s.server = httptest.NewServer(http.HandlerFunc(s.serve))
@@ -180,7 +164,6 @@ func newSimulator() *Simulator {
 	}
 }
 
-// Close stops the server and releases requests it holds open.
 func (s *Simulator) Close() {
 	s.closeOnce.Do(func() {
 		close(s.release)
@@ -188,28 +171,22 @@ func (s *Simulator) Close() {
 	})
 }
 
-// URL is the MCP endpoint.
 func (s *Simulator) URL() string { return s.server.URL + Path }
 
-// Client is an HTTP client that trusts the simulator's certificate.
 func (s *Simulator) Client() *http.Client { return s.server.Client() }
 
-// SetStateful makes initialize issue a session ID and every later request require it.
 func (s *Simulator) SetStateful(stateful bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stateful = stateful
 }
 
-// SetRevision makes initialize answer this revision whatever the client asked; empty restores
-// answering the client's revision when the simulator knows it and the newest one otherwise.
 func (s *Simulator) SetRevision(revision string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.revision = revision
 }
 
-// SetTools sets the tool list, served pageSize tools at a time; zero serves one page.
 func (s *Simulator) SetTools(tools []Tool, pageSize int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,77 +194,62 @@ func (s *Simulator) SetTools(tools []Tool, pageSize int) {
 	s.pageSize = pageSize
 }
 
-// SetResult scripts what tools/call answers for the named tool. A tool without a result is
-// answered with a JSON-RPC error.
 func (s *Simulator) SetResult(tool string, result Result) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.results[tool] = result
 }
 
-// SetStream answers requests as event streams instead of single JSON objects.
 func (s *Simulator) SetStream(stream bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stream = stream
 }
 
-// SetInterleave adds, before each streamed answer, a priming event, a comment, an event of another
-// type, a notification, and a response to another request, and spreads the answer over several
-// data lines.
 func (s *Simulator) SetInterleave(interleave bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.interleave = interleave
 }
 
-// SetBatch wraps each JSON answer in a one-element array, as revision 2025-03-26 allowed.
+// Revision 2025-03-26 allowed batched answers.
 func (s *Simulator) SetBatch(batch bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.batch = batch
 }
 
-// ForgetSessions makes the next count requests other than initialize that carry a session ID
-// find it gone: the session is dropped and the request answered 404.
 func (s *Simulator) ForgetSessions(count int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.forget = count
 }
 
-// RequireHeader answers 401 to every request whose header does not carry exactly one of these
-// values.
 func (s *Simulator) RequireHeader(name string, values ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.headerName, s.headerValues = name, slices.Clone(values)
 }
 
-// SetDown answers 503 to every request while down is true.
 func (s *Simulator) SetDown(down bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.down = down
 }
 
-// RedirectTo answers every request with a temporary redirect to target.
 func (s *Simulator) RedirectTo(target string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.redirect = target
 }
 
-// HangOn holds requests for the JSON-RPC method open without answering until the client gives
-// up; an empty method holds every request. A streamed answer sends its priming event first.
 func (s *Simulator) HangOn(method string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hang[method] = true
 }
 
-// DropOn answers requests for the JSON-RPC method with a stream that ends after its priming event,
-// without the answer, as a server that acted and then lost the connection would.
+// Stands for a server that acted and then lost the connection.
 func (s *Simulator) DropOn(method string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,9 +262,6 @@ type heldMethod struct {
 	once    sync.Once
 }
 
-// HoldOn holds requests for the JSON-RPC method open until release is called or the client gives
-// up, then answers them as usual. arrived receives once for each held request, so a test can wait
-// for one to be in flight.
 func (s *Simulator) HoldOn(method string) (arrived <-chan struct{}, release func()) {
 	held := &heldMethod{arrived: make(chan struct{}, 16), release: make(chan struct{})}
 	s.mu.Lock()
@@ -320,7 +279,6 @@ func (s *Simulator) HoldOn(method string) (arrived <-chan struct{}, release func
 	}
 }
 
-// wait holds a request for a held method and reports whether to go on answering it.
 func (s *Simulator) wait(r *http.Request, method string) bool {
 	s.mu.Lock()
 	held := s.held[method]
@@ -341,22 +299,18 @@ func (s *Simulator) wait(r *http.Request, method string) bool {
 	return false
 }
 
-// SendServerRequest makes every streamed answer to a request other than initialize first send a
-// request of this method to the client and wait for the client's reply.
 func (s *Simulator) SendServerRequest(method string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.serverRequest = method
 }
 
-// FailNext answers the next requests with these statuses, one each, before normal handling.
 func (s *Simulator) FailNext(statuses ...int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failures = append(s.failures, statuses...)
 }
 
-// Sessions are the session IDs the simulator currently knows.
 func (s *Simulator) Sessions() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -374,7 +328,6 @@ func (s *Simulator) Requests() []Request {
 	return slices.Clone(s.requests)
 }
 
-// RequestsFor are the recorded requests with this JSON-RPC method.
 func (s *Simulator) RequestsFor(method string) []Request {
 	var matching []Request
 	for _, request := range s.Requests() {
@@ -385,7 +338,6 @@ func (s *Simulator) RequestsFor(method string) []Request {
 	return matching
 }
 
-// Replies are the JSON-RPC responses the client sent to the simulator's own requests.
 func (s *Simulator) Replies() []Request {
 	var replies []Request
 	for _, request := range s.Requests() {
@@ -497,8 +449,6 @@ func (s *Simulator) endSession(w http.ResponseWriter, id string) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// checkSession applies the session and version-header rules to a request after initialize and
-// returns the status to refuse it with, or zero.
 func (s *Simulator) checkSession(record Request) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -677,7 +627,6 @@ func rpcError(code int, text string) map[string]any {
 	return map[string]any{"code": code, "message": text + " " + ServerErrorText}
 }
 
-// answer writes the response to the request with id, as JSON or as an event stream.
 func (s *Simulator) answer(w http.ResponseWriter, r *http.Request, id json.RawMessage, result, failure map[string]any, serverRequest string) {
 	response := map[string]any{"jsonrpc": "2.0", "id": id}
 	if failure != nil {
@@ -741,7 +690,6 @@ func (s *Simulator) answer(w http.ResponseWriter, r *http.Request, id json.RawMe
 	write(event.String())
 }
 
-// ask sends a server-initiated request on the stream and returns where the client's reply arrives.
 func (s *Simulator) ask(write func(string), method string) chan Request {
 	s.mu.Lock()
 	s.serverCalls++
@@ -763,8 +711,6 @@ func (s *Simulator) deliver(record Request) {
 	}
 }
 
-// hold keeps the request open until the client or the test gives up. A streaming simulator sends
-// its priming event first, so the client is left waiting inside an open stream.
 func (s *Simulator) hold(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	stream := s.stream

@@ -48,7 +48,6 @@ func (hintDeliverer) SendMessageDraft(context.Context, int64, int64, string, boo
 	return nil
 }
 
-// testEngine is the turn engine the coordinator under test runs its turns through.
 func testEngine(t *testing.T, runtime agentruntime.AgentRuntime, toolProvider turn.ToolProvider, logger *slog.Logger, telemetry turn.Telemetry) *turn.Engine {
 	t.Helper()
 	engine, err := turn.New(turn.Config{TurnTimeout: 10 * time.Second}, runtime, alwaysConnected{}, toolProvider, logger, telemetry)
@@ -62,7 +61,6 @@ type alwaysConnected struct{}
 
 func (alwaysConnected) Ready(context.Context, string) (bool, error) { return true, nil }
 
-// hintTools offers the named tools; groups maps a deferred tool to its group.
 type hintTools struct {
 	names  []string
 	groups map[string]string
@@ -124,9 +122,6 @@ type hintEnv struct {
 	states    []map[string]string
 }
 
-// newHintEnv starts a conversation service whose hinter asks a fake TypeSafe answering with the
-// given body after the given delay. A non-empty reply is what the runtime answers, and turns
-// remember their exchange.
 func newHintEnv(t *testing.T, answer string, delay time.Duration, tools []string, optIn bool, reply string) *hintEnv {
 	t.Helper()
 	env := &hintEnv{}
@@ -199,7 +194,6 @@ func newHintEnv(t *testing.T, answer string, delay time.Duration, tools []string
 	return env
 }
 
-// turn runs one chat turn to completion and returns the message the runtime received.
 func (e *hintEnv) turn(t *testing.T, updateID int64, message string) string {
 	t.Helper()
 	input := conversation.EnqueueInput{
@@ -236,8 +230,6 @@ func (e *hintEnv) requests() []map[string]string {
 	return append([]map[string]string(nil), e.states...)
 }
 
-// runHintTurn runs one chat turn against a fake TypeSafe answering with the given body after the
-// given delay and returns the message the runtime received.
 func runHintTurn(t *testing.T, answer string, delay time.Duration, message string, tools []string, optIn bool) string {
 	t.Helper()
 	return newHintEnv(t, answer, delay, tools, optIn, "").turn(t, 1, message)

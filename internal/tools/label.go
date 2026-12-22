@@ -10,17 +10,12 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 )
 
-// MaximumLabelRunes bounds a call's source label.
 const MaximumLabelRunes = 120
 
-// SourceLabel names what one call looked at, such as a page's address or a mail's sender and
-// subject, from the call's arguments and the result its provider returned. It returns "" when it
-// has nothing to say. A label is kept in its owner's database for explaining a reply and never
-// logged or exported, but it may be private, so it holds no more than a reader needs to recognise
-// the source.
+// A label is kept in its owner's database and never logged or exported. It may be private, so it
+// holds no more than a reader needs to recognise the source.
 type SourceLabel func(arguments json.RawMessage, result Result) string
 
-// CleanLabel keeps a label to one line of printable text of at most MaximumLabelRunes.
 func CleanLabel(label string) string {
 	label = strings.Join(strings.FieldsFunc(label, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
@@ -28,14 +23,10 @@ func CleanLabel(label string) string {
 	return clip.Runes(label, MaximumLabelRunes)
 }
 
-// ArgumentLabel labels a call with the values of the named arguments, joined by ", ", skipping the
-// ones the call left out. Strings and numbers are used as they are; other values are skipped.
 func ArgumentLabel(keys ...string) SourceLabel {
 	return joinedArguments(", ", keys)
 }
 
-// RouteLabel labels a call with the values of the named arguments joined by an arrow, such as a
-// journey's from and to.
 func RouteLabel(keys ...string) SourceLabel {
 	return joinedArguments(" → ", keys)
 }
@@ -53,8 +44,7 @@ func joinedArguments(separator string, keys []string) SourceLabel {
 	}
 }
 
-// URLLabel labels a call with the host and path of the address in the named argument, without its
-// query, which can carry tokens.
+// The query is left out because it can carry tokens.
 func URLLabel(key string) SourceLabel {
 	return func(arguments json.RawMessage, _ Result) string {
 		address := argumentValues(arguments)[key]
@@ -66,9 +56,6 @@ func URLLabel(key string) SourceLabel {
 	}
 }
 
-// ResultLineLabel labels a call with the values of the result's lines that start with the given
-// prefixes, such as "From: " and "Subject: ", in the order of the prefixes and joined by " — ".
-// Only the first line for each prefix counts.
 func ResultLineLabel(prefixes ...string) SourceLabel {
 	return func(_ json.RawMessage, result Result) string {
 		lines := strings.Split(result.Text, "\n")
@@ -87,7 +74,6 @@ func ResultLineLabel(prefixes ...string) SourceLabel {
 	}
 }
 
-// FirstLabel returns the first label of the given ones that says something.
 func FirstLabel(labels ...SourceLabel) SourceLabel {
 	return func(arguments json.RawMessage, result Result) string {
 		for _, label := range labels {
@@ -99,8 +85,6 @@ func FirstLabel(labels ...SourceLabel) SourceLabel {
 	}
 }
 
-// argumentValues reads a call's top-level string and number arguments; anything else, or
-// arguments that are not an object, give nothing.
 func argumentValues(arguments json.RawMessage) map[string]string {
 	var decoded map[string]any
 	if err := json.Unmarshal(arguments, &decoded); err != nil {

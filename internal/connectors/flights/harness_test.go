@@ -25,9 +25,8 @@ const apiKey = "test-rapidapi-key-7d2e"
 var lookupDay = time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC)
 
 type clock struct {
-	mu  sync.Mutex
-	now time.Time
-	// slept holds every wait the limiter asked for.
+	mu    sync.Mutex
+	now   time.Time
 	slept []time.Duration
 }
 
@@ -49,7 +48,6 @@ func (c *clock) Advance(by time.Duration) {
 	c.now = c.now.Add(by)
 }
 
-// Sleep stands in for the limiter's wait: it moves the clock instead of waiting.
 func (c *clock) Sleep(ctx context.Context, d time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -64,7 +62,6 @@ func (c *clock) Slept() []time.Duration {
 	return append([]time.Duration(nil), c.slept...)
 }
 
-// reply is one answer of the fake AeroDataBox.
 type reply struct {
 	status  int
 	fixture string
@@ -72,9 +69,6 @@ type reply struct {
 	header  http.Header
 }
 
-// aeroDataBox stands in for AeroDataBox on RapidAPI at its HTTP boundary: it answers each request
-// with the next scripted reply, or the fallback once the script is used up, and records every
-// request it received.
 type aeroDataBox struct {
 	t        *testing.T
 	server   *httptest.Server
@@ -82,9 +76,8 @@ type aeroDataBox struct {
 	script   []reply
 	fallback reply
 	requests []*http.Request
-	// arrived hears of each request and gate holds its answer until closed, when they are set.
-	arrived chan struct{}
-	gate    chan struct{}
+	arrived  chan struct{}
+	gate     chan struct{}
 }
 
 func newAeroDataBox(t *testing.T) *aeroDataBox {
@@ -127,14 +120,12 @@ func (a *aeroDataBox) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// answer scripts the next replies.
 func (a *aeroDataBox) answer(replies ...reply) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.script = append(a.script, replies...)
 }
 
-// answerAlways sets the reply once the script is used up.
 func (a *aeroDataBox) answerAlways(next reply) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -174,7 +165,6 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// build makes a service over the store, as a restart would.
 func (h *harness) build(store *sqlite.Store) *flights.Service {
 	h.t.Helper()
 	logger := slog.New(slog.NewTextHandler(h.logs, nil))
@@ -192,7 +182,6 @@ func (h *harness) build(store *sqlite.Store) *flights.Service {
 	return service
 }
 
-// logBuffer keeps one harness's log lines; each test has its own.
 type logBuffer struct {
 	mu      sync.Mutex
 	builder strings.Builder

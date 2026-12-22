@@ -25,8 +25,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// chatExposure answers every call as the user's own chat request, which has read outside content
-// once external is set, so changes are proposed on a card instead of made at once.
+// Once external is set, changes are proposed on a card instead of made at once.
 type chatExposure struct{ external atomic.Bool }
 
 func (e *chatExposure) UserChatRequest(ctx context.Context) (string, bool) {
@@ -36,7 +35,6 @@ func (e *chatExposure) External(context.Context, string) bool { return e.externa
 func (e *chatExposure) Exposed(context.Context, string) bool  { return e.external.Load() }
 func (*chatExposure) Suspicious(context.Context, string) bool { return false }
 
-// traveling is a trip lookup that is either on or off.
 type traveling struct{ on atomic.Bool }
 
 func (t *traveling) Traveling(context.Context, string, time.Time) (bool, error) {
@@ -89,8 +87,7 @@ type placesFixture struct {
 	mu        sync.Mutex
 	now       time.Time
 	turns     int
-	// messages is each principal's live location message.
-	messages map[string]int64
+	messages  map[string]int64
 }
 
 func newPlacesFixture(t *testing.T) *placesFixture {
@@ -164,7 +161,6 @@ func (f *placesFixture) advance(by time.Duration) time.Time {
 	return f.now
 }
 
-// call runs a tool in a chat turn of its own, as the user's own request.
 func (f *placesFixture) call(principalID, name, arguments string) tools.Result {
 	f.t.Helper()
 	f.turns++
@@ -185,7 +181,6 @@ func (f *placesFixture) call(principalID, name, arguments string) tools.Result {
 	return result
 }
 
-// at is a live fix metres north of the made-up point the test saves as a place.
 func (f *placesFixture) at(principalID string, metres float64) userlocation.Fix {
 	return userlocation.Fix{
 		PrincipalID: principalID, Latitude: 10 + metres/111195.0, Longitude: 20, Accuracy: 10,
@@ -219,8 +214,6 @@ func (f *placesFixture) count(query string, arguments ...any) int {
 	return count
 }
 
-// A saved place is the target of a watch that alerts on leaving it and the anchor of a reminder that
-// runs once on each arrival; a place in use cannot be deleted, and another principal sees none of it.
 func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
 	f := newPlacesFixture(t)
 	if result := f.call("alice", "place_save", `{"name":"Gym"}`); !result.IsError || !strings.Contains(result.Text, "shared no location") {
@@ -267,7 +260,6 @@ func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
 		t.Fatalf("place_delete of a place in use = %+v", refused)
 	}
 
-	// Bob sees none of alice's places, and his own walk there moves none of her jobs or watches.
 	if result := f.call("bob", "place_list", `{}`); result.IsError || result.Text != "The user has no saved places." {
 		t.Fatalf("bob's place_list = %+v", result)
 	}
@@ -280,7 +272,7 @@ func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
 	f.share("bob", 2000)
 	f.walk("bob", 0, 0, 0)
 
-	// Alice's live share sets her inside without an event, then she leaves and comes back.
+	// The first fix of a live share sets her inside without an event.
 	f.walk("alice", 10)
 	if alerts := f.count(`SELECT COUNT(*) FROM watch_alerts`); alerts != 0 {
 		t.Fatalf("alerts before leaving = %d", alerts)
@@ -309,7 +301,6 @@ func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
 		t.Fatalf("the reminder after its run = %+v %v", jobs, err)
 	}
 
-	// Once nothing uses it, the place is deleted, and Undo brings it back.
 	if result := f.call("alice", "watch_remove", `{"watch_id":"`+watches[0].ID+`"}`); result.IsError {
 		t.Fatalf("watch_remove = %+v", result)
 	}
@@ -324,8 +315,6 @@ func TestSavedPlacesDriveWatchesAndAnchoredReminders(t *testing.T) {
 	}
 }
 
-// A place watch or a place-anchored reminder set up while no live location is shared says it works
-// only while one is.
 func TestPlaceTriggersSayTheyNeedALiveShare(t *testing.T) {
 	f := newPlacesFixture(t)
 	pin := f.at("alice", 0)
@@ -355,8 +344,6 @@ func TestPlaceTriggersSayTheyNeedALiveShare(t *testing.T) {
 	}
 }
 
-// A place's point stays only in places: no approval of a save, change, or deletion copies it, the
-// deletion can be undone, and once the undo window ends the deleted place is removed for good.
 func TestAPlacesPointIsKeptOnlyInPlaces(t *testing.T) {
 	f := newPlacesFixture(t)
 	f.messages["alice"] += 10
@@ -412,8 +399,6 @@ func TestAPlacesPointIsKeptOnlyInPlaces(t *testing.T) {
 	}
 }
 
-// A place watch proposed on a card, whose place is deleted before Confirm, is refused rather than
-// left on no place; so is a place-anchored reminder.
 func TestConfirmingAPlaceTriggerAfterItsPlaceIsDeletedIsRefused(t *testing.T) {
 	f := newPlacesFixture(t)
 	f.share("alice", 0)
@@ -462,8 +447,6 @@ func TestConfirmingAPlaceTriggerAfterItsPlaceIsDeletedIsRefused(t *testing.T) {
 	}
 }
 
-// An arrival alerts a place watch only inside its window, and never while it is muted or paused
-// for a trip.
 func TestAPlaceWatchKeepsItsWindowMuteAndTravelPause(t *testing.T) {
 	f := newPlacesFixture(t)
 	f.share("alice", 0)

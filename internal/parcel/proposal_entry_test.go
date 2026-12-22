@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
 
-// A number is proposed for adding to Home Assistant only when the user has an assigned entry of the
-// carrier's domain; otherwise the carrier counts as having no integration, which sends it to mail.
 func TestAProposalNeedsAnAssignedEntryOfTheDomain(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
@@ -41,9 +39,6 @@ func TestAProposalNeedsAnAssignedEntryOfTheDomain(t *testing.T) {
 	}
 }
 
-// The user's own request for a number passes a decline and offers that went unanswered, which keep
-// the mail job and the inbox check from offering it again; a number they stopped following stays
-// refused.
 func TestARequestedNumberPassesADeclineAndUnansweredOffers(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
@@ -96,8 +91,6 @@ func TestARequestedNumberPassesADeclineAndUnansweredOffers(t *testing.T) {
 	}
 }
 
-// A number typed without a carrier whose pattern several carriers share is followed under one of
-// them, with its link, so a source that names that carrier finds the same parcel.
 func TestATypedNumberSeveralCarriersShareIsFollowedUnderOneOfThem(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
@@ -115,8 +108,6 @@ func TestATypedNumberSeveralCarriersShareIsFollowedUnderOneOfThem(t *testing.T) 
 	}
 }
 
-// A parcel dropped because no source had news of it can be asked for again; one the user stopped
-// cannot.
 func TestAnIdleParcelCanBeAskedForAgainButAStoppedOneCannot(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))

@@ -20,7 +20,6 @@ import (
 
 const assistant = "assistant@example.com"
 
-// recorder keeps every attempt that reached the transport, with its body.
 type recorder struct {
 	base     http.RoundTripper
 	mu       sync.Mutex
@@ -53,8 +52,7 @@ func (r *recorder) count(attempt string) int {
 	return n
 }
 
-// mailboxClient is the client as production builds it, retrying transport included, in front of
-// the recorder.
+// Built as in production, retrying transport included.
 func mailboxClient(t *testing.T, base string, transport http.RoundTripper) (*Client, *recorder) {
 	t.Helper()
 	httpretry.WithoutWaits(t)

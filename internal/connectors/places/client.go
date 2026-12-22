@@ -15,8 +15,7 @@ import (
 
 const maximumAPIBytes = 4 << 20
 
-// apiError is a failed request reduced to a class; its text is safe for the model and the log,
-// since it never carries the address or the response body.
+// Its text is safe for the model and the log: it never carries the address or the response body.
 type apiError struct {
 	class string
 	text  string
@@ -43,7 +42,7 @@ func (s *Service) getJSON(ctx context.Context, base *url.URL, path string, query
 	return s.doJSON(request, into)
 }
 
-// postForm sends the form to the base address itself, as Overpass expects its query.
+// Overpass expects its query as a form posted to the base address itself.
 func (s *Service) postForm(ctx context.Context, base *url.URL, form url.Values, into any) error {
 	request, err := http.NewRequestWithContext(httpretry.Idempotent(ctx), http.MethodPost, base.String(), strings.NewReader(form.Encode()))
 	if err != nil {
@@ -90,7 +89,7 @@ func statusError(status int) error {
 	}
 }
 
-// transportError drops the underlying error, whose text names the address.
+// The underlying error's text names the address, so it is dropped.
 func transportError(err error) error {
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {

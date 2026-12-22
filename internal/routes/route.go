@@ -1,6 +1,5 @@
-// Package routes keeps each user's saved journeys, such as "work": the weekdays a route applies to,
-// an optional arrival target, and its legs, and checks a route for a day in code. Leg values are
-// only ever what the user stated; nothing here picks a walking time, a departure, or a buffer.
+// Leg values are only ever what the user stated; nothing here picks a walking time, a departure, or
+// a buffer.
 package routes
 
 import (
@@ -37,15 +36,11 @@ const (
 )
 
 var (
-	// ErrTooManyRoutes reports that the principal already holds MaximumRoutesPerPrincipal routes.
 	ErrTooManyRoutes = errors.New("the principal already has the maximum number of routes")
-	// ErrNameTaken reports that another of the principal's routes has the name.
-	ErrNameTaken = errors.New("the principal already has a route with that name")
+	ErrNameTaken     = errors.New("the principal already has a route with that name")
 )
 
-// Leg is one part of a route. A walk or bike leg has the minutes the user stated. A train leg has
-// From and To stations and an optional Via; a bus leg has a Stop, a Line, an optional Towards, and
-// optional ride Minutes. Either may have fixed planned Departures, as local HH:MM.
+// Departures are local HH:MM.
 type Leg struct {
 	Mode       string   `json:"mode"`
 	Minutes    int      `json:"minutes,omitempty"`
@@ -58,16 +53,14 @@ type Leg struct {
 	Departures []string `json:"departures,omitempty"`
 }
 
-// Spec is a route as the user confirms it.
 type Spec struct {
 	Name string   `json:"name"`
 	Days []string `json:"days"`
-	// ArriveBy is the optional arrival target, local HH:MM.
+	// Local HH:MM.
 	ArriveBy string `json:"arrive_by,omitempty"`
 	Legs     []Leg  `json:"legs"`
 }
 
-// Route is one principal's stored route.
 type Route struct {
 	ID          string
 	PrincipalID string
@@ -76,13 +69,11 @@ type Route struct {
 	UpdatedAt time.Time
 }
 
-// AppliesOn reports whether the route's weekdays include day's.
 func (s Spec) AppliesOn(day time.Weekday) bool {
 	return slices.Contains(s.Days, weekday.Name(day))
 }
 
-// normalize checks a spec's shape and puts it in canonical form. It does not look station or stop
-// names up; that happens when a leg is proposed.
+// Station and stop names are not looked up here; that happens when a leg is proposed.
 func normalize(spec Spec) (Spec, error) {
 	name, err := normalizeName(spec.Name)
 	if err != nil {
@@ -223,7 +214,6 @@ func normalizeLeg(leg Leg) (Leg, error) {
 	return result, nil
 }
 
-// The clauses of a leg's line; each is a whole phrase in both languages, joined by punctuation.
 var (
 	walkLeg       = locale.T("walk %d min", "пешком %d мин")
 	bikeLeg       = locale.T("bike %d min", "на велосипеде %d мин")
@@ -237,11 +227,9 @@ var (
 	arriveByHead  = locale.T(", arrive by %s", ", прибыть к %s")
 )
 
-// Describe is the leg in one line, as summaries and lists show it.
 func (l Leg) Describe() string { return l.DescribeFor(context.Background()) }
 
-// DescribeFor is Describe in the context's language, for text the user reads; Describe stays
-// English for the model.
+// DescribeFor is for text the user reads; Describe stays English for the model.
 func (l Leg) DescribeFor(ctx context.Context) string {
 	switch l.Mode {
 	case ModeWalk:
@@ -276,13 +264,10 @@ func departuresText(ctx context.Context, times []string) string {
 	return departures.Format(ctx, strings.Join(times, ", "))
 }
 
-// DescribeDays is the route's weekdays, such as "Mon–Fri" or "Mon, Wed".
 func (s Spec) DescribeDays() string { return weekday.Describe(s.Days) }
 
-// Heading is the route's name, weekdays, and arrival target in one line.
 func (s Spec) Heading() string { return s.HeadingFor(context.Background()) }
 
-// HeadingFor is Heading in the context's language.
 func (s Spec) HeadingFor(ctx context.Context) string {
 	heading := s.Name + ": " + weekday.DescribeFor(ctx, s.Days)
 	if s.ArriveBy != "" {
@@ -291,10 +276,8 @@ func (s Spec) HeadingFor(ctx context.Context) string {
 	return heading
 }
 
-// Describe is the route with one numbered line per leg.
 func (s Spec) Describe() string { return s.DescribeFor(context.Background()) }
 
-// DescribeFor is Describe in the context's language.
 func (s Spec) DescribeFor(ctx context.Context) string {
 	lines := []string{s.HeadingFor(ctx)}
 	for index, leg := range s.Legs {
@@ -303,10 +286,8 @@ func (s Spec) DescribeFor(ctx context.Context) string {
 	return strings.Join(lines, "\n")
 }
 
-// Outline is the route's legs in one line, for lists.
 func (s Spec) Outline() string { return s.OutlineFor(context.Background()) }
 
-// OutlineFor is Outline in the context's language.
 func (s Spec) OutlineFor(ctx context.Context) string {
 	parts := make([]string, 0, len(s.Legs))
 	for _, leg := range s.Legs {

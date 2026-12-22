@@ -24,7 +24,6 @@ const (
 	hallTemperatureID = "sensor.hall_temperature"
 )
 
-// within keeps the statistics that start in [start, end), as Home Assistant answers a period.
 func within(points []map[string]any, start, end string) []map[string]any {
 	from, errFrom := time.Parse(time.RFC3339, start)
 	to, errTo := time.Parse(time.RFC3339, end)
@@ -133,8 +132,6 @@ func TestChartFetchesHourlyStatisticsDownsamplesThemAndStagesOnePNG(t *testing.T
 	}
 }
 
-// TestChartComparesTheElapsedPartOfAMonth compares this month, two days in, with the same two
-// days of the month before, and compares a shifted series only with its own sensor.
 func TestChartComparesTheElapsedPartOfAMonth(t *testing.T) {
 	t.Parallel()
 	f, box := newChartFixture(t)

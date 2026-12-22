@@ -20,9 +20,8 @@ var _ chart.MetricsSource = (*Service)(nil)
 
 var errChartQuery = errors.New("the data source rejected the query; test it with " + toolMetrics)
 
-// ChartSeries runs one PromQL range query for a chart over at most 30 days, at most
-// maximumPoints samples, ending at the query's end or now moved back by its shift. The query must
-// return one series, so the chart's labels stay the model's own rather than the metric's.
+// The query must return one series, so the chart's labels stay the model's own rather than the
+// metric's.
 func (s *Service) ChartSeries(ctx context.Context, principalID string, query chart.MetricsQuery) (chart.Fetched, error) {
 	if !s.Allowed(principalID) {
 		return chart.Fetched{}, errors.New("the grafana source is not available")

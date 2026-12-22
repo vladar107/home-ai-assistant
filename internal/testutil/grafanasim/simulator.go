@@ -39,7 +39,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/simkit"
 )
 
-// Token is the bearer token the fake accepts when the seed names none.
 const Token = "sim-token"
 
 const (
@@ -48,7 +47,6 @@ const (
 )
 
 type Seed struct {
-	// Token overrides Token.
 	Token       string       `json:"token"`
 	Dashboards  []Dashboard  `json:"dashboards"`
 	Metrics     []Metric     `json:"metrics"`
@@ -57,8 +55,6 @@ type Seed struct {
 	Annotations []Annotation `json:"annotations"`
 }
 
-// Dashboard is listed by search and, with its UID, fetched as Document: the dashboard JSON with
-// its title, description, panels and templating.
 type Dashboard struct {
 	UID      string          `json:"uid"`
 	Title    string          `json:"title"`
@@ -73,7 +69,6 @@ type Metric struct {
 	Series   []Series `json:"series"`
 }
 
-// Series is one Prometheus series: Value answers an instant query, Values a range query.
 type Series struct {
 	Metric map[string]string `json:"metric"`
 	Value  float64           `json:"value"`
@@ -89,8 +84,7 @@ type Log struct {
 	Query    string      `json:"query"`
 	Contains string      `json:"contains"`
 	Streams  []LogStream `json:"streams"`
-	// Series answers a metric LogQL query such as count_over_time; streams answer a log query.
-	Series []Series `json:"series"`
+	Series   []Series    `json:"series"`
 }
 
 type LogStream struct {
@@ -125,7 +119,6 @@ type Annotation struct {
 	Tags      []string `json:"tags"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -202,14 +195,12 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	seed  Seed
 	token string
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -224,7 +215,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)
@@ -235,7 +225,6 @@ func New(t testing.TB, raw json.RawMessage) *Server {
 	return s
 }
 
-// Token is the bearer token the fake accepts.
 func (s *Server) Token() string { return s.token }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {

@@ -9,15 +9,12 @@ import (
 )
 
 const (
-	// searchDepth and searchEntryBudget bound one walk independently of the caller's result
-	// limit, so neither a very deep tree nor a very wide one can hold a turn open.
+	// Independent of the caller's result limit, so neither a very deep tree nor a very wide one can
+	// hold a turn open.
 	searchDepth       = 6
 	searchEntryBudget = 2000
 )
 
-// Root is one directory a principal may reach, under the name the model addresses it by. Writable
-// roots are the only places a confirmed save can write. Shared marks a household folder rather
-// than the principal's own, and CreateFolders lets a save create folders that do not exist yet.
 type Root struct {
 	Name          string
 	Writable      bool
@@ -25,7 +22,6 @@ type Root struct {
 	CreateFolders bool
 }
 
-// Entry is one directory entry.
 type Entry struct {
 	Name      string
 	Directory bool
@@ -33,40 +29,34 @@ type Entry struct {
 	Modified  time.Time
 }
 
-// Store hands out one principal's view of the NAS. A principal with no configured roots has no
-// view at all, which is how the connector stays silent for a user who was never granted access.
+// Open reports false for a principal with no configured roots.
 type Store interface {
 	Open(ctx context.Context, principalID string) (Session, bool, error)
 }
 
-// Session is one principal's view. It exposes no rename, move, delete, or truncate: the absence
-// of those methods is the innermost guarantee that a file already on the NAS cannot be changed
-// through the assistant. Writes are further confined to roots mounted read-write, so the kernel
-// refuses one even if this package is wrong.
+// Deliberately exposes no rename, move, delete, or truncate, so a file already on the NAS cannot be
+// changed through the assistant.
 type Session interface {
 	Roots() []Root
 	List(context.Context, Location) ([]Entry, error)
-	// Read returns a chunk starting at offset together with the file's whole size.
+	// The returned size is the whole file's, not the chunk's.
 	Read(ctx context.Context, location Location, offset int64, limit int) ([]byte, int64, error)
-	// Open streams a whole file together with its size, for delivery somewhere the model never
-	// sees. The caller closes it. Like Read it follows no symlink and opens only a regular file.
+	// The caller closes the file. Follows no symlink and opens only a regular file.
 	Open(context.Context, Location) (io.ReadCloser, int64, error)
-	// MakeDirectory creates one directory whose parent already exists.
+	// The parent must already exist.
 	MakeDirectory(context.Context, Location) error
-	// Create writes a new file and fails with ErrorExists when the name is taken.
+	// Fails with ErrorExists when the name is taken.
 	Create(ctx context.Context, location Location, data []byte) error
 	Close() error
 }
 
-// hit is one filename match from a search.
 type hit struct {
 	Location Location
 	Entry    Entry
 }
 
-// searchTree walks breadth-first below root, matching names case-insensitively. A folder that
-// cannot be opened is skipped rather than failing the search, because a partial answer over what
-// the user can see is what they asked for.
+// A folder that cannot be opened is skipped, because a partial answer over what the user can see is
+// what they asked for.
 func searchTree(ctx context.Context, current Session, root Location, query string, limit int) ([]hit, bool, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	queue := []Location{root}

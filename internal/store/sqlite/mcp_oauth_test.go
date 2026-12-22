@@ -154,8 +154,7 @@ func TestMCPGrantUpdatesAndFreshConnect(t *testing.T) {
 	}
 }
 
-// A reconnect keeps the count of requests for more access while their window is open, so a server
-// cannot loop the user through consent, and starts it afresh once the window has passed.
+// Keeping the count over a reconnect stops a server from looping the user through consent.
 func TestMCPGrantReconnectKeepsTheStepUpWindowUntilItPasses(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

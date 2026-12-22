@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// Migration 032 rebuilds the conversation tables again; everything stored before it must survive
-// unchanged and still reference each other, and a tab still holds one active conversation.
 func TestMigrationTabsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -160,7 +158,6 @@ func TestMigrationExistingTabNamesKeepsTabsAlreadyOpen(t *testing.T) {
 	}
 }
 
-// tabMessage queues one message in a lane, finishes its turn, and returns the session it joined.
 func tabMessage(t *testing.T, store *Store, lane conversation.Lane, update int64) string {
 	t.Helper()
 	ctx := t.Context()
@@ -224,7 +221,6 @@ func TestGoneTabConversationComesBackWithTheNextMessage(t *testing.T) {
 		t.Fatalf("a message in the gone tab joined %s, want %s", again, gone)
 	}
 
-	// Resumed elsewhere, the conversation leaves the tab, and the tab starts afresh.
 	if _, _, err := store.CloseLane(ctx, tab, conversation.CloseTabGone); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +364,6 @@ func TestASubjectTabIsRecordedWhicheverOfItsTwoWritesLandsFirst(t *testing.T) {
 	}
 }
 
-// tripTakeState is what a take of a tab changes, read back from the registry and the conversations.
 type tripTakeState struct {
 	tab      int64
 	summary  int64
@@ -417,10 +412,6 @@ func laneSessionSubject(t *testing.T, store *Store, threadID int64) string {
 	return subject
 }
 
-// Taking a tab moves the trip's subject from its old tab to the taken one, which keeps its name,
-// forgets the trip's summary, and leaves one active conversation about the trip, the taken tab's,
-// also when the trip's conversation was in a feed tab. A tab that no longer serves what it did
-// is not taken, and a tab of an ended trip can be taken, leaving that trip without a tab.
 func TestTakingATabMovesTheTripsSubjectSummaryAndConversation(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -479,7 +470,6 @@ func TestTakingATabMovesTheTripsSubjectSummaryAndConversation(t *testing.T) {
 		t.Fatalf("rename of the taken tab = %v %v", renamed, err)
 	}
 
-	// The second trip's conversation is in the reminders tab, a reply to one of its notices.
 	tabMessage(t, store, conversation.Lane{PrincipalID: "alice", ThreadID: feedTab}, 4)
 	if _, err := store.db.ExecContext(ctx, `UPDATE conversation_sessions SET subject = ? WHERE principal_id = 'alice' AND thread_id = ? AND status = 'active'`,
 		thread.TripDestination(second), feedTab); err != nil {
@@ -495,7 +485,6 @@ func TestTakingATabMovesTheTripsSubjectSummaryAndConversation(t *testing.T) {
 		t.Fatalf("the reminders tab's conversation is still about %q", subject)
 	}
 
-	// The first trip ended; the second takes its tab, and the first is left without one.
 	if err := store.SetTripSummary(ctx, "alice", first, 901); err != nil {
 		t.Fatal(err)
 	}
@@ -516,8 +505,6 @@ func TestTakingATabMovesTheTripsSubjectSummaryAndConversation(t *testing.T) {
 	}
 }
 
-// The tab the bot made for a trip that is over stays fixed when another trip takes it, so its name
-// follows the new trip; a tab the user or a conversation named is the user's once taken.
 func TestATakenTabOfAnEndedTripStaysFixed(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -546,9 +533,6 @@ func TestATakenTabOfAnEndedTripStaysFixed(t *testing.T) {
 	}
 }
 
-// A closed conversation about a trip that moved to another tab comes back about nothing, whether by
-// a reply to one of its answers in the tab it was in or from /sessions, so the trip keeps one
-// active conversation.
 func TestAConversationLeftBehindByATripComesBackAboutNothing(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

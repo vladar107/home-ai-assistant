@@ -30,7 +30,6 @@ func TestChatTurnsCarryTheCurrentLocalTime(t *testing.T) {
 	h.wantReply(101, 1, "Wednesday")
 	h.waitState(1, "delivered")
 
-	// Each turn reads the clock afresh, and the zone's own rules decide the offset.
 	clock.Set(t, "2026-11-02T08:30:00Z")
 	h.push(textUpdate(2, 101, "and now?"))
 	winter := receive(t, h.ctx, runtime.calls)
@@ -45,8 +44,6 @@ func TestChatTurnsCarryTheCurrentLocalTime(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// An unattended turn starts with the current local time as a chat turn does, and a run that starts
-// late, as after downtime, says both its slot and that the current time is the one to go by.
 func TestALateScheduledTurnCarriesTheCurrentLocalTime(t *testing.T) {
 	t.Parallel()
 	amsterdam, err := time.LoadLocation("Europe/Amsterdam")

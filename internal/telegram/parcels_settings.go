@@ -19,12 +19,10 @@ const (
 	parcelsPostcode      = "postcode"
 	parcelsClearPostcode = "clear"
 
-	// parcelsIntakeLifetime is how long the page waits for the postcode after its button is pressed.
 	parcelsIntakeLifetime = 10 * time.Minute
 
 	maximumParcelSourceTitleRunes = 40
 
-	// ParcelsHelp is added to the app_help topic of the page.
 	ParcelsHelp = "Each parcel the user is waiting for has a card in the Parcels tab (the main view with tabs off), a widget while Widgets is on and a message otherwise. The card shows the carrier, the title, the sender, the status, the expected day and window, and the pickup point, and links to the carrier's page. Stop tracking is a button on the card, or a control inside the widget. The user gets a separate message when a parcel is out for delivery, ready for pickup, delivered, or has a problem; the rest of the changes only edit the card. The page also holds the postcode some carrier integrations ask for, set by pressing its button and sending the postcode as the next message."
 )
 
@@ -58,32 +56,27 @@ var (
 
 type helpViewKey struct{}
 
-// withHelpView marks a render that app_help hands to the model, which never shows the postcode.
+// app_help hands this render to the model, which must never be shown the postcode.
 func withHelpView(ctx context.Context) context.Context {
 	return context.WithValue(ctx, helpViewKey{}, true)
 }
 
 var postcodePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 -]{1,10}[A-Za-z0-9]$`)
 
-// ParcelMail says whether the principal's mail can be read, for the page.
 type ParcelMail interface {
 	Readable(ctx context.Context, principalID string) (bool, error)
 }
 
-// ParcelSwitchHook is told when the principal turns Parcels on or off, so the tracker marks the open
-// cards as tracking off, or edits them back and runs its silent baseline again. It is a signal that
-// must not block: the tracker queues the work on its own goroutine, and a failure is logged and
-// never fails the settings action.
+// Switched must not block: the tracker queues the work on its own goroutine. A failure is logged
+// and never fails the settings action.
 type ParcelSwitchHook interface {
 	Switched(ctx context.Context, principalID string, enabled bool) error
 }
 
-// ParcelsSettings is what the Parcels page shows and changes.
 type ParcelsSettings struct {
 	Toggle SwitchController
 	// Sources lists the principal's Home Assistant sources; nil shows none.
-	Sources parcel.Sources
-	// Settings keeps the postcode.
+	Sources  parcel.Sources
 	Settings interface {
 		LoadSettings(ctx context.Context, principalID string) (parcel.Settings, error)
 		SaveSettings(ctx context.Context, settings parcel.Settings) error
@@ -96,8 +89,6 @@ type ParcelsSettings struct {
 	Now func() time.Time
 }
 
-// NewParcelsSection is the page that turns Parcels on and off and shows what feeds it. It also takes
-// the postcode in the principal's next message after its button is pressed.
 func NewParcelsSection(settings ParcelsSettings, logger *slog.Logger, telemetry Telemetry) Section {
 	if settings.Now == nil {
 		settings.Now = time.Now
@@ -232,8 +223,7 @@ func sourceStateWord(ctx context.Context, state parcel.SourceState) string {
 	return parcelsSourceStale.Format(ctx)
 }
 
-// parcelSettingsText is an account's title as a short line that /settings, which reads markup, shows
-// as it is.
+// /settings reads markup, which an account's title must not add.
 func parcelSettingsText(text string) string {
 	return parcelText(strings.NewReplacer("*", "", "[", "(", "]", ")", "`", "'", "<", "", ">", "").Replace(text), maximumParcelSourceTitleRunes)
 }
@@ -309,16 +299,15 @@ func (p *parcelsSection) awaiting(principalID string) bool {
 	return asked
 }
 
-// claims is false: a postcode has no shape another section's guard could mistake for a key.
+// A postcode has no shape another section's guard could mistake for a key.
 func (p *parcelsSection) claims(string, string) bool { return false }
 
 func (p *parcelsSection) yield(principalID string) { p.forget(principalID) }
 
-// guard has no secret to keep out of the model.
+// There is no secret here to keep out of the model.
 func (p *parcelsSection) guard(context.Context, string, string) interception { return interception{} }
 
-// intercept takes the message after Set postcode as the postcode, and tells the user when it is
-// not one. The text is never logged.
+// The text is never logged.
 func (p *parcelsSection) intercept(ctx context.Context, principalID, text string) (interception, error) {
 	if !p.awaiting(principalID) {
 		return interception{}, nil

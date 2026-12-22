@@ -29,31 +29,28 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/wiring"
 )
 
-// The records one principal keeps in every section of the export, seeded straight into the
-// database so each test can export them, change the file, and restore it elsewhere.
 const (
-	exportPlace       = "e0a1b2c3d4e5f601"
-	exportRoute       = "e0a1b2c3d4e5f602"
-	exportTrip        = "e0a1b2c3"
-	exportBooking     = "e0a1b2c4"
-	exportCollection  = "e0a1b2c3d4e5f603"
-	exportRecord      = "e0a1b2c3d4e5f604"
-	exportIntake      = "e0a1b2c3d4e5f605"
-	exportProject     = "e0a1b2c3d4e5f606"
-	exportItem        = "e0a1b2c5"
-	exportFact        = "e0a1b2c6"
-	exportInstruction = "e0a1b2c7"
-	exportProcedure   = "e0a1b2c8"
-	exportSource      = "e0a1b2c3d4e5f607"
-	exportCronJob     = "e0a1b2c3d4e5f608"
-	exportReminderJob = "e0a1b2c3d4e5f609"
-	exportTripJob     = "e0a1b2c3d4e5f60a"
-	exportPlaceJob    = "e0a1b2c3d4e5f60b"
-	exportAgentWatch  = "e0a1b2c3d4e5f60c"
-	exportPlaceWatch  = "e0a1b2c3d4e5f60d"
-	exportLooseEnd    = "e0a1b2c3d4e5f60e"
-	exportTokenHash   = "1111111111111111111111111111111111111111111111111111111111111111"
-	// exportWatchSummary is the message pinned in the exported agent watch's tab.
+	exportPlace        = "e0a1b2c3d4e5f601"
+	exportRoute        = "e0a1b2c3d4e5f602"
+	exportTrip         = "e0a1b2c3"
+	exportBooking      = "e0a1b2c4"
+	exportCollection   = "e0a1b2c3d4e5f603"
+	exportRecord       = "e0a1b2c3d4e5f604"
+	exportIntake       = "e0a1b2c3d4e5f605"
+	exportProject      = "e0a1b2c3d4e5f606"
+	exportItem         = "e0a1b2c5"
+	exportFact         = "e0a1b2c6"
+	exportInstruction  = "e0a1b2c7"
+	exportProcedure    = "e0a1b2c8"
+	exportSource       = "e0a1b2c3d4e5f607"
+	exportCronJob      = "e0a1b2c3d4e5f608"
+	exportReminderJob  = "e0a1b2c3d4e5f609"
+	exportTripJob      = "e0a1b2c3d4e5f60a"
+	exportPlaceJob     = "e0a1b2c3d4e5f60b"
+	exportAgentWatch   = "e0a1b2c3d4e5f60c"
+	exportPlaceWatch   = "e0a1b2c3d4e5f60d"
+	exportLooseEnd     = "e0a1b2c3d4e5f60e"
+	exportTokenHash    = "1111111111111111111111111111111111111111111111111111111111111111"
 	exportWatchSummary = 4242
 
 	exportFactText        = "Prefers tea in the morning."
@@ -68,7 +65,6 @@ const storedTime = "2006-01-02T15:04:05.000Z"
 
 func stamp(at time.Time) string { return at.UTC().Format(storedTime) }
 
-// seedExport stores one record of every section for the principal.
 func (h *conversationHarness) seedExport(principal string) {
 	h.t.Helper()
 	now := time.Now().UTC().Truncate(time.Minute)
@@ -184,12 +180,10 @@ func (h *conversationHarness) seedExport(principal string) {
 	}
 }
 
-// exportKeyPath is the harness's export key in its data directory.
 func (h *conversationHarness) exportKeyPath() string {
 	return filepath.Join(filepath.Dir(h.attachmentsDir), export.KeyFileName)
 }
 
-// takeExport sends /export and returns the file that follows the reply that describes it.
 func (h *conversationHarness) takeExport(updateID, userID int64) []byte {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, "/export"))
@@ -203,8 +197,6 @@ func (h *conversationHarness) takeExport(updateID, userID int64) []byte {
 	return document.data
 }
 
-// restorePreview sends the file with /restore as its caption and returns the preview, its pages
-// joined.
 func (h *conversationHarness) restorePreview(updateID, userID int64, data []byte) string {
 	h.t.Helper()
 	fileID := fmt.Sprintf("export-%d", updateID)
@@ -222,7 +214,6 @@ func (h *conversationHarness) restorePreview(updateID, userID int64, data []byte
 	return strings.Join(pages, "\n")
 }
 
-// restore previews the file, confirms the restore, and returns the preview and the outcome.
 func (h *conversationHarness) restore(updateID, userID int64, data []byte) (string, string) {
 	h.t.Helper()
 	principal := map[int64]string{101: "alice", 202: "bob"}[userID]
@@ -241,8 +232,6 @@ func (h *conversationHarness) restore(updateID, userID int64, data []byte) (stri
 	return preview, h.nextEdit().text
 }
 
-// principalRows is every row of the principal's in the table, in the order they were stored, without
-// the columns given.
 func (h *conversationHarness) principalRows(table, principal string, without ...string) []map[string]any {
 	h.t.Helper()
 	rows, err := h.db.QueryContext(h.ctx, `SELECT * FROM `+table+` WHERE principal_id = ? ORDER BY rowid`, principal)
@@ -304,7 +293,6 @@ func newExportHarness(t *testing.T) *conversationHarness {
 	return h
 }
 
-// zipEntry is one part of a file a test builds.
 type zipEntry struct {
 	name string
 	body []byte
@@ -351,8 +339,6 @@ func writeZip(t *testing.T, entries []zipEntry) []byte {
 	return buffer.Bytes()
 }
 
-// resign changes an export with edit, which receives the manifest and each section's file decoded,
-// and signs the result with the key as the installation would.
 func resign(t *testing.T, key, data []byte, edit func(manifest map[string]any, sections map[string]map[string]any)) []byte {
 	t.Helper()
 	entries := readZip(t, data)
@@ -406,7 +392,6 @@ func resign(t *testing.T, key, data []byte, edit func(manifest map[string]any, s
 	return writeZip(t, rebuilt)
 }
 
-// sectionRows are a decoded section's rows of one table.
 func sectionRows(section map[string]any, table string) []any {
 	rows, _ := section["tables"].(map[string]any)[table].([]any)
 	return rows
@@ -416,9 +401,6 @@ func setSectionRows(section map[string]any, table string, rows []any) {
 	section["tables"].(map[string]any)[table] = rows
 }
 
-// Everything the user keeps comes back field by field in an empty database holding the same key,
-// with every behaviour-changing text shown in full first; restoring again adds nothing, and no
-// secret, credential, or other user's row is ever in the file.
 func TestExportRestoresEverySectionIntoAnEmptyDatabase(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -496,8 +478,6 @@ func TestExportRestoresEverySectionIntoAnEmptyDatabase(t *testing.T) {
 	}
 }
 
-// An export made before the Widgets switch carries the proposal widget choice under its old name:
-// it is restored as the Widgets switch, and leaves a widgets choice the user already made as it is.
 func TestRestoreReadsTheProposalWidgetSwitchAsWidgets(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -530,8 +510,6 @@ func TestRestoreReadsTheProposalWidgetSwitchAsWidgets(t *testing.T) {
 	}
 }
 
-// An export made while the built-in backlog existed may name a backlog section: it is refused as
-// unknown, and the rest of the file restores.
 func TestRestoreRefusesAnOldBacklogSectionAndRestoresTheRest(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -569,8 +547,6 @@ func equalRows(want, got []map[string]any) bool {
 	})
 }
 
-// A file that was edited, unsigned, signed with another installation's key, or made for another
-// user is refused before anything in it is believed.
 func TestRestoreRefusesFilesThatAreNotTheUsersOwn(t *testing.T) {
 	t.Parallel()
 	h := newExportHarness(t)
@@ -633,8 +609,6 @@ func TestRestoreRefusesFilesThatAreNotTheUsersOwn(t *testing.T) {
 	}
 }
 
-// The limits hold while the file inflates: a part that grows too large, too many parts, too much in
-// all, and a part with a path are refused whatever the headers say.
 func TestRestoreRefusesFilesBeyondTheLimitsWhileInflating(t *testing.T) {
 	t.Parallel()
 	h := newExportHarness(t)
@@ -673,9 +647,6 @@ func TestRestoreRefusesFilesBeyondTheLimitsWhileInflating(t *testing.T) {
 	}
 }
 
-// A section of a newer version is refused and named, a record that fails its owner's validation is
-// skipped and listed, and a watch or job whose place is neither in the file nor here is skipped,
-// while the rest of the file is restored.
 func TestRestoreSkipsWhatItCannotRestoreAndSaysWhy(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -790,9 +761,6 @@ func TestRestoreSkipsWhatItCannotRestoreAndSaysWhy(t *testing.T) {
 	}
 }
 
-// A record whose ID another user holds is added under a new ID the preview never shows, and every
-// reference to it in later sections follows: a job routed to the trip's tab, a job anchored to the
-// trip, and the booking's check-in reminder. Restoring again finds the records it added.
 func TestRestoreGivesTakenIDsNewOnesAndRewritesReferences(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -841,9 +809,6 @@ func TestRestoreGivesTakenIDsNewOnesAndRewritesReferences(t *testing.T) {
 	}
 }
 
-// A section whose write fails leaves nothing of it behind, and the records of later sections that
-// refer to it are skipped rather than stored dangling; the other sections are restored, and a
-// second restore once the fault is gone adds the rest.
 func TestRestoreSectionThatFailsLeavesNothingBehind(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -877,8 +842,7 @@ func TestRestoreSectionThatFailsLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// Every table that holds a user's rows is either exported by a section or excluded by rule, so a
-// new table cannot be left out of the export silently.
+// A new table must not be left out of the export silently.
 func TestEveryPrincipalTableIsExportedOrExcluded(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarness(t, newControlledRuntime())
@@ -921,8 +885,6 @@ func TestEveryPrincipalTableIsExportedOrExcluded(t *testing.T) {
 	}
 }
 
-// A preview too long for one message is paged over several, numbered, and still shows every text
-// in full.
 func TestRestorePreviewIsPagedAndShowsEveryTextInFull(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -951,8 +913,6 @@ func TestRestorePreviewIsPagedAndShowsEveryTextInFull(t *testing.T) {
 	}
 }
 
-// A flight booking's number is exported with it and restored in its normalised form; a booking
-// without one, and one from an older export that has no such field, restore with none.
 func TestExportRoundTripsAFlightNumber(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -994,8 +954,6 @@ func TestExportRoundTripsAFlightNumber(t *testing.T) {
 	}
 }
 
-// A project for task suggestions on a server that already has one here is left as it is, and a
-// row with an unreadable server name, project, or time is skipped; a readable one is added.
 func TestRestoreKeepsAProjectForTaskSuggestionsAndSkipsUnreadableOnes(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -1040,8 +998,6 @@ func TestRestoreKeepsAProjectForTaskSuggestionsAndSkipsUnreadableOnes(t *testing
 	}
 }
 
-// A job and a watch set up after outside content keep their mark through an export and a restore;
-// a mark that cannot be read skips the record at the restore instead of breaking its listing later.
 func TestRestoreKeepsTheOutsideOriginMark(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)

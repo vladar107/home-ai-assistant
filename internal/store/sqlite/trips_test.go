@@ -215,8 +215,6 @@ func TestBookingFlightNumberRoundTripsAndOlderRowsHaveNone(t *testing.T) {
 	}
 }
 
-// Migration 082 empties the calendar snapshot and the missing events of every trip's state, and
-// keeps its times.
 func TestMigrationTripUpdateCalendarClearedEmptiesTheSnapshot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -241,7 +239,6 @@ func TestMigrationTripUpdateCalendarClearedEmptiesTheSnapshot(t *testing.T) {
 	}
 }
 
-// The regular check and the watch for booking mail share a row, and neither writes the other's part.
 func TestTheMailWatchAndTheRegularCheckKeepEachOthersState(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

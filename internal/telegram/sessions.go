@@ -23,9 +23,8 @@ const (
 var (
 	SessionCurrentReply = locale.T("That is already the current conversation.", "Это уже текущий разговор.")
 	SessionNotInTab     = locale.T("That conversation is not open in another tab.", "Этот разговор не открыт в другой вкладке.")
-	// HistoryUnavailable follows a resume whose earlier messages could not be forwarded.
-	HistoryUnavailable = locale.T("I could not bring the earlier messages of this conversation into this tab.", "Не удалось перенести прежние сообщения этого разговора в эту вкладку.")
-	untitledSession    = locale.T("(no text)", "(без текста)")
+	HistoryUnavailable  = locale.T("I could not bring the earlier messages of this conversation into this tab.", "Не удалось перенести прежние сообщения этого разговора в эту вкладку.")
+	untitledSession     = locale.T("(no text)", "(без текста)")
 
 	sessionLine           = locale.T("%s. %s, %s", "%s. %s, %s")
 	sessionCurrentLine    = locale.T("%s (current)", "%s (текущий)")
@@ -48,11 +47,8 @@ var (
 	NoSessionsReply  = locale.T("There are no conversations to return to yet.", "Пока нет разговоров, к которым можно вернуться.")
 	SessionGoneReply = locale.T("That conversation is no longer available.", "Этот разговор больше недоступен.")
 	SessionElsewhere = locale.T("That conversation is open in another tab.", "Этот разговор открыт в другой вкладке.")
-	// SessionHere is posted in the tab that holds a conversation an Open press asked for, which
-	// moves that tab to the top of the list.
-	SessionHere = locale.T("You asked to return to this conversation. Your next message here continues it.", "Запрос вернуться к этому разговору принят. Твоё следующее сообщение здесь продолжит его.")
-	// TabSuspectReply answers an Open press whose tab did not take the line, when the tab may still
-	// exist.
+	// Posting it moves that tab to the top of the list.
+	SessionHere     = locale.T("You asked to return to this conversation. Your next message here continues it.", "Запрос вернуться к этому разговору принят. Твоё следующее сообщение здесь продолжит его.")
 	TabSuspectReply = locale.T("That tab did not accept my message, so it may be gone. If you cannot find it, close it here; the conversation stays in /sessions.", "Эта вкладка не приняла моё сообщение, возможно, её уже нет. Если ты не можешь её найти, закрой её здесь; разговор останется в /sessions.")
 )
 
@@ -80,10 +76,6 @@ func closeTabQuestion(ctx context.Context, tabName string) string {
 	return closeNamedTabQuestion.Format(ctx, tabName)
 }
 
-// renderSessions lists the principal's recent conversations, newest first, with a Resume button for
-// each one that is not the lane's current conversation, or an Open button for one another tab
-// holds, named when its tab is known, with a Close button beside it when tabs are on. Buttons are
-// numbered like the list.
 func renderSessions(ctx context.Context, lane conversation.Lane, conversations ConversationController, closable bool) (string, InlineKeyboard, error) {
 	sessions, err := conversations.Sessions(ctx, lane)
 	if err != nil {
@@ -135,8 +127,6 @@ func sessionCallback(action, sessionID string) string {
 	return sessionsPrefix + ":" + action + ":" + sessionID
 }
 
-// parseSessionCallback accepts only sessions:resume:<session id> and sessions:close:<session id>;
-// anything else is not a session press.
 func parseSessionCallback(data string) (string, string, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", "", false
@@ -148,10 +138,8 @@ func parseSessionCallback(data string) (string, string, bool) {
 	return parts[1], parts[2], true
 }
 
-// processSessionPress returns to the chosen conversation and refreshes the list from current
-// state, so a press on an outdated list can only reach the principal's own conversations. With
-// tabs on the conversation opens in a tab of its own; otherwise it replaces the current one. A Close
-// press asks before closing the tab that holds the conversation.
+// The list is refreshed from current state, so a press on an outdated one can only reach the
+// principal's own conversations.
 func (s *Service) processSessionPress(ctx context.Context, bot Bot, callback *CallbackQuery, principalID, action, sessionID string) (processingResult, string, error) {
 	if action == sessionCloseAction {
 		return s.processSessionClosePress(ctx, bot, callback, principalID, sessionID)
@@ -197,8 +185,7 @@ func (s *Service) processSessionPress(ctx context.Context, bot Bot, callback *Ca
 	return result, "", nil
 }
 
-// processSessionClosePress asks whether to close the tab that holds the chosen conversation. It is
-// how a tab the user cannot reach is cleaned up.
+// This is how a tab the user cannot reach is cleaned up.
 func (s *Service) processSessionClosePress(ctx context.Context, bot Bot, callback *CallbackQuery, principalID, sessionID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "sessions." + sessionCloseAction}
 	sessions, err := s.conversation.Sessions(ctx, laneOf(ctx, principalID))
@@ -222,12 +209,8 @@ func (s *Service) processSessionClosePress(ctx context.Context, bot Bot, callbac
 	return result, "", nil
 }
 
-// resumeInTab opens the chosen conversation in a tab of its own and returns the line to send, its
-// buttons, and the tab to send it to. A conversation another tab holds is pointed to there, unless
-// that tab turns out to be gone, in which case it is resumed like a closed one: in a new tab named
-// after it, with its earlier messages forwarded in. A tab that refused the line but may still exist
-// is offered for closing. An empty line leaves the press to resume in the current tab: the
-// conversation is gone or already here, or no tab could be made.
+// An empty line leaves the press to resume in the current tab: the conversation is gone or already
+// here, or no tab could be made.
 func (s *Service) resumeInTab(ctx context.Context, chatID int64, lane conversation.Lane, sessionID string) (string, InlineKeyboard, context.Context, string, error) {
 	sessions, err := s.conversation.Sessions(ctx, lane)
 	if err != nil {
@@ -314,14 +297,12 @@ func resumedReply(ctx context.Context, resumed conversation.ResumeResult) string
 	return reply
 }
 
-// laneOf is the principal's conversation in the tab the update came from.
 func laneOf(ctx context.Context, principalID string) conversation.Lane {
 	return conversation.Lane{PrincipalID: principalID, ThreadID: thread.From(ctx)}
 }
 
-// updateThread is the tab an update came from, or zero for the main view. A reaction names no tab;
-// the conversation finds the tab of the reply it is on. Nor does a widget tap, which runs in the tab
-// of the proposal it names.
+// A reaction names no tab, so the conversation finds the tab of the reply it is on. Nor does a
+// widget tap, which runs in the tab of the proposal it names.
 func updateThread(update Update) int64 {
 	switch {
 	case update.CallbackQuery != nil && update.CallbackQuery.Message != nil:
@@ -336,8 +317,7 @@ func updateThread(update Update) int64 {
 	return 0
 }
 
-// repliedTo is the message the user answered by replying, or zero. A message in a tab replies to
-// the tab's creation without the user replying to anything.
+// A message in a tab replies to the tab's creation without the user replying to anything.
 func repliedTo(message *Message) int64 {
 	if message.ReplyToMessage == nil || message.ReplyToMessage.ForumTopicCreated != nil {
 		return 0

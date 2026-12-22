@@ -201,8 +201,6 @@ func TestFindReturnsSpansInTheOriginalText(t *testing.T) {
 	}
 }
 
-// The national significant number follows from the saved number's real country code, which can
-// be one, two or three digits.
 func TestFindPhoneByCountryCode(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -230,8 +228,6 @@ func TestFindPhoneByCountryCode(t *testing.T) {
 	}
 }
 
-// Most text the matcher reads holds no saved detail, such as a long mail. Searching it costs a few
-// allocations at most, however long the text is, even when it names the saved street.
 func TestFindIsCheapOnTextWithoutADetail(t *testing.T) {
 	const cheap = 20
 	details := savedDetails(t)

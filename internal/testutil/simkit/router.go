@@ -8,11 +8,9 @@ import (
 	"sync"
 )
 
-// Router gives loopback fakes public-looking host names for a client that refuses private
-// addresses: it resolves each registered name to its own public address and dials that address
-// at the fake's loopback listener. A name that was not registered does not resolve, so nothing
-// else can be reached. Its LookupNetIP and DialContext fit a connector's resolver and dial
-// settings without widening the connector's address guard.
+// Resolving a fake to a public address lets a client that refuses private ones reach it without
+// widening the connector's address guard. A name that was not registered does not resolve, so
+// nothing else can be reached.
 type Router struct {
 	mu      sync.Mutex
 	hosts   map[string]netip.Addr
@@ -23,8 +21,6 @@ func NewRouter() *Router {
 	return &Router{hosts: map[string]netip.Addr{}, targets: map[netip.Addr]string{}}
 }
 
-// Add routes host, on whatever standard port a client uses, to the loopback server at target, a
-// host:port address. Adding a host again points it at the new target.
 func (r *Router) Add(host, target string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

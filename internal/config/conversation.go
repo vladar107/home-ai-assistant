@@ -29,26 +29,20 @@ const (
 )
 
 type ConversationConfig struct {
-	Enabled      bool
-	PiBinary     string
-	PiNodeBinary string
-	PiProvider   string
-	// PiModel is the chat default, PiTaskModel the background task default, PiHeadsUpModel the
-	// Heads-up job's default, and PiResearchModel the Research run's, each parsed from
-	// "<model>[:<effort>]".
+	Enabled         bool
+	PiBinary        string
+	PiNodeBinary    string
+	PiProvider      string
 	PiModel         agentruntime.ModelEffort
 	PiTaskModel     agentruntime.ModelEffort
 	PiHeadsUpModel  agentruntime.ModelEffort
 	PiResearchModel agentruntime.ModelEffort
 	PiVersion       string
-	// PiWebSearchExtension is the vendored search extension's entry file, loaded only for
-	// principals with web access on.
+	// Loaded only for principals with web access on.
 	PiWebSearchExtension string
 	TurnTimeout          time.Duration
-	// ScheduledTurnTimeout bounds a scheduled model turn instead of TurnTimeout.
 	ScheduledTurnTimeout time.Duration
-	// Placeholders hides email addresses and phone numbers from the model; false still resolves
-	// the tokens already in its sessions.
+	// Even when false, the tokens already in the model's sessions are still resolved.
 	Placeholders bool
 }
 

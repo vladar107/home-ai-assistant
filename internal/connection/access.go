@@ -10,35 +10,30 @@ import (
 	"time"
 )
 
-// ErrNotConnected reports that the principal has no usable model subscription of their own.
 var ErrNotConnected = errors.New("model subscription is not connected")
 
 const (
-	// refreshMargin renews a token that would expire during the request about to use it.
+	// Renews a token that would expire during the request about to use it.
 	refreshMargin = 5 * time.Minute
-	// lockStale and lockWait match the proper-lockfile settings Pi uses for auth.json, so a lock
-	// either side abandons is reclaimed by the other after the same interval.
+	// These match the proper-lockfile settings Pi uses for auth.json, so a lock either side
+	// abandons is reclaimed by the other after the same interval.
 	lockStale       = 30 * time.Second
 	lockWait        = 30 * time.Second
 	lockMaximumWait = time.Second
-	// refreshTimeout keeps the lock well inside its stale interval, since it is never touched
-	// while held.
+	// Keeps the lock well inside its stale interval, since it is never touched while held.
 	refreshTimeout = 15 * time.Second
 )
 
-// Credential is a principal's current ChatGPT access token. It is handed to a request and never
-// stored or logged.
+// Handed to a request and never stored or logged.
 type Credential struct {
 	AccessToken string
 	AccountID   string
 }
 
-// ErrCredentialStale reports that the stored access token is expired or due for a refresh.
 var ErrCredentialStale = errors.New("model credential needs a refresh")
 
-// CurrentCredential returns the principal's access token only while it is not due for a refresh.
-// It never refreshes, so a caller on a short deadline cannot cancel a refresh after the token
-// endpoint rotated the refresh token.
+// Never refreshes, so a caller on a short deadline cannot cancel a refresh after the token endpoint
+// rotated the refresh token.
 func (s *Service) CurrentCredential(ctx context.Context, principalID string) (Credential, error) {
 	profileDir, err := s.ProfileDir(principalID)
 	if err != nil {
@@ -64,9 +59,8 @@ func (s *Service) CurrentCredential(ctx context.Context, principalID string) (Cr
 	return Credential{AccessToken: credential.Access, AccountID: credential.AccountID}, nil
 }
 
-// Credential returns the principal's own access token, refreshing it first when it is about to
-// expire. Pi refreshes the same file, so the refresh happens under Pi's lock and is skipped when
-// Pi got there first.
+// Pi refreshes the same file, so the refresh happens under Pi's lock and is skipped when Pi got
+// there first.
 func (s *Service) Credential(ctx context.Context, principalID string) (Credential, error) {
 	profileDir, err := s.ProfileDir(principalID)
 	if err != nil {
@@ -129,8 +123,8 @@ func current(credential oauthCredential) bool {
 	return credential.Access != "" && time.Until(credential.expiresAt()) > refreshMargin
 }
 
-// lockAuthFile takes the lock proper-lockfile would: a directory beside the file whose
-// modification time marks it alive.
+// The lock is the one proper-lockfile takes: a directory beside the file whose modification time
+// marks it alive.
 func lockAuthFile(ctx context.Context, path string) (func(), error) {
 	lockPath := path + ".lock"
 	deadline := time.Now().Add(lockWait)
@@ -157,8 +151,7 @@ func lockAuthFile(ctx context.Context, path string) (func(), error) {
 	}
 }
 
-// replaceCredential rewrites one provider's record and keeps every other record in the file, which
-// Pi may have added.
+// Keeps every other record in the file, which Pi may have added.
 func replaceCredential(profileDir, provider string, credential oauthCredential) error {
 	providers := map[string]json.RawMessage{}
 	contents, err := os.ReadFile(filepath.Join(profileDir, credentialsFileName))

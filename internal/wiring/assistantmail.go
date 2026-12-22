@@ -13,12 +13,10 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// assistantMailRedirect satisfies the OAuth client's loopback check; refreshing a token, the only
-// call the mailbox makes with it, sends no redirect.
+// Satisfies the OAuth client's loopback check; refreshing a token, the only call made with it,
+// sends no redirect.
 const assistantMailRedirect = "http://127.0.0.1/"
 
-// AssistantMailConfig configures the assistant's own mailbox. Assistant is the Russian name and
-// gender the mail is written with. Sender delivers its notices to each principal's own chat.
 // TokenURL, APIBaseURL and HTTPClient replace Google's for tests; empty means the public ones.
 type AssistantMailConfig struct {
 	Mailbox    config.AssistantMailConfig
@@ -29,7 +27,6 @@ type AssistantMailConfig struct {
 	HTTPClient *http.Client
 }
 
-// mailTriageChecker runs the mailbox's triage on the turn engine.
 type mailTriageChecker struct {
 	engine *turn.Engine
 }
@@ -39,11 +36,8 @@ func (c mailTriageChecker) RunConfined(ctx context.Context, principalID, message
 	return reply.Text, reply.ErrorKind, err
 }
 
-// buildAssistantMail builds the mailbox poller with the mailbox's own OAuth client, which no
-// principal's Google connection shares, its list and read tools, its send tool, which only
-// proposes, with the executor of confirmed sends, and the routine replies its triage may send.
-// Notices of the mail that triage finds needs the user reach only the principal's own chat,
-// resolved from the allowlist at delivery.
+// The mailbox has its own OAuth client, which no principal's Google connection shares. Notices
+// reach only the principal's own chat, resolved from the allowlist at delivery.
 func (a *Assembly) buildAssistantMail(ctx context.Context) error {
 	in := a.in
 	if in.AssistantMail == nil || !in.AssistantMail.Mailbox.Enabled {
@@ -74,8 +68,8 @@ func (a *Assembly) buildAssistantMail(ctx context.Context) error {
 	if a.Approvals != nil {
 		mailConfig.Unattended = a.Approvals
 	}
-	// Triage reads each thread's new mail on the principal's own subscription, confined to that
-	// thread; without the engine, every new message is listed untriaged.
+	// Triage is confined to the thread it reads; without the engine, every new message is listed
+	// untriaged.
 	if a.Turns != nil {
 		mailConfig.Checker = mailTriageChecker{engine: a.Turns}
 	}

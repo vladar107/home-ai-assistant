@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// credentialsFileName is the file Pi reads from an agent directory.
+// Pi reads this file from an agent directory.
 const credentialsFileName = "auth.json"
 
-// oauthCredential mirrors the record Pi stores for an OAuth provider in auth.json.
+// Mirrors the record Pi stores for an OAuth provider in auth.json.
 type oauthCredential struct {
 	Type      string `json:"type"`
 	Access    string `json:"access"`
@@ -28,8 +28,7 @@ func (c oauthCredential) expiresAt() time.Time {
 	return time.UnixMilli(c.Expires).UTC()
 }
 
-// readCredential returns the provider's record from a principal's auth.json.
-// A missing or unreadable record is reported as absent so a broken profile reads as disconnected.
+// An unreadable record is reported as absent, so a broken profile reads as disconnected.
 func readCredential(profileDir, provider string) (oauthCredential, bool, error) {
 	contents, err := os.ReadFile(filepath.Join(profileDir, credentialsFileName))
 	if errors.Is(err, os.ErrNotExist) {

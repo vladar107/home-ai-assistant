@@ -127,8 +127,6 @@ func (s *Store) HasJobReports(ctx context.Context, principalID string) (bool, er
 	return exists, nil
 }
 
-// PruneJobReports removes the reports delivered before the instant, and the watch alert messages
-// sent before it, which are kept as long.
 func (s *Store) PruneJobReports(ctx context.Context, before time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("prune job reports: SQLite store is not open")

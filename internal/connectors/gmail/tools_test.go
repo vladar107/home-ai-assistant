@@ -54,8 +54,6 @@ func newHarness(t *testing.T) *harness {
 	return &harness{t: t, sim: sim, grants: grants, service: service}
 }
 
-// connect signs the account in at the simulator with the products the user left ticked, the
-// way the Google module does, and hands its access token to the Gmail service.
 func (h *harness) connect(address string, granted googlesim.Grant) {
 	h.t.Helper()
 	client, err := google.NewClient(google.ClientConfig{
@@ -165,8 +163,6 @@ func TestARefusedMailboxSaysSoInsteadOfUnavailable(t *testing.T) {
 	requireText(t, h.search(map[string]any{"query": "invoice"}), true, forbiddenText)
 }
 
-// A message is read as its HTML shows it, the way a mail client shows it, even when the sender's
-// plain-text alternative says something else.
 func TestAMessageIsReadAsItsHTMLShowsIt(t *testing.T) {
 	h := newHarness(t)
 	h.connect(work, googlesim.Grant{Mail: true})
@@ -213,8 +209,6 @@ func TestAMessageIsReadAsItsHTMLShowsIt(t *testing.T) {
 	requireText(t, h.read(work, "plain"), false, "\n\nJust plain text.\n\nSecond paragraph.")
 }
 
-// The run's call log learns which messages were read in full and whether each was still unread,
-// beside the newest receipt time the inbox check's cursor uses.
 func TestReadingMessagesRecordsTheirUnreadStateInTheCallLog(t *testing.T) {
 	h := newHarness(t)
 	h.connect(work, googlesim.Grant{Mail: true})

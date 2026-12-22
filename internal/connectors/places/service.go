@@ -1,6 +1,3 @@
-// Package places is the nearby-places connector: it finds pharmacies, shops, chargers, and other
-// amenities around a point in OpenStreetMap through Overpass, and names a point through
-// Transitous reverse geocoding, with no account at either.
 package places
 
 import (
@@ -28,14 +25,13 @@ const (
 )
 
 type Config struct {
-	// OverpassURL and TransitousURL override the public services; empty means those.
+	// Empty means the public services.
 	OverpassURL   string
 	TransitousURL string
-	// Contact is how the services can reach the operator, sent in the User-Agent once it is set.
-	Contact string
-	// HTTPClient replaces the default client, for tests.
+	// Sent in the User-Agent so the services can reach the operator.
+	Contact    string
 	HTTPClient *http.Client
-	// Now is the clock for the caches; nil means time.Now.
+	// nil means time.Now.
 	Now func() time.Time
 }
 

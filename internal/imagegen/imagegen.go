@@ -1,6 +1,4 @@
-// Package imagegen lets the model draw a picture with the requesting principal's own ChatGPT
-// subscription. The picture goes straight to that principal's chat; the model only learns
-// whether it arrived.
+// The picture goes straight to the principal's own chat; the model only learns whether it arrived.
 package imagegen
 
 import (
@@ -26,7 +24,7 @@ const (
 
 	maximumPromptRunes = 4000
 	maximumReferences  = 4
-	// generateTimeout covers drawing and uploading; drawing alone often takes most of a minute.
+	// Covers drawing and uploading; drawing alone often takes most of a minute.
 	generateTimeout = 100 * time.Second
 
 	guidance = "generate_image draws a picture from a description and shows it to the user in this chat. " +
@@ -58,18 +56,15 @@ var schema = json.RawMessage(`{
   "additionalProperties": false
 }`)
 
-// Generator draws with a principal's own subscription.
 type Generator interface {
 	GenerateImage(ctx context.Context, principalID string, request chatgpt.ImageRequest) (chatgpt.Image, error)
 }
 
-// Sender shows a picture in the principal's own chat; no argument the model chooses can send it
-// anywhere else.
+// No argument the model chooses can send the picture anywhere but the principal's own chat.
 type Sender interface {
 	SendImage(ctx context.Context, principalID, name string, image []byte) error
 }
 
-// Attachments returns the photos a principal sent.
 type Attachments interface {
 	Content(ctx context.Context, principalID, attachmentID string) (attachment.Record, []byte, bool, error)
 }

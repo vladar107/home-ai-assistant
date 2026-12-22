@@ -9,8 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// Every kind of object with a tab of its own has a table, each table has the columns the tab and
-// conversation queries read, and the name a conversation about each kind goes by can be read.
 func TestEveryObjectKindHasItsTable(t *testing.T) {
 	t.Parallel()
 	kinds := thread.ObjectKinds()

@@ -10,9 +10,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// placeUndo reverses a direct place action: UpdatedAt is when a save or an update left the place,
-// Name and RadiusM what an update replaced, and DeletedAt when a deletion hid the place. It never
-// holds a point, since approvals keep it for good.
+// It must never hold a point, since approvals keep it for good.
 type placeUndo struct {
 	PlaceID   string    `json:"place_id"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
@@ -21,7 +19,6 @@ type placeUndo struct {
 	DeletedAt time.Time `json:"deleted_at,omitzero"`
 }
 
-// placeUndoPayload is the payload that reverses a save, or an update of before, read back as stored.
 func (s *Service) placeUndoPayload(ctx context.Context, principalID, placeID string, before *Place) (json.RawMessage, error) {
 	place, found, err := s.repository.LoadPlace(ctx, principalID, placeID)
 	if err != nil || !found {
@@ -34,9 +31,6 @@ func (s *Service) placeUndoPayload(ctx context.Context, principalID, placeID str
 	return json.Marshal(undo)
 }
 
-// Undo reverses a direct place action: it deletes a saved place, puts back the name and radius an
-// update replaced, or recreates a deleted place under its own ID. A place changed since, gone, or
-// in use by a watch or an anchored job since it was saved is refused.
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	var undo placeUndo
 	if err := json.Unmarshal(raw, &undo); err != nil || undo.PlaceID == "" {
@@ -69,7 +63,6 @@ var (
 	placeRestoredOutcome   = locale.T("Restored the place %s.", "Место %s восстановлено.")
 )
 
-// undoRefusal keeps the English reason for the record and the user's language for the user.
 func undoRefusal(ctx context.Context, message locale.Text, arguments ...any) *approval.UndoRefusal {
 	return &approval.UndoRefusal{Reason: message.FormatIn(locale.English, arguments...), UserReason: message.Format(ctx, arguments...)}
 }
@@ -130,8 +123,6 @@ func (s *Service) undoUpdated(ctx context.Context, principalID string, undo plac
 	return undoOutcome(ctx, placeRestoredAsOutcome, next.Name, next.RadiusM), nil
 }
 
-// undoDeleted brings back a place deleted at undo.DeletedAt, which is kept unseen until the undo
-// window ends and the prune removes it.
 func (s *Service) undoDeleted(ctx context.Context, principalID string, undo placeUndo) (approval.Outcome, error) {
 	restored, err := s.repository.RestorePlace(ctx, principalID, undo.PlaceID, undo.DeletedAt, MaximumPlacesPerPrincipal)
 	switch {

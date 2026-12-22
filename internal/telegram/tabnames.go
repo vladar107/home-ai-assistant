@@ -12,13 +12,11 @@ import (
 
 const (
 	tabNameTimeout = 30 * time.Second
-	// The icons Telegram offers change rarely, so they are read again once a day, and an hour after
-	// a failed read.
+	// The icons Telegram offers change rarely.
 	topicIconRefresh = 24 * time.Hour
 	topicIconRetry   = time.Hour
 )
 
-// topicIcons is the set of icons Telegram lets a tab show, as emoji to custom emoji ID.
 type topicIcons struct {
 	mu       sync.Mutex
 	emoji    []string
@@ -27,9 +25,8 @@ type topicIcons struct {
 	fetching bool
 }
 
-// refreshTopicIcons reads the icon set again once it is due, outside the lock, so IconFor never
-// waits for Telegram. A failed read keeps the set it had, which may be none, so tabs are then named
-// without icons. Telegram may list an emoji twice; its first icon is kept.
+// The set is read outside the lock, so IconFor never waits for Telegram. A failed read keeps the
+// set it had, and of an emoji Telegram lists twice the first icon is kept.
 func (s *Tabs) refreshTopicIcons(ctx context.Context) {
 	s.icons.mu.Lock()
 	if s.icons.fetching || time.Now().Before(s.icons.due) {
@@ -64,8 +61,6 @@ func (s *Tabs) refreshTopicIcons(ctx context.Context) {
 	s.icons.due = time.Now().Add(topicIconRefresh)
 }
 
-// IconFor returns the custom emoji ID of the tab icon Telegram offers for emoji, as it was last
-// read, so a tab of a fixed kind can show its icon; ok is false when Telegram offers none for it.
 // It never reads the set itself: that happens at start and, once due, when a tab is named.
 func (s *Tabs) IconFor(emoji string) (customEmojiID string, ok bool) {
 	s.icons.mu.Lock()
@@ -80,18 +75,15 @@ func (s *Tabs) offeredIcons() []string {
 	return s.icons.emoji
 }
 
-// plainIcon drops the variation selector, which Telegram and models add or leave out freely.
+// Telegram and models add or leave out the variation selector freely.
 func plainIcon(emoji string) string {
 	return strings.ReplaceAll(strings.TrimSpace(emoji), "\uFE0F", "")
 }
 
 var _ conversation.TabReplies = (*Tabs)(nil)
 
-// TabReplied names a tab after its conversation once its first plain reply is delivered: a short
-// name and an icon from the user's own subscription. Only a tab the bot named may be renamed, once
-// per conversation, which the registry keeps across restarts; a tab the user named keeps its name.
-// A failure leaves the tab as it is and is not retried. Neither the exchange nor the name is
-// logged.
+// Only a tab the bot named may be renamed; a tab the user named keeps its name. Neither the
+// exchange nor the name is logged.
 func (s *Tabs) TabReplied(ctx context.Context, reply conversation.TabReply) {
 	if !s.enabled() || s.store == nil || s.namer == nil || reply.ThreadID <= 0 {
 		return

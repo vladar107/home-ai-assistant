@@ -128,7 +128,6 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	// Connectors register during initialization, so the module order is settled only now.
 	a.modules = a.registry.Ordered()
 
-	// Everything started stops together, however far the start got.
 	var lifecycle wiring.Lifecycle
 	abort := func(err error) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), a.cfg.ShutdownTimeout)
@@ -265,8 +264,6 @@ func (a *App) initializeTelegram(ctx context.Context) error {
 	return a.buildTelegram(ctx, client, configured)
 }
 
-// buildAssembly translates the configuration into the wiring's inputs and builds everything but the
-// Telegram service.
 func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, configured []identity.ConfiguredPrincipal) (*wiring.Assembly, error) {
 	cfg := a.cfg
 	profilesDir := filepath.Join(cfg.DataDir, "pi")
@@ -415,8 +412,6 @@ func (a *App) buildAssembly(ctx context.Context, client *telegram.Client, config
 	return wiring.Build(ctx, in)
 }
 
-// buildTelegram builds the Telegram service over what the assembly built, and closes the cycles
-// between them.
 func (a *App) buildTelegram(ctx context.Context, client *telegram.Client, configured []identity.ConfiguredPrincipal) error {
 	identities, err := identity.NewService(a.store, configured)
 	if err != nil {
@@ -505,7 +500,6 @@ func (a *App) buildTelegram(ctx context.Context, client *telegram.Client, config
 	return nil
 }
 
-// settingsSections are the /settings pages of what the assembly built.
 func (a *App) settingsSections(asm *wiring.Assembly, location *time.Location) ([]telegram.Section, error) {
 	sections := []telegram.Section{telegram.NewModelSection(asm.Connections, asm.Conversation, a.logger, a.telemetry)}
 	if asm.Notion != nil {
@@ -600,8 +594,7 @@ func (a *App) closeStore() error {
 	return a.store.Close()
 }
 
-// nasRoots translates the configured NAS view into the connector's own shape, so the connector
-// never depends on the configuration package.
+// The connector must not depend on the configuration package.
 func nasRoots(configured config.NASRoots) []nas.PrincipalRoots {
 	roots := make([]nas.PrincipalRoots, 0, len(configured))
 	for _, principal := range configured {

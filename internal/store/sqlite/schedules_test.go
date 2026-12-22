@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// Two ticks that read the same due job must queue its occurrence once, and a job's owner is the
-// only principal who can see or change it.
 func TestScheduledOccurrencesAreClaimedOnce(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -71,8 +69,6 @@ func oneTimeJob(id, principalID string, runAt time.Time) schedule.Job {
 	}
 }
 
-// A one-time job queues its single run and finishes in the same transaction, and a finished job
-// is neither due, listed, nor counted toward the limit, yet still loads so it can be snoozed.
 func TestOneTimeJobQueuesOneRunAndFinishesAtomically(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -112,7 +108,6 @@ func TestOneTimeJobQueuesOneRunAndFinishesAtomically(t *testing.T) {
 		t.Fatalf("finished job = %+v %v %v", loaded, found, err)
 	}
 
-	// With a limit of one, the finished job leaves room for another.
 	next := oneTimeJob("fedcba9876543210", "alice", due.Add(time.Hour))
 	if created, err := store.CreateScheduledJob(ctx, next, 1); err != nil || !created {
 		t.Fatalf("a job after the finished one = %v %v", created, err)
@@ -122,8 +117,6 @@ func TestOneTimeJobQueuesOneRunAndFinishesAtomically(t *testing.T) {
 	}
 }
 
-// Recurring and one-time jobs are limited separately, so a full set of one kind never blocks the
-// other.
 func TestRecurringAndOneTimeLimitsAreCountedSeparately(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -158,7 +151,6 @@ func TestRecurringAndOneTimeLimitsAreCountedSeparately(t *testing.T) {
 	}
 }
 
-// Only the owner can bring a finished reminder back, and only a finished one of the named type.
 func TestReviveScheduledJobIsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -198,7 +190,6 @@ func TestReviveScheduledJobIsOwnerOnly(t *testing.T) {
 	}
 }
 
-// Pruning removes a finished one-time job only after its runs are done, and never a recurring one.
 func TestPruneRemovesFinishedOneTimeJobsOnly(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -239,8 +230,6 @@ func TestPruneRemovesFinishedOneTimeJobsOnly(t *testing.T) {
 	}
 }
 
-// Migration 011 rebuilds both schedule tables; the recurring jobs and runs stored before it must
-// survive with their values, and the rebuilt tables must accept one-time jobs.
 func TestMigrationOneTimeJobsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -312,7 +301,6 @@ func TestMigrationOneTimeJobsKeepsExistingRows(t *testing.T) {
 	}
 }
 
-// An update applies only to the owner's unfinished job as it was read, and keeps the pause state.
 func TestUpdateScheduledJobRefusesAStaleRead(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

@@ -39,25 +39,19 @@ func signedInReply(language locale.Language, title string, scopes []string, enab
 	return reply
 }
 
-// pasteKind is what a message is to an MCP sign-in.
 type pasteKind int
 
 const (
 	notSignInPaste pasteKind = iota
-	// signInAddress is an address alone, which goes to the pending sign-in.
 	signInAddress
 	// signInAmidText carries the redirect address among other text, which completes nothing.
 	signInAmidText
 )
 
-// addressPattern finds address-like tokens in text, with or without a scheme.
 var addressPattern = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://)?[^\s/?#<>"'()]+/[^\s<>"']*`)
 
-// classifyPaste matches text against the MCP redirect by scheme, host, port and path, as the
-// connector does, and for an address alone also returns the address the connector is to read; one
-// copied without its scheme gets the redirect's. Text without whitespace that resembles the
-// redirect without matching it, such as one whose path differs in case, is an address alone too,
-// so its reply asks for a full copy. Without an oauth entry nothing is a paste.
+// Text that resembles the redirect without matching it, such as one whose path differs in case,
+// counts as an address alone, so its reply asks for a full copy.
 func (s servicesSection) classifyPaste(text string) (pasteKind, string) {
 	raw := s.services.OAuthRedirectURL()
 	if raw == "" {
@@ -92,8 +86,6 @@ func matchesRedirect(address string, redirect *url.URL) bool {
 	return err == nil && oauth.SameRedirect(parsed, redirect)
 }
 
-// mentionsRedirect reports whether an address in text is the redirect, by the paste's rule, or
-// failing that whether text contains the redirect's host, port and path, without case.
 func mentionsRedirect(text string, redirect *url.URL) bool {
 	for _, token := range addressPattern.FindAllString(text, -1) {
 		if matchesRedirect(withScheme(token, redirect), redirect) {
@@ -107,8 +99,8 @@ func signInGuard(ctx context.Context) interception {
 	return interception{handled: true, remove: true, reply: ServicesSignInGuardReply.Format(ctx), reason: "mcp_signin_guard"}
 }
 
-// completeSignIn hands a pasted redirect address to the principal's pending sign-in. The address
-// is deleted whatever the outcome, and neither it nor its code or state is logged or repeated.
+// The address is deleted whatever the outcome, and neither it nor its code or state is logged or
+// repeated.
 func (s servicesSection) completeSignIn(ctx context.Context, principalID, address string) interception {
 	result, err := s.services.CompletePaste(ctx, principalID, address)
 	if err != nil {

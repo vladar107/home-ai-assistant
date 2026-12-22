@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// homeFake answers every home check with the answer currently set, records what the service
-// handed it, and resolves the one device name it knows.
 type homeFake struct {
 	mu      sync.Mutex
 	current answer
@@ -111,8 +109,6 @@ func (h *homeEngine) wantState(occurrence string, check func(watch.State) bool) 
 	return state
 }
 
-// A skipped check counts no failure, stores nothing, and records no outcome; the first real
-// answer after it behaves as the first check.
 func TestHomeWatchSkipsWithoutFailureOrStateChange(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -136,8 +132,6 @@ func TestHomeWatchSkipsWithoutFailureOrStateChange(t *testing.T) {
 	h.wantSent(1, "Balcony door has been open for 10 minutes.")
 }
 
-// The 24:00 window has no blind minute: the last minute of one day and the first of the next are
-// both checked, each in its own date's window.
 func TestHomeWatchWindowEndsAtMidnightWithoutAGap(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -155,8 +149,6 @@ func TestHomeWatchWindowEndsAtMidnightWithoutAGap(t *testing.T) {
 	}
 }
 
-// A door that stays open across midnight alerts once; the next day's window starts from the
-// previous one's state and since, with its own counters, and its clear message still follows.
 func TestHomeWatchCarriesStateAcrossMidnight(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -184,9 +176,6 @@ func TestHomeWatchCarriesStateAcrossMidnight(t *testing.T) {
 	h.wantState("2026-09-29", func(s watch.State) bool { return !s.Alerted && s.Messages == 1 && s.Since.IsZero() })
 }
 
-// Only a window that directly follows the previous day's carries state. After a narrowed
-// window's overnight gap the engine cannot know what happened, so a door still open alerts again
-// and the first check starts without a past, so there is no late clear.
 func TestHomeWatchStartsFreshAfterANarrowedWindowsGap(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("07:00", "23:00"))
@@ -212,8 +201,6 @@ func TestHomeWatchStartsFreshAfterANarrowedWindowsGap(t *testing.T) {
 	h.wantSent(0)
 }
 
-// Editing a watch resets its window state but not the alerts already queued that day; later alerts
-// continue the numbering, so they are delivered, and still count against the cap.
 func TestHomeWatchDeliversAlertsAfterAnEditMidDay(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -240,8 +227,6 @@ func TestHomeWatchDeliversAlertsAfterAnEditMidDay(t *testing.T) {
 	h.wantState("2026-09-28", func(s watch.State) bool { return s.Messages == 2 })
 }
 
-// A whole-day watch starts fresh when it was not watching right up to midnight: muted or paused
-// yesterday afternoon, a 00:00–23:00 window, or the service down overnight.
 func TestHomeWatchStartsFreshWhenNotWatchingUpToMidnight(t *testing.T) {
 	for _, test := range []struct {
 		name, end string
@@ -272,8 +257,6 @@ func TestHomeWatchStartsFreshWhenNotWatchingUpToMidnight(t *testing.T) {
 	}
 }
 
-// A watch with only the enter trigger stays quiet when the condition clears, and one with only
-// clear stays quiet when it starts, yet still tells when it ends.
 func TestHomeWatchMessagesOnlyOnItsTriggers(t *testing.T) {
 	h := newHomeEngine(t)
 	enterOnly := homeSpec("00:00", "24:00")
@@ -294,7 +277,6 @@ func TestHomeWatchMessagesOnlyOnItsTriggers(t *testing.T) {
 	h.wantSent(1, "open for 10 minutes")
 }
 
-// A home window may send ten messages, a transit one stays at five.
 func TestHomeWatchSendsAtMostTenMessagesPerWindow(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -309,8 +291,6 @@ func TestHomeWatchSendsAtMostTenMessagesPerWindow(t *testing.T) {
 	h.wantSent(10)
 }
 
-// A home alert is deliverable for half an hour after it was queued, even past midnight, and is
-// dropped after that.
 func TestHomeAlertsExpireHalfAnHourAfterTheyAreQueued(t *testing.T) {
 	for _, test := range []struct {
 		name, retry, status, reason string
@@ -341,8 +321,6 @@ func TestHomeAlertsExpireHalfAnHourAfterTheyAreQueued(t *testing.T) {
 	}
 }
 
-// Since is stored with every successful check, silent ones included, and cleared when the
-// condition stops holding.
 func TestHomeWatchStoresSince(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -392,9 +370,6 @@ func (h *homeEngine) proposed() watch.Spec {
 	return spec
 }
 
-// The model names the device and the condition; the resolver supplies the entity, the defaults
-// follow the condition, and conditions that are not exactly one of state, above, or below are
-// refused.
 func TestHomeWatchProposalValidatesTheCondition(t *testing.T) {
 	h := newHomeEngine(t)
 	base := func(condition map[string]any) map[string]any {
@@ -477,8 +452,6 @@ func TestHomeWatchProposalValidatesTheCondition(t *testing.T) {
 	}
 }
 
-// Updating a home watch keeps what is not changed and drops the entity with a new name so the
-// resolver runs again.
 func TestHomeWatchUpdateKeepsTheConditionAndReresolvesANewName(t *testing.T) {
 	h := newHomeEngine(t)
 	h.create("alice", watchID, homeSpec("00:00", "24:00"))
@@ -512,7 +485,6 @@ func TestHomeWatchUpdateKeepsTheConditionAndReresolvesANewName(t *testing.T) {
 	}
 }
 
-// Without a home evaluator the kind is not offered and a proposal for it is refused.
 func TestHomeKindIsOfferedOnlyWithAnEvaluator(t *testing.T) {
 	e := newEngine(t)
 	service, err := watch.NewService(watch.Config{Zone: "Europe/Amsterdam", Now: e.clock.Now}, e.store, e.store, e.sender, &fakeProposer{}, slog.New(slog.NewTextHandler(e.logs, nil)))
@@ -533,10 +505,8 @@ func TestHomeKindIsOfferedOnlyWithAnEvaluator(t *testing.T) {
 	}
 }
 
-// The first check is found by stepping through the watch's own days, whatever zone the clock
-// reads in. Late on the Saturday before clocks go forward, the server's UTC day is still Saturday
-// while each later UTC evening is already the next local day, so stepping in UTC passed over
-// Sunday.
+// Late on the Saturday before clocks go forward, each later UTC evening is already the next local
+// day, so stepping in UTC passed over Sunday.
 func TestWatchNamesItsFirstCheckAcrossAClockChange(t *testing.T) {
 	h := newHomeEngine(t)
 	h.clock.mu.Lock()

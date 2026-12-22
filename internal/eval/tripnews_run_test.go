@@ -13,7 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/runtime/pi"
 )
 
-// tripAnswers ends every turn with the answer of the trip its message names.
 type tripAnswers map[string]string
 
 func (a tripAnswers) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {

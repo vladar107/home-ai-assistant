@@ -15,24 +15,19 @@ import (
 )
 
 const (
-	// authorizationLifetime bounds how long a consent link waits for its paste.
 	authorizationLifetime = 10 * time.Minute
-	// revocationTimeout bounds the revocations of one Connect or Disconnect, which run on after the
-	// caller gives up.
+	// The revocations run on after the caller gives up.
 	revocationTimeout = 30 * time.Second
 )
 
-// ErrNotOAuth is a server that does not sign in with OAuth.
 var ErrNotOAuth = errors.New("the MCP server does not sign in with OAuth")
 
-// pendingAuthorization is a principal's one authorization in progress. It holds no token.
 type pendingAuthorization struct {
 	server  string
 	pending *oauth.Pending
 	expires time.Time
 }
 
-// checkOAuthEntry refuses an oauth entry the service was not given what it needs for.
 func (s *Service) checkOAuthEntry(server config.MCPServer) error {
 	if server.Auth != config.MCPAuthOAuth {
 		return nil
@@ -52,9 +47,8 @@ func (s *Service) checkOAuthEntry(server config.MCPServer) error {
 	return nil
 }
 
-// grantStanding reads where the principal's grant for an oauth server stands. The grant row is
-// authoritative: a credential record without one is ignored, and a row without a credential record,
-// or a connection record without a row, asks for a reconnect. It never reads a token.
+// The grant row is authoritative: a credential record without one is ignored, and a row without a
+// credential record, or a connection record without a row, asks for a reconnect.
 func (s *Service) grantStanding(ctx context.Context, principalID string, server config.MCPServer) (integration.MCPGrant, standing, error) {
 	st := standing{key: KeyNotNeeded, grant: GrantNotConnected}
 	name := IntegrationName(server.Name)
@@ -98,8 +92,6 @@ func (s *Service) grantStanding(ctx context.Context, principalID string, server 
 	return grant, st, nil
 }
 
-// grantCredentialFor is the credential of a usable grant: its token source behind the entry's
-// guarded transport.
 func (s *Service) grantCredentialFor(ctx context.Context, principalID string, server config.MCPServer) (credential, standing, error) {
 	grant, st, err := s.grantStanding(ctx, principalID, server)
 	if err != nil || !st.usable() {
@@ -134,7 +126,6 @@ func (s *Service) grantCredentialFor(ctx context.Context, principalID string, se
 	return oauthCredential(grant, source, transport), st, nil
 }
 
-// grantTransport is the entry's guarded transport, built once.
 func (s *Service) grantTransport(server config.MCPServer) (http.RoundTripper, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -149,11 +140,8 @@ func (s *Service) grantTransport(server config.MCPServer) (http.RoundTripper, er
 	return transport, nil
 }
 
-// BeginAuthorization starts the principal's Connect of an oauth server and returns the consent
-// link. Discovery runs afresh, and anything hostile it finds is refused before a link is built.
-// The authorization waits ten minutes for its paste and replaces any other the principal had
-// pending. A failure is ErrUnknownServer, ErrNotAllowed, ErrNotOAuth, or an error of package oauth
-// whose class says why, such as a sign-in that changed or a scope beyond the household's maximum.
+// Discovery runs afresh, and anything hostile it finds is refused before a link is built. Any other
+// authorization the principal had pending is replaced.
 func (s *Service) BeginAuthorization(ctx context.Context, principalID, server string) (string, error) {
 	p, err := s.allowed(principalID, server)
 	if err != nil {
@@ -182,8 +170,6 @@ func (s *Service) BeginAuthorization(ctx context.Context, principalID, server st
 	return pending.URL, nil
 }
 
-// OAuthRedirectURL is the loopback address a consent ends on, which the user pastes back, or ""
-// when no entry signs in with OAuth.
 func (s *Service) OAuthRedirectURL() string {
 	for _, p := range s.providers {
 		if p.server.Auth == config.MCPAuthOAuth {
@@ -193,8 +179,6 @@ func (s *Service) OAuthRedirectURL() string {
 	return ""
 }
 
-// authorize discovers the server's sign-in, picks the entry's client and the scopes, and builds the
-// pending authorization; step names what failed.
 func (s *Service) authorize(ctx context.Context, principalID string, server config.MCPServer) (*oauth.Pending, string, error) {
 	settings := *server.OAuth
 	guard, err := oauth.NewGuard(server.URL, settings, s.network)
@@ -228,8 +212,6 @@ func (s *Service) authorize(ctx context.Context, principalID string, server conf
 	return pending, "", nil
 }
 
-// oauthClient is the client the entry names: its pre-registered client, the household's dynamic
-// registration, or the published client metadata document after its self-check.
 func (s *Service) oauthClient(ctx context.Context, guard *oauth.Guard, settings config.MCPOAuth, found oauth.Discovery) (oauth.ClientAuth, string, error) {
 	switch settings.Client {
 	case config.MCPOAuthClientRegistered:
@@ -246,8 +228,6 @@ func (s *Service) oauthClient(ctx context.Context, guard *oauth.Guard, settings 
 	}
 }
 
-// checkClientMetadata runs the self-check of the published client metadata document until it
-// passes once in this process.
 func (s *Service) checkClientMetadata(ctx context.Context) error {
 	s.metadataCheck.Lock()
 	defer s.metadataCheck.Unlock()
@@ -264,9 +244,8 @@ func (s *Service) checkClientMetadata(ctx context.Context) error {
 	return nil
 }
 
-// requestScopes are the scopes a Connect asks for: RequestScopes's, and on a reconnect of a grant
-// for the same resource and issuer, also the scopes it holds and those it was asked for since,
-// within the maximum. A challenge beyond the maximum is refused either way.
+// A reconnect for the same resource and issuer also asks for the scopes the grant holds and those
+// it was asked for since, within the maximum.
 func (s *Service) requestScopes(ctx context.Context, principalID string, server config.MCPServer, found oauth.Discovery) ([]string, error) {
 	maximum := server.OAuth.Scopes
 	grant, reconnecting, err := s.grants.LoadMCPGrant(ctx, principalID, server.Name)
@@ -293,33 +272,27 @@ func (s *Service) requestScopes(ctx context.Context, principalID string, server 
 	return oauth.UnionScopes(capped, fresh), nil
 }
 
-// PasteOutcome is what became of an address a principal pasted.
 type PasteOutcome string
 
 const (
-	// PasteMalformed means the text is not the redirect address alone, or the address carries no
-	// state, as a truncated copy does; nothing changed.
+	// The text is not the redirect address alone, or it carries no state, as a truncated copy does;
+	// nothing changed.
 	PasteMalformed PasteOutcome = "malformed"
-	// PasteNone means the principal has no authorization pending, also when this paste already
-	// completed it; nothing was sent anywhere.
+	// No authorization is pending, also when this paste already completed the authorization;
+	// nothing was sent anywhere.
 	PasteNone PasteOutcome = "none"
-	// PasteExpired means the pending authorization had expired; it is ended and nothing was sent.
+	// The authorization is ended and nothing was sent.
 	PasteExpired PasteOutcome = "expired"
-	// PasteUnmatched means the address belongs to no authorization of the principal's; the pending
-	// one stays usable.
+	// The pending authorization stays usable.
 	PasteUnmatched PasteOutcome = "unmatched"
-	// PasteDenied means the user declined consent; the authorization is ended.
-	PasteDenied PasteOutcome = "denied"
-	// PasteFailed means the authorization ended without a grant; Class says why. invalid_client
-	// means the household's registration was dropped, and connecting again registers anew.
+	PasteDenied    PasteOutcome = "denied"
+	// Class says why; invalid_client means the household's registration was dropped, and connecting
+	// again registers anew.
 	PasteFailed PasteOutcome = "failed"
-	// PasteConnected means the grant is stored; Status shows the server, which stays off when its
-	// switch could not be turned on.
+	// The server stays off when its switch could not be turned on.
 	PasteConnected PasteOutcome = "connected"
 )
 
-// PasteResult is the outcome of a paste, the server and title of the authorization it ended or
-// kept, and once connected, the granted scopes and the server's status.
 type PasteResult struct {
 	Outcome PasteOutcome
 	Server  string
@@ -329,12 +302,8 @@ type PasteResult struct {
 	Status  ServerStatus
 }
 
-// CompletePaste completes the principal's pending authorization with the address their browser
-// ended on. Only the pasting principal's own authorization is looked at, and only a matching state
-// takes it: any other outcome of the check uses it up, atomically, before its code is exchanged, so
-// a repeated paste exchanges nothing. A successful exchange stores the grant, turns the server on
-// and records its connection. An error comes only with PasteFailed, when the grant could not be
-// stored.
+// A matching state uses the authorization up atomically, before its code is exchanged, so a
+// repeated paste exchanges nothing.
 func (s *Service) CompletePaste(ctx context.Context, principalID, text string) (PasteResult, error) {
 	paste, err := oauth.ParsePaste(text, s.redirectURL)
 	if err != nil {
@@ -412,7 +381,6 @@ func (s *Service) CompletePaste(ctx context.Context, principalID, text string) (
 	return result, nil
 }
 
-// connectFailed logs and counts a Connect that ended without a grant.
 func (s *Service) connectFailed(ctx context.Context, principalID, step string, err error, result PasteResult) PasteResult {
 	class := oauth.ClassOf(err)
 	attributes := []any{"principal_id", principalID, "server", result.Server, "step", step, "class", class}
@@ -430,11 +398,9 @@ func (s *Service) connectFailed(ctx context.Context, principalID, step string, e
 	return result
 }
 
-// storeGrant writes the credential record and then the grant row under the grant's lock, so a
-// refresh of the grant this one replaces stores nothing over it. When the row cannot be saved the
-// record is removed and the new tokens are revoked as best effort. A replaced grant from another
-// issuer or to another client is revoked afterwards on its own recorded terms, whether or not the
-// new one was stored.
+// Written under the grant's lock, so a refresh of the replaced grant stores nothing over it. A
+// replaced grant from another issuer or to another client is revoked on its own recorded terms,
+// whether or not the new one was stored.
 func (s *Service) storeGrant(ctx context.Context, principalID string, p *provider, pending *oauth.Pending, guard *oauth.Guard, tokens oauth.Tokens) error {
 	revokeCtx, cancel := revocationContext(ctx)
 	defer cancel()
@@ -510,7 +476,6 @@ func revocationContext(ctx context.Context) (context.Context, context.CancelFunc
 	return context.WithTimeout(context.WithoutCancel(ctx), revocationTimeout)
 }
 
-// recordConnection records the server's connection as a key's is, bound to the server's origin.
 // The grant row, not this record, decides whether the grant is used, so a failure is only logged.
 func (s *Service) recordConnection(ctx context.Context, principalID string, p *provider) {
 	record := integration.Connection{
@@ -525,7 +490,6 @@ func (s *Service) recordConnection(ctx context.Context, principalID string, p *p
 	}
 }
 
-// revokeTokens revokes freshly issued tokens that were not stored, as best effort.
 func (s *Service) revokeTokens(ctx context.Context, principalID, server string, guard *oauth.Guard, endpoint string, client oauth.ClientAuth, tokens oauth.Tokens) {
 	if endpoint == "" {
 		return
@@ -535,33 +499,26 @@ func (s *Service) revokeTokens(ctx context.Context, principalID, server string, 
 	}
 }
 
-// Revocation is what Disconnect did about the grant at the authorization server.
 type Revocation string
 
 const (
-	// RevocationNone means there was no grant, or no token, to revoke.
 	RevocationNone    Revocation = "none"
 	RevocationRevoked Revocation = "revoked"
-	// RevocationUnsupported means the authorization server names no revocation endpoint: the token
-	// is removed here and lapses at its expiry, and access may need removing in the service itself.
+	// The server names no revocation endpoint: the token is removed here and lapses at its expiry,
+	// and access may need removing in the service itself.
 	RevocationUnsupported Revocation = "unsupported"
-	// RevocationFailed means the revocation was refused or did not arrive; the grant is gone here.
+	// The revocation was refused or did not arrive; the grant is gone here.
 	RevocationFailed Revocation = "failed"
 )
 
-// OAuthDisconnect is what Disconnect removed and how revocation went.
 type OAuthDisconnect struct {
 	Removed    bool
 	Revocation Revocation
 }
 
-// DisconnectOAuth removes the principal's grant for an oauth server, or an orphan grant of a server
-// the principal can no longer use as an oauth server. It forgets the session and the list, removes
-// the credential record and the grant row under the grant's lock, and revokes the refresh token, or
-// else the access token, at the recorded revocation endpoint on the recorded terms. Only then does
-// it remove the connection record and turn the server off, so a failure of either leaves no removed
-// grant unrevoked. When the server is another entry the principal uses, only the grant row and a
-// grant record are removed: the entry's key, record and switch stay.
+// The connection record and the switch go last, so a failure of either leaves no removed grant
+// unrevoked. When the server is now another entry the principal uses, its key, record and switch
+// stay.
 func (s *Service) DisconnectOAuth(ctx context.Context, principalID, server string) (OAuthDisconnect, error) {
 	p, allowedErr := s.allowed(principalID, server)
 	entry := allowedErr == nil && p.server.Auth == config.MCPAuthOAuth
@@ -628,8 +585,6 @@ func (s *Service) DisconnectOAuth(ctx context.Context, principalID, server strin
 	return result, nil
 }
 
-// removedGrant is what removeGrant took away: whether a credential record and a grant row were
-// removed, and the grant and its tokens, for revoking them.
 type removedGrant struct {
 	record, row bool
 	grant       integration.MCPGrant
@@ -637,10 +592,9 @@ type removedGrant struct {
 	heldGrant   bool
 }
 
-// removeGrant removes the principal's grant row for the server and then its credential record
-// under the grant's lock: any record when anyRecord, else only a grant record, so another entry's
-// key stays. A record whose removal fails after its row's is never used, so the grant comes back
-// with the error, for revoking.
+// Without anyRecord only a grant record is removed, so another entry's key stays. A record whose
+// removal fails after its row's is never used, so the grant comes back with the error, for
+// revoking.
 func (s *Service) removeGrant(ctx context.Context, principalID, server string, anyRecord bool) (removedGrant, error) {
 	name := IntegrationName(server)
 	unlock, err := s.refreshers.Lock(ctx, principalID, server)
@@ -671,7 +625,6 @@ func (s *Service) removeGrant(ctx context.Context, principalID, server string, a
 	return removed, nil
 }
 
-// revokeRemoved revokes what removeGrant took away, as Disconnect reports it.
 func (s *Service) revokeRemoved(ctx context.Context, principalID, server string, removed removedGrant) Revocation {
 	switch {
 	case !removed.row:
@@ -684,8 +637,7 @@ func (s *Service) revokeRemoved(ctx context.Context, principalID, server string,
 	return s.revokeGrant(ctx, principalID, server, removed.grant, removed.held)
 }
 
-// dropLeftoverGrant revokes and removes a grant the principal holds for a server that is now a key
-// entry, before the key path writes or removes the credential record the grant shares.
+// Must run before the key path writes or removes the credential record the grant shares.
 func (s *Service) dropLeftoverGrant(ctx context.Context, principalID, server string) error {
 	if s.grants == nil {
 		return nil
@@ -704,10 +656,8 @@ func (s *Service) dropLeftoverGrant(ctx context.Context, principalID, server str
 	return nil
 }
 
-// revokeGrant revokes a grant's refresh token, or else its access token, at its recorded revocation
-// endpoint, through a guard with its recorded allowance and CA file and as the client it was issued
-// to. The entry's secret goes only to the grant of its own registered client at its own issuer; a
-// grant that would need any other secret is not revoked, and nothing is sent.
+// The entry's secret goes only to the grant of its own registered client at its own issuer; a grant
+// that would need any other secret is not revoked, and nothing is sent.
 func (s *Service) revokeGrant(ctx context.Context, principalID, server string, grant integration.MCPGrant, held integration.Grant) Revocation {
 	var settings config.MCPOAuth
 	if p, known := s.byName[server]; known && p.server.Auth == config.MCPAuthOAuth && p.server.OAuth != nil {
@@ -732,16 +682,13 @@ func (s *Service) revokeGrant(ctx context.Context, principalID, server string, g
 	return RevocationRevoked
 }
 
-// OrphanGrant is a principal's grant of a server they can no longer use as an oauth server, such
-// as one the operator removed from the catalog. It is never used; the only action is
-// DisconnectOAuth.
+// Never used; the only action is DisconnectOAuth.
 type OrphanGrant struct {
 	Server      string
 	Scopes      []string
 	ConnectedAt time.Time
 }
 
-// OrphanGrants lists the principal's orphan grants by server name.
 func (s *Service) OrphanGrants(ctx context.Context, principalID string) ([]OrphanGrant, error) {
 	if s.grants == nil {
 		return nil, nil

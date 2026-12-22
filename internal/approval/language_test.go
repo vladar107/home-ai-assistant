@@ -20,8 +20,6 @@ import (
 
 const languageTool = "language_write"
 
-// languageExecutor writes its outcome in English for the model and, for a user who chose Russian,
-// in Russian for the user. Its Undo is refused when the arguments say the note changed.
 type languageExecutor struct{}
 
 func (languageExecutor) ActionTools() []string { return []string{languageTool} }
@@ -49,7 +47,6 @@ func (languageExecutor) Undo(ctx context.Context, record approval.Record, _ json
 	return outcome, nil
 }
 
-// recordingDeliverer keeps what the service sent and edited, in order.
 type recordingDeliverer struct {
 	mu       sync.Mutex
 	proposal []approval.Shown
@@ -105,7 +102,6 @@ func (d *recordingDeliverer) lastProposal() (approval.Shown, approval.Buttons) {
 	return d.proposal[len(d.proposal)-1], d.buttons[len(d.buttons)-1]
 }
 
-// directExposure lets every call act directly, in the chat request the test names.
 type directExposure struct{ request *string }
 
 func (e directExposure) UserChatRequest(context.Context) (string, bool) { return *e.request, true }
@@ -113,7 +109,6 @@ func (directExposure) External(context.Context, string) bool            { return
 func (directExposure) Exposed(context.Context, string) bool             { return false }
 func (directExposure) Suspicious(context.Context, string) bool          { return false }
 
-// flagEverything warns about every proposal.
 type flagEverything struct{}
 
 func (flagEverything) Mismatch(context.Context, string, string, approval.Intent) (bool, error) {
@@ -127,7 +122,6 @@ type languageFixture struct {
 	request   *string
 }
 
-// newLanguageFixture opens a real database with alice, who chose Russian, and bob, who did not.
 func newLanguageFixture(t *testing.T, cfg approval.Config) *languageFixture {
 	t.Helper()
 	ctx := t.Context()
@@ -161,9 +155,6 @@ func languageProposal(summary string) approval.Proposal {
 	return approval.Proposal{Tool: languageTool, Arguments: arguments, Summary: summary}
 }
 
-// A proposal for a user who chose Russian has Russian buttons, and a Russian status line once it is
-// rejected or confirmed, while the model's notice for the same record stays the English one of
-// today. Another user's proposal in the same service is unchanged.
 func TestProposalAndItsOutcomeAreShownInTheUsersLanguage(t *testing.T) {
 	t.Parallel()
 	f := newLanguageFixture(t, approval.Config{})
@@ -220,8 +211,7 @@ func TestProposalAndItsOutcomeAreShownInTheUsersLanguage(t *testing.T) {
 	}
 }
 
-// The sweep that expires a proposal edits its message in the language of the record's owner, read
-// from the store: the sweep's own context names none.
+// The sweep's own context names no language, so the owner's must come from the store.
 func TestSweepEditsAnExpiredProposalInItsOwnersLanguage(t *testing.T) {
 	t.Parallel()
 	f := newLanguageFixture(t, approval.Config{Lifetime: 400 * time.Millisecond, SweepInterval: 20 * time.Millisecond})
@@ -254,8 +244,6 @@ func TestSweepEditsAnExpiredProposalInItsOwnersLanguage(t *testing.T) {
 	}
 }
 
-// A direct action's result for the model and the notice of its Undo are the English text of today
-// whatever language the user has, while the user's message, buttons and answers are in theirs.
 func TestDirectActionAndUndoKeepTheModelsTextEnglish(t *testing.T) {
 	t.Parallel()
 	f := newLanguageFixture(t, approval.Config{})
@@ -337,10 +325,8 @@ func TestDirectActionAndUndoKeepTheModelsTextEnglish(t *testing.T) {
 	}
 }
 
-// The intent check marks a proposal it judges unrequested as warned and leaves its summary, so the
-// card shows no warning in either language. A record made before plan 0194, whose summary starts
-// with the warning in the language of its moment, keeps its title after a language switch, in both
-// directions.
+// A record made before plan 0194 starts with the warning in the language of its moment, so its
+// title must survive a language switch.
 func TestWarnedProposalShowsNoWarning(t *testing.T) {
 	t.Parallel()
 	f := newLanguageFixture(t, approval.Config{})
@@ -395,7 +381,6 @@ func TestWarnedProposalShowsNoWarning(t *testing.T) {
 	}
 }
 
-// The room a summary needs for the suspicion line does not depend on the language the line is in.
 func TestSummaryRoomCoversTheLongestSuspicionLine(t *testing.T) {
 	t.Parallel()
 	english := "This conversation read text that tried to instruct the assistant."

@@ -19,8 +19,6 @@ func (h *conversationHarness) pressUndo(updateID, userID, messageID int64, data 
 	return answer
 }
 
-// An Undo button on a "Done" message undoes the action once and only for its owner; the message is
-// edited, the next turn learns of it, and unknown Undo data never turns the message into settings.
 func TestUndoButtonUndoesADirectActionOnceForItsOwner(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})

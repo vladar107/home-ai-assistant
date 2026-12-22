@@ -9,15 +9,14 @@ import (
 )
 
 const (
-	// assistantNameMaxRunes keeps the name short enough to sign mail with.
+	// Short enough to sign mail with.
 	assistantNameMaxRunes = 32
 
 	AssistantFeminine  = "feminine"
 	AssistantMasculine = "masculine"
 )
 
-// AssistantConfig is the assistant's identity in the mail it writes to outsiders: its name in each
-// language and the grammatical gender of its Russian first person. No name means no identity.
+// No name means no identity.
 type AssistantConfig struct {
 	Name   string
 	NameRU string

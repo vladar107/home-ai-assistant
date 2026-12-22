@@ -48,7 +48,6 @@ func (h *conversationHarness) seedProcedure(principalID, id, title, steps string
 	}
 }
 
-// confirmProposal presses Confirm on the proposal card and answers the turn it queues.
 func (h *conversationHarness) confirmProposal(runtime *controlledRuntime, updateID int64, proposal sentMessage, wantOutcome string) {
 	h.t.Helper()
 	confirm, _ := approvalButtons(h.t, proposal.keyboard)
@@ -60,8 +59,6 @@ func (h *conversationHarness) confirmProposal(runtime *controlledRuntime, update
 	h.continueTurn(runtime, updateID)
 }
 
-// A procedure is kept only once the user confirms the card that shows its steps, and later turns
-// list its title alone.
 func TestProcedureIsKeptAfterConfirmAndListedByTitle(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -105,8 +102,6 @@ func TestProcedureIsKeptAfterConfirmAndListedByTitle(t *testing.T) {
 	}
 }
 
-// procedure_read returns the steps in a chat turn and in a background task, which cannot propose
-// one, and stamps when the procedure was read.
 func TestProcedureReadWorksInChatAndInATask(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -165,8 +160,6 @@ func TestProcedureReadWorksInChatAndInATask(t *testing.T) {
 	}
 }
 
-// Saving with an id replaces that procedure, and a principal keeping the most there may be is
-// refused a new one.
 func TestProcedureSaveReplacesByIDAndCapsTheCount(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -210,9 +203,8 @@ func TestProcedureSaveReplacesByIDAndCapsTheCount(t *testing.T) {
 	}
 }
 
-// A procedure proposed after the conversation read outside content always carries a warning. Its
-// steps are never screened: a procedure addresses the assistant by design, so the screener would
-// flag nearly every one.
+// The steps are never screened: a procedure addresses the assistant by design, so the screener
+// would flag nearly every one.
 func TestProcedureAfterOutsideContentCarriesAWarning(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -300,8 +292,6 @@ func TestMemoryCommandListsAndDeletesProcedures(t *testing.T) {
 	}
 }
 
-// With "Learn procedures" off the kept ones are still listed and read but none is proposed; with
-// memory off, neither tool is offered.
 func TestLearnProceduresSwitchAndMemorySwitch(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

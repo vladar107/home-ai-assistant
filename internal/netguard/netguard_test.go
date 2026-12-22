@@ -20,8 +20,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/netguard"
 )
 
-// names maps the host names the tests use to what a resolver would answer for them. The guard
-// vets these answers; the dial hook then routes every approved connection to a local test server.
 var names = map[string][]netip.Addr{
 	"example.com":            {netip.MustParseAddr("93.184.215.14")},
 	"public.example.com":     {netip.MustParseAddr("93.184.215.14")},
@@ -54,8 +52,6 @@ type fixture struct {
 	dialed []string
 }
 
-// newFixture serves every request with its method and body, and redirects /redirect, /loop and
-// /to-home. /status/NNN answers that status with a Location, and /bare a 302 without one.
 func newFixture(t *testing.T, tlsServer bool) *fixture {
 	t.Helper()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +124,6 @@ func (f *fixture) dialedHosts() []string {
 	return hosts
 }
 
-// send makes one request and returns its body, or the error.
 func send(t *testing.T, client *http.Client, method, target string) (string, error) {
 	t.Helper()
 	var body io.Reader
@@ -278,10 +273,9 @@ func TestRedirects(t *testing.T) {
 	wantRefused(t, bounded, http.MethodGet, "http://public.example.com/to-home", netguard.ErrPrivateAddress)
 }
 
-// onceReader is a request body http.Client cannot rewind, since the request has no GetBody.
+// http.Client cannot rewind this body, since the request has no GetBody.
 type onceReader struct{ io.Reader }
 
-// In no-redirect mode, a 3xx response that http.Client would hand back unfollowed fails too.
 func TestNoRedirectModeRefusesEvery3xx(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, false)
@@ -314,7 +308,6 @@ func TestNoRedirectModeRefusesEvery3xx(t *testing.T) {
 	}
 }
 
-// A transport alone refuses redirects in no-redirect mode and hands them to its client otherwise.
 func TestTransportRedirectModes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, false)

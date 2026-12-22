@@ -220,7 +220,6 @@ func (s *Store) LatestWatchStateBefore(ctx context.Context, watchID, occurrence 
 	return s.queryWatchState(ctx, `occurrence < ?`, watchID, occurrence)
 }
 
-// queryWatchState reads the newest state of a watch whose occurrence satisfies the condition.
 func (s *Store) queryWatchState(ctx context.Context, condition, watchID, occurrence string) (watch.State, bool, error) {
 	var state watch.State
 	var checkedAt, since string

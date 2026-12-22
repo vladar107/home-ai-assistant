@@ -31,7 +31,6 @@ type providerCall struct {
 	call      tools.Call
 }
 
-// echoProvider grants one principal an echo tool and records every execution it receives.
 type echoProvider struct {
 	principal string
 	guidance  string
@@ -138,7 +137,6 @@ func TestToolTurnBridgesCallsThroughTheBroker(t *testing.T) {
 	}) {
 		t.Errorf("sink did not receive the tool's end under its call: %+v", sink.events)
 	}
-	// The bridge carries Pi's call id to the broker, which keeps what it learned of the call under it.
 	if record, found := set.Executor.(interface{ CallLog() *tools.CallLog }).CallLog().Call("call-1"); !found || record.Outcome != "success" {
 		t.Errorf("broker record of call-1 = %+v, %v; want a success", record, found)
 	}
@@ -189,7 +187,6 @@ func TestToolTurnBridgesCallsThroughTheBroker(t *testing.T) {
 		t.Error("bridge listener still accepted connections after the turn")
 	}
 
-	// A later turn without tools keeps the lockdown and writes nothing.
 	plain, err := r.Run(ctx, request("plain", "hello"), &eventSink{})
 	if err != nil || plain.Response != "reply: hello" {
 		t.Fatalf("plain turn: %q %v", plain.Response, err)
@@ -200,8 +197,6 @@ func TestToolTurnBridgesCallsThroughTheBroker(t *testing.T) {
 	}
 }
 
-// A call that fails ends with Pi's error flag, under the call's id, and the broker keeps its own
-// outcome under the same id.
 func TestToolEndCarriesTheErrorFlag(t *testing.T) {
 	t.Parallel()
 	cfg := config(t)

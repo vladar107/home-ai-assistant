@@ -9,8 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// proposedMerge is what a memory_merge record stores: the instructions it replaces with the texts
-// the user saw, and the one text that replaces them.
 type proposedMerge struct {
 	IDs   []string `json:"ids"`
 	Texts []string `json:"texts"`
@@ -28,8 +26,6 @@ func mergeFailed(ctx context.Context, reason string, message locale.Text) *appro
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English), UserText: message.Format(ctx)}
 }
 
-// executeMerge writes a confirmed merge while every instruction it replaces still holds the text the
-// user saw: the first takes the new text, as learned, and the others are forgotten.
 func (s *Service) executeMerge(ctx context.Context, record approval.Record, entries []Entry) (approval.Outcome, error) {
 	var confirmed proposedMerge
 	if err := json.Unmarshal(record.Arguments, &confirmed); err != nil || len(confirmed.IDs) < 2 || len(confirmed.Texts) != len(confirmed.IDs) || validText(confirmed.Text) != "" {

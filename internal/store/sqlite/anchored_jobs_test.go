@@ -12,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// migrateUpTo applies the migrations before the named one, as an older database has them.
 func migrateUpTo(t *testing.T, ctx context.Context, before string) *sql.DB {
 	t.Helper()
 	path, err := filepath.Abs(filepath.Join(t.TempDir(), "assistant.sqlite"))
@@ -62,9 +61,6 @@ func foreignKeysHold(t *testing.T, ctx context.Context, db *sql.DB) {
 	}
 }
 
-// Migration 047 rebuilds both schedule tables; every job and run must survive with the columns
-// later migrations added, the travel flag, the destination, and the delivery progress, and the
-// rebuilt tables must take repeating anchored jobs and refuse a job with two timings.
 func TestMigrationAnchoredJobsKeepsEveryJobAndRun(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -127,9 +123,6 @@ func TestMigrationAnchoredJobsKeepsEveryJobAndRun(t *testing.T) {
 	foreignKeysHold(t, ctx, db)
 }
 
-// Migration 048 rebuilds the three watch tables to admit weather and place watches; every watch,
-// window state, and alert must survive with the travel flag, and the rebuilt tables must take a
-// weather watch and its alert.
 func TestMigrationWeatherAndPlaceWatchesKeepsEveryWatch(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

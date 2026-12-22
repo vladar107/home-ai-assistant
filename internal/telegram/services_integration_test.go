@@ -22,7 +22,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
-// keyedServer is a catalog entry for a server that takes each user's own key as a bearer token.
 func keyedServer(name string, sim *mcpsim.Simulator, principals ...string) config.MCPServer {
 	server := sharedServer(name, sim, principals...)
 	server.Title, server.Description = "Prices "+name, "Look up prices."
@@ -30,7 +29,6 @@ func keyedServer(name string, sim *mcpsim.Simulator, principals ...string) confi
 	return server
 }
 
-// mcpKeyFile reads the principal's stored key for the server.
 func (h *conversationHarness) mcpKeyFile(principal, server string) (string, bool) {
 	h.t.Helper()
 	data, err := os.ReadFile(filepath.Join(h.credentialsDir, principal, mcp.IntegrationName(server)+".json"))
@@ -58,8 +56,6 @@ func (h *conversationHarness) mcpStatus(principal, server string) mcp.ServerStat
 	return status
 }
 
-// assertMCPKeysHidden checks the captured logs, every message and edit sent to Telegram, and the
-// connection records for the keys.
 func (h *conversationHarness) assertMCPKeysHidden(keys ...string) {
 	h.t.Helper()
 	rows, err := h.db.QueryContext(h.ctx, `SELECT principal_id, integration, token_kind, workspace_id, workspace_name, bot_name FROM integration_connections`)
@@ -92,8 +88,6 @@ func (h *conversationHarness) assertMCPKeysHidden(keys ...string) {
 	}
 }
 
-// assertNothingReachedTheModel waits until the poller passed the given offset and checks that no
-// turn started and no message was deleted beyond what the test collected.
 func (h *conversationHarness) assertNothingReachedTheModel(runtime *controlledRuntime, offset int64) {
 	h.t.Helper()
 	h.waitOffset(offset)
@@ -104,7 +98,6 @@ func (h *conversationHarness) assertNothingReachedTheModel(runtime *controlledRu
 	}
 }
 
-// wantDeleted expects the user's message of the update to be deleted.
 func (h *conversationHarness) wantDeleted(userID, updateID int64) {
 	h.t.Helper()
 	if deleted := h.nextDelete(); deleted.chatID != userID || deleted.messageID != requestMessageID(updateID) {
@@ -116,9 +109,6 @@ func servicesPage(lines ...string) string {
 	return strings.Join(append([]string{crumbs(context.Background(), "Services"), "", localetest.English(ServicesLine)}, lines...), "\n")
 }
 
-// The page shows each server the user may use, in catalog order, in each of its five states, with
-// buttons that fit the state; a server in trouble raises attention in the overview. A user no
-// server is for, and an application without a catalog, have no Services group at all.
 func TestServicesPageShowsEachServerInItsState(t *testing.T) {
 	t.Parallel()
 	shop, market, prices, moved, quotes := newListingsServer(t), newListingsServer(t), newListingsServer(t), newListingsServer(t), newListingsServer(t)
@@ -212,7 +202,6 @@ func keyboardTexts(keyboard InlineKeyboard) []string {
 	return texts
 }
 
-// Turning a server on and off with its button changes what the next chat turn is offered.
 func TestServicesSwitchDecidesWhatTheNextTurnIsOffered(t *testing.T) {
 	t.Parallel()
 	shop := newListingsServer(t)
@@ -249,9 +238,6 @@ func TestServicesSwitchDecidesWhatTheNextTurnIsOffered(t *testing.T) {
 	}
 }
 
-// An oauth catalog entry is offered once OAuth is wired in: a user it alone is for has a Services
-// group with its row, but its tools wait for a sign-in, so its server is not reached and no turn is
-// offered them.
 func TestServicesOAuthEntryIsOfferedAndWaitsForASignIn(t *testing.T) {
 	t.Parallel()
 	shop, notes := newListingsServer(t), newListingsServer(t)
@@ -292,8 +278,6 @@ func TestServicesOAuthEntryIsOfferedAndWaitsForASignIn(t *testing.T) {
 	}
 }
 
-// Connect asks for the key; the pasted key is deleted, stored, verified, and used on the next
-// turn, and it reaches no log line, reply, or model. Disconnect removes it again.
 func TestServicesConnectByPastingAKeyAndDisconnect(t *testing.T) {
 	t.Parallel()
 	prices := newListingsServer(t)
@@ -378,16 +362,12 @@ func TestServicesConnectByPastingAKeyAndDisconnect(t *testing.T) {
 		t.Fatalf("the server was contacted %d times after disconnecting", after-before)
 	}
 
-	// Turned on again without a key, the server waits for one.
 	if edit := h.press(10, 101, settingsMessageID(5), "mcp:on:prices"); !strings.Contains(edit.text, "Prices prices: Needs a key") {
 		t.Fatalf("page after turning on without a key = %+v", edit)
 	}
 	h.assertMCPKeysHidden(aliceMCPKey)
 }
 
-// What the intake cannot use is deleted and sent nowhere: a message that is not a key ends it, a
-// refused or unverified key leaves it waiting, and once it expired an ordinary message goes to the
-// model again.
 func TestServicesKeyIntakeTakesOnlyAKeyInTime(t *testing.T) {
 	t.Parallel()
 	prices, quotes := newListingsServer(t), newListingsServer(t)
@@ -417,7 +397,6 @@ func TestServicesKeyIntakeTakesOnlyAKeyInTime(t *testing.T) {
 		t.Fatal("a message that is not a key was stored")
 	}
 
-	// A refused key stores nothing and the intake still takes the next paste.
 	connect(4, "prices")
 	h.push(textUpdate(5, 101, bobMCPKey))
 	h.wantDeleted(101, 5)
@@ -432,7 +411,6 @@ func TestServicesKeyIntakeTakesOnlyAKeyInTime(t *testing.T) {
 		t.Fatalf("stored key found=%v", found)
 	}
 
-	// A server that cannot be reached leaves the intake waiting; a failed deletion is reported.
 	connect(7, "quotes")
 	h.mu.Lock()
 	h.deleteStatus = 400
@@ -447,14 +425,12 @@ func TestServicesKeyIntakeTakesOnlyAKeyInTime(t *testing.T) {
 		t.Fatalf("pending intake after an unverified key = %q %v", server, pending)
 	}
 
-	// A key pasted after the intake expired is still deleted and sent nowhere.
 	clock.Set(t, "2026-09-28T08:11:00+02:00")
 	h.push(textUpdate(9, 101, bobMCPKey))
 	h.wantDeleted(101, 9)
 	h.wantMessage(101, ServicesExpiredReply("Prices quotes"))
 	h.assertNothingReachedTheModel(runtime, 10)
 
-	// After an expired intake an ordinary message is conversation again.
 	connect(10, "quotes")
 	clock.Set(t, "2026-09-28T08:22:00+02:00")
 	requests := len(quotes.Requests())
@@ -472,11 +448,6 @@ func TestServicesKeyIntakeTakesOnlyAKeyInTime(t *testing.T) {
 	}
 }
 
-// A key pasted during an intake is taken when it matches the pattern of the server the intake waits
-// for, even if it also looks like a Notion token. For a server without a pattern, a message another
-// section's guard recognises, such as a Notion token or a Google sign-in address, ends the intake
-// and is handled by that guard, and nothing reaches the server. With no intake pending the guards
-// are unchanged, and a message shaped like one of the user's keys is kept from the model.
 func TestServicesIntakeAndTheOtherGuards(t *testing.T) {
 	t.Parallel()
 	const notionLooking = "secret_0123456789abcdefKEY"
@@ -541,8 +512,6 @@ func TestServicesIntakeAndTheOtherGuards(t *testing.T) {
 	h.assertMCPKeysHidden(notionLooking, "secret_abcDEF123", "secret_fedcba9876543210XYZ")
 }
 
-// A key or a message that is not one, consumed and deleted, is consumed again when its update is
-// retried after the reply failed, instead of reaching the model.
 func TestServicesRetriedIntakeUpdateNeverReachesTheModel(t *testing.T) {
 	t.Parallel()
 	prices := newListingsServer(t)
@@ -581,8 +550,6 @@ func TestServicesRetriedIntakeUpdateNeverReachesTheModel(t *testing.T) {
 	h.assertMCPKeysHidden(aliceMCPKey)
 }
 
-// A key sent in a burst with another message is offered alone, so it is consumed and deleted and
-// the other message reaches the model as it was sent.
 func TestServicesKeyInABurstIsOfferedAlone(t *testing.T) {
 	t.Parallel()
 	prices := newListingsServer(t)
@@ -606,9 +573,6 @@ func TestServicesKeyInABurstIsOfferedAlone(t *testing.T) {
 	h.assertMCPKeysHidden(aliceMCPKey)
 }
 
-// During an intake a caption is offered like a text message, so a key sent as a photo's caption is
-// consumed with its message; without an intake, a caption shaped like one of the user's keys is
-// kept from the model.
 func TestServicesKeyAsACaptionNeverReachesTheModel(t *testing.T) {
 	t.Parallel()
 	const patternedKey = "pk_0123456789abcdefghij"
@@ -640,8 +604,6 @@ func TestServicesKeyAsACaptionNeverReachesTheModel(t *testing.T) {
 	h.assertMCPKeysHidden(aliceMCPKey, patternedKey)
 }
 
-// Forged presses change nothing: a server the catalog does not name, and Connect or Disconnect on
-// a server that takes no key.
 func TestServicesForgedPressesChangeNothing(t *testing.T) {
 	t.Parallel()
 	shop := newListingsServer(t)
@@ -669,8 +631,6 @@ func TestServicesForgedPressesChangeNothing(t *testing.T) {
 	h.wantReply(101, 8, privacyLines(localetest.English(AttachmentPrivacyLine), localetest.English(SchedulePrivacyLine), ServicePrivacyLine("Listings shop"), localetest.English(VoicePrivacyLine), localetest.English(MemoryPrivacyLine)))
 }
 
-// A full catalog of twelve servers with the longest names, titles, and descriptions renders
-// within Telegram's limits, and every button routes to its own server.
 func TestServicesFullCatalogFitsAndRoutesEveryButton(t *testing.T) {
 	t.Parallel()
 	sim := newListingsServer(t)
@@ -736,7 +696,6 @@ func TestServicesFullCatalogFitsAndRoutesEveryButton(t *testing.T) {
 		}
 		return states
 	}
-	// changedOnly checks that, of all servers, only the i-th one's switch moved.
 	changedOnly := func(before, after []bool, i int, data string) {
 		t.Helper()
 		for j := range catalog {
@@ -795,8 +754,6 @@ func TestServicesFullCatalogFitsAndRoutesEveryButton(t *testing.T) {
 	}
 }
 
-// /privacy has a line for each server that is on and none for one that is off, and app_help on the
-// page names its real buttons and explains how to turn a server on and connect a key.
 func TestServicesPrivacyAndHelp(t *testing.T) {
 	t.Parallel()
 	shop, prices := newListingsServer(t), newListingsServer(t)

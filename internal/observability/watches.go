@@ -35,8 +35,8 @@ func (t *Telemetry) createWatchInstruments(meter metric.Meter) error {
 	return nil
 }
 
-// ZeroWatchOutcomes creates each principal's failed checks and failure notices at zero for every
-// kind, so increase() sees their first occurrence. The labels must match the ones recorded.
+// Created at zero so increase() sees their first occurrence; the labels must match the ones
+// recorded.
 func (t *Telemetry) ZeroWatchOutcomes(ctx context.Context, principals, kinds []string) {
 	for _, principal := range principals {
 		for _, kind := range kinds {

@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// TestPaletteContrast checks that every series colour stays legible as a line and as a marker's
-// value against the background, by the WCAG contrast ratio, and that no two series colours are
-// close, so the series stay apart.
 func TestPaletteContrast(t *testing.T) {
 	for index, colour := range palette {
 		if ratio := contrast(colour, background); ratio < 4.5 {

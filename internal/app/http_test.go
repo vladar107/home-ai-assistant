@@ -34,7 +34,6 @@ func call(t *testing.T, method, url string, body any) int {
 	return response.StatusCode
 }
 
-// Without the event service the listener serves health alone, and the removed backlog API is gone.
 func TestHTTPHandlerWithoutEventsServesOnlyHealth(t *testing.T) {
 	server := httptest.NewServer(httpHandler(readyChecker{}, observability.Noop(), nil))
 	t.Cleanup(server.Close)

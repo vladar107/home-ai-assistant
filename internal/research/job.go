@@ -18,14 +18,9 @@ import (
 const (
 	jobCatchUp         = 12 * time.Hour
 	jobMinimumInterval = time.Hour
-	// maximumReplyBytes bounds the reply read as JSON: the notes and the message at their limits,
-	// with room for escaping.
-	maximumReplyBytes = 64 << 10
+	maximumReplyBytes  = 64 << 10
 )
 
-// Reply is what the run's turn produced: the model's reply, and a short failure word when the text
-// explains a failure instead. Private and External say what the turn read, as a scheduled reply's
-// do.
 type Reply struct {
 	Text      string
 	ErrorKind string
@@ -33,33 +28,25 @@ type Reply struct {
 	External  bool
 }
 
-// Researcher runs the run's turn: one unattended turn with read-only tools, memory, and web search
-// on the principal's own subscription, under no turn key, so nothing its tools stage goes out.
-// external starts the turn as one that already read outside content, because its message carries
-// some, so its web searches are checked from the start.
+// The turn has no turn key, so nothing its tools stage goes out. external says the message already
+// carries outside content, so its web searches are checked from the start.
 type Researcher interface {
 	RunResearch(ctx context.Context, principalID, message string, external bool) (Reply, error)
 }
 
-// Reports lists the principal's job reports delivered at or after since, newest first; it is the
-// store.
 type Reports interface {
 	RecentJobReports(ctx context.Context, principalID string, since time.Time) ([]schedule.Report, error)
 }
 
-// Switch reports whether the principal's Research job is on; it is the scheduler's job list.
 type Switch interface {
 	Enabled(ctx context.Context, principalID string) (bool, error)
 }
 
-// DailyNotes lists the principal's daily notes and says whether memory is on; it is the store. A run
-// reads no notes while memory is off.
 type DailyNotes interface {
 	ListDailyNotes(ctx context.Context, principalID, from, until string) ([]memory.DailyNote, error)
 	MemoryEnabled(ctx context.Context, principalID string) (bool, error)
 }
 
-// JobConfig is what the daily Research run needs besides the service.
 type JobConfig struct {
 	Researcher Researcher
 	Reports    Reports
@@ -69,8 +56,7 @@ type JobConfig struct {
 	Now   func() time.Time
 }
 
-// JobType is the job type of the daily Research run. Its jobs hold the user's brief as their
-// notes.
+// The job's notes hold the user's brief.
 func (s *Service) JobType(cfg JobConfig) (schedule.JobType, error) {
 	if cfg.Researcher == nil || cfg.Reports == nil || cfg.Switch == nil {
 		return schedule.JobType{}, fmt.Errorf("the Research job needs a researcher, reports, and a switch")
@@ -94,16 +80,13 @@ type job struct {
 
 func (job) Validate(config json.RawMessage) error { return schedule.ValidateNotesConfig(config) }
 
-// reply is the JSON the run's model answers with. Both fields must be present, so a reply that
-// leaves out the notes never deletes them.
+// Both fields must be present, so a reply that leaves out the notes never deletes them.
 type reply struct {
 	Message *string `json:"message"`
 	Notes   *string `json:"notes"`
 }
 
-// Run makes one Research turn, unless the job is off or the cap is reached, and sends its find, if
-// any. The cap is counted at the time the run happens, which is also when a find is logged as
-// sent.
+// The cap is counted at the time the run happens, which is also when a find is logged as sent.
 func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.Result, error) {
 	s, principalID := j.service, occurrence.PrincipalID
 	now := j.config.Now()
@@ -199,8 +182,6 @@ func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.
 	return schedule.Result{Text: text, External: outside, Private: private}, nil
 }
 
-// dailyNotes are the principal's notes of the last 7 local days before the run's day, newest first,
-// or none while memory is off.
 func (j job) dailyNotes(ctx context.Context, principalID string, now time.Time, location *time.Location) ([]memory.DailyNote, error) {
 	if j.config.Notes == nil {
 		return nil, nil
@@ -213,7 +194,6 @@ func (j job) dailyNotes(ctx context.Context, principalID string, now time.Time, 
 	return j.config.Notes.ListDailyNotes(ctx, principalID, today.AddDate(0, 0, -dailyNoteDays).Format(memory.DayLayout), today.AddDate(0, 0, -1).Format(memory.DayLayout))
 }
 
-// decodeReply reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeReply(text string) (reply, bool) {
 	decoded, ok := modelreply.Decode[reply](text, maximumReplyBytes)
 	if !ok || decoded.Message == nil || decoded.Notes == nil {

@@ -18,7 +18,6 @@ import (
 
 const languageTool = "conversation_language"
 
-// wantLaneLanguage checks the tag and the fixed language of alice's conversation in the main view.
 func (h *conversationHarness) wantLaneLanguage(tag string, fixed locale.Language) {
 	h.t.Helper()
 	if held := h.laneLanguage(); held.Tag != tag || !held.HasFixed || held.Fixed != fixed {
@@ -26,7 +25,6 @@ func (h *conversationHarness) wantLaneLanguage(tag string, fixed locale.Language
 	}
 }
 
-// wantStaged checks, while the turn of an update runs, whether a card follows its reply.
 func (h *conversationHarness) wantStaged(updateID int64, want bool) {
 	h.t.Helper()
 	staged, err := h.approvals.Staged(h.ctx, "alice", h.requestID(updateID))
@@ -35,8 +33,6 @@ func (h *conversationHarness) wantStaged(updateID int64, want bool) {
 	}
 }
 
-// echo sends alice's message to the Pi fixture, which answers with the message it received, and
-// returns that answer.
 func (h *conversationHarness) echo(updateID int64, text string) string {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, text))
@@ -49,11 +45,6 @@ func echoed(tag, text string) string {
 	return "reply: " + prompt.Prepend(prompt.ConversationLanguage(tag), text)
 }
 
-// Through the real runtime and bridge, every chat turn names its conversation's language. A
-// plainly Cyrillic message of the user's switches the conversation to Russian before its turn; a
-// Latin one, or an English one that quotes a short Russian phrase, changes nothing, and only
-// conversation_language moves it to another language. A tag that is not BCP-47 is refused and
-// changes nothing, and the tool sends the user nothing.
 func TestTheConversationLanguageLineFollowsTheUserAndTheTool(t *testing.T) {
 	t.Parallel()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -99,9 +90,6 @@ func TestTheConversationLanguageLineFollowsTheUserAndTheTool(t *testing.T) {
 	h.wantLaneLanguage("ru", locale.Russian)
 }
 
-// A chat turn offers conversation_language among the tools it always declares and names the
-// conversation's language; a scheduled turn of the same user keeps the line of the language they
-// chose, is offered no conversation_language, and cannot call it.
 func TestOnlyChatTurnsCarryTheConversationLanguage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -146,10 +134,6 @@ func TestOnlyChatTurnsCarryTheConversationLanguage(t *testing.T) {
 	h.wantLaneLanguage("ru", locale.Russian)
 }
 
-// A switch made before a proposal writes the proposal's card in the new language in the same
-// turn. The tool shows the user nothing and stages nothing: a silent reply after it sends the card
-// alone when there is one and nothing when there is none, and a failed write is still told. A tag
-// that does not match the pattern is refused and changes nothing.
 func TestConversationLanguageShowsNothingAndReachesTheCardOfItsTurn(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -226,8 +210,6 @@ func TestConversationLanguageShowsNothingAndReachesTheCardOfItsTurn(t *testing.T
 	h.waitState(4, "delivered")
 }
 
-// A reply plainly written in another script than its conversation's language is counted and
-// changes nothing; a reply in the conversation's script, or too short to tell, is not counted.
 func TestAReplyInAnotherScriptIsCountedAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	telemetry, reader := newMetricsTelemetry(t)
@@ -275,9 +257,6 @@ func TestAReplyInAnotherScriptIsCountedAndChangesNothing(t *testing.T) {
 	}
 }
 
-// A turn whose message is not the user's own words, a continuation after Confirm or a forwarded
-// message, is told to keep the conversation's language, and conversation_language refuses to
-// switch it there, while the tool stays offered.
 func TestTheBotsOwnAndForwardedMessagesKeepTheConversationLanguage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -334,8 +313,6 @@ func TestTheBotsOwnAndForwardedMessagesKeepTheConversationLanguage(t *testing.T)
 	h.wantLaneLanguage("ru", locale.Russian)
 }
 
-// With the time line on, a chat turn's message reads the time first, then the conversation language
-// line, then the rest of the message.
 func TestTheTimeComesBeforeTheConversationLanguageLine(t *testing.T) {
 	t.Parallel()
 	amsterdam, err := time.LoadLocation("Europe/Amsterdam")

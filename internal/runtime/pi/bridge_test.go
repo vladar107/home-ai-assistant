@@ -20,7 +20,7 @@ func (unusedExecutor) Execute(context.Context, agentruntime.ToolCall) (agentrunt
 	return agentruntime.ToolResult{Text: "unused"}, nil
 }
 
-// skipWithoutNode skips a test that needs Node, except in CI, which pins Node so the test must run.
+// CI pins Node, so there the test must run.
 func skipWithoutNode(t *testing.T, reason string) {
 	t.Helper()
 	if os.Getenv("CI") != "" {
@@ -29,7 +29,6 @@ func skipWithoutNode(t *testing.T, reason string) {
 	t.Skip(reason)
 }
 
-// nodeWithTypeStripping returns a Node binary that imports .ts files as they are, or skips.
 func nodeWithTypeStripping(t *testing.T) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -68,7 +67,6 @@ func TestBridgeExtensionDefersLoadsAndRestoresGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// tools.json as the runtime writes it for a chat turn with two groups.
 	object := json.RawMessage(`{"type":"object"}`)
 	set := agentruntime.ToolSet{
 		Definitions: []agentruntime.ToolDefinition{
@@ -176,14 +174,11 @@ func TestBridgeExtensionDefersLoadsAndRestoresGroups(t *testing.T) {
 	reloaded := prompt.ToolGroupAlreadyLoaded("archive", archiveGuidance)
 	for i, want := range []driverResult{
 		{Text: archiveGuidance, Sets: 1, Active: []string{"archive_delete", "archive_restore", "echo_tool", "load_tools"}},
-		// Only the missing tool is added to what is active.
 		{Text: archiveGuidance, Sets: 1, Active: []string{"archive_delete", "archive_restore", "echo_tool", "load_tools"}},
 		{Text: reloaded, Sets: 0, Active: []string{"archive_delete", "archive_restore", "echo_tool", "load_tools"}},
-		// A group without guidance answers that its tools are loaded.
 		{Text: prompt.ToolGroupLoaded("charts"), Sets: 1, Active: []string{"archive_delete", "archive_restore", "chart_draw", "echo_tool", "load_tools"}},
 		{Error: prompt.ToolGroupUnknown([]string{"archive", "charts"}), Sets: 0, Active: []string{"archive_delete", "archive_restore", "chart_draw", "echo_tool", "load_tools"}},
-		// Only groups a successful load_tools call loaded after the last compaction come back, whole;
-		// tools active without a load, as in a session written before deferral, stay deferred.
+		// Tools active without a load, as in a session written before deferral, stay deferred.
 		{Sets: 1, Active: []string{"archive_delete", "archive_restore", "echo_tool", "load_tools"}},
 		{Sets: 1, Active: []string{"echo_tool", "load_tools"}},
 		{Sets: 0, Active: []string{"echo_tool", "load_tools"}},

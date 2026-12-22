@@ -14,9 +14,7 @@ import (
 
 const conversationTimeLayout = "2006-01-02T15:04:05.000Z"
 
-// sessionColumns reads a session with its last activity: the newest request it took, or its
-// creation when it took none, the name of its tab when the registry knows it, and when it first read
-// third-party or private content. Queries order by the activity, the fourth column.
+// Queries order by the last activity, the fourth column.
 const sessionColumns = `session.id, session.runtime_session_id, session.status = 'active',
 	COALESCE((SELECT MAX(request.created_at) FROM conversation_requests AS request
 	          WHERE request.session_id = session.id), session.created_at),
@@ -25,8 +23,7 @@ const sessionColumns = `session.id, session.runtime_session_id, session.status =
 	          WHERE tab.principal_id = session.principal_id AND tab.thread_id = session.thread_id), ''),
 	COALESCE(session.exposed_at, ''), COALESCE(session.private_at, '')`
 
-// ReferencedSessions maps the runtime session ID of every conversation and every task kept to
-// whether its conversation is closed; a task's session never is.
+// A task's session is never closed.
 func (s *Store) ReferencedSessions(ctx context.Context) (map[string]bool, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list referenced sessions: SQLite store is not open")
@@ -52,8 +49,7 @@ func (s *Store) ReferencedSessions(ctx context.Context) (map[string]bool, error)
 	return referenced, nil
 }
 
-// DeleteClosedConversations deletes the conversations that closed before the cutoff, and with them
-// their requests, reply messages, feedback, and attachment rows.
+// Their requests, reply messages, feedback, and attachment rows are deleted with them.
 func (s *Store) DeleteClosedConversations(ctx context.Context, closedBefore time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("delete closed conversations: SQLite store is not open")
@@ -68,7 +64,6 @@ func (s *Store) DeleteClosedConversations(ctx context.Context, closedBefore time
 	return nil
 }
 
-// ConversationRuntimeSession returns the runtime session of one of the principal's conversations.
 func (s *Store) ConversationRuntimeSession(ctx context.Context, principalID, sessionID string) (string, bool, error) {
 	if s == nil || s.db == nil {
 		return "", false, fmt.Errorf("query conversation runtime session: SQLite store is not open")
@@ -214,10 +209,7 @@ func recordConversationReply(ctx context.Context, db execer, principalID, sessio
 	return nil
 }
 
-// ReplyOrigin returns the session and request a delivered Telegram message came from, when it was
-// sent, and the tab it was sent to. The request is empty for a message delivered before requests
-// were recorded, and nothing is found for a message that is not one of the principal's recorded
-// replies.
+// The request is empty for a message delivered before requests were recorded.
 func (s *Store) ReplyOrigin(ctx context.Context, principalID string, messageID int64) (conversation.ReplyOrigin, bool, error) {
 	if s == nil || s.db == nil {
 		return conversation.ReplyOrigin{}, false, fmt.Errorf("query reply origin: SQLite store is not open")
@@ -246,8 +238,7 @@ func (s *Store) ReplyOrigin(ctx context.Context, principalID string, messageID i
 	return origin, true, nil
 }
 
-// SetReplyFeedback keeps the latest reaction class and emoji for a recorded reply. A message that
-// is not a recorded reply is rejected by the foreign key.
+// The foreign key rejects a message that is not a recorded reply.
 func (s *Store) SetReplyFeedback(ctx context.Context, principalID string, messageID int64, class, emoji string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set reply feedback: SQLite store is not open")
@@ -269,7 +260,6 @@ func (s *Store) SetReplyFeedback(ctx context.Context, principalID string, messag
 	return nil
 }
 
-// DeleteReplyFeedback removes the reaction kept for a reply, if any.
 func (s *Store) DeleteReplyFeedback(ctx context.Context, principalID string, messageID int64) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("delete reply feedback: SQLite store is not open")
@@ -285,11 +275,7 @@ func (s *Store) DeleteReplyFeedback(ctx context.Context, principalID string, mes
 	return nil
 }
 
-// NegativeReplies returns the newest limit of the principal's delivered replies the user marked 👎
-// at or after since, one per request and oldest first. Each comes with the session file to read it
-// from, whether a reconsider turn was started for it, and whether its conversation has read
-// third-party content. A reply sent in several messages is returned once, at the time its last
-// marked message was sent.
+// A reply sent in several messages is returned once, at the time its last marked message was sent.
 func (s *Store) NegativeReplies(ctx context.Context, principalID string, since time.Time, limit int) ([]memory.NegativeReply, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list negative replies: SQLite store is not open")
@@ -336,8 +322,7 @@ func (s *Store) NegativeReplies(ctx context.Context, principalID string, since t
 	return replies, nil
 }
 
-// ClaimReplyReconsider records that a reconsider turn was started for the key and reports whether
-// this call was the first to do so.
+// Reports whether this call was the first for the key.
 func (s *Store) ClaimReplyReconsider(ctx context.Context, principalID, key string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("claim reply reconsider: SQLite store is not open")
@@ -359,7 +344,6 @@ func (s *Store) ClaimReplyReconsider(ctx context.Context, principalID, key strin
 	return affected > 0, nil
 }
 
-// ReplyReconsidered reports whether a reconsider turn was already started for the key.
 func (s *Store) ReplyReconsidered(ctx context.Context, principalID, key string) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, fmt.Errorf("query reply reconsider: SQLite store is not open")
@@ -378,17 +362,14 @@ func (s *Store) ReplyReconsidered(ctx context.Context, principalID, key string) 
 
 type switchOutcome struct {
 	found bool
-	// elsewhere is set when the target is the active conversation of another tab.
+	// The target is the active conversation of another tab.
 	elsewhere bool
-	// switched is set when the target was closed and is now active.
+	// The target was closed and is now active.
 	switched bool
 	session  conversation.SessionRecord
 	previous string
 }
 
-// switchToRepliedSession returns the lane to the session whose answer the message replied to. A
-// reply to anything else, including another principal's message, changes nothing, and so does one
-// to a conversation another tab holds.
 func switchToRepliedSession(ctx context.Context, tx *sql.Tx, lane conversation.Lane, messageID int64) (switchOutcome, error) {
 	var sessionID string
 	err := tx.QueryRowContext(
@@ -406,9 +387,7 @@ func switchToRepliedSession(ctx context.Context, tx *sql.Tx, lane conversation.L
 	return switchActiveSession(ctx, tx, lane, sessionID)
 }
 
-// switchActiveSession makes the principal's own session the lane's active one, moving it into the
-// lane's tab, and closes the session it replaces as switched. A session active in another tab
-// stays there. The target's last activity is read before the switch touches anything.
+// The target's last activity is read before the switch touches anything.
 func switchActiveSession(ctx context.Context, tx *sql.Tx, lane conversation.Lane, sessionID string) (switchOutcome, error) {
 	principalID := lane.PrincipalID
 	target, err := scanSessionRecord(tx.QueryRowContext(
@@ -458,7 +437,6 @@ func switchActiveSession(ctx context.Context, tx *sql.Tx, lane conversation.Lane
 	return switchOutcome{found: true, switched: true, session: target, previous: previous.ID}, nil
 }
 
-// closeSwitchedLane closes the lane's active session as switched, if it has one.
 func closeSwitchedLane(ctx context.Context, tx *sql.Tx, lane conversation.Lane) error {
 	if _, err := tx.ExecContext(
 		ctx,

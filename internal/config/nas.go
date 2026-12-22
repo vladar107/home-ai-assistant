@@ -13,8 +13,7 @@ import (
 
 const maxNASRootsPerPrincipal = 8
 
-// nasRootNamePattern is what the model addresses a root by. It is deliberately narrow: the name
-// becomes the first segment of every path the model writes.
+// Deliberately narrow: the name becomes the first segment of every path the model writes.
 var (
 	nasRootNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	nasPrincipalPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -28,19 +27,14 @@ type NASConfig struct {
 
 type NASRoots []NASPrincipalRoots
 
-// NASPrincipalRoots is one principal's view of the NAS: the directories they may reach and which
-// writable one a confirmed save lands in when the user names no folder.
 type NASPrincipalRoots struct {
 	PrincipalID  string    `json:"principal_id"`
 	Roots        []NASRoot `json:"roots"`
 	DefaultWrite string    `json:"default_write"`
 }
 
-// NASRoot is one mounted directory: the name the model addresses it by, the path inside the
-// container, and whether a confirmed save may write there. A root is read-only unless the mount
-// is read-write too; this flag only stops the connector from trying. Shared marks a directory
-// that belongs to the household rather than to this user, and CreateFolders lets a save create
-// missing folders in a writable root.
+// Writable only stops the connector from trying: a root is read-only unless its mount is read-write
+// too. Shared marks a directory that belongs to the household rather than to this user.
 type NASRoot struct {
 	Name          string `json:"name"`
 	Path          string `json:"path"`
@@ -140,9 +134,7 @@ func (r NASRoots) validate() error {
 	return r.validateSharedPaths()
 }
 
-// validateSharedPaths refuses a directory reachable by more than one principal, whether granted
-// to both or nested inside another principal's root, unless every grant involved marks it shared,
-// so a household folder is never presented to anyone as their own and no one reaches into
+// A household folder must never be presented to anyone as their own, and no one may reach into
 // another user's own folders.
 func (r NASRoots) validateSharedPaths() error {
 	type grant struct {

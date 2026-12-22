@@ -15,15 +15,11 @@ const (
 	toolWeather   = "weather_forecast"
 	toolCard      = "weather_card"
 
-	// toolTimeout leaves the guarded client's own 15-second limit room to report a slow site
-	// before the broker gives up on the call. In the usual case it covers a forecast's geocoding
-	// request, the five-second language retry and qualifier lookup that may follow it, and the
-	// forecast request; when slow answers add up past it, the deadline cuts the call off.
+	// Leaves the guarded client's own 15-second limit room to report a slow site before the broker
+	// gives up on the call.
 	toolTimeout = 35 * time.Second
-	// cardTimeout covers, in the usual case, each of up to four legs' geocoding with its
-	// five-second lookups and its forecast; geocoding answers are remembered, so a place named
-	// again costs no lookup, and the deadline cuts off a call whose slow answers add up past it.
-	// The train statuses are asked for alongside them under their own shorter limit.
+	// Covers, in the usual case, up to four legs' geocoding and forecasts. Train statuses run
+	// alongside under their own shorter limit.
 	cardTimeout = 45 * time.Second
 )
 
@@ -62,7 +58,6 @@ const cardTrainsSchema = `"trains":{"type":"array","maxItems":3,"description":"O
 	`"arrive_by":{"type":"boolean","description":"True to treat date_time as the latest arrival."}},` +
 	`"required":["label","from","to","date_time"],"additionalProperties":false}}`
 
-// cardDefinition lists trains only when the card can ask for the principal's train statuses.
 func cardDefinition(trains bool) tools.Definition {
 	properties := cardLegsSchema
 	if trains {
@@ -122,8 +117,7 @@ var definitions = []tools.Definition{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the tools; the broker asks only while the principal has web access on. A
-// scheduled run receives them too, since all are reads, staging a card for the principal's own
+// Scheduled runs receive the tools too, since all are reads, staging a card for the principal's own
 // reply included.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	if s.cards == nil {

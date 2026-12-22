@@ -42,7 +42,6 @@ var (
 const (
 	UpdateSourceFlight = "flight"
 
-	// The flight statuses the tracking tells apart.
 	FlightScheduled      = "scheduled"
 	FlightDeparted       = "departed"
 	FlightLanded         = "landed"
@@ -50,40 +49,30 @@ const (
 	FlightMaybeCancelled = "maybe_cancelled"
 	FlightDiverted       = "diverted"
 
-	// flightLead is how long before a booking's stored departure its flight is first looked up:
-	// the 24 hours of the cadence and the 14 by which a time typed in the trip's zone can be off.
+	// The 24 hours of the cadence plus the 14 by which a time typed in the trip's zone can be off.
 	flightLead = 38 * time.Hour
-	// flightRetry is when a flight not found at first is looked up once more, before the stored
-	// departure.
-	flightRetry = 3 * time.Hour
-	// flightMatchWindow is how far a leg's scheduled departure may be from the booking's and still
-	// be its flight.
+	// Before the stored departure, for the second lookup of a flight not found at first.
+	flightRetry       = 3 * time.Hour
 	flightMatchWindow = 30 * time.Minute
-	// flightFailedRetry spaces the attempts at a match whose lookup failed.
 	flightFailedRetry = time.Hour
-	// flightStale is how late a slot may be served; one older is skipped, as after a long outage.
+	// A slot later than this is skipped, as after a long outage.
 	flightStale = 2 * time.Hour
-	// flightUnmatchedFor is how long after the booking's stored departure a flight never found is
-	// given up.
+	// Counted from the booking's stored departure, after which a flight never found is given up.
 	flightUnmatchedFor = 12 * time.Hour
-	// flightUnchecked is how long without a successful lookup, once one from three hours before
-	// departure fails, the user is told the flight could not be checked.
+	// How long without a successful lookup, once one from three hours before departure fails,
+	// before the user is told.
 	flightUnchecked = 45 * time.Minute
-	// flightKept is how long after a leg ends its stored lookup and its messages' text are kept.
-	flightKept = 7 * 24 * time.Hour
+	flightKept      = 7 * 24 * time.Hour
 
-	// flightDelayThreshold is the delay worth a message, and the move of a reported delay worth
-	// another.
+	// Also the move of a reported delay worth another message.
 	flightDelayThreshold = 15 * time.Minute
-	// flightGateLead is how close to departure a first gate is worth a message.
+	// How close to departure a first gate is worth a message.
 	flightGateLead = 12 * time.Hour
-	// flightEarlyDeparture is how long before its expected departure a leg may already have left; a
-	// lookup earlier than that takes no report of a departure or a landing at its word.
+	// A lookup earlier than this before the expected departure takes no report of a departure or a
+	// landing at its word.
 	flightEarlyDeparture = 10 * time.Minute
-	// flightDeliverTimeout is the time to deliver one lookup's messages beside their rewrite.
 	flightDeliverTimeout = 15 * time.Second
-	// flightLandedFor is how long after its scheduled arrival a leg is followed at most, however
-	// late its expected arrival keeps moving.
+	// Counted from the scheduled arrival, however late the expected arrival keeps moving.
 	flightLandedFor = 12 * time.Hour
 
 	flightClock = "15:04"
@@ -96,15 +85,13 @@ const (
 	flightNoteLate     = "late_30"
 )
 
-// FlightAirport is one end of a leg; Zone is its IANA time zone.
 type FlightAirport struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
 	Zone string `json:"zone"`
 }
 
-// FlightTimes is a leg's departure or arrival: scheduled, expected (revised or predicted), and
-// actual (the runway's), each zero when unknown.
+// Expected is revised or predicted, Actual is the runway's; each is zero when unknown.
 type FlightTimes struct {
 	Scheduled time.Time `json:"scheduled"`
 	Expected  time.Time `json:"expected,omitzero"`
@@ -113,7 +100,6 @@ type FlightTimes struct {
 	Terminal  string    `json:"terminal,omitempty"`
 }
 
-// Now is when the movement happened or is expected, or its schedule when nothing else is known.
 func (t FlightTimes) Now() time.Time {
 	switch {
 	case !t.Actual.IsZero():
@@ -124,8 +110,8 @@ func (t FlightTimes) Now() time.Time {
 	return t.Scheduled
 }
 
-// FlightLeg is one flight as the flight status provider reports it. Operator names the airline
-// flying a leg sold under another's number, and Live is false when only its schedule is known.
+// Operator names the airline flying a leg sold under another's number; Live is false when only its
+// schedule is known.
 type FlightLeg struct {
 	Designator  string        `json:"designator"`
 	Operator    string        `json:"operator,omitempty"`
@@ -137,21 +123,16 @@ type FlightLeg struct {
 	Status      string        `json:"status"`
 }
 
-// FlightLookup is what the tracking needs of the flight status connector; the application adapts
-// it. LookUpFlight returns the legs under the number on the local day, departing that day or, with
-// anyEnd, departing or arriving on it; ErrFlightNotFound for none, and a *FlightPausedError while
-// the household's allowance is spent.
+// The legs depart on the local day or, with anyEnd, depart or arrive on it. ErrFlightNotFound means
+// none, and a *FlightPausedError that the household's allowance is spent.
 type FlightLookup interface {
 	LookUpFlight(ctx context.Context, designator, day string, anyEnd bool) ([]FlightLeg, error)
 	FlightStatusEnabled(ctx context.Context, principalID string) (bool, error)
-	// FlightUnitsLeft is what the household budget has left in its period, and when it ends.
 	FlightUnitsLeft(ctx context.Context) (int, time.Time, error)
 }
 
-// ErrFlightNotFound is a flight the provider has no record of on that day.
 var ErrFlightNotFound = errors.New("flight not found")
 
-// FlightPausedError is a lookup refused because the household's allowance is spent until Until.
 type FlightPausedError struct {
 	Until time.Time
 }
@@ -160,11 +141,8 @@ func (e *FlightPausedError) Error() string {
 	return "flight lookups are paused until " + e.Until.Format(time.RFC3339)
 }
 
-// FlightState is what the tracking remembers of one flight booking of a trip: the designator and
-// the booking's stored departure it was made for, and once its leg is found, the leg's
-// origin-local day and airports. Lookup holds the last lookup and what was reported from it, the
-// flight data that is kept at most a week after the leg ends; Progress holds which slots were
-// served and which once-only lines were sent. A zero time means it never happened.
+// Lookup is flight data, kept at most a week after the leg ends; Progress is kept apart from it. A
+// zero time means it never happened.
 type FlightState struct {
 	PrincipalID   string
 	TripID        string
@@ -181,39 +159,29 @@ type FlightState struct {
 	EndedAt       time.Time
 }
 
-// FlightLog keeps the flight states and each principal's pause notice; it is the SQLite store.
 type FlightLog interface {
 	LoadFlightState(ctx context.Context, principalID, tripID, bookingID string) (FlightState, bool, error)
 	SaveFlightState(ctx context.Context, state FlightState) error
-	// FlightPauseNoticed returns the end of the last pause the principal was told of.
 	FlightPauseNoticed(ctx context.Context, principalID string) (time.Time, error)
 	SaveFlightPauseNoticed(ctx context.Context, principalID string, until time.Time) error
-	// PruneFlightStates forgets the stored lookup of every leg that ended before the instant, and
-	// the text of its flight items in the sent log, and deletes the states of bookings that are
-	// gone.
 	PruneFlightStates(ctx context.Context, before time.Time) error
 }
 
-// ScanSwitch says whether the principal's Trips scan job is on, the switch that also follows
-// their trips.
+// The Trips scan's switch also decides whether the principal's trips are followed.
 type ScanSwitch interface {
 	ScanEnabled(ctx context.Context, principalID string) (bool, error)
 }
 
 type FlightsConfig struct {
-	// Now is the clock; nil means time.Now.
 	Now func() time.Time
-	// Language rewrites a message into the trip's language before its source line is added; nil
-	// sends it in English.
+	// Nil sends the message in English.
 	Language *Language
-	// Attribution ends every message, untranslated.
+	// Ends every message, untranslated.
 	Attribution string
 }
 
-// Flights follows the flights of planned trips on their day of travel, on slots counted from each
-// leg's scheduled departure, and tells the trip's tab when one is delayed, moves gate or terminal,
-// is cancelled, or is diverted. Code compares each lookup with the last one stored; no model turn
-// decides anything. The trip loop drives it; at most one lookup runs at a time.
+// Code compares each lookup with the last one stored; no model turn decides anything. At most one
+// lookup runs at a time.
 type Flights struct {
 	trips       Repository
 	states      FlightLog
@@ -228,8 +196,7 @@ type Flights struct {
 	now         func() time.Time
 
 	mu sync.Mutex
-	// resumeAt is the end of the last pause: a slot before it passed while lookups were paused
-	// and is skipped.
+	// The end of the last pause: a slot before it passed while lookups were paused and is skipped.
 	resumeAt time.Time
 }
 
@@ -254,8 +221,6 @@ func NewFlights(cfg FlightsConfig, trips Repository, states FlightLog, sent Upda
 	}, nil
 }
 
-// flightSnapshot is the stored last lookup of a leg and what was reported from it: the expected
-// departure and arrival last reported as delays, and the gate last reported.
 type flightSnapshot struct {
 	Leg               *FlightLeg `json:"leg,omitempty"`
 	ReportedDeparture time.Time  `json:"reported_departure,omitzero"`
@@ -263,13 +228,13 @@ type flightSnapshot struct {
 	ReportedGate      string     `json:"reported_gate,omitempty"`
 }
 
-// flightProgress is where the tracking of a leg stands. Missed counts the matches that found no
-// leg; LastSlot is the time of the last slot served or skipped.
+// Missed counts the matches that found no leg; LastSlot is the time of the last slot served or
+// skipped.
 type flightProgress struct {
 	Matched  bool      `json:"matched,omitempty"`
 	Missed   int       `json:"missed,omitempty"`
 	LastSlot time.Time `json:"last_slot,omitzero"`
-	// Landed counts the lookups at A+20 min; an arrival that moved later gets one more.
+	// Counts the lookups at A+20 min; an arrival that moved later gets one more.
 	Landed int      `json:"landed,omitempty"`
 	Notes  []string `json:"notes,omitempty"`
 }
@@ -278,7 +243,6 @@ func (p flightProgress) noted(note string) bool { return slices.Contains(p.Notes
 
 func (p *flightProgress) note(note string) { p.Notes = append(p.Notes, note) }
 
-// trackedLeg is one flight booking in the window with its state.
 type trackedLeg struct {
 	trip     Trip
 	booking  Booking
@@ -302,7 +266,7 @@ const (
 	slotSix
 	slotThree
 	slotTwoHours
-	// slotQuarter is D−105, D−75, and D−45 min, the quarter hours that go first.
+	// D−105, D−75, and D−45 min, the quarter hours that go first.
 	slotQuarter
 	slotNinety
 	slotSixty
@@ -312,8 +276,7 @@ const (
 	slotLanded
 )
 
-// droppedFirst is the order slots are dropped in when the budget runs short; the match, D−3h,
-// D−60, D−15, and A+20 are kept longest.
+// The match, D−3h, D−60, D−15, and A+20 are missing because they are kept longest.
 var droppedFirst = []slotKind{slotQuarter, slotTwelve, slotSix, slotAfter, slotTwoHours, slotNinety, slotThirty}
 
 type flightSlot struct {
@@ -321,11 +284,8 @@ type flightSlot struct {
 	at   time.Time
 }
 
-// flightSlots are the fixed times a leg is looked up at, counted from its scheduled departure D
-// and expected arrival A, so every trip following the leg is due at once and shares one lookup:
-// D−24h, D−12h, D−6h, D−3h, every quarter hour from D−2h to D−15, D+30, and A+20. A leg without
-// live data is looked up only a day and three hours ahead, and D−12h and D−6h are skipped at night
-// at the origin.
+// Slots are fixed times counted from the scheduled departure D and expected arrival A, so every
+// trip following the leg is due at once and shares one lookup.
 func flightSlots(leg FlightLeg) []flightSlot {
 	departs := leg.Departure.Scheduled
 	if !leg.Live {
@@ -344,14 +304,12 @@ func flightSlots(leg FlightLeg) []flightSlot {
 	return append(slots, flightSlot{slotAfter, departs.Add(30 * time.Minute)}, flightSlot{slotLanded, landedSlot(leg)})
 }
 
-// landedSlot is A+20 min, but never past the leg's last moment, so an expected arrival that keeps
-// moving later cannot keep the leg followed.
+// Never past the leg's last moment, so an expected arrival that keeps moving later cannot keep the
+// leg followed.
 func landedSlot(leg FlightLeg) time.Time {
 	return minTime(leg.Arrival.Now().Add(20*time.Minute), lastFollowed(leg))
 }
 
-// lastFollowed is when a leg stops being followed whatever its lookups say: twelve hours after its
-// scheduled arrival.
 func lastFollowed(leg FlightLeg) time.Time {
 	return leg.Arrival.Scheduled.Add(flightLandedFor)
 }
@@ -363,19 +321,16 @@ func minTime(a, b time.Time) time.Time {
 	return a
 }
 
-// plannedSlots are the slots of a booking not matched yet, counted from its stored departure.
 func plannedSlots(booked time.Time) []flightSlot {
 	return flightSlots(FlightLeg{Departure: FlightTimes{Scheduled: booked}, Arrival: FlightTimes{Scheduled: booked.Add(3 * time.Hour)}, Live: true})
 }
 
-// flightJob is the lookup that is due: one leg and the slot it serves, or a match.
 type flightJob struct {
 	leg   trackedLeg
 	slot  flightSlot
 	match bool
 }
 
-// due finds the legs in the window and returns the one lookup owed at now, if any.
 func (f *Flights) due(ctx context.Context, now time.Time) ([]trackedLeg, flightJob, bool, error) {
 	legs, err := f.tracked(ctx, now)
 	if err != nil || len(legs) == 0 {
@@ -402,8 +357,7 @@ func (f *Flights) due(ctx context.Context, now time.Time) ([]trackedLeg, flightJ
 	return legs, best, found, nil
 }
 
-// next returns the lookup the leg owes at now: its match, or the latest slot that passed and was
-// not served yet. Slots that passed during a pause, or long ago, are skipped without a lookup.
+// Slots that passed during a pause, or long ago, are skipped without a lookup.
 func (f *Flights) next(leg trackedLeg, now time.Time, dropped map[slotKind]bool) (flightJob, bool) {
 	progress := leg.progress
 	if !progress.Matched {
@@ -431,8 +385,6 @@ func (f *Flights) next(leg trackedLeg, now time.Time, dropped map[slotKind]bool)
 	return flightJob{leg: leg, slot: chosen}, true
 }
 
-// dropped is the kinds of slot to skip so the slots still ahead in this period fit the units left,
-// dropped in the order the plan keeps them.
 func (f *Flights) dropped(ctx context.Context, legs []trackedLeg, now time.Time) (map[slotKind]bool, error) {
 	left, periodEnds, err := f.lookup.FlightUnitsLeft(ctx)
 	if err != nil {
@@ -464,9 +416,7 @@ func (f *Flights) dropped(ctx context.Context, legs []trackedLeg, now time.Time)
 	return dropped, nil
 }
 
-// tracked lists the flight bookings in the window: planned trips of owners with the Trips scan and
-// Flight status on, bookings with a flight number, from flightLead before their stored departure
-// until their leg ends. A booking whose number or time changed starts over.
+// A booking whose number or time changed starts over.
 func (f *Flights) tracked(ctx context.Context, now time.Time) ([]trackedLeg, error) {
 	planned, err := f.trips.ListPlannedTrips(ctx, now.Add(-24*time.Hour))
 	if err != nil {
@@ -521,11 +471,9 @@ func (f *Flights) tracked(ctx context.Context, now time.Time) ([]trackedLeg, err
 	return legs, nil
 }
 
-// flightLine is one line of a flight message, written in a language.
 type flightLine func(locale.Language) string
 
-// flightMessage is one message the lookup owes a trip's tab, with the changes it reports. An
-// urgent one, a cancellation or a diversion, arrives with sound.
+// An urgent one, a cancellation or a diversion, arrives with sound.
 type flightMessage struct {
 	principalID string
 	tripID      string
@@ -547,7 +495,6 @@ func (l trackedLeg) message() flightMessage {
 	return flightMessage{principalID: l.trip.PrincipalID, tripID: l.trip.ID, title: l.trip.Title}
 }
 
-// report adds the changes to the message, and the sent log's record of them.
 func (m *flightMessage) report(leg *trackedLeg, changes []flightChange, now time.Time) {
 	for _, change := range changes {
 		m.lines = append(m.lines, change.line)
@@ -556,9 +503,8 @@ func (m *flightMessage) report(leg *trackedLeg, changes []flightChange, now time
 	m.changes = append(m.changes, sentChanges(leg, changes, now)...)
 }
 
-// run does the job's lookup, compares and stores what it found, and returns the messages owed,
-// which the caller sends after the lookup is done. legs are every leg in the window, for the
-// pause notice.
+// The caller sends the returned messages after the lookup is done; legs are every leg in the
+// window, for the pause notice.
 func (f *Flights) run(ctx context.Context, job flightJob, legs []trackedLeg, now time.Time) []flightMessage {
 	leg := job.leg
 	var messages []flightMessage
@@ -600,9 +546,8 @@ func (f *Flights) save(ctx context.Context, leg *trackedLeg) error {
 	return f.states.SaveFlightState(ctx, leg.state)
 }
 
-// match finds the booking's leg. The booking's time is not trusted as an instant: one typed in the
-// trip's zone can be hours off, so the first lookup asks for its date in the trip's zone at either
-// end, and when no leg matches, one more asks for the neighbouring day the instant points to.
+// A booking's time typed in the trip's zone can be hours off, so it is not trusted as an instant:
+// the lookup asks for its date at either end, then for the neighbouring day the instant points to.
 func (f *Flights) match(ctx context.Context, leg *trackedLeg, now time.Time) (flightMessage, error) {
 	message := leg.message()
 	booked := leg.state.BookedAt
@@ -647,7 +592,6 @@ func (f *Flights) match(ctx context.Context, leg *trackedLeg, now time.Time) (fl
 			leg.progress.LastSlot = slot.at
 		}
 	}
-	// A cancellation, diversion, or delay the match finds is a change like any other.
 	changes := f.compare(leg, found, slotDay, true, now)
 	f.finishIfDone(leg, now)
 	message.report(leg, changes, now)
@@ -659,9 +603,8 @@ func (f *Flights) match(ctx context.Context, leg *trackedLeg, now time.Time) (fl
 	return message, nil
 }
 
-// matchOn looks the day up and picks the booking's leg: the one whose scheduled departure is the
-// stored instant, or reads at its own origin as the stored wall-clock time in the trip's zone,
-// within half an hour; else the only leg returned.
+// The stored time may be the instant itself or the origin's wall-clock time saved in the trip's
+// zone, so either counts as a match.
 func (f *Flights) matchOn(ctx context.Context, leg *trackedLeg, day string) (FlightLeg, bool, error) {
 	found, err := f.lookup.LookUpFlight(ctx, leg.state.Designator, day, true)
 	if errors.Is(err, ErrFlightNotFound) {
@@ -693,8 +636,7 @@ func within(a, b time.Time) bool {
 	return gap <= flightMatchWindow && gap >= -flightMatchWindow
 }
 
-// follow looks the matched leg up for one slot and compares it with the last lookup stored. A
-// lookup that failed, or a leg the provider no longer returns, changes nothing.
+// A lookup that failed, or a leg the provider no longer returns, changes nothing.
 func (f *Flights) follow(ctx context.Context, leg *trackedLeg, slot flightSlot, now time.Time) (flightMessage, error) {
 	message := leg.message()
 	served := func() {
@@ -746,7 +688,6 @@ func (f *Flights) follow(ctx context.Context, leg *trackedLeg, slot flightSlot, 
 	return message, nil
 }
 
-// sentChanges are the changes as the sent log keeps them.
 func sentChanges(leg *trackedLeg, changes []flightChange, now time.Time) []SentUpdate {
 	sent := make([]SentUpdate, 0, len(changes))
 	for _, change := range changes {
@@ -756,18 +697,15 @@ func sentChanges(leg *trackedLeg, changes []flightChange, now time.Time) []SentU
 	return sent
 }
 
-// flightReference names a change in the sent log by its leg, its field, and the lookup's time; the
-// flight data itself is only in the text, which is pruned a week after the leg ends.
+// The flight data itself is only in the text, which is pruned a week after the leg ends.
 func flightReference(designator, day, field string, at time.Time) string {
 	return FlightReferencePrefix(designator, day) + field + "|" + at.UTC().Format(time.RFC3339)
 }
 
-// FlightReferencePrefix starts every sent-log reference of one leg's changes.
 func FlightReferencePrefix(designator, day string) string {
 	return designator + "|" + day + "|"
 }
 
-// finishIfDone ends a matched leg once no slot is left after the last one served.
 func (f *Flights) finishIfDone(leg *trackedLeg, now time.Time) {
 	if !leg.progress.Matched || !leg.state.EndedAt.IsZero() {
 		return
@@ -784,8 +722,8 @@ func (f *Flights) finishIfDone(leg *trackedLeg, now time.Time) {
 	leg.state.EndedAt = now
 }
 
-// pickLeg finds the stored leg among those returned: the one with its scheduled departure, and
-// only when none has it, the one from its origin, since another flight can share the number.
+// A leg is picked by its origin only when none has the scheduled departure, since another flight
+// can share the number.
 func pickLeg(found []FlightLeg, previous FlightLeg) (FlightLeg, bool) {
 	for _, candidate := range found {
 		if candidate.Departure.Scheduled.Equal(previous.Departure.Scheduled) {
@@ -800,10 +738,8 @@ func pickLeg(found []FlightLeg, previous FlightLeg) (FlightLeg, bool) {
 	return FlightLeg{}, false
 }
 
-// cleaned drops what a lookup reports against the clock: a runway departure after the lookup or
-// before the leg could have left; an actual arrival after the lookup, before the leg left, or of a
-// leg that has not left; and a departed or landed status of one that could not have left yet,
-// which reads as scheduled. A cancellation is kept whatever times come with it.
+// Drops what a lookup reports against the clock, such as a runway departure after the lookup or a
+// landing of a leg that has not left. A cancellation is kept whatever times come with it.
 func cleaned(leg FlightLeg, now time.Time) FlightLeg {
 	departs := leg.Departure.Expected
 	if departs.IsZero() {
@@ -833,18 +769,13 @@ func (f *Flights) failed(ctx context.Context, leg *trackedLeg, stage string, err
 	}
 }
 
-// flightChange is one change a lookup found: the field it is in, the line that tells it, and
-// whether it is a cancellation or a diversion, which is told with sound.
 type flightChange struct {
 	field  string
 	line   flightLine
 	urgent bool
 }
 
-// compare finds what changed between the stored lookup and this one, records the new lookup and
-// what it reports, and returns one change per line. The first lookup is the baseline, which
-// reports only a cancellation, a diversion, or a delay. A cancellation ends the tracking of the
-// leg.
+// The first lookup is the baseline, which reports only a cancellation, a diversion, or a delay.
 func (f *Flights) compare(leg *trackedLeg, current FlightLeg, kind slotKind, baseline bool, now time.Time) []flightChange {
 	snapshot := &leg.snapshot
 	previous := leg.leg()
@@ -913,9 +844,8 @@ func (f *Flights) compare(leg *trackedLeg, current FlightLeg, kind slotKind, bas
 	return changes
 }
 
-// delayLine reports a movement's delay, the departure's or the arrival's, when its expected time
-// moved by the threshold from the time last reported and is that far from its schedule, or when a
-// delay reported before shrank below it; nil when there is nothing to report.
+// The move is measured from the time last reported; a delay reported before that shrank below the
+// threshold is reported too.
 func delayLine(route, designator flightLine, departure bool, times FlightTimes, airport FlightAirport, reported *time.Time) flightLine {
 	if times.Expected.IsZero() {
 		return nil
@@ -954,8 +884,6 @@ func delayLine(route, designator flightLine, departure bool, times FlightTimes, 
 	return nil
 }
 
-// gateLine reports a departure gate or terminal that changed from a known one, and a first gate
-// within twelve hours of departure; nil when there is nothing to report.
 func gateLine(designator flightLine, current, previous FlightLeg, snapshot *flightSnapshot, now time.Time) flightLine {
 	gate, terminal := current.Departure.Gate, current.Departure.Terminal
 	knownGate, knownTerminal := previous.Departure.Gate, previous.Departure.Terminal
@@ -1011,13 +939,11 @@ func airportLabel(airport FlightAirport) string {
 	return airport.Name + " (" + airport.Code + ")"
 }
 
-// clock is a time local to the airport it belongs to.
 func clock(at time.Time, airport FlightAirport) string {
 	return at.In(localtime.SavedZone(airport.Zone)).Format(flightClock)
 }
 
-// pause stops every lookup until the allowance's period ends, and tells each owner with a flight in
-// the window once per period, in that trip's tab.
+// Each owner with a flight in the window is told once per period.
 func (f *Flights) pause(ctx context.Context, paused *FlightPausedError, legs []trackedLeg) []flightMessage {
 	f.mu.Lock()
 	f.resumeAt = paused.Until
@@ -1054,8 +980,7 @@ func (f *Flights) pause(ctx context.Context, paused *FlightPausedError, legs []t
 	return messages
 }
 
-// sendTimeout bounds sending one lookup's messages, the loop told to stop or not, since its state
-// is already stored: the rewrite's own limit and time to deliver.
+// Bounds sending even when the loop was told to stop, since the lookup's state is already stored.
 func (f *Flights) sendTimeout() time.Duration {
 	limit := rewriteTimeout
 	if f.language != nil {
@@ -1064,9 +989,8 @@ func (f *Flights) sendTimeout() time.Duration {
 	return limit + flightDeliverTimeout
 }
 
-// send delivers each message to its trip's tab, in the user's language with the source line added
-// after, and records the changes it reports once it was sent. A cancellation or a diversion
-// arrives with sound.
+// The source line is added after the rewrite, and the changes are recorded only once the message
+// was sent.
 func (f *Flights) send(ctx context.Context, messages []flightMessage) {
 	for _, message := range messages {
 		english := message.text(locale.English)
@@ -1105,7 +1029,6 @@ func (f *Flights) send(ctx context.Context, messages []flightMessage) {
 	}
 }
 
-// prune forgets the flight data of legs that ended a week ago.
 func (f *Flights) prune(ctx context.Context, now time.Time) error {
 	return f.states.PruneFlightStates(ctx, now.Add(-flightKept))
 }

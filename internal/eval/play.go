@@ -19,13 +19,11 @@ import (
 const (
 	idlePoll        = 5 * time.Millisecond
 	defaultStepWait = 5 * time.Minute
-	// defaultSendWait bounds the wall time a card or "Done" message may stay unsent after its turn;
-	// the approval service sends it right after the reply.
+	// The approval service sends the card or "Done" message right after the reply.
 	defaultSendWait = 30 * time.Second
 	thumbsDown      = "👎"
 )
 
-// Proposal is one change a turn offered, with where it stands once the step ended.
 type Proposal struct {
 	ID        string          `json:"id"`
 	BundleID  string          `json:"bundle_id"`
@@ -36,31 +34,23 @@ type Proposal struct {
 	Outcome   string          `json:"outcome,omitempty"`
 }
 
-// TurnRecord is what one step produced, captured at the boundaries the stub and the recorder own.
 type TurnRecord struct {
-	Kind string `json:"kind"`
-	// Message is what the model was sent for the step's first run: the composed turn message.
-	Message string `json:"message,omitempty"`
-	Reply   string `json:"reply"`
-	// Quiet marks a scheduled run that had nothing to say.
-	Quiet bool `json:"quiet,omitempty"`
-	// Proposals are the changes offered during the step; Resolved are the proposals a Confirm or
-	// Reject acted on, as they stand afterwards.
-	Proposals []Proposal `json:"proposals,omitempty"`
-	Resolved  []Proposal `json:"resolved,omitempty"`
-	// Reconsider is how a 👎 step's reconsider turn started.
-	Reconsider string     `json:"reconsider,omitempty"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	// TripNews is what the turn of a check_trips step answered.
-	TripNews *TripNews                `json:"trip_news,omitempty"`
-	Captured Captured                 `json:"captured"`
-	Runs     []RunRecord              `json:"-"`
-	Usage    agentruntime.Usage       `json:"usage"`
-	Tokens   agentruntime.TokenCounts `json:"tokens"`
-	Model    string                   `json:"model,omitempty"`
+	Kind       string                   `json:"kind"`
+	Message    string                   `json:"message,omitempty"`
+	Reply      string                   `json:"reply"`
+	Quiet      bool                     `json:"quiet,omitempty"`
+	Proposals  []Proposal               `json:"proposals,omitempty"`
+	Resolved   []Proposal               `json:"resolved,omitempty"`
+	Reconsider string                   `json:"reconsider,omitempty"`
+	ToolCalls  []ToolCall               `json:"tool_calls,omitempty"`
+	TripNews   *TripNews                `json:"trip_news,omitempty"`
+	Captured   Captured                 `json:"captured"`
+	Runs       []RunRecord              `json:"-"`
+	Usage      agentruntime.Usage       `json:"usage"`
+	Tokens     agentruntime.TokenCounts `json:"tokens"`
+	Model      string                   `json:"model,omitempty"`
 }
 
-// Play runs one step of the case and returns what it produced. Steps are played one at a time.
 func (w *World) Play(ctx context.Context, step Step) (TurnRecord, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -124,9 +114,8 @@ func (w *World) Play(ctx context.Context, step Step) (TurnRecord, error) {
 	return record, nil
 }
 
-// triageMail polls the assistant mailbox once so it starts reading, delivers the case's mail, and
-// polls again, waiting each time for the triage the poll started; the notice, if any, is the
-// step's reply. The mail is delivered once, so a later step triages only what arrives after it.
+// The first poll makes the mailbox start reading, so the case's mail must be delivered only after
+// it.
 func (w *World) triageMail(ctx context.Context) error {
 	mailbox := w.Assembly.AssistantMail
 	if mailbox == nil || w.assistantMail == nil {
@@ -154,8 +143,8 @@ func quietAnswer(runs []RunRecord) bool {
 	return prompt.Silent(runs[len(runs)-1].Result.Response)
 }
 
-// quietManual recognises the quiet run of a job that runs no model turn of its own, such as Loose
-// ends, by the scheduler's own line, matched in English, the cases' default language.
+// A job that runs no model turn of its own, such as Loose ends, shows a quiet run only by the
+// scheduler's own line, matched in English, the cases' default language.
 func quietManual(captured Captured) bool {
 	return len(captured.Replies) == 1 && strings.HasSuffix(strings.TrimSpace(captured.Replies[0].Text), schedule.QuietManualText)
 }
@@ -193,8 +182,6 @@ func (w *World) say(ctx context.Context, text string) error {
 	return w.waitIdle(ctx)
 }
 
-// react puts a 👎 on the newest message a turn sent, as the Telegram reaction handler does: a reply
-// chunk, a "Done" message or a proposal card.
 func (w *World) react(ctx context.Context) (string, error) {
 	if w.lastMessage == 0 {
 		return "", errors.New("thumbs_down needs a previous message to react to: a reply, a \"Done\" message or a proposal card")
@@ -215,8 +202,6 @@ func (w *World) react(ctx context.Context) (string, error) {
 	return reacted.Reconsider, w.waitIdle(ctx)
 }
 
-// press confirms or rejects every proposal the previous turn offered, as a button tap does, and
-// continues the conversation from the outcome when a confirmation ran its actions.
 func (w *World) press(ctx context.Context, confirm bool) ([]Proposal, error) {
 	if len(w.pending) == 0 {
 		return nil, errors.New("the previous turn offered nothing to confirm or reject")
@@ -259,9 +244,8 @@ func (w *World) press(ctx context.Context, confirm bool) ([]Proposal, error) {
 	return resolved, w.waitIdle(ctx)
 }
 
-// runJob asks the schedule service to run the case's job now and waits for the run to be delivered
-// or skipped. The scheduler runs only for that wait, so nothing else it holds runs behind the
-// step's back at the fixed clock.
+// The scheduler runs only for this wait, so nothing else it holds runs behind the step's back at
+// the fixed clock.
 func (w *World) runJob(ctx context.Context, caseID string) (bool, error) {
 	jobID, ok := w.jobIDs[caseID]
 	if !ok {
@@ -351,11 +335,8 @@ func (w *World) awaitRun(ctx context.Context, jobID string, known []string) (sta
 	}
 }
 
-// waitIdle waits until the principal has no turn queued, running or being delivered, no proposal
-// waits for its card and no change made at once waits for its "Done" message, which happens just
-// after the turn's reply. The "Done" messages are the ones the approval service would still send at
-// the case clock. Once no turn is active, a card or "Done" message gets sendWait to be sent, so a
-// record that is never sent fails the step with that cause instead of holding it to its timeout.
+// Cards and "Done" messages are sent just after the turn's reply. One that is never sent fails the
+// step with that cause after sendWait instead of holding it to its timeout.
 func (w *World) waitIdle(ctx context.Context) error {
 	ticker := time.NewTicker(idlePoll)
 	defer ticker.Stop()
@@ -393,9 +374,6 @@ func (w *World) waitIdle(ctx context.Context) error {
 	}
 }
 
-// unsent counts the pending proposals without a card and the changes made at once that the
-// approval service would still send a "Done" message for; the second list is read only when no
-// card waits.
 func (w *World) unsent(ctx context.Context) (cards, done int, err error) {
 	if err := w.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM approvals WHERE principal_id = ? AND message_id IS NULL AND mode = 'proposed' AND status = 'pending'`,
@@ -406,7 +384,6 @@ func (w *World) unsent(ctx context.Context) (cards, done int, err error) {
 	return 0, len(direct), err
 }
 
-// proposals loads the bundle an approval belongs to.
 func (w *World) proposals(ctx context.Context, approvalID string) ([]Proposal, error) {
 	record, found, err := w.Store.LoadApproval(ctx, approvalID)
 	if err != nil || !found {
@@ -426,7 +403,6 @@ func (w *World) proposals(ctx context.Context, approvalID string) ([]Proposal, e
 	return proposals, nil
 }
 
-// collect fills the record's derived fields from what the stub and the recorder captured.
 func (w *World) collect(ctx context.Context, record *TurnRecord) {
 	record.Reply = record.Captured.text()
 	for _, offer := range record.Captured.Offers {

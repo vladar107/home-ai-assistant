@@ -154,7 +154,6 @@ type disruption struct {
 	} `json:"publicationSections"`
 }
 
-// view prints times in Dutch local time, naming the day whenever it is not the day asked about.
 type view struct {
 	location *time.Location
 	day      time.Time
@@ -168,7 +167,6 @@ func (v view) clock(at time.Time) string {
 	return local.Format("15:04")
 }
 
-// timed renders an actual time against its plan: "08:04 (planned 08:01, 3 min late)".
 func (v view) timed(planned, actual string) string {
 	plannedAt, hasPlanned := parseTime(planned)
 	actualAt, hasActual := parseTime(actual)
@@ -369,8 +367,8 @@ func renderLeg(builder *strings.Builder, v view, part leg) {
 	builder.WriteString("\n")
 }
 
-// renderChange describes the transfer between two legs. NS puts the transfer messages on the leg
-// being changed to and the transfer time on the leg being left.
+// NS puts the transfer messages on the leg being changed to and the transfer time on the leg being
+// left.
 func renderChange(builder *strings.Builder, previous, next leg) {
 	var messages []string
 	for _, message := range next.TransferMessages {
@@ -463,9 +461,6 @@ func renderDepartures(v view, from station, at time.Time, limit int, response de
 	return strings.TrimRight(builder.String(), "\n")
 }
 
-// selectDisruptions keeps what matters at the moment asked about, calamities first, then
-// disruptions, then maintenance whose period covers that moment; the second result is the
-// timespan to describe for each.
 func selectDisruptions(entries []disruption, at time.Time) ([]disruption, []*timespan) {
 	var selected []disruption
 	var spans []*timespan
@@ -579,8 +574,7 @@ func sentence(value string) string {
 	return value + "."
 }
 
-// text collapses the whitespace in one field of NS free text, which is data from outside, and
-// bounds it.
+// NS free text is untrusted outside data, so it is bounded.
 func text(value string) string {
 	return clip.Bytes(strings.Join(strings.Fields(value), " "), maximumTextBytes)
 }

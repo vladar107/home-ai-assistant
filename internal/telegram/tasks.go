@@ -26,20 +26,17 @@ var (
 	taskCancelNumber = locale.T("Cancel %s", "Отменить %s")
 )
 
-// isTasksList reports whether a message is a /tasks list, written in either language, since the
-// user may have switched after it was sent.
+// Both languages are checked, since the user may have switched after the list was sent.
 func isTasksList(text string) bool {
 	return strings.HasPrefix(text, TasksTitle.In(locale.English)) || strings.HasPrefix(text, TasksTitle.In(locale.Russian))
 }
 
-// TaskController is implemented by the task service; nil disables /tasks.
 type TaskController interface {
 	Tasks(ctx context.Context, principalID string) ([]task.Task, error)
 	Cancel(ctx context.Context, principalID, taskID string) (task.Task, bool, error)
 	Now() time.Time
 }
 
-// TaskMessenger keeps each task's status message, with the Cancel button that /tasks also uses.
 type TaskMessenger struct {
 	Client *Client
 }
@@ -71,7 +68,6 @@ func taskCancelCallback(taskID string) string {
 	return tasksPrefix + ":" + taskCancelAction + ":" + taskID
 }
 
-// parseTaskCallback accepts only the fixed vocabulary, tasks:cancel:<task id>.
 func parseTaskCallback(data string) (string, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", false
@@ -83,7 +79,6 @@ func parseTaskCallback(data string) (string, bool) {
 	return parts[2], true
 }
 
-// renderTasks lists the principal's open and recent tasks, numbered like their Cancel buttons.
 func renderTasks(ctx context.Context, principalID string, tasks TaskController) (string, InlineKeyboard, error) {
 	listed, err := tasks.Tasks(ctx, principalID)
 	if err != nil {
@@ -105,9 +100,8 @@ func renderTasks(ctx context.Context, principalID string, tasks TaskController) 
 	return strings.Join(lines, "\n"), keyboard, nil
 }
 
-// processTaskPress cancels the principal's own task. A press on the task's status message leaves
-// that message to the task service, which shows the outcome there; a press on a /tasks list
-// refreshes the list.
+// A press on the task's status message leaves that message to the task service, which shows the
+// outcome there.
 func (s *Service) processTaskPress(ctx context.Context, callback *CallbackQuery, principalID, taskID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "tasks.cancel"}
 	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID

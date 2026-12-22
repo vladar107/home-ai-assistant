@@ -8,27 +8,21 @@ import (
 
 const (
 	InboxName = "Inbox intake"
-	// InboxCron is every hour on the hour from 08:00 to 22:00 in the job's zone, the scan type's
-	// own minimum interval.
+	// Hourly is the scan type's own minimum interval.
 	InboxCron = "0 8-22 * * *"
-	// legacyInboxCron is the three-hourly schedule inbox jobs were created with before.
+	// The schedule inbox jobs were created with before.
 	legacyInboxCron = "0 8-22/3 * * *"
-	// InboxScanType is the job type of the inbox check, whose handler lives in the intake package.
-	InboxScanType = "intake.scan"
+	InboxScanType   = "intake.scan"
 )
 
-// inboxNotesLabel heads the Inbox intake job's notes wherever the model reads them.
 const inboxNotesLabel = "Notes (the user's preferences; how Inbox intake checks mail is built in)"
 
-// InboxJobID is the principal's inbox check job ID, so the job is found and created once however
-// often the switch is pressed.
+// Derived from the principal, so the job is created once however often the switch is pressed.
 func InboxJobID(principalID string) string {
 	sum := sha256.Sum256([]byte("inbox-intake\x00" + principalID))
 	return hex.EncodeToString(sum[:8])
 }
 
-// MigrateInbox moves every inbox job still on the legacy schedule to InboxCron, recomputing its
-// next run. A job that is not the principal's built-in inbox job is left alone.
 func (s *Service) MigrateInbox(ctx context.Context) error {
 	return s.moveBuiltInJobs(ctx, "inbox", []string{legacyInboxCron}, InboxCron, InboxJobID)
 }

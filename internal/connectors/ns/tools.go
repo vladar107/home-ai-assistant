@@ -20,16 +20,15 @@ const (
 	toolDisruptions = "ns_disruptions"
 	toolOVFiets     = "ns_ovfiets"
 
-	// toolTimeout covers a first station list fetch and the request itself, each under the client's
-	// own 15-second limit, so a slow NS is reported before the broker gives up on the call.
+	// Covers a first station list fetch and the request, each under the client's own 15-second
+	// limit, so a slow NS is reported before the broker gives up.
 	toolTimeout = 35 * time.Second
 
-	// cacheLifetime absorbs a model that asks the same thing twice in one turn without spending the
-	// operator's daily quota on it.
+	// Absorbs a model that asks the same thing twice in one turn without spending the operator's
+	// daily quota.
 	cacheLifetime = 30 * time.Second
 
-	// activeDisruptionsWindow is how close to now a national disruptions query may be and still
-	// ask NS for active entries only, which keeps the response small.
+	// Close to now, asking NS for active entries only keeps the response small.
 	activeDisruptionsWindow = time.Hour
 
 	defaultDepartures = 10
@@ -116,8 +115,7 @@ var definitions = []tools.Definition{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the tools; the broker asks only while the principal has trains on. A scheduled
-// run receives them too, since all of them are reads.
+// Scheduled runs receive the tools too, since all of them are reads.
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	return tools.Contribution{Guidance: guidance, Definitions: definitions}, nil
 }
@@ -247,8 +245,7 @@ func parseDepartures(values []string, arriveBy bool) ([]transit.Clock, error) {
 	return times, nil
 }
 
-// planTrips asks NS for trips, sharing the cache between ns_trips and TripStatus; changeTime adds
-// that many minutes to every transfer, and 0 leaves NS's own.
+// A changeTime of 0 leaves NS's own transfer times.
 func (s *Service) planTrips(ctx context.Context, from, to, via station, hasVia, arriveBy bool, at time.Time, changeTime int) (tripsResponse, error) {
 	key := strings.Join([]string{toolTrips, from.code, to.code, via.code, at.Format(dateTimeLayout), strconv.FormatBool(arriveBy), strconv.Itoa(changeTime)}, "|")
 	if cached, found := s.cached(key); found {
@@ -343,8 +340,7 @@ func (s *Service) disruptions(ctx context.Context, principalID string, request d
 	return tools.Result{Text: renderDisruptions(s.view(at), scope, at, response)}
 }
 
-// fetchDisruptions asks NS for the disruptions touching a station, or nationally for the zero
-// station, sharing the cache between ns_disruptions and Disruptions.
+// The zero station means nationally.
 func (s *Service) fetchDisruptions(ctx context.Context, found station, at time.Time) ([]disruption, error) {
 	path := "v3/disruptions"
 	query := url.Values{"lang": {"en"}}
@@ -365,8 +361,7 @@ func (s *Service) fetchDisruptions(ctx context.Context, found station, at time.T
 	return response, nil
 }
 
-// parseDateTime reads a Dutch local time, defaulting to now; either way it is truncated to the
-// minute, so repeated calls for "now" share a cache entry.
+// Truncated to the minute so repeated calls for "now" share a cache entry.
 func (s *Service) parseDateTime(value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -379,9 +374,7 @@ func (s *Service) parseDateTime(value string) (time.Time, error) {
 	return parsed, nil
 }
 
-// aboutNow tells whether a national disruptions query may ask for active entries only. Any other
-// moment needs the full list, since engineering works planned for it are not active yet;
-// selectDisruptions then keeps what covers that moment.
+// Any other moment needs the full list, since engineering works planned for it are not active yet.
 func (s *Service) aboutNow(at time.Time) bool {
 	return at.Sub(s.now()).Abs() <= activeDisruptionsWindow
 }
@@ -424,7 +417,6 @@ func (s *Service) failure(ctx context.Context, principalID, tool string, err err
 	return errorResult(modelText(err))
 }
 
-// cachedResult is a rendered result or, for trips, the NS response itself.
 type cachedResult struct {
 	value   any
 	expires time.Time

@@ -39,12 +39,11 @@ type geocodeMatch struct {
 	Areas       []geocodeArea `json:"areas"`
 }
 
-// matchRank leaves out PLACE: point-of-interest names are crowd-edited map text, and the name
-// goes into every turn's location line.
+// Leaves out PLACE: point-of-interest names are crowd-edited map text, and the name goes into every
+// turn's location line.
 var matchRank = map[string]int{"ADDRESS": 0, "STOP": 1}
 
-// Describe names the point as a short place such as "Stationsplein 1, Leiden", or "" when
-// Transitous knows nothing there. It never logs the point or the name.
+// Returns "" when Transitous knows nothing there. Never log the point or the name.
 func (s *Service) Describe(ctx context.Context, lat, lon float64) (string, error) {
 	if !validPoint(lat, lon) {
 		return "", fmt.Errorf("coordinates are out of range")
@@ -103,8 +102,7 @@ func label(match geocodeMatch) string {
 	return strings.TrimSpace(street + " " + clean(match.HouseNumber))
 }
 
-// locality prefers the municipality, which is the town a person would name, then the area
-// Transitous marks as the default, then any named area.
+// The municipality is the town a person would name.
 func locality(areas []geocodeArea) string {
 	var fallback string
 	for _, area := range areas {
@@ -142,8 +140,7 @@ func coordinates(lat, lon float64) string {
 	return strconv.FormatFloat(lat, 'f', 6, 64) + "," + strconv.FormatFloat(lon, 'f', 6, 64)
 }
 
-// snapKey rounds a point to a grid of about the given size in metres, widening the longitude step
-// toward the poles so cells stay roughly square.
+// The longitude step widens toward the poles so cells stay roughly square.
 func snapKey(lat, lon float64, metres float64) string {
 	const metresPerDegree = 111_320
 	latStep := metres / metresPerDegree

@@ -14,8 +14,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// searchmemAllowed are the Latin-letter words the Russian texts below may hold: the values the
-// test supplies.
 var searchmemAllowed = []string{"https", "example", "com", "page", "id", "Answer", "briefly", "Keep", "answers", "short", "and", "it", "Use", "hour", "times", "prefers", "metric", "units", "code", "see"}
 
 func searchmemRequire(t *testing.T, text string, want ...string) {
@@ -30,8 +28,6 @@ func searchmemRequire(t *testing.T, text string, want ...string) {
 	}
 }
 
-// A search the check holds after outside content is proposed to a Russian user in Russian and its
-// confirmation reads in Russian, while the model is told in English.
 func TestHeldSearchProposalAndConfirmationReadInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -80,8 +76,6 @@ func newSearchmemReviewHarness(t *testing.T) *reviewHarness {
 	return review
 }
 
-// A confirmed merge of instructions reads in Russian, and so does its refusal when one of them
-// changed since the card was sent.
 func TestMemoryMergeOutcomesReadInRussian(t *testing.T) {
 	t.Parallel()
 	h := newSearchmemReviewHarness(t)
@@ -126,8 +120,6 @@ func TestStaleMemoryMergeReadsInRussian(t *testing.T) {
 	}
 }
 
-// The lines a turn's memory writes add to its reply read in Russian for a Russian user; the model's
-// result stays English.
 func TestMemoryNotesAfterAReplyReadInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

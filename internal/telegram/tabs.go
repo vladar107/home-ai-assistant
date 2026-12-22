@@ -17,9 +17,8 @@ const (
 	tabCloseAction = "close"
 	tabKeepAction  = "keep"
 
-	// tabSuspectWindow is how long a refused tab is kept when the user wrote in it lately, or when
-	// the bot made it and it never took a send. Telegram refuses sends to some tabs that exist,
-	// including fresh ones the bot made, and says nothing when a tab is deleted.
+	// Telegram refuses sends to some tabs that exist, including fresh ones the bot made, and says
+	// nothing when a tab is deleted.
 	tabSuspectWindow = 24 * time.Hour
 )
 
@@ -33,33 +32,22 @@ var (
 	CloseMainViewReply = locale.T("The main view cannot be closed. /new starts a fresh conversation here.", "Главный экран закрыть нельзя. Команда /new начинает здесь новый разговор.")
 )
 
-// TabStore is the registry of the tabs in each principal's chat; nil leaves tabs unnamed and
-// treats every refused tab as gone.
+// Nil leaves tabs unnamed and treats every refused tab as gone.
 type TabStore interface {
 	AddTab(ctx context.Context, principalID string, threadID int64, name, namedBy string) (bool, error)
 	RenameTab(ctx context.Context, principalID string, threadID int64, name string) (bool, error)
-	// ConfirmTab confirms a known tab and reports whether the registry now holds it confirmed.
 	ConfirmTab(ctx context.Context, principalID string, threadID int64) (bool, error)
 	Tab(ctx context.Context, principalID string, threadID int64) (thread.Tab, bool, error)
 	DeleteTab(ctx context.Context, principalID string, threadID int64) error
-	// ClaimTabName reports whether the bot may name the tab after the session, and records it.
 	ClaimTabName(ctx context.Context, principalID string, threadID int64, sessionID string) (bool, error)
 	NameBotTab(ctx context.Context, principalID string, threadID int64, sessionID, name, iconCustomEmojiID string) (bool, error)
-	// LaneLastRequest returns when the lane last took a message, if it ever did.
 	LaneLastRequest(ctx context.Context, lane conversation.Lane) (time.Time, bool, error)
-	// SubjectTab returns the tab recorded as serving the subject, such as a feed.
 	SubjectTab(ctx context.Context, principalID, subject string) (int64, bool, error)
-	// AddSubjectTab records a tab the bot made to serve the subject, under a fixed name.
 	AddSubjectTab(ctx context.Context, principalID string, threadID int64, name, subject string) error
-	// SetFixedTabIcon records the icon the bot gave a tab of a fixed kind.
 	SetFixedTabIcon(ctx context.Context, principalID string, threadID int64, iconCustomEmojiID string) error
-	// SetFixedTabName records the name the bot gave a tab of a fixed kind.
 	SetFixedTabName(ctx context.Context, principalID string, threadID int64, name string) error
-	// TakeTab makes the tab, while it still serves holder, serve the object the subject names in
-	// place of the tab that served it, and reports whether it did.
+	// The tab is taken only while it still serves holder.
 	TakeTab(ctx context.Context, principalID string, threadID int64, subject, holder string) (bool, error)
-	// MoveOfferedApprovals moves the pending proposals offered outside a chat turn from a gone tab
-	// to its replacement, to be shown again there, and reports how many it moved.
 	MoveOfferedApprovals(ctx context.Context, principalID string, from, to int64) (int64, error)
 }
 
@@ -67,7 +55,6 @@ type chatTab struct{ chatID, threadID int64 }
 
 var _ TabObserver = (*Service)(nil)
 
-// TabAccepted confirms a tab the first time it takes a send.
 func (s *Service) TabAccepted(ctx context.Context, chatID, threadID int64) {
 	if s.tabs.store == nil || s.tabs.confirmed(chatID, threadID) {
 		return
@@ -79,11 +66,8 @@ func (s *Service) TabAccepted(ctx context.Context, chatID, threadID int64) {
 	s.tabs.confirm(ctx, chatID, principalID, threadID)
 }
 
-// TabRefused decides what a tab Telegram did not find is. A tab the user wrote in lately, or one the
-// bot made that never took a send, is suspect and kept as it is. Any other is gone: its
-// conversation closes, to come back if the user writes there again, and the registry forgets it.
-// Each refused send is logged with Telegram's description, but a gone tab is counted once, by the
-// close of its conversation.
+// A gone tab's conversation closes, to come back if the user writes there again. Each refused send
+// is logged, but a gone tab is counted once, by the close of its conversation.
 func (s *Service) TabRefused(ctx context.Context, chatID, threadID int64, refused error) TabVerdict {
 	logger := s.telemetry.ContextLogger(ctx, s.logger)
 	refusal := refusalAttributes(refused)
@@ -112,8 +96,7 @@ func (s *Service) TabRefused(ctx context.Context, chatID, threadID int64, refuse
 	return TabGone
 }
 
-// TabSendRefused logs Telegram's refusal of a send to a tab for any reason but a tab not found, with
-// Telegram's description, so a refusal the bot does not recognize can be read.
+// Telegram's description is logged so a refusal the bot does not recognize can be read.
 func (s *Service) TabSendRefused(ctx context.Context, chatID, threadID int64, refused error) {
 	attributes := []any{"thread_id", threadID}
 	if principalID, found := s.chatPrincipal(ctx, chatID); found {
@@ -122,7 +105,7 @@ func (s *Service) TabSendRefused(ctx context.Context, chatID, threadID int64, re
 	s.telemetry.ContextLogger(ctx, s.logger).WarnContext(ctx, "telegram.send.refused", append(attributes, refusalAttributes(refused)...)...)
 }
 
-// chatPrincipal is the principal of a private chat, whose ID is its user's.
+// A private chat's ID is its user's.
 func (s *Service) chatPrincipal(ctx context.Context, chatID int64) (string, bool) {
 	authorization, err := s.identities.Authorize(ctx, chatID)
 	if err != nil || !authorization.Authorized() {
@@ -131,8 +114,8 @@ func (s *Service) chatPrincipal(ctx context.Context, chatID int64) (string, bool
 	return authorization.Principal.ID, true
 }
 
-// processTopicService records a tab's creation or rename. The bot's own messages are read too,
-// because a rename the bot made comes back as one; it changes nothing. A fixed tab keeps its name.
+// The bot's own messages are read too, because a rename the bot made comes back as one; it changes
+// nothing.
 func (s *Service) processTopicService(ctx context.Context, bot Bot, message *Message) (processingResult, string, error) {
 	threadID := message.MessageThreadID
 	if !bot.HasTopicsEnabled || message.Chat.Type != ChatTypePrivate || message.Chat.ID <= 0 || message.From == nil || threadID <= 0 {
@@ -184,8 +167,6 @@ func (s *Service) processTopicService(ctx context.Context, bot Bot, message *Mes
 	return result, "", nil
 }
 
-// topicName is a tab name as the registry keeps it: one trimmed line within Telegram's limit, or ""
-// when nothing is left.
 func topicName(name string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -206,7 +187,6 @@ func closeTabKeyboard(ctx context.Context, threadID int64) InlineKeyboard {
 	}}
 }
 
-// parseTabCallback accepts tabs:keep and tabs:close:<thread>.
 func parseTabCallback(data string) (string, int64, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", 0, false
@@ -225,8 +205,6 @@ func parseTabCallback(data string) (string, int64, bool) {
 	return "", 0, false
 }
 
-// processCloseCommand asks before closing the tab /close was sent in. The main view cannot be
-// closed.
 func (s *Service) processCloseCommand(ctx context.Context, message *Message, principalID string) (processingResult, string, error) {
 	threadID := thread.From(ctx)
 	if threadID <= 0 {
@@ -235,10 +213,8 @@ func (s *Service) processCloseCommand(ctx context.Context, message *Message, pri
 	return s.sendCommandReply(ctx, message, principalID, "close", CloseTabPrompt.Format(ctx), closeTabKeyboard(ctx, threadID))
 }
 
-// processTabPress closes a tab once the user confirmed it, or keeps it. Closing cancels the tab's
-// turn, so no reply of it reaches the main view, ends its conversation, and then deletes the tab.
-// The conversation stays closed even when Telegram refuses the delete. The outcome replaces the
-// question, or, when the question was in the closed tab, goes to the main view.
+// Closing cancels the tab's turn first, so no reply of it reaches the main view. The conversation
+// stays closed even when Telegram refuses the delete.
 func (s *Service) processTabPress(ctx context.Context, callback *CallbackQuery, principalID, action string, threadID int64) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: tabsPrefix + "." + action}
 	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID
@@ -283,12 +259,11 @@ func (s *Service) processTabPress(ctx context.Context, callback *CallbackQuery, 
 	return result, "", nil
 }
 
-// freshTabWindow is how long after the user opens a tab its first message may still be a command
-// sent from the main view; the client sends the two about a second apart.
+// The first message of a new tab may be a command sent from the main view; the client sends the two
+// about a second apart.
 const freshTabWindow = 2 * time.Minute
 
-// rememberFreshTab notes a tab the user just opened, dropping the ones whose window has passed,
-// so tabs that never get a message are not kept.
+// Tabs whose window has passed are dropped, so tabs that never get a message are not kept.
 func (s *Service) rememberFreshTab(tab chatTab) {
 	now := time.Now()
 	s.freshTabs.Range(func(key, opened any) bool {
@@ -300,10 +275,8 @@ func (s *Service) rememberFreshTab(tab chatTab) {
 	s.freshTabs.Store(tab, now)
 }
 
-// openedForCommand reports whether a command is the first message of a tab the user just opened.
-// The client opens a tab for every message sent from the main view, commands included, so such a
-// command belongs to the main view. The tab stays fresh until the command is answered, so a
-// retried update is still moved.
+// The client opens a tab for every message sent from the main view, commands included. The tab
+// stays fresh until the command is answered, so a retried update is still moved.
 func (s *Service) openedForCommand(chatID, threadID int64) bool {
 	if threadID <= 0 {
 		return false
@@ -312,9 +285,8 @@ func (s *Service) openedForCommand(chatID, threadID int64) bool {
 	return fresh && time.Since(opened.(time.Time)) < freshTabWindow
 }
 
-// processMainViewCommand answers a command the client put in a tab of its own in the main view, as
-// if it had been sent there, and then deletes that tab. The answer is not a reply to the command,
-// because a reply lands in the tab of the message it answers.
+// The answer is not a reply to the command, because a reply lands in the tab of the message it
+// answers.
 func (s *Service) processMainViewCommand(ctx context.Context, bot Bot, message *Message, principalID, command string, threadID int64) (processingResult, string, error) {
 	moved := *message
 	moved.MessageID, moved.MessageThreadID, moved.ReplyToMessage = 0, 0, nil

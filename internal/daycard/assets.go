@@ -68,9 +68,8 @@ func (set *assetSet) icon(size map[string]*image.NRGBA, condition Condition, nig
 	return size[variants.day]
 }
 
-// Icons are cropped to their visible pixels and shrunk to fit these boxes. Meteocons draw inside a
-// padded 64×64 view box whose padding differs per icon, and the sun is much taller than a cloud,
-// so layout works on the visible shape and caps its height.
+// Meteocons' padding differs per icon, and the sun is much taller than a cloud, so layout works on
+// the visible shape and caps its height.
 var (
 	largeIconLimit = image.Pt(200, 180)
 	smallIconLimit = image.Pt(100, 84)

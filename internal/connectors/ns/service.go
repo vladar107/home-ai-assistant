@@ -1,7 +1,3 @@
-// Package ns is the NS train information connector: for a principal whose trains switch is on,
-// their turns can plan trips between Dutch stations, list departures, and read disruptions from the
-// NS travel information API, and count OV-fiets rental bikes from the NS places API, using one
-// operator key for the whole household.
 package ns
 
 import (
@@ -28,15 +24,12 @@ const (
 )
 
 type Config struct {
-	// APIKey is the operator's NS API Portal subscription key.
 	APIKey string
-	// BaseURL overrides the NS travel information gateway; empty means the public one.
+	// Empty means the public gateway.
 	BaseURL string
-	// PlacesBaseURL overrides the NS places gateway, which reports OV-fiets; empty means the public
-	// one.
+	// Empty means the public gateway.
 	PlacesBaseURL string
-	// Now is the clock for default times, the station list's age, and the result cache; nil means
-	// time.Now.
+	// nil means time.Now.
 	Now func() time.Time
 }
 
@@ -145,13 +138,11 @@ func (s *Service) Shutdown(context.Context) error {
 	return nil
 }
 
-// Switch is each principal's trains switch. Trains are on by default wherever the operator
-// configured a key, since the key is the household's.
+// On by default, since the operator's key is the household's.
 var Switch = integration.Switch{Integration: Integration, Name: "Train information", DefaultOn: true}
 
 func (s *Service) Switch() integration.Switch { return Switch }
 
-// Enabled reports whether the principal has trains on.
 func (s *Service) Enabled(ctx context.Context, principalID string) (bool, error) {
 	return s.switches.Enabled(ctx, principalID, Switch)
 }

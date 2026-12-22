@@ -13,8 +13,8 @@ const (
 	ErrorUnavailable  ErrorClass = "unavailable"
 )
 
-// Error is a normalized Notion failure. It carries the class and HTTP status only, so Notion's
-// message text never reaches a log, an error chain, or the model.
+// Carries the class and HTTP status only, so Notion's message text never reaches a log, an error
+// chain, or the model.
 type Error struct {
 	Class  ErrorClass
 	Status int

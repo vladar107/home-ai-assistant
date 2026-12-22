@@ -19,8 +19,6 @@ import (
 
 const chartTurnID = "6b5a4c3d-2e1f-4b0a-9d8c-7f6e5d4c3b2a"
 
-// samples answers a range query with one series, or with one per instance when the query groups
-// by instance, at the query's start and every step after it.
 func samples(values ...string) func(url.Values) string {
 	return func(query url.Values) string {
 		var start, step float64

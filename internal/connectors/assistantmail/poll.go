@@ -17,15 +17,14 @@ import (
 )
 
 const (
-	// recoveryOverlap reaches back before the point an expired history cursor is recovered from,
-	// since Gmail's internal date need not follow the order messages were added in.
+	// Reaches back before the recovery point, since Gmail's internal date need not follow the order
+	// messages were added in.
 	recoveryOverlap = time.Hour
 	listPageSize    = 100
-	// unreadableAfter is how many polls in a row may fail on one message before it is set aside.
+	// Counts polls in a row that fail on one message before it is set aside.
 	unreadableAfter = 3
 )
 
-// Message results, as counted.
 const (
 	resultRouted     = "routed"
 	resultUnrouted   = "unrouted"
@@ -37,18 +36,13 @@ const (
 
 var routingHeaders = []string{"Delivered-To", "To", "Cc"}
 
-// addressParser reads a display name in a charset Go does not know as its raw bytes, so such a
-// name never costs the addresses of the whole header; only the addresses are used.
+// Reads a display name in a charset Go does not know as raw bytes, so it never costs the addresses
+// of the whole header; only the addresses are used.
 var addressParser = &mail.AddressParser{WordDecoder: &mime.WordDecoder{
 	CharsetReader: func(_ string, input io.Reader) (io.Reader, error) { return input, nil },
 }}
 
-// Poll reads what was added to the mailbox since the stored history cursor, records each new
-// message with its routes, and then starts, off its own goroutine, the triage that tells each
-// principal with the switch on of the new mail that needs them. It
-// reads nothing while no principal with a tag has the switch on, though it still notes the
-// switches, and fails with ErrUnavailable once Google rejected the refresh token. The loop calls
-// it on every tick; it is safe to call directly.
+// Reads nothing while no tagged principal has the switch on, though it still notes the switches.
 func (s *Service) Poll(ctx context.Context) error {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
@@ -150,7 +144,6 @@ func (s *Service) poll(ctx context.Context) (string, error) {
 	return "polled", nil
 }
 
-// resetCursor starts the history cursor from the mailbox's current history id.
 func (s *Service) resetCursor(ctx context.Context) error {
 	historyID, err := s.currentHistoryID(ctx)
 	if err != nil {
@@ -170,8 +163,7 @@ func (s *Service) currentHistoryID(ctx context.Context) (string, error) {
 	return profile.HistoryID, nil
 }
 
-// profile reads the mailbox's profile. The first read after start also checks that the refresh
-// token reads the configured address: a token the operator authorized for another account makes
+// The first read after start also checks the account, so a token authorized for another one makes
 // the mailbox unavailable before any of that account's mail is read.
 func (s *Service) profile(ctx context.Context) (gmail.Profile, error) {
 	var profile gmail.Profile
@@ -196,11 +188,8 @@ func (s *Service) profile(ctx context.Context) (gmail.Profile, error) {
 	return profile, nil
 }
 
-// recover replaces an expired history cursor: it lists every message since a little before the
-// newest one seen, or before the cursor was last saved when none was, records those not seen yet,
-// and restarts from the mailbox's current history id. The id is read first, so a message that
-// arrives while the list is read is in the history after it. The next poll lists the same window
-// again.
+// The history id is read first, so a message that arrives while the list is read is in the history
+// after it.
 func (s *Service) recover(ctx context.Context) error {
 	historyID, err := s.currentHistoryID(ctx)
 	if err != nil {
@@ -237,8 +226,6 @@ func (s *Service) recoveryStart(ctx context.Context) (time.Time, error) {
 	return newest.Add(-recoveryOverlap), nil
 }
 
-// listSince lists every message Gmail's search finds from the time on, in any label, and records
-// those not seen yet.
 func (s *Service) listSince(ctx context.Context, since time.Time) error {
 	query := "after:" + strconv.FormatInt(since.Unix(), 10) + " in:anywhere"
 	var ids []string
@@ -273,9 +260,8 @@ func (s *Service) listSince(ctx context.Context, since time.Time) error {
 	return nil
 }
 
-// process records one message as seen, with a route to each principal it belongs to. A message
-// Gmail no longer has, or one that failed several polls in a row, is recorded without routes so
-// it never holds up the rest; any other failure fails the poll, which reads it again next time.
+// A message that is gone or keeps failing is recorded without routes, so it never holds up the
+// rest.
 func (s *Service) process(ctx context.Context, id string) error {
 	seen, err := s.repository.Seen(ctx, id)
 	if err != nil || seen {
@@ -346,10 +332,8 @@ func (s *Service) process(ctx context.Context, id string) error {
 	return s.record(ctx, id, internalDate, routes, result)
 }
 
-// readFailed handles a message whose headers could not be read. A message Gmail no longer has is
-// recorded at once; one Gmail fails on itself, with a 400 or a 5xx, is recorded after it failed
-// several polls in a row. A rate limit, an authorization problem or a broken connection says
-// nothing about the message and only fails the poll.
+// A rate limit, an authorization problem or a broken connection says nothing about the message, so
+// it only fails the poll.
 func (s *Service) readFailed(ctx context.Context, id string, err error) error {
 	var googleErr *google.Error
 	if !errors.As(err, &googleErr) || ctx.Err() != nil {
@@ -372,7 +356,6 @@ func (s *Service) readFailed(ctx context.Context, id string, err error) error {
 	return err
 }
 
-// record stores the message as seen and counts it, once.
 func (s *Service) record(ctx context.Context, id string, internalDate time.Time, routes []Route, result string) error {
 	fresh, err := s.repository.RecordSeen(ctx, id, internalDate, routes)
 	if err != nil {
@@ -384,8 +367,6 @@ func (s *Service) record(ctx context.Context, id string, internalDate time.Time,
 	return nil
 }
 
-// tagPrincipals returns the principals whose tags, current or retired, the message was addressed
-// to on the mailbox's own address, in Delivered-To, To and Cc together.
 func (s *Service) tagPrincipals(message gmail.Message) []string {
 	var principals []string
 	for _, name := range routingHeaders {
@@ -405,8 +386,6 @@ func (s *Service) tagPrincipals(message gmail.Message) []string {
 	return principals
 }
 
-// sentFor returns the principal a message the mailbox sent was written for, read from the tagged
-// address in its Reply-To.
 func (s *Service) sentFor(message gmail.Message) (string, bool) {
 	for _, value := range message.HeaderValues("Reply-To") {
 		for _, address := range addresses(value) {
@@ -420,8 +399,6 @@ func (s *Service) sentFor(message gmail.Message) (string, bool) {
 	return "", false
 }
 
-// tagOf returns the plus tag of an address on the mailbox's own address: the text after the
-// first + up to the next one, with the rest of the address matched as Gmail delivers it.
 func (s *Service) tagOf(address string) (string, bool) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	at := strings.LastIndex(address, "@")
@@ -436,8 +413,8 @@ func (s *Service) tagOf(address string) (string, bool) {
 	return tag, true
 }
 
-// gmailBase is the mailbox an address without its tag reaches: Gmail ignores dots in its own
-// addresses and treats googlemail.com as gmail.com; any other domain is taken as written.
+// Gmail ignores dots in its own addresses and treats googlemail.com as gmail.com; any other domain
+// is taken as written.
 func gmailBase(local, domain string) string {
 	if domain == "googlemail.com" {
 		domain = "gmail.com"
@@ -448,9 +425,8 @@ func gmailBase(local, domain string) string {
 	return local + "@" + domain
 }
 
-// addresses reads the addresses of one header value. A value that cannot be read as a whole is
-// read item by item, and an item that cannot be read still counts when it is a bare address, so
-// one malformed header loses as little as possible.
+// A value that cannot be read as a whole is read item by item, so one malformed header loses as
+// little as possible.
 func addresses(value string) []string {
 	if list, err := addressParser.ParseList(value); err == nil {
 		found := make([]string, 0, len(list))

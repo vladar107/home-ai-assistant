@@ -6,8 +6,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/notionsim"
 )
 
-// seedNotionTables shares each table of the case's notion section with the world's token: the data
-// source with its typed columns, and a page for every row.
 func seedNotionTables(sim *notionsim.Simulator, tables []notionDataSource, edited string) {
 	for _, table := range tables {
 		title := cmp.Or(table.TitleProperty, defaultNotionTitleProperty)
@@ -47,7 +45,6 @@ func notionSchema(property notionProperty) map[string]any {
 	return schema
 }
 
-// notionValue is a row's cell in the shape Notion returns, empty when the case gave no value.
 func notionValue(property notionProperty, value any) map[string]any {
 	id := "prop-" + property.Name
 	cell := map[string]any{"id": id, "type": property.Type}

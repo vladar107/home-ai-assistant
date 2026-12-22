@@ -22,7 +22,6 @@ const (
 	firstBlock       = "🇳🇱 <b>Dutch phrase of the day</b>\n<b>Mag ik even langs?</b>\nJe wilt iemand in de trein passeren.\n<tg-spoiler>Can I get past? — You want to get past someone on the train.</tg-spoiler>"
 )
 
-// setPhrase turns alice's Dutch phrase on or off.
 func (h *conversationHarness) setPhrase(on bool) {
 	h.t.Helper()
 	if err := h.switches.SetEnabled(h.ctx, "alice", dutchphrase.Switch, on); err != nil {
@@ -30,7 +29,6 @@ func (h *conversationHarness) setPhrase(on bool) {
 	}
 }
 
-// answerTurn answers the next turn, which must not be the Dutch phrase's.
 func answerTurn(t *testing.T, h *conversationHarness, runtime *controlledRuntime, reply string) {
 	t.Helper()
 	call := receive(t, h.ctx, runtime.calls)
@@ -40,7 +38,6 @@ func answerTurn(t *testing.T, h *conversationHarness, runtime *controlledRuntime
 	call.answer <- agentruntime.RunResult{Response: reply, Final: reply}
 }
 
-// answerPhrase answers the next turn, which must be the Dutch phrase's, and returns its message.
 func answerPhrase(t *testing.T, h *conversationHarness, runtime *controlledRuntime, reply string) string {
 	t.Helper()
 	call := receive(t, h.ctx, runtime.calls)
@@ -51,7 +48,6 @@ func answerPhrase(t *testing.T, h *conversationHarness, runtime *controlledRunti
 	return call.request.Message
 }
 
-// messageWithoutTurn is the next message sent, failing when another turn starts first.
 func messageWithoutTurn(t *testing.T, h *conversationHarness, runtime *controlledRuntime) sentMessage {
 	t.Helper()
 	select {
@@ -86,9 +82,6 @@ func (h *conversationHarness) runHeadsUpNow(jobID string) {
 	h.scheduler.Wake()
 }
 
-// The first Heads-up of a day ends with the phrase, sent alone on a quiet morning with its
-// translation behind a spoiler. A later scheduled run the same day adds none, a manual run shows the
-// day's phrase again, and the next day's phrase is never one sent before.
 func TestHeadsUpEndsWithTheDutchPhraseOncePerDay(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -150,8 +143,6 @@ func TestHeadsUpEndsWithTheDutchPhraseOncePerDay(t *testing.T) {
 	}
 }
 
-// The phrase never changes a run beyond adding itself: with the switch off, after a failed turn, and
-// when the phrase's own turn fails or cannot be read, the run is what its turn made it.
 func TestHeadsUpWithoutAPhraseIsAsTheTurnMadeIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -207,9 +198,6 @@ func TestHeadsUpWithoutAPhraseIsAsTheTurnMadeIt(t *testing.T) {
 	}
 }
 
-// The phrase's toggle shows on the Heads-up page only while Heads-up is on, and its switch outlives
-// Heads-up being turned off and on again. /privacy names the kept phrases while the phrase is on or
-// any phrase was sent.
 func TestDutchPhraseToggleFollowsHeadsUp(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

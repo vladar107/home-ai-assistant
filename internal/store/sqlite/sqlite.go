@@ -23,12 +23,11 @@ const (
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
-	// placeholderRandom is where placeholder suffixes come from; nil is crypto/rand.
+	// Nil means crypto/rand.
 	placeholderRandom io.Reader
 }
 
-// SetClock replaces the clock the store stamps approval and schedule writes with; call it before
-// the store is used. The default is time.Now.
+// Call it before the store is used.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
 
 func (s *Store) clock() time.Time {

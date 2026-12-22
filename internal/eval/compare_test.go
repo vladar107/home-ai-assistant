@@ -65,7 +65,7 @@ func TestPairedDifferencesWithOneCaseHasNoInterval(t *testing.T) {
 	}
 }
 
-// storedRun builds a run whose cases each have the given trial outcomes, p for passed and f for failed.
+// In a trial string, p is passed and f is failed.
 func storedRun(id, variant, fingerprint string, started time.Time, cases map[string]string) *Result {
 	r := &Result{
 		RunID: id, StartedAt: started, FinishedAt: started.Add(time.Minute), Commit: "c1", PiVersion: "1.0", Provider: "p",

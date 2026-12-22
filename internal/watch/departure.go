@@ -15,15 +15,12 @@ const (
 	serviceNS  = "ns"
 	serviceBus = "bus"
 
-	// delayStep is how many more minutes past the threshold a delay must grow before it counts as
-	// a new state, so a delay creeping up a minute at a time alerts once per step, not per minute.
+	// A delay creeping up a minute at a time alerts once per step, not per minute.
 	delayStep = 5
-	// dutchZone is where NS and the bus services read planned times.
+	// NS and the bus services read planned times in this zone.
 	dutchZone = "Europe/Amsterdam"
 )
 
-// DepartureEvaluator checks departure watches: one planned train or bus through the train or bus
-// service, each under the owner's own trains or buses switch.
 type DepartureEvaluator struct {
 	trains transit.Departures
 	buses  transit.Departures
@@ -35,8 +32,7 @@ var (
 	_ Resolver  = (*DepartureEvaluator)(nil)
 )
 
-// NewDepartureEvaluator checks trains with trains and buses with buses; either may be nil, and a
-// watch of that mode then fails its checks and cannot be proposed.
+// Either may be nil; a watch of that mode then fails its checks and cannot be proposed.
 func NewDepartureEvaluator(trains, buses transit.Departures) (*DepartureEvaluator, error) {
 	if trains == nil && buses == nil {
 		return nil, fmt.Errorf("departure watches need a train or a bus service")
@@ -48,8 +44,6 @@ func NewDepartureEvaluator(trains, buses transit.Departures) (*DepartureEvaluato
 	return &DepartureEvaluator{trains: trains, buses: buses, dutch: dutch}, nil
 }
 
-// Resolve refuses a mode the owner has switched off or this service cannot check, and a station or
-// stop name that does not mean exactly one; train stations come back with their full names.
 func (e *DepartureEvaluator) Resolve(ctx context.Context, principalID string, spec Spec) (Spec, error) {
 	target := &spec.Target
 	switch target.Mode {
@@ -84,9 +78,8 @@ func (e *DepartureEvaluator) Resolve(ctx context.Context, principalID string, sp
 	return spec, nil
 }
 
-// Evaluate checks the watch's one planned departure. A departure that could not be checked is an
-// upstream failure; one that is no longer in the timetable is a state that always alerts, since
-// the train or bus the user counts on is gone, or the watch names a time it never leaves at.
+// A departure no longer in the timetable always alerts, since the train or bus the user counts on
+// is gone.
 func (e *DepartureEvaluator) Evaluate(ctx context.Context, principalID string, watch Watch, occurrence Occurrence) (Observation, error) {
 	departure, err := e.check(ctx, principalID, watch.Target, occurrence)
 	if err != nil {
@@ -137,8 +130,6 @@ func (e *DepartureEvaluator) check(ctx context.Context, principalID string, targ
 	return departure, nil
 }
 
-// connectorError marks a service's refusal about itself as an upstream failure; a switch the
-// owner turned off, or a name that no longer resolves, fails the check as it is.
 func connectorError(service string, err error) error {
 	var refusal *transit.RefusalError
 	if errors.As(err, &refusal) && refusal.Unavailable && !refusal.Disabled {
@@ -147,10 +138,8 @@ func connectorError(service string, err error) error {
 	return err
 }
 
-// departureObservation normalizes a checked departure to the watch's triggers. A delay under the
-// threshold is on time, and over it the state moves only in steps of delayStep minutes; what the
-// watch does not alert on is left out of the state, except a cancellation, which is stored
-// silently so it is never reported as "back to normal".
+// A cancellation the watch does not alert on is still stored silently, so it is never reported as
+// "back to normal".
 func departureObservation(spec Spec, departure transit.Departure, location *time.Location) Observation {
 	watched := func(trigger string) bool { return slices.Contains(spec.Triggers, trigger) }
 	observation := Observation{Headline: departureHeadline(departure, location), Details: departureDetails(departure, location)}
@@ -181,13 +170,10 @@ func departureObservation(spec Spec, departure transit.Departure, location *time
 	return observation
 }
 
-// delayBucket is the delay rounded down to a step of delayStep minutes past the threshold.
 func delayBucket(threshold, delay int) int {
 	return threshold + (delay-threshold)/delayStep*delayStep
 }
 
-// departureHeadline is the departure with its status phrase word for word, such as
-// "07:42 Den Haag Centraal → Zwolle: cancelled".
 func departureHeadline(departure transit.Departure, location *time.Location) string {
 	route := departure.From
 	if departure.To != "" {
@@ -200,7 +186,6 @@ func departureHeadline(departure transit.Departure, location *time.Location) str
 	return headline
 }
 
-// departureDetails are the legs and the service's note, as the departure checks write them.
 func departureDetails(departure transit.Departure, location *time.Location) []string {
 	var builder strings.Builder
 	transit.Write(&builder, location, []transit.Departure{departure})

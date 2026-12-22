@@ -25,8 +25,7 @@ func fixture(t *testing.T, name string) []byte {
 	return data
 }
 
-// build writes the smallest PDF the library accepts, one page per entry, so the caps can be
-// exercised without committing a hundred-page fixture.
+// Built here so the caps can be exercised without committing a hundred-page fixture.
 func build(pages []string) []byte {
 	contents := make([]content, len(pages))
 	for index, text := range pages {
@@ -35,7 +34,6 @@ func build(pages []string) []byte {
 	return assemble(contents)
 }
 
-// content is one page's content stream, with the stream dictionary entries besides its length.
 type content struct {
 	entries string
 	data    []byte
@@ -69,11 +67,9 @@ func assemble(pages []content) []byte {
 	return out.Bytes()
 }
 
-// bomb writes a PDF whose one page has a content stream of inflated MiB, compressed to a small
-// fraction of that: operands with no operator, which the library keeps on its stack, each in a
-// value many times its two bytes. Once the window holds nothing but the repeated pattern, every
-// flushed block of the compressor decodes the same way, so one block repeated stands for the whole
-// stream without compressing all of it.
+// The library keeps operands with no operator on its stack, each in a value many times its two
+// bytes. Once the window holds only the repeated pattern every flushed block decodes the same way,
+// so one block repeated stands for the whole stream.
 func bomb(t *testing.T, inflated int) []byte {
 	t.Helper()
 	var stream bytes.Buffer

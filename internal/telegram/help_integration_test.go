@@ -12,9 +12,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/notionsim"
 )
 
-// coreToolNames are the tools every chat turn is offered without an integration, in the order the
-// application registers them: pictures, withdrawing a proposal, reactions, the conversation's
-// language, jobs and reminders, memory, collections, projects, intake records, and trips.
+// In the order the application registers them.
 var coreToolNames = []string{
 	"generate_image", "proposal_withdraw", "react", "conversation_language",
 	"schedule_list", "schedule_get", "reminder_set", "reminder_cancel", "schedule_propose", "schedule_update", "schedule_remove",
@@ -23,28 +21,18 @@ var coreToolNames = []string{
 	"trip_list", "trip_add", "trip_update",
 }
 
-// chatTools is a chat turn's tool list: a test's own tools first, then the core tools, then the
-// integrations' tools, chart, which charts their series as well as the model's own values, and
-// app_help last.
 func chatTools(own []string, integrations ...string) []string {
 	return slices.Concat(own, coreToolNames, integrations, []string{"chart", "app_help"})
 }
 
-// privacyLines is the /privacy answer of a conversation with these lines below the opening
-// paragraph. Attachments, jobs, voice, and memory are always among them, as the application always
-// runs them.
 func privacyLines(lines ...string) string {
 	return localetest.English(ConversationPrivacyReply) + privacyItem + localetest.English(modelUsagePrivacyLine) + privacyItem + strings.Join(lines, privacyItem)
 }
 
-// onlyCoreTools tells whether a turn carries the core tools alone, as one without any granted
-// integration does.
 func onlyCoreTools(set agentruntime.ToolSet) bool {
 	return slices.Equal(toolNames(set), chatTools(nil))
 }
 
-// /help and an unknown command list exactly what is registered, plus the commands answered only
-// when typed.
 func TestHelpListsTheRegisteredCommands(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{schedules: newTestClock(t, mondayMorning)})

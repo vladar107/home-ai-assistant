@@ -17,8 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// collectionLanguageRecorder keeps the summaries the service proposes, then lets the harness's
-// confirmer execute them.
 type collectionLanguageRecorder struct {
 	inner     *confirmer
 	summaries []string

@@ -1,6 +1,3 @@
-// Package oauth is the MCP connector's OAuth client: discovery of a server's authorization server
-// by the MCP authorization specification, validated against the operator's pinned issuer and
-// resource, with every request through the outbound guard.
 package oauth
 
 import (
@@ -23,30 +20,25 @@ const (
 	methodS256 = "S256"
 )
 
-// Handshake is what the unauthenticated initialize says about the client, as the connector's own
-// initialize says it: the protocol revision it asks for, and its name and version.
 type Handshake struct {
 	Revision      string
 	ClientName    string
 	ClientVersion string
 }
 
-// Discovery is what one Connect learned about a server's sign-in. A nil scope list means the
-// source named none.
+// A nil scope list means the source named none.
 type Discovery struct {
-	// Resource is the resource URI tokens are requested for; Issuer is the pinned issuer, which
-	// the server's metadata named exactly.
 	Resource string
 	Issuer   string
 
 	AuthorizationEndpoint string
 	TokenEndpoint         string
-	// RevocationEndpoint and RegistrationEndpoint are empty when the server names none.
+	// Empty when the server names none.
 	RevocationEndpoint   string
 	RegistrationEndpoint string
 
-	// ChallengeScopes are the scope of the server's 401 challenge, ResourceScopes the protected
-	// resource metadata's scopes_supported, and ServerScopes the authorization server's.
+	// From the server's 401 challenge, the protected resource metadata, and the authorization
+	// server, in that order.
 	ChallengeScopes []string
 	ResourceScopes  []string
 	ServerScopes    []string
@@ -75,8 +67,8 @@ type serverDocument struct {
 	AuthorizationResponseIssParameterSupported bool     `json:"authorization_response_iss_parameter_supported"`
 }
 
-// canonicalResource is a server URL in the canonical form of RFC 8707 and the MCP specification:
-// scheme and host in lower case, no fragment, the path and port kept as given.
+// The canonical form is that of RFC 8707 and the MCP specification: scheme and host in lower case,
+// no fragment, the path and port kept as given.
 func canonicalResource(serverURL string) (string, error) {
 	parsed, err := url.Parse(serverURL)
 	if err != nil || !parsed.IsAbs() || parsed.Host == "" {
@@ -88,8 +80,6 @@ func canonicalResource(serverURL string) (string, error) {
 	return parsed.String(), nil
 }
 
-// entryResource is the resource an entry's tokens are bound to: its explicit resource, or else
-// its URL in canonical form.
 func entryResource(serverURL string, settings config.MCPOAuth) (string, error) {
 	if settings.Resource != "" {
 		return settings.Resource, nil
@@ -97,10 +87,7 @@ func entryResource(serverURL string, settings config.MCPOAuth) (string, error) {
 	return canonicalResource(serverURL)
 }
 
-// Discover runs discovery for one catalog entry through its guard, afresh on every call. It sends
-// an unauthenticated initialize and reads the 401's challenge, finds the protected resource
-// metadata, checks that it names the entry's resource and pinned issuer, then fetches and checks
-// the pinned issuer's metadata. A server without protected resource metadata is taken to use the
+// Runs afresh on every call. A server without protected resource metadata is taken to use the
 // pinned issuer.
 func Discover(ctx context.Context, guard *Guard, serverURL string, settings config.MCPOAuth, handshake Handshake) (Discovery, error) {
 	endpoint, err := parseHTTPS(serverURL)
@@ -153,8 +140,6 @@ func Discover(ctx context.Context, guard *Guard, serverURL string, settings conf
 	return found, nil
 }
 
-// probe sends an unauthenticated initialize and returns the Bearer challenge of a 401, or the
-// zero challenge when the server answered without one.
 func probe(ctx context.Context, guard *Guard, serverURL string, handshake Handshake) (Bearer, error) {
 	body, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -191,10 +176,8 @@ func probe(ctx context.Context, guard *Guard, serverURL string, handshake Handsh
 	}
 }
 
-// protectedResource returns the server's protected resource metadata: from the challenge's
-// resource_metadata when it names one, else from the path-inserted and then the root well-known
-// URI, each keeping the server URL's query as RFC 9728 does. It returns nil when the server
-// publishes none.
+// The path-inserted well-known URI comes before the root one, and each keeps the server URL's
+// query, as RFC 9728 does.
 func protectedResource(ctx context.Context, guard *Guard, endpoint *url.URL, challenge Bearer) (*resourceDocument, error) {
 	var document resourceDocument
 	if challenge.ResourceMetadata != "" {
@@ -233,9 +216,8 @@ func protectedResource(ctx context.Context, guard *Guard, endpoint *url.URL, cha
 	return nil, nil
 }
 
-// serverMetadata fetches the issuer's metadata from the first well-known URI that has it, in the
-// specification's order: RFC 8414 and then OIDC with the issuer's path inserted, then OIDC with
-// it appended; an issuer without a path has only the first two.
+// The order is the specification's: RFC 8414, then OIDC with the issuer's path inserted, then OIDC
+// with it appended.
 func serverMetadata(ctx context.Context, guard *Guard, issuer *url.URL) (serverDocument, error) {
 	origin := issuer.Scheme + "://" + issuer.Host
 	issuerPath := strings.TrimSuffix(issuer.EscapedPath(), "/")
@@ -256,8 +238,6 @@ func serverMetadata(ctx context.Context, guard *Guard, issuer *url.URL) (serverD
 	return serverDocument{}, ErrDiscovery
 }
 
-// checkServer holds the authorization server's metadata to the pinned issuer, the endpoint rules
-// and the entry's client kind.
 func checkServer(ctx context.Context, guard *Guard, metadata serverDocument, settings config.MCPOAuth) error {
 	if metadata.Issuer != settings.Issuer {
 		return ErrIssuerMismatch
@@ -292,8 +272,7 @@ func checkServer(ctx context.Context, guard *Guard, metadata serverDocument, set
 	return nil
 }
 
-// fetchJSON gets a JSON document into target. It reports false, with no error, when the server
-// answers that the document is not there.
+// False without an error means the server answered that the document is not there.
 func fetchJSON(ctx context.Context, guard *Guard, target string, into any) (bool, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {

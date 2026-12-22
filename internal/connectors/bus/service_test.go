@@ -60,7 +60,6 @@ func (c *clock) advance(by time.Duration) {
 	c.now = c.now.Add(by)
 }
 
-// simulator stands in for OVapi, its GTFS directory, and Transitous, and records every request.
 type simulator struct {
 	t *testing.T
 
@@ -165,7 +164,6 @@ func writeJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-// seen lists the requests made to paths starting with prefix.
 func (s *simulator) seen(prefix string) []*http.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -178,7 +176,6 @@ func (s *simulator) seen(prefix string) []*http.Request {
 	return found
 }
 
-// editPass changes one pass of the captured OVapi answer.
 func (s *simulator) editPass(code, key string, edit func(map[string]any)) {
 	s.t.Helper()
 	s.mu.Lock()
@@ -273,8 +270,7 @@ func newFixture(t *testing.T, opts options) *fixture {
 	return f
 }
 
-// gtfsArchive builds a GTFS zip around the fixture tables, behind a large incompressible entry,
-// so the directory can only be read efficiently by ranges.
+// The large incompressible entry means the directory can only be read efficiently by ranges.
 func gtfsArchive(t *testing.T) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
@@ -342,7 +338,6 @@ var fixtureAlerts = []testAlert{
 	},
 }
 
-// alertFeed encodes fixtureAlerts as a GTFS-realtime feed message.
 func alertFeed(t *testing.T) []byte {
 	t.Helper()
 	translated := func(text string) []byte {
@@ -421,8 +416,8 @@ func (f *fixture) toolSet(principalID string) agentruntime.ToolSet {
 	return set
 }
 
-// call runs one tool for alice through a real broker turn, so the grant recheck, the size limit,
-// and the untrusted-data prefix all apply.
+// Goes through a real broker turn, so the grant recheck, the size limit, and the untrusted-data
+// prefix all apply.
 func (f *fixture) call(name string, arguments any) agentruntime.ToolResult {
 	f.t.Helper()
 	set := f.toolSet("alice")
@@ -532,7 +527,6 @@ func TestLiveTripFromHomeUsesOneOVapiCall(t *testing.T) {
 	if got := len(f.server.seen("/transitous/")); got != 0 {
 		t.Fatalf("Transitous requests = %d for a live trip", got)
 	}
-	// The directory came out of the archive by ranges, not as a whole download.
 	for _, request := range f.server.seen("/gtfs/gtfs-nl.zip") {
 		if request.Header.Get("Range") == "" {
 			t.Fatal("the archive was requested without a range")
@@ -611,9 +605,7 @@ func TestStopNamesResolveOrOfferCandidates(t *testing.T) {
 	}
 	// The name resolves although the stop has no OVapi codes; its board comes from Transitous.
 	wantContains(t, f.text("bus_stop_status", map[string]any{"stop": "Soest Soestdijk Noord"}), "Next departures from Soest, Soestdijk Noord")
-	// Apostrophes and hyphens fold away, so the way people type it finds "'s-Hertogenbosch".
 	wantContains(t, f.text("bus_stop_status", map[string]any{"stop": "s Hertogenbosch Centraal Station"}), "Next departures from 's-Hertogenbosch, Centraal Station")
-	// The stop may come before its town, with or without the comma.
 	for _, name := range []string{"Stadhuis, Amersfoort", "stadhuis amersfoort"} {
 		wantContains(t, f.text("bus_stop_status", map[string]any{"stop": name}), "Live departures from Amersfoort, Stadhuis")
 	}
@@ -737,9 +729,8 @@ func TestArriveByAndTransfersAreRendered(t *testing.T) {
 func TestPlansKeepToTheLimitAndTheirOwnTime(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{contact: contact})
-	// Two days ahead the future works at the home stop apply.
-	// "Leiden Centraal" names both the railway platforms and the bus stop beside them; being one
-	// place, they resolve without a choice.
+	// Two days ahead the future works at the home stop apply. "Leiden Centraal" names both the
+	// railway platforms and the bus stop beside them, which count as one place.
 	text := f.text("bus_trip", map[string]any{"to": "Leiden Centraal", "date_time": "2026-10-06T20:00", "limit": 1})
 	wantContains(t, text, "to Leiden Centraal, departing from Tue 6 Oct 20:00", "1. ", "Future works at Amersfoort Stadhuis")
 	wantLacks(t, text, "\n2. ", "Expired works")
@@ -764,13 +755,11 @@ type area struct {
 	name  string
 }
 
-// townAreas are the areas Transitous gives a match in a town: the country, the province, the
-// gemeente and the woonplaats.
+// The levels are Transitous's: country, province, gemeente, and woonplaats.
 func townAreas(province, town string) []area {
 	return []area{{2, "Netherlands"}, {3, "Netherlands"}, {4, province}, {8, town}, {10, town}}
 }
 
-// geocodeMatch is one Dutch match in the shape of the recorded Transitous geocoder answer.
 func geocodeMatch(kind, name string, lat, lon float64, areas []area) map[string]any {
 	list := []map[string]any{}
 	for _, item := range areas {
@@ -783,7 +772,6 @@ func geocodeMatch(kind, name string, lat, lon float64, areas []area) map[string]
 	return match
 }
 
-// addressMatch is a geocoded address with the street and house number the geocoder gives it.
 func addressMatch(name, street, number string, lat, lon float64, areas []area) map[string]any {
 	match := geocodeMatch("ADDRESS", name, lat, lon, areas)
 	match["street"] = street
@@ -845,7 +833,7 @@ func TestGeocodedPlaceLiesInTheTownTheQueryNames(t *testing.T) {
 		name    string
 		query   string
 		matches []map[string]any
-		// want is the chosen place's name, or empty when no place may be found.
+		// Empty when no place may be found.
 		want string
 	}{
 		{"a match in the named town wins over a stop elsewhere", "Somestraat 15, Eastbrook", []map[string]any{wrongTownStop, address}, "Somestraat 15"},
@@ -943,12 +931,11 @@ func TestTownGluedToTheStreetBeforeTheCountryIsItsOwnPart(t *testing.T) {
 		return geocodeMatch("ADDRESS", name, 52.15, 5.38, townAreas("Northmark", town))
 	}
 	for _, test := range []struct {
-		name  string
-		query string
-		// sent is the text the geocoder receives.
+		name    string
+		query   string
 		sent    string
 		matches []map[string]any
-		// want is the chosen place's name, or empty when no place may be found.
+		// Empty when no place may be found.
 		want string
 	}{
 		{"a house number", "Somestraat 15 Eastbrook, Netherlands", "Somestraat 15, Eastbrook",

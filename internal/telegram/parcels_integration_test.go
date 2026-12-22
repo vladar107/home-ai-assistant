@@ -23,7 +23,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// parcelTracker stands for the tracker's Stop: it stops the parcel in the store and remembers which.
 type parcelTracker struct {
 	store *sqlite.Store
 	cards parcel.Cards
@@ -103,7 +102,6 @@ func (h *parcelHook) switched() []bool {
 	return append([]bool(nil), h.calls...)
 }
 
-// failingSettings refuses to save while failing is set, and to load while loadFailing is.
 type failingSettings struct {
 	*sqlite.Store
 	failing     atomic.Bool
@@ -124,8 +122,6 @@ func (f *failingSettings) SaveSettings(ctx context.Context, settings parcel.Sett
 	return f.Store.SaveSettings(ctx, settings)
 }
 
-// parcelRig is Alice's and Bob's chats with the parcel cards, the Stop tracking taps, and the
-// Parcels page wired in as the application does.
 type parcelRig struct {
 	*conversationHarness
 	runtime  *controlledRuntime
@@ -183,7 +179,6 @@ func sampleParcel() parcel.Parcel {
 	}
 }
 
-// add stores the parcel and, once it is sent, its card.
 func (r *parcelRig) add(found parcel.Parcel) parcel.Parcel {
 	r.t.Helper()
 	stored, _, err := r.store.UpsertParcel(r.ctx, found)
@@ -316,8 +311,6 @@ func TestParcelWidgetCardInEnglishAndRussian(t *testing.T) {
 	}
 }
 
-// Every field is capped, so the data fits Telegram's kilobyte however long and however wide the
-// texts from outside are, and the caption of the same parcel keeps its link.
 func TestParcelWidgetWorstCaseFitsTheDataAndKeepsTheCaptionLink(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)
@@ -625,7 +618,6 @@ func TestStopTrackingFromTheTextCardsButton(t *testing.T) {
 		t.Fatalf("tracker stops = %v", stops)
 	}
 
-	// Another user's press, and one from a message that is not the card, stop nothing.
 	other := r.card(r.add(func() parcel.Parcel { p := sampleParcel(); p.Number = "3SABCD7654321"; return p }()))
 	r.nextMessage()
 	r.push(callbackUpdate(2, 202, other.CardMessage, "parcel:stop:"+other.ID))
@@ -761,7 +753,6 @@ func TestParcelsPageSwitchSourcesMailAndHooks(t *testing.T) {
 	}
 }
 
-// overview opens the settings overview and returns its text.
 func (r *parcelRig) overview(updateID int64, settings sentMessage) string {
 	r.t.Helper()
 	r.push(callbackUpdate(updateID, 101, settings.messageID, "nav:root"))
@@ -820,7 +811,6 @@ func TestParcelsPagePostcodeIsSetChangedAndCleared(t *testing.T) {
 	}
 }
 
-// A Set postcode button pressed after Parcels was turned off starts no intake.
 func TestParcelsPagePostcodeButtonWhileOffTakesNothing(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)
@@ -898,7 +888,6 @@ func TestParcelsPageSurvivesAFailingSourceListAndHook(t *testing.T) {
 	if overview := r.overview(4, settings); !strings.Contains(overview, "⚠ "+localetest.English(parcelsSourcesUnknownNote)) {
 		t.Fatalf("overview = %s", overview)
 	}
-	// A press that changes nothing does not signal the tracker again.
 	r.press(5, 101, settings.messageID, "parcels:on")
 	if got := r.hook.switched(); len(got) != 1 {
 		t.Fatalf("hook calls = %v, want one", got)

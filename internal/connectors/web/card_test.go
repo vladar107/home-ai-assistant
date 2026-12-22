@@ -30,8 +30,8 @@ const turnID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
 const geocodingZwolle = `{"results":[{"id":2743477,"name":"Zwolle","latitude":52.5125,"longitude":6.09444,` +
 	`"feature_code":"PPLA","population":111805,"country_code":"NL","timezone":"Europe/Amsterdam","country":"The Netherlands","admin1":"Overijssel"}]}`
 
-// hourlyZwolle is a cold, overcast 2026-09-28 with a wet evening: light rain from 17:00 to
-// 20:00, a thunderstorm at 18:00 and snow at 19:00.
+// A cold, overcast 2026-09-28: light rain from 17:00 to 20:00, a thunderstorm at 18:00 and snow at
+// 19:00.
 func hourlyZwolle() string {
 	var times, temperatures, rain, codes, gusts []string
 	for hour := range 24 {
@@ -64,8 +64,6 @@ type cardSimulator struct {
 	forecasts int
 }
 
-// openMeteoDay answers the card's requests: hourly fields plus the day's sunrise and sunset, for
-// Amsterdam and Zwolle on 2026-09-28.
 func (f *fixture) openMeteoDay() *cardSimulator {
 	simulator := &cardSimulator{}
 	f.route("geocoding.test/v1/search", func(w http.ResponseWriter, r *http.Request) {
@@ -118,8 +116,6 @@ func newCardFixture(t *testing.T) (*fixture, *outbox.Box) {
 	return newFixtureWith(t, web.Config{Cards: box}), box
 }
 
-// callInTurn runs the card tool through a broker turn that carries the turn key, as the
-// conversation and the scheduler set it.
 func (f *fixture) callInTurn(turn string, arguments any) agentruntime.ToolResult {
 	f.t.Helper()
 	set, err := f.broker.ToolsFor(tools.WithRun(tools.WithTurn(f.ctx, turn), tools.NewRun("")), "alice")
@@ -278,9 +274,6 @@ func TestWeatherCardRefusals(t *testing.T) {
 	}
 }
 
-// TestWeatherToolsShareOnePlaceLookup checks that a saved place's name means the same coordinates
-// in the forecast, the card, and a weather watch, and that a card leg can give coordinates under
-// its label.
 func TestWeatherToolsShareOnePlaceLookup(t *testing.T) {
 	t.Parallel()
 	f, box := newCardFixture(t)
@@ -357,8 +350,6 @@ func TestWeatherCardAsksToCheckAPlaceAnIncompleteLookupChose(t *testing.T) {
 	stagedCard(t, box, turn)
 }
 
-// TestAReplyCarriesOneImage runs the day card and a chart in one run of a turn, in either order:
-// whichever stages first stays, and the other is refused.
 func TestAReplyCarriesOneImage(t *testing.T) {
 	t.Parallel()
 	f, box := newCardFixture(t)
@@ -428,8 +419,6 @@ func TestWeatherCardFollowsTheWebSwitch(t *testing.T) {
 	}
 }
 
-// fakeTrains stands in for the NS connector at the web connector's Trains boundary: it answers
-// each direction, keyed by its from station, and records what it was asked.
 type fakeTrains struct {
 	mu       sync.Mutex
 	reports  map[string]transit.TripStatus

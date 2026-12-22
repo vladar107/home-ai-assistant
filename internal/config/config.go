@@ -23,29 +23,27 @@ type Config struct {
 	ShutdownTimeout  time.Duration
 	AllowNonLoopback bool
 	DataDir          string
-	// Timezone is the household's IANA zone: chat turns tell the model the time in it, and
-	// scheduled jobs use it unless a job names its own.
-	Timezone      string
-	Telegram      TelegramConfig
-	Conversation  ConversationConfig
-	Notion        NotionConfig
-	Google        GoogleConfig
-	Assistant     AssistantConfig
-	AssistantMail AssistantMailConfig
-	NAS           NASConfig
-	MCP           MCPConfig
-	Web           WebConfig
-	NS            NSConfig
-	Flights       FlightsConfig
-	HA            HAConfig
-	Parcels       ParcelsConfig
-	Grafana       GrafanaConfig
-	Bus           BusConfig
-	Location      LocationConfig
-	Tasks         TasksConfig
-	Watches       WatchesConfig
-	TypeSafe      TypeSafeConfig
-	Observability ObservabilityConfig
+	Timezone         string
+	Telegram         TelegramConfig
+	Conversation     ConversationConfig
+	Notion           NotionConfig
+	Google           GoogleConfig
+	Assistant        AssistantConfig
+	AssistantMail    AssistantMailConfig
+	NAS              NASConfig
+	MCP              MCPConfig
+	Web              WebConfig
+	NS               NSConfig
+	Flights          FlightsConfig
+	HA               HAConfig
+	Parcels          ParcelsConfig
+	Grafana          GrafanaConfig
+	Bus              BusConfig
+	Location         LocationConfig
+	Tasks            TasksConfig
+	Watches          WatchesConfig
+	TypeSafe         TypeSafeConfig
+	Observability    ObservabilityConfig
 }
 
 func Load() (Config, error) {

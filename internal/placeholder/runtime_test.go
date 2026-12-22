@@ -12,7 +12,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// callingRuntime makes one tool call with the given arguments and answers with its result.
 type callingRuntime struct {
 	arguments json.RawMessage
 }
@@ -44,7 +43,6 @@ func TestUndecodableArgumentsFailTheCallNotTheRun(t *testing.T) {
 	}
 }
 
-// guidanceRuntime answers with the tool guidance it was given.
 type guidanceRuntime struct{}
 
 func (guidanceRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -70,7 +68,6 @@ func TestHidingTellsTheModelToPassPlaceholdersAsWritten(t *testing.T) {
 	}
 }
 
-// groupsRuntime records the guidance of the groups it was given and of its flattened set.
 type groupsRuntime struct{ seen *[]string }
 
 func (r groupsRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -113,7 +110,6 @@ func TestAVaultErrorWhileResolvingFailsTheRun(t *testing.T) {
 	}
 }
 
-// searchingRuntime asks the run's search check about each query and answers with the verdicts.
 type searchingRuntime struct {
 	queries []string
 }
@@ -151,7 +147,6 @@ func TestSearchesHoldingPlaceholdersAreDeniedBeforeTheCheck(t *testing.T) {
 	}
 }
 
-// noDetails is a principal with no saved personal details.
 type noDetails struct{}
 
 func (noDetails) PersonalDetails(context.Context, string) (personal.Details, error) {

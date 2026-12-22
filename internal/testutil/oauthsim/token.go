@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// Client is a client the server knows. AuthMethod is "none", "client_secret_basic" or
-// "client_secret_post"; empty means "none" without a secret and "client_secret_basic" with one.
+// An empty AuthMethod means "none" without a secret and "client_secret_basic" with one.
 type Client struct {
 	ID           string
 	Secret       string
@@ -30,43 +29,26 @@ func (c Client) authMethod() string {
 	}
 }
 
-// Fault is how the token endpoint misbehaves instead of answering normally.
 type Fault int
 
 const (
 	FaultNone Fault = iota
-	// FaultInvalidGrant answers 400 invalid_grant.
 	FaultInvalidGrant
-	// FaultInvalidClient answers 401 invalid_client.
 	FaultInvalidClient
-	// FaultInvalidRequest answers 400 invalid_request, a 4xx other than the two above.
 	FaultInvalidRequest
-	// FaultRateLimited answers 429 with Retry-After: RetryAfterSeconds.
 	FaultRateLimited
-	// FaultServerError answers 500.
 	FaultServerError
-	// FaultMalformed answers 200 with a body that is not a token response.
 	FaultMalformed
-	// FaultTokenType handles the request normally, rotating as usual, but answers token_type "mac".
 	FaultTokenType
-	// FaultLowercaseTokenType handles the request normally but answers token_type "bearer", which
-	// a client must accept.
+	// A client must accept a lowercase "bearer".
 	FaultLowercaseTokenType
-	// FaultNoAccessToken handles the request normally, rotating as usual, but leaves access_token
-	// out of the answer.
 	FaultNoAccessToken
-	// FaultHang holds the request open until the client gives up.
 	FaultHang
-	// FaultClose closes the connection without answering or handling the request.
 	FaultClose
-	// FaultLoseResponse handles the request normally, rotating as usual, then closes the
-	// connection without answering, as a response lost on the way does.
 	FaultLoseResponse
 )
 
-// TokenRequest is one request to the token endpoint. AuthMethod is how the client authenticated,
-// "none", "client_secret_basic", "client_secret_post", or "multiple"; Status is the status
-// answered, zero when the connection was held or closed.
+// Status is zero when the connection was held or closed.
 type TokenRequest struct {
 	GrantType  string
 	ClientID   string
@@ -75,7 +57,6 @@ type TokenRequest struct {
 	Status     int
 }
 
-// TokenInfo is what the server knows about an issued token.
 type TokenInfo struct {
 	ClientID string
 	Issuer   string
@@ -85,14 +66,12 @@ type TokenInfo struct {
 	grant    int
 }
 
-// Tokens are the tokens Issue mints.
 type Tokens struct {
 	AccessToken  string
 	RefreshToken string
 	Expires      time.Time
 }
 
-// Revocation is one request to the revocation endpoint. Known is whether the token was live.
 type Revocation struct {
 	Token         string
 	TokenTypeHint string
@@ -100,7 +79,6 @@ type Revocation struct {
 	Known         bool
 }
 
-// AddClient registers a client, or replaces the one with its ID.
 func (s *Simulator) AddClient(client Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -108,7 +86,6 @@ func (s *Simulator) AddClient(client Client) {
 	s.clients[client.ID] = client
 }
 
-// ForgetClient removes a client, so its requests fail as invalid_client.
 func (s *Simulator) ForgetClient(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -125,58 +102,48 @@ func (s *Simulator) lookupClient(id string) (Client, bool) {
 	return Client{}, false
 }
 
-// SetRefreshTokens chooses whether token responses carry a refresh token; they do by default.
-// While they do not, a refresh leaves the refresh token it used valid.
 func (s *Simulator) SetRefreshTokens(issue bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.noRefreshTokens = !issue
 }
 
-// SetExtraScopes adds these scopes to every grant beyond what was asked for.
 func (s *Simulator) SetExtraScopes(scopes ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.extraScopes = slices.Clone(scopes)
 }
 
-// SetOmitScope leaves scope out of token responses.
 func (s *Simulator) SetOmitScope(omit bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.omitScope = omit
 }
 
-// SetAccessTokenLifetime sets expires_in and how long access tokens stay valid; an hour by default.
 func (s *Simulator) SetAccessTokenLifetime(lifetime time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lifetime = lifetime
 }
 
-// SetTokenFault makes every token request fail this way until it is set back to FaultNone.
 func (s *Simulator) SetTokenFault(fault Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tokenFault = fault
 }
 
-// FailNextTokens makes the next token requests fail these ways, one each, ahead of SetTokenFault.
 func (s *Simulator) FailNextTokens(faults ...Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tokenFaults = append(s.tokenFaults, faults...)
 }
 
-// SetRevocationStatus answers revocation requests with this status; zero restores 200.
 func (s *Simulator) SetRevocationStatus(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.revocationStatus = status
 }
 
-// Issue mints tokens for a client, resource and scopes as a finished authorization would, for a
-// test that does not play the flow.
 func (s *Simulator) Issue(clientID, resource string, scopes ...string) Tokens {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -185,7 +152,6 @@ func (s *Simulator) Issue(clientID, resource string, scopes ...string) Tokens {
 	return Tokens{AccessToken: access, RefreshToken: refresh, Expires: expires}
 }
 
-// Introspect reports a live access token: issued here, not revoked and not expired.
 func (s *Simulator) Introspect(token string) (TokenInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -197,7 +163,6 @@ func (s *Simulator) Introspect(token string) (TokenInfo, bool) {
 	return info, true
 }
 
-// RefreshTokenLive reports whether a refresh token would still be accepted.
 func (s *Simulator) RefreshTokenLive(token string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -205,8 +170,6 @@ func (s *Simulator) RefreshTokenLive(token string) bool {
 	return live
 }
 
-// ExpireAccessTokens makes every access token issued so far invalid, as their lifetime passing
-// does.
 func (s *Simulator) ExpireAccessTokens() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -223,7 +186,6 @@ func (s *Simulator) TokenRequests() []TokenRequest {
 	return requests
 }
 
-// Refreshes is how many refresh_token grants succeeded.
 func (s *Simulator) Refreshes() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -236,7 +198,6 @@ func (s *Simulator) Revocations() []Revocation {
 	return slices.Clone(s.revocations)
 }
 
-// issue records and returns a fresh access token, and a refresh token unless they are off.
 func (s *Simulator) issue(info TokenInfo) (access, refresh string, expires time.Time) {
 	info.Issuer = s.Issuer()
 	expires = s.now().Add(s.lifetime)
@@ -251,7 +212,6 @@ func (s *Simulator) issue(info TokenInfo) (access, refresh string, expires time.
 	return access, refresh, expires
 }
 
-// credentials reads how the request authenticates its client.
 func credentials(r *http.Request) (id, secret, method string) {
 	basicID, basicSecret, basic := r.BasicAuth()
 	posted := r.PostForm.Get("client_secret")
@@ -269,8 +229,6 @@ func credentials(r *http.Request) (id, secret, method string) {
 	}
 }
 
-// authenticate finds the client the request names and checks it authenticated the way it is
-// registered to.
 func (s *Simulator) authenticate(id, secret, method string) (Client, bool) {
 	client, known := s.lookupClient(id)
 	if !known || method != client.authMethod() || (method != "none" && secret != client.Secret) {
@@ -357,7 +315,6 @@ func (s *Simulator) answerToken(w http.ResponseWriter, r *http.Request, fault Fa
 	return status
 }
 
-// grant handles a token request and returns its answer.
 func (s *Simulator) grant(form url.Values, id, secret, method string) (int, map[string]any) {
 	failure := func(status int, code string) (int, map[string]any) {
 		return status, map[string]any{"error": code, "error_description": ErrorDescription}
@@ -432,7 +389,6 @@ func union(scopes, extra []string) []string {
 	return joined
 }
 
-// hangUp closes the connection without writing a response.
 func hangUp(w http.ResponseWriter) {
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
@@ -444,8 +400,7 @@ func hangUp(w http.ResponseWriter) {
 	}
 }
 
-// serveRevocation revokes a refresh token with every access token of its grant, or one access
-// token, after authenticating the client as the token endpoint does (RFC 7009).
+// RFC 7009: revoking a refresh token also revokes every access token of its grant.
 func (s *Simulator) serveRevocation(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id, secret, method := credentials(r)

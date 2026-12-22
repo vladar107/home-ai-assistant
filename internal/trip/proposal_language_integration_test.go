@@ -38,8 +38,6 @@ func (f *toolsFixture) proposalLanguagePending(tool string) approval.Record {
 	return approval.Record{}
 }
 
-// A Russian user reads the trip proposal, what it did once confirmed, and the trip card's summary in
-// Russian with Russian dates, while the model's result and the English text stay as they were.
 func TestRussianUserReadsTripProposalOutcomeAndSummaryInRussian(t *testing.T) {
 	t.Parallel()
 	f := newToolsFixture(t)
@@ -116,7 +114,6 @@ func TestRussianUserReadsTripProposalOutcomeAndSummaryInRussian(t *testing.T) {
 	}
 }
 
-// An English user's proposal and outcome carry the same English as before, and no separate user text.
 func TestEnglishUserTripProposalAndOutcomeStayEnglish(t *testing.T) {
 	t.Parallel()
 	f := newToolsFixture(t)

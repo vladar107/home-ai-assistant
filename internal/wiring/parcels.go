@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// parcelSupport is what the inbox check and its chat guidance need of Parcels: the shared proposal
-// check, and whether the principal has Parcels on.
 type parcelSupport struct {
 	parcel.Proposals
 	enabler parcel.SwitchEnabler
@@ -23,9 +21,7 @@ func (p parcelSupport) Enabled(ctx context.Context, principalID string) (bool, e
 	return p.enabler.Enabled(ctx, principalID)
 }
 
-// hasParcelEntry says whether the principal has an assigned Home Assistant entry of the domain. The
-// sources know their entries' domains only after a read, which the cache makes cheap. Without Home
-// Assistant it is false.
+// The sources know their entries' domains only after a read, which the cache makes cheap.
 func hasParcelEntry(ctx context.Context, home parcel.HomeSource, principalID, domain string) bool {
 	if home == nil {
 		return false
@@ -40,7 +36,6 @@ func hasParcelEntry(ctx context.Context, home parcel.HomeSource, principalID, do
 	})
 }
 
-// parcelExtractor runs the mail job's toolless extraction on the engine.
 type parcelExtractor struct{ engine *turn.Engine }
 
 func (e parcelExtractor) RunExtract(ctx context.Context, principalID, message string) (string, string, error) {
@@ -48,7 +43,6 @@ func (e parcelExtractor) RunExtract(ctx context.Context, principalID, message st
 	return reply.Text, reply.ErrorKind, err
 }
 
-// parcelDestination resolves the chat and Parcels tab the mail job's proposals are shown in.
 type parcelDestination struct {
 	chats interface {
 		ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
@@ -68,16 +62,14 @@ func (d parcelDestination) ParcelView(ctx context.Context, principalID string) (
 	return chatID, threadID, true, nil
 }
 
-// ParcelMail tells the Parcels settings page whether the principal's mail can be read.
 type ParcelMail struct{ state *tripScanState }
 
-// Readable reports whether the principal has a Google account whose mail can be read.
 func (m ParcelMail) Readable(ctx context.Context, principalID string) (bool, error) {
 	return m.state.MailReadable(ctx, principalID)
 }
 
-// parcelExporter is the parcels section of an export, which starts the loop's silent baseline once
-// a restore added rows, so the restored parcels get new cards without notices.
+// Starts the loop's silent baseline after a restore, so the restored parcels get new cards without
+// notices.
 type parcelExporter struct {
 	export.Exporter
 	loop *parcel.Loop
@@ -90,9 +82,6 @@ func (e parcelExporter) Restored(ctx context.Context, principalID string) {
 	}
 }
 
-// buildParcels wires Parcels once the connectors it reads exist: the Home Assistant source for the
-// entries the operator assigned, the mail source, the loop that keeps the cards current, and the
-// tools. It does nothing when the tabs do not offer parcel cards.
 func (a *Assembly) buildParcels() error {
 	in := a.in
 	if a.tabs.Parcels == nil {
@@ -165,5 +154,4 @@ func (a *Assembly) buildParcels() error {
 	return nil
 }
 
-// ParcelMailState tells the Parcels settings page whether the principal's mail can be read.
 func (a *Assembly) ParcelMailState() ParcelMail { return ParcelMail{state: a.tripState} }

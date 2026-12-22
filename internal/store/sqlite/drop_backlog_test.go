@@ -2,8 +2,6 @@ package sqlite
 
 import "testing"
 
-// Migration 077 drops the backlog's table and index with the rows in it, and the principal they
-// belonged to stays.
 func TestMigrationDropBacklogRemovesTheTable(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

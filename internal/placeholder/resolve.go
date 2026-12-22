@@ -15,7 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 )
 
-// Reason is why a tool call's arguments were refused.
 type Reason string
 
 const (
@@ -25,12 +24,10 @@ const (
 	DomainMismatch Reason = "domain"
 	TokenInKey     Reason = "key"
 	RebuiltToken   Reason = "rebuilt"
-	// NotSaved refuses a fixed token such as ⟦my-phone⟧ whose detail the user has not saved.
-	NotSaved Reason = "not-saved"
+	NotSaved       Reason = "not-saved"
 )
 
-// ResolveError refuses a tool call whose arguments hold a token that cannot be resolved. Its
-// message tells the model what to do instead.
+// The message tells the model what to do instead.
 type ResolveError struct {
 	Reason Reason
 	Text   string
@@ -57,12 +54,11 @@ func (e *ResolveError) Error() string {
 
 const maxDomain = 253
 
-// maxToken is the length in characters of the longest well-formed token, an email token with the
-// longest domain.
+// The longest token is an email token with the longest domain.
 var maxToken = utf8.RuneCountInString("⟦email-abcdef ⟧") + maxDomain
 
-// A well-formed token is a vault token, whose kind, suffix and email domain are submatches 1 to 3,
-// or a fixed token for one of the user's saved details, whose kind is submatch 4.
+// Submatches 1 to 3 are a vault token's kind, suffix and email domain; submatch 4 is a fixed
+// token's kind.
 var (
 	wellFormed  = regexp.MustCompile(`⟦(?:(email|phone|address)-([a-z2-7]{6})(?: ([A-Za-z0-9.-]{1,` + strconv.Itoa(maxDomain) + `}))?|my-(email|phone|address))⟧`)
 	malformed   = regexp.MustCompile(`(?i)⟦\s*(?:(?:email|phone|address)-|my[-_ ])[^⟧]{0,40}⟧?`)
@@ -76,11 +72,6 @@ var (
 	fixedName = map[string]string{"⟦my-email⟧": "email address", "⟦my-phone⟧": "phone number", "⟦my-address⟧": "postal address"}
 )
 
-// ResolveArguments returns a tool call's JSON arguments with every token in a string value
-// replaced by its real value. It refuses, with a *ResolveError, arguments that hold an unknown or
-// malformed token, a token body without brackets, an email token whose domain differs from its
-// value's, a fixed token whose detail is not saved, or a token in an object key. Arguments without
-// tokens are returned as given.
 func (m *Mapper) ResolveArguments(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return raw, nil
@@ -215,8 +206,7 @@ func (m *Mapper) checkOutside(ctx context.Context, text string) error {
 	return nil
 }
 
-// standsAsWord reports whether text[start:end] is a word of its own, not part of a longer
-// hyphenated name such as my-email-draft or a path such as /my-address-book.
+// Excludes a longer hyphenated name such as my-email-draft and a path such as /my-address-book.
 func standsAsWord(text string, start, end int) bool {
 	if start > 0 {
 		if before, _ := utf8.DecodeLastRuneInString(text[:start]); isAlnum(before) || strings.ContainsRune("-_/.@", before) {
@@ -238,7 +228,7 @@ type tokenValue struct {
 	value   string
 	found   bool
 	problem Reason
-	// fixed is the kind of saved detail a fixed token stands for, empty for a vault token.
+	// Empty for a vault token.
 	fixed personal.Kind
 }
 
@@ -268,8 +258,7 @@ func (m *Mapper) lookup(ctx context.Context, text string, match []int) (tokenVal
 	return tokenValue{value: value, found: found}, nil
 }
 
-// HoldsFixedToken reports whether text holds ⟦my-email⟧, ⟦my-phone⟧ or ⟦my-address⟧, which
-// resolve only through a mapper given the principal's saved details.
+// Fixed tokens resolve only through a mapper given the principal's saved details.
 func HoldsFixedToken(text string) bool {
 	for _, match := range wellFormed.FindAllStringSubmatchIndex(text, -1) {
 		if match[8] >= 0 {
@@ -279,8 +268,7 @@ func HoldsFixedToken(text string) bool {
 	return false
 }
 
-// HoldsPlaceholder reports whether text holds a token, a malformed one, or a token body without
-// brackets, any of which would carry a hidden value's stand-in to where it cannot be resolved.
+// Any of these would carry a hidden value's stand-in to where it cannot be resolved.
 func (m *Mapper) HoldsPlaceholder(ctx context.Context, text string) (bool, error) {
 	if wellFormed.MatchString(text) {
 		return true, nil
@@ -295,18 +283,12 @@ func (m *Mapper) HoldsPlaceholder(ctx context.Context, text string) (bool, error
 	return false, nil
 }
 
-// ResolveText returns text for a user, with every known token replaced by its real value. A token
-// the vault does not know, or an email token whose domain differs from its value's, becomes
-// "(hidden address)", "(hidden number)" or "(hidden place)", and a fixed token whose detail is not
-// saved becomes "(your email, not saved)", "(your phone number, not saved)" or "(your address, not
-// saved)".
 func (m *Mapper) ResolveText(ctx context.Context, text string) (string, error) {
 	return m.resolveText(ctx, text, false, func(value string) string { return value })
 }
 
-// resolveJSON is ResolveText for JSON text, whose tokens sit inside JSON strings: each value is
-// escaped as a JSON string's content, so a saved address over several lines keeps the JSON valid.
-// With keepFixed, fixed tokens are left as written.
+// Each value is escaped as a JSON string's content, so a saved address over several lines keeps the
+// JSON valid.
 func (m *Mapper) resolveJSON(ctx context.Context, text string, keepFixed bool) (string, error) {
 	return m.resolveText(ctx, text, keepFixed, func(value string) string {
 		var out bytes.Buffer

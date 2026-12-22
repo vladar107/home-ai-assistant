@@ -29,7 +29,6 @@ type call struct {
 	language             locale.Language
 }
 
-// checker stands in for the model turn: it answers each call with the next reply.
 type checker struct {
 	mu      sync.Mutex
 	replies []string
@@ -140,8 +139,6 @@ func TestNewServiceNeedsItsParts(t *testing.T) {
 	}
 }
 
-// The day's phrase is the first candidate never sent to the user, compared without case,
-// punctuation, or spacing, and it belongs to the local date of the run.
 func TestPhraseTakesTheFirstCandidateNeverSent(t *testing.T) {
 	t.Parallel()
 	store := openStore(t)
@@ -174,7 +171,6 @@ func TestPhraseTakesTheFirstCandidateNeverSent(t *testing.T) {
 	}
 }
 
-// A phrase sent to one user is no reason to hold it back from another.
 func TestPhraseHistoryIsEachUsersOwn(t *testing.T) {
 	t.Parallel()
 	store := openStore(t)
@@ -224,7 +220,6 @@ func TestNoPhraseWhenEveryCandidateWasSentOrTheReplyIsUnusable(t *testing.T) {
 	}
 }
 
-// A candidate whose text could break the block's markup is skipped for the next one.
 func TestCandidatesThatBreakTheMarkupAreSkipped(t *testing.T) {
 	t.Parallel()
 	newline, backtick, bold, spoiler, long, bare := turn, turn, turn, turn, turn, turn
@@ -259,7 +254,6 @@ func TestCandidatesThatBreakTheMarkupAreSkipped(t *testing.T) {
 	}
 }
 
-// Only the run that stores the day's phrase adds it; a manual run shows it again without a turn.
 func TestOnePhraseADay(t *testing.T) {
 	t.Parallel()
 	store := openStore(t)
@@ -277,14 +271,11 @@ func TestOnePhraseADay(t *testing.T) {
 	if len(c.calls) != 1 {
 		t.Fatalf("the turn ran %d times, want once", len(c.calls))
 	}
-	// A manual run on a day without a phrase makes one.
 	if got := phrase(t, service, "alice", now.AddDate(0, 0, 1), true); got != receiptBlock {
 		t.Fatalf("a manual run on a new day got %q", got)
 	}
 }
 
-// The translations and the labels are in the user's interface language, and the notes reach the
-// turn.
 func TestPhraseIsInTheUsersLanguage(t *testing.T) {
 	t.Parallel()
 	store := openStore(t)
@@ -318,8 +309,6 @@ func (offers) Offer(context.Context, string, int64, int64, string, time.Duration
 	return nil, nil
 }
 
-// The history survives an export and restore, so a restored account repeats no phrase; a phrase
-// already there is left alone, and so is one for a day that already has another.
 func TestExportRestoresThePhraseHistory(t *testing.T) {
 	t.Parallel()
 	source, target := openStore(t), openStore(t)
@@ -373,7 +362,6 @@ func TestExportRestoresThePhraseHistory(t *testing.T) {
 	}
 }
 
-// racing stores another run's phrase for the day just before the service stores its own.
 type racing struct {
 	*sqlite.Store
 	rival dutchphrase.Phrase
@@ -386,8 +374,6 @@ func (r racing) InsertDutchPhrase(ctx context.Context, phrase dutchphrase.Phrase
 	return r.Store.InsertDutchPhrase(ctx, phrase)
 }
 
-// Of two runs racing for the day's phrase, the one that loses adds nothing when scheduled and
-// shows the winner's phrase when the user ran it.
 func TestARunThatLosesTheRaceShowsTheStoredPhrase(t *testing.T) {
 	t.Parallel()
 	for name, manual := range map[string]bool{"scheduled": false, "manual": true} {
@@ -418,8 +404,7 @@ func TestARunThatLosesTheRaceShowsTheStoredPhrase(t *testing.T) {
 	}
 }
 
-// tampered stands in for a source store whose export holds rows the file could carry but the table
-// never would: a null required field, a number for a note, and a null note.
+// Exports rows the file could carry but the table never would.
 type tampered struct{ *sqlite.Store }
 
 func (s tampered) ExportRows(ctx context.Context, table, principalID string, omit []string) ([]export.Row, error) {
@@ -436,7 +421,6 @@ func (s tampered) ExportRows(ctx context.Context, table, principalID string, omi
 	return append(rows, nullUsage, numericNote, nullNote), nil
 }
 
-// A row the restore cannot read is skipped on its own, and the rows around it are still restored.
 func TestRestoreSkipsAnUnreadableRow(t *testing.T) {
 	t.Parallel()
 	source, target := openStore(t), openStore(t)

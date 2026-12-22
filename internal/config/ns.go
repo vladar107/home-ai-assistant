@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// NSConfig holds the operator's NS API Portal subscription key; the feature is on when one is set.
 type NSConfig struct {
 	APIKey string
 }

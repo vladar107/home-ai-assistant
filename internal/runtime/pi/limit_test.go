@@ -77,7 +77,6 @@ func limitedRuntime(t *testing.T) (*pi.Runtime, pi.Config, *metric.ManualReader)
 	return r, cfg, reader
 }
 
-// turns runs requests in the background and stops them all when the test ends.
 type turns struct {
 	ctx     context.Context
 	cancel  context.CancelFunc

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// A long message is read in windows that never split a character, and the offset each window
-// names continues exactly where it stopped.
 func TestLongMessagesAreReadInContinuingWindows(t *testing.T) {
 	body := strings.Repeat("Größe ", 5000)
 	var message Message
@@ -41,7 +39,6 @@ func TestLongMessagesAreReadInContinuingWindows(t *testing.T) {
 	}
 }
 
-// A plain-text message is read as its own body, not as the HTML of a message attached to it.
 func TestAPlainMessageIsNotReadAsItsAttachedMessage(t *testing.T) {
 	encode := func(text string) string { return base64.URLEncoding.EncodeToString([]byte(text)) }
 	var plain, html, attached, forwarded, message Message

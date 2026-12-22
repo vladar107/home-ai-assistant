@@ -35,8 +35,7 @@ type serviceCallArguments struct {
 	Data     map[string]json.RawMessage `json:"data,omitempty"`
 }
 
-// domainServices reads the services of one domain with their field names, flattening the sections
-// Home Assistant groups advanced fields into.
+// Home Assistant groups advanced fields into sections, which are flattened here.
 func (s *Service) domainServices(ctx context.Context, domain string) (map[string][]string, error) {
 	var listed []struct {
 		Domain   string `json:"domain"`
@@ -112,8 +111,6 @@ func (s *Service) confirmedDevices(ctx context.Context, snap *snapshot) tools.Re
 	return tools.Result{Text: builder.String()}
 }
 
-// validateServiceCall checks a call against the labelled entities and the domain's services and
-// returns it re-encoded, with the entity it targets.
 func (s *Service) validateServiceCall(ctx context.Context, snap *snapshot, raw json.RawMessage) (serviceCallArguments, confirmedEntity, error) {
 	var arguments serviceCallArguments
 	if err := tools.DecodeArguments(raw, &arguments); err != nil {
@@ -146,7 +143,6 @@ func (s *Service) validateServiceCall(ctx context.Context, snap *snapshot, raw j
 	return arguments, entity, nil
 }
 
-// propose records a labelled entity's service call for confirmation; nothing reaches the device.
 func (s *Service) propose(ctx context.Context, principalID string, snap *snapshot, raw json.RawMessage) (string, error) {
 	if s.proposer == nil {
 		return "", fmt.Errorf("confirmed home actions are not available")
@@ -191,8 +187,6 @@ func (s *Service) propose(ctx context.Context, principalID string, snap *snapsho
 	return approval.ProposedText, nil
 }
 
-// ExecuteApproved re-checks that the entity still carries the label and the call still fits its
-// domain before running it once.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case toolServiceCall:

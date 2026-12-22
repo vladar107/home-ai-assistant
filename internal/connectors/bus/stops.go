@@ -38,15 +38,13 @@ const (
 	samePlaceMeters = 500
 )
 
-// stopGroup is one named stop: every platform the GTFS feed lists under the same name, which is
-// how travellers think of a stop, even where the feed splits it across stop areas.
+// The GTFS feed can split one named stop across several stop areas.
 type stopGroup struct {
 	name string
-	// codes are the timing point codes OVapi knows the platforms by, and platforms their letters.
+	// OVapi's timing point codes, and the platform letters.
 	codes     []string
 	platforms map[string]string
-	// stopIDs are the GTFS stop identifiers alerts and Transitous use for the same platforms; a
-	// group always has at least one.
+	// GTFS stop identifiers, as alerts and Transitous use them; a group always has at least one.
 	stopIDs  []string
 	lat, lon float64
 	forms    []string
@@ -59,7 +57,6 @@ type route struct {
 	long   string
 }
 
-// stopIndex is the national stop and route directory built from the GTFS feed.
 type stopIndex struct {
 	groups   []*stopGroup
 	byCode   map[string]*stopGroup
@@ -67,7 +64,6 @@ type stopIndex struct {
 	routes   map[string]route
 }
 
-// fetchStops builds the stop index for the directory.
 func (s *Service) fetchStops(ctx context.Context) (*stopIndex, error) {
 	tables, err := s.gtfs.directoryTables(ctx)
 	if err != nil {
@@ -81,8 +77,6 @@ type gtfsTables struct {
 	routes [][]string
 }
 
-// directoryTables reads stops.txt and routes.txt out of the national GTFS archive by range
-// requests, without downloading the rest of it.
 func (c *client) directoryTables(ctx context.Context) (gtfsTables, error) {
 	reader, err := c.openRange(ctx, gtfsArchive, rangeBudget)
 	if err != nil {
@@ -128,8 +122,6 @@ func readTable(archive *zip.Reader, name string) ([][]string, error) {
 	return nil, errMalformed
 }
 
-// archiveError keeps a request failure's class and reduces anything else the zip or CSV reader
-// reports to a malformed archive.
 func archiveError(err error) error {
 	var failure *apiError
 	if errors.As(err, &failure) {
@@ -243,8 +235,8 @@ func (c columnIndex) get(record []string, name string) string {
 	return strings.TrimSpace(record[position])
 }
 
-// nameForms are the ways a stop can be asked for: GTFS writes "Town, Stop name",
-// people say "Town Stop name", "Stop name, Town", or just "Stop name" when the town is obvious.
+// GTFS writes "Town, Stop name", while people say "Town Stop name", "Stop name, Town", or just
+// "Stop name".
 func nameForms(name string) []string {
 	forms := []string{transit.Normalize(name)}
 	if town, rest, found := strings.Cut(name, ","); found {
@@ -262,8 +254,6 @@ func nameForms(name string) []string {
 	return forms
 }
 
-// resolution is a stop name matched against the directory: one stop, or the candidates the model
-// has to choose from.
 type resolution struct {
 	group      *stopGroup
 	candidates []*stopGroup
@@ -323,7 +313,6 @@ func samePlace(groups []*stopGroup) bool {
 	return true
 }
 
-// busiest prefers the stop OVapi knows most platforms of, then the one with most platforms.
 func busiest(groups []*stopGroup) *stopGroup {
 	best := groups[0]
 	for _, group := range groups[1:] {
@@ -344,8 +333,7 @@ func distanceMeters(latA, lonA, latB, lonB float64) float64 {
 
 var coordinatesPattern = regexp.MustCompile(`^([+-]?[0-9]+(?:\.[0-9]+)?)\s*,\s*([+-]?[0-9]+(?:\.[0-9]+)?)$`)
 
-// parseCoordinates reads a "lat,lon" query in decimal degrees. matched tells the query has that
-// shape, in which case err says whether the numbers are a point on Earth.
+// matched with an error means the query has the shape of coordinates but is not a point on Earth.
 func parseCoordinates(query string) (lat, lon float64, matched bool, err error) {
 	parts := coordinatesPattern.FindStringSubmatch(strings.TrimSpace(query))
 	if parts == nil {
@@ -359,13 +347,11 @@ func parseCoordinates(query string) (lat, lon float64, matched bool, err error) 
 	return lat, lon, true, nil
 }
 
-// nearbyStop is a stop group with its distance from a point.
 type nearbyStop struct {
 	group  *stopGroup
 	meters float64
 }
 
-// nearest lists the stop groups within a radius of a point, closest first.
 func (i *stopIndex) nearest(lat, lon, radius float64) []nearbyStop {
 	var found []nearbyStop
 	for _, group := range i.groups {
@@ -377,7 +363,6 @@ func (i *stopIndex) nearest(lat, lon, radius float64) []nearbyStop {
 	return found
 }
 
-// resolutionError is the sentence the model sees when a name does not pick out one stop.
 func resolutionError(role, query string, match resolution) string {
 	if len(match.candidates) == 0 {
 		return fmt.Sprintf("No bus stop matches %s %q; ask the user for the stop's name, written as \"Town, Stop\".", role, clip.Runes(query, maximumStopRunes))

@@ -17,14 +17,12 @@ const (
 
 	DefaultLoopInterval = time.Minute
 
-	loopPruneInterval = time.Hour
-	// maximumListedNames bounds how many paused or resumed jobs a notice names.
+	loopPruneInterval  = time.Hour
 	maximumListedNames = 10
 )
 
-// Notices is the part of the trip service the loop drives.
 type Notices interface {
-	// Settle runs once before the first cycle.
+	// Runs once before the first cycle.
 	Settle(ctx context.Context) error
 	DueNotices(ctx context.Context, now time.Time) ([]Notice, error)
 	MarkStarted(ctx context.Context, principalID, id string, at time.Time) (bool, error)
@@ -34,20 +32,17 @@ type Notices interface {
 }
 
 type LoopConfig struct {
-	// Interval is the time between cycles; zero means a minute.
+	// Zero means a minute.
 	Interval time.Duration
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
-	// Updates checks trips near or under way for news; nil checks none.
+	Now      func() time.Time
+	// Nil checks no trips for news.
 	Updates *Updates
-	// Flights follows the flights of trips on their day of travel; nil follows none.
+	// Nil follows no flights.
 	Flights *Flights
 }
 
-// Loop sends the start and end notices trips owe, starts the checks for news about trips, and
-// prunes old trips. A notice is marked sent only after it was delivered, so a failed send is
-// retried on the next cycle and a crash between the send and the mark can repeat a notice once,
-// which beats losing it.
+// A notice is marked sent only after it was delivered: a crash between the send and the mark can
+// repeat it once, which beats losing it.
 type Loop struct {
 	notices  Notices
 	paused   []Paused
@@ -61,14 +56,14 @@ type Loop struct {
 	cycleMu    sync.Mutex
 	lastPruned time.Time
 
-	// checkDone is closed when the running check for news ends; nil before the first.
+	// Closed when the running check ends; nil before the first.
 	checkMu   sync.Mutex
 	checkDone chan struct{}
-	// flightDone is closed when the running flight lookup ends; flightSends counts the messages
-	// being sent after one, which never hold up the next lookup.
+	// flightDone is closed when the running lookup ends; flightSends counts the messages being sent
+	// after one, which never hold up the next lookup.
 	flightDone  chan struct{}
 	flightSends sync.WaitGroup
-	// lastSend is closed when the latest flight send ends; the next one waits for it.
+	// Closed when the latest flight send ends; the next one waits for it.
 	lastSend chan struct{}
 
 	mu     sync.Mutex
@@ -159,9 +154,7 @@ func (l *Loop) loop(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// Cycle sends every notice that is due, starts the check for news about a trip that is due unless
-// one is running, and prunes once an hour. The loop runs it on every tick; it is safe to call
-// directly. The check runs under ctx after Cycle returns; Wait waits for it.
+// The check runs under ctx after Cycle returns; Wait waits for it.
 func (l *Loop) Cycle(ctx context.Context) {
 	l.cycleMu.Lock()
 	defer l.cycleMu.Unlock()
@@ -191,9 +184,8 @@ func (l *Loop) Cycle(ctx context.Context) {
 	}
 }
 
-// startFlight starts the flight lookup that is due, in its own goroutine, unless one is running.
-// What it found is sent from another goroutine once it is stored, since a message's rewrite into
-// the trip's language is a model turn that must not hold up the next lookup.
+// Messages are sent from another goroutine because their rewrite is a model turn that must not hold
+// up the next lookup.
 func (l *Loop) startFlight(ctx context.Context, now time.Time) {
 	if l.flights == nil || ctx.Err() != nil {
 		return
@@ -249,9 +241,7 @@ func (l *Loop) startFlight(ctx context.Context, now time.Time) {
 	}()
 }
 
-// startCheck starts the check for news or the search for booking mail that is due, in its own
-// goroutine so the notices of later cycles are not held up by a model turn. At most one runs at a
-// time.
+// Runs in its own goroutine so the notices of later cycles are not held up by a model turn.
 func (l *Loop) startCheck(ctx context.Context, now time.Time) {
 	if l.updates == nil || ctx.Err() != nil {
 		return
@@ -280,8 +270,6 @@ func (l *Loop) startCheck(ctx context.Context, now time.Time) {
 	}()
 }
 
-// nextCheck returns what the slot runs now: the check for news that is owed, recorded as begun, or
-// without one the search for booking mail that is.
 func (l *Loop) nextCheck(ctx context.Context, now time.Time) (func(context.Context, Trip, time.Time), Trip, bool) {
 	failed := func(stage, tripID string, err error) {
 		if ctx.Err() == nil {
@@ -307,8 +295,6 @@ func (l *Loop) nextCheck(ctx context.Context, now time.Time) (func(context.Conte
 	return l.updates.watch, item, found
 }
 
-// Wait returns once the running check for news and flight lookup, if any, have ended, and the
-// flight messages being sent with them.
 func (l *Loop) Wait() {
 	l.checkMu.Lock()
 	running, flight := l.checkDone, l.flightDone
@@ -342,8 +328,7 @@ func (l *Loop) deliver(ctx context.Context, notice Notice, now time.Time) {
 	l.logger.InfoContext(ctx, "trip.notice.sent", "trip_id", trip.ID, "kind", notice.Kind)
 }
 
-// text writes the notice in plain text. The job names come from the owner's own jobs when the
-// notice is sent; when they cannot be read the notice says nothing about them.
+// When the job names cannot be read, the notice says nothing about them.
 func (l *Loop) text(ctx context.Context, notice Notice) string {
 	trip := notice.Trip
 	names, known := l.pausedNames(ctx, trip.PrincipalID)
@@ -373,8 +358,7 @@ func (l *Loop) text(ctx context.Context, notice Notice) string {
 	return head + " Paused while traveling: " + listNames(names) + "."
 }
 
-// otherActive names another trip of the owner that is still under way, whose travel keeps their
-// jobs paused after this one ended.
+// Another trip still under way keeps the owner's jobs paused after this one ended.
 func (l *Loop) otherActive(ctx context.Context, ended Trip) string {
 	active, err := l.notices.ActiveTrips(ctx, ended.PrincipalID, l.now())
 	if err != nil {

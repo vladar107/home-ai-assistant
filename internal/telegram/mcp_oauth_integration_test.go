@@ -17,7 +17,6 @@ import (
 
 const boardResult = "Card 12: renew the passports, due Friday."
 
-// serveBoard gives Board's server its search tool, answering boardResult.
 func (w *signInWorld) serveBoard() {
 	w.sim.SetTools([]mcpsim.Tool{{
 		Name:        "search",
@@ -27,8 +26,6 @@ func (w *signInWorld) serveBoard() {
 	w.sim.SetResult("search", mcpsim.Result{Content: []mcpsim.Content{mcpsim.Text(boardResult)}})
 }
 
-// searchBoard runs a chat turn of the user that calls Board's search tool, and returns the result
-// and the bearer token the call carried.
 func (w *signInWorld) searchBoard(h *conversationHarness, runtime *controlledRuntime, updateID, userID int64) (string, string) {
 	w.t.Helper()
 	before := len(w.sim.RequestsFor("tools/call"))
@@ -48,9 +45,6 @@ func (w *signInWorld) searchBoard(h *conversationHarness, runtime *controlledRun
 	return result.Text, strings.TrimPrefix(calls[len(calls)-1].Header.Get("Authorization"), "Bearer ")
 }
 
-// Each user's tool call carries their own token, issued for the server's resource, and never
-// reaches the model, a reply or a log; Disconnect revokes the user's grant, after which their
-// turns offer the server no more while the other user's keep working.
 func TestMCPOAuthToolCallsCarryEachUsersOwnToken(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -108,8 +102,6 @@ func TestMCPOAuthToolCallsCarryEachUsersOwnToken(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// A grant outlives the process: after a restart over the same database and credential files, an
-// expired access token is refreshed with the stored refresh token, and the rotated one is used.
 func TestMCPOAuthRefreshesAcrossARestart(t *testing.T) {
 	t.Parallel()
 	w, options := newSignInWorld(t, harnessOptions{stateDir: t.TempDir(), profilesDir: t.TempDir()})
@@ -147,8 +139,6 @@ func TestMCPOAuthRefreshesAcrossARestart(t *testing.T) {
 	w.assertHidden(restarted)
 }
 
-// A tool that needs more access than the grant holds fails with a result the model can explain and
-// marks the row; Reconnect asks for the union of the scopes, after which the tool works.
 func TestMCPOAuthStepUpIsReportedAndReconnectGrantsMore(t *testing.T) {
 	t.Parallel()
 	w, options := newSignInWorld(t, harnessOptions{})
@@ -204,8 +194,6 @@ func TestMCPOAuthStepUpIsReportedAndReconnectGrantsMore(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// An export carries the server's switch but no grant: the restore turns the server on, and it still
-// needs connecting, so no tool is offered and no token is sent.
 func TestMCPOAuthExportRestoresTheSwitchButNoGrant(t *testing.T) {
 	t.Parallel()
 	w, options := newSignInWorld(t, harnessOptions{})
@@ -251,9 +239,6 @@ func TestMCPOAuthExportRestoresTheSwitchButNoGrant(t *testing.T) {
 	}
 }
 
-// A grant of a server the catalog no longer offers the user keeps Services reachable for them,
-// even when no other server is for them: the page lists the orphan with Disconnect alone, /privacy
-// says what the grant stores, and Disconnect removes it and revokes it at its recorded endpoint.
 func TestMCPOAuthOrphanGrantKeepsServicesReachable(t *testing.T) {
 	t.Parallel()
 	w, options := newSignInWorld(t, harnessOptions{stateDir: t.TempDir(), profilesDir: t.TempDir()})

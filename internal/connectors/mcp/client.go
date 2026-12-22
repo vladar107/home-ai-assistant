@@ -1,7 +1,3 @@
-// Package mcp is a client for Model Context Protocol servers on the streamable HTTP transport. It
-// speaks the revisions that open with an initialize handshake and only what tool use needs:
-// initialize, tools/list, and tools/call. It asks the server for nothing: it advertises no client
-// capabilities and declines every request the server sends back.
 package mcp
 
 import (
@@ -21,13 +17,12 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/httpretry"
 )
 
-// LatestRevision is the revision the client asks for in initialize: the newest one that has the
-// handshake. Revision 2026-07-28 dropped initialize for per-request versions and is not spoken.
+// Revision 2026-07-28 dropped initialize for per-request versions and is not spoken.
 const LatestRevision = "2025-11-25"
 
 const (
 	DefaultTimeout = 30 * time.Second
-	// MaximumResponseBytes bounds one HTTP answer, a whole event stream included.
+	// Bounds one HTTP answer, a whole event stream included.
 	MaximumResponseBytes = 4 << 20
 	MaximumPages         = 20
 	MaximumTools         = 1000
@@ -37,9 +32,8 @@ const (
 	clientVersion         = "1.0.0"
 )
 
-// supportedRevisions are accepted in the server's initialize answer. 2024-11-05 predates the
-// streamable HTTP transport, but a stdio-to-HTTP proxy relays the initialize answer of the server
-// behind it, and initialize, tools/list, and tools/call are unchanged since that revision.
+// 2024-11-05 predates the streamable HTTP transport, but a stdio-to-HTTP proxy relays the answer of
+// the server behind it, and the calls used here are unchanged since that revision.
 var supportedRevisions = map[string]bool{
 	"2025-11-25": true,
 	"2025-06-18": true,
@@ -47,43 +41,31 @@ var supportedRevisions = map[string]bool{
 	"2024-11-05": true,
 }
 
-// requiresVersionHeader reports whether the revision requires MCP-Protocol-Version on every
-// request after initialize; the header arrived in 2025-06-18, and servers assume 2025-03-26
-// without it.
+// The header arrived in 2025-06-18, and servers assume 2025-03-26 without it.
 func requiresVersionHeader(revision string) bool { return revision >= "2025-06-18" }
 
 type Options struct {
-	// URL is the MCP endpoint, an absolute http or https URL without user info.
-	URL string
-	// HeaderName and HeaderValue are the credential header, sent as given on every request; both
-	// are empty for a server without a credential.
+	URL         string
 	HeaderName  string
 	HeaderValue string
-	// Authorize, when set, gives the bearer token every request carries as Authorization: Bearer.
-	// It is asked on every request, so a refreshed token keeps the session. It excludes HeaderName
-	// and requires Transport, the entry's guard from GuardTransport.
+	// Asked on every request, so a refreshed token keeps the session. It excludes HeaderName and
+	// requires Transport, the entry's guard from GuardTransport.
 	Authorize Authorizer
-	// Timeout bounds each HTTP exchange; zero means DefaultTimeout.
-	Timeout time.Duration
-	// Transport replaces the network transport: an oauth entry's guard, or a test's transport.
+	Timeout   time.Duration
 	Transport http.RoundTripper
 }
 
-// Authorizer is the grant behind an oauth entry's requests; *oauth.TokenSource is one. Its errors
-// are the oauth package's, which the client reduces to its own classes.
+// Its errors are the oauth package's, which the client reduces to its own classes.
 type Authorizer interface {
-	// Token returns the access token to send.
 	Token(ctx context.Context) (string, error)
-	// Current returns the access token held now, without refreshing, and whether there is a usable
-	// one; ending a session sends nothing without one.
+	// Never refreshes; ending a session sends nothing without a usable token.
 	Current(ctx context.Context) (string, bool)
-	// ForceRefresh returns an access token other than rejected, which the server answered 401 to.
+	// The server answered 401 to rejected, so it must not be returned again.
 	ForceRefresh(ctx context.Context, rejected string) (string, error)
-	// Rejected is told that the server answered 401 to the token ForceRefresh returned as well; the
-	// grant then asks for a reconnect.
+	// Called when the server also answered 401 to the token ForceRefresh returned; the grant then
+	// asks for a reconnect.
 	Rejected(ctx context.Context, token string) error
-	// StepUp is told of an insufficient_scope challenge naming scopes that the server answered to
-	// token; the call fails with the error it returns, and no authorization runs.
+	// The call fails with the error it returns, and no authorization runs.
 	StepUp(ctx context.Context, token string, scopes []string) error
 }
 
@@ -94,13 +76,12 @@ type Tool struct {
 	Title       string
 	Description string
 	InputSchema json.RawMessage
-	// Destructive reports an explicit destructiveHint: true among the tool's annotations, which are
-	// the server's untrusted hints.
+	// Annotations are the server's untrusted hints.
 	Destructive bool
 }
 
-// Content is one item of a tool result. Text is set only for text items; the other kinds are
-// named by Type so the caller can say what it dropped.
+// Text is set only for text items; Type names the other kinds, so the caller can say what it
+// dropped.
 type Content struct {
 	Type string
 	Text string
@@ -111,7 +92,6 @@ type Result struct {
 	IsError bool
 }
 
-// Texts returns the text items in order.
 func (r Result) Texts() []string {
 	var texts []string
 	for _, item := range r.Content {
@@ -122,7 +102,6 @@ func (r Result) Texts() []string {
 	return texts
 }
 
-// OtherKinds returns the distinct kinds of the items that are not text, in order of appearance.
 func (r Result) OtherKinds() []string {
 	var kinds []string
 	seen := map[string]bool{}
@@ -140,8 +119,8 @@ type session struct {
 	revision string
 }
 
-// Client holds one session with one server; it is safe for concurrent calls. The session opens
-// on the first call and is renewed once when the server reports it gone.
+// Safe for concurrent calls. The session opens on the first call and is renewed once when the
+// server reports it gone.
 type Client struct {
 	endpoint    string
 	headerName  string
@@ -206,22 +185,19 @@ func New(options Options) (*Client, error) {
 	}, nil
 }
 
-// Initialize opens the session unless one is open. Other calls open it on their own; this is for a
-// caller that wants to verify the server and credential first.
+// Other calls open the session on their own; this is for a caller that wants to verify the server
+// and credential first.
 func (c *Client) Initialize(ctx context.Context) error {
 	_, err := c.establish(ctx)
 	return err
 }
 
-// ProtocolVersion is the negotiated revision, or empty before the session opens.
 func (c *Client) ProtocolVersion() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.current.revision
 }
 
-// ListTools returns every tool the server lists, following its pagination cursors up to
-// MaximumPages pages and MaximumTools tools.
 func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 	var tools []Tool
 	cursor := ""
@@ -257,8 +233,7 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 	return nil, ErrTooLarge
 }
 
-// destructive reads destructiveHint from a tool's annotations; annotations that do not parse say
-// nothing, so they cannot fail the list.
+// Annotations that do not parse say nothing, so they cannot fail the list.
 func destructive(annotations json.RawMessage) bool {
 	var hints struct {
 		DestructiveHint bool `json:"destructiveHint"`
@@ -266,8 +241,7 @@ func destructive(annotations json.RawMessage) bool {
 	return json.Unmarshal(annotations, &hints) == nil && hints.DestructiveHint
 }
 
-// CallTool calls the named tool with arguments, a JSON object or nil for none. A tool that failed
-// on its own terms is a Result with IsError, not an error. Structured content is ignored.
+// A tool that failed on its own terms is a Result with IsError, not an error.
 func (c *Client) CallTool(ctx context.Context, name string, arguments json.RawMessage) (Result, error) {
 	if len(arguments) == 0 {
 		arguments = json.RawMessage(`{}`)
@@ -300,7 +274,6 @@ func (c *Client) CallTool(ctx context.Context, name string, arguments json.RawMe
 	return result, nil
 }
 
-// Close ends the session with an HTTP DELETE, as best effort, and refuses later calls.
 func (c *Client) Close(ctx context.Context) {
 	c.mu.Lock()
 	ended, ready := c.current, c.ready
@@ -312,8 +285,6 @@ func (c *Client) Close(ctx context.Context) {
 	c.http.CloseIdleConnections()
 }
 
-// call runs one request in the session, renewing the session once when the server reports it
-// gone and sending the request again in the new one.
 func (c *Client) call(ctx context.Context, method string, params, into any) error {
 	current, err := c.establish(ctx)
 	if err != nil {
@@ -356,7 +327,6 @@ func (c *Client) enter(ctx context.Context) error {
 
 func (c *Client) leave() { <-c.gate }
 
-// establish returns the open session, opening it first when there is none.
 func (c *Client) establish(ctx context.Context) (session, error) {
 	c.mu.Lock()
 	current, ready, closed := c.current, c.ready, c.closed
@@ -383,7 +353,6 @@ func (c *Client) establish(ctx context.Context) (session, error) {
 	return c.open(ctx)
 }
 
-// renew replaces the lost session, unless a concurrent call already did.
 func (c *Client) renew(ctx context.Context, lost session) (session, error) {
 	if err := c.enter(ctx); err != nil {
 		return session{}, err
@@ -404,7 +373,7 @@ func (c *Client) renew(ctx context.Context, lost session) (session, error) {
 	return c.open(ctx)
 }
 
-// open runs the handshake and stores the session; the caller holds the gate.
+// The caller holds the gate.
 func (c *Client) open(ctx context.Context) (session, error) {
 	opened, err := c.initialize(ctx)
 	if err != nil {
@@ -455,8 +424,7 @@ func (c *Client) initialize(ctx context.Context) (session, error) {
 	return opened, nil
 }
 
-// validSessionID accepts no ID, for a stateless server, or one of visible ASCII characters as the
-// transport requires.
+// A stateless server sends no ID; the transport requires visible ASCII characters.
 func validSessionID(id string) bool {
 	if len(id) > maximumSessionIDBytes {
 		return false

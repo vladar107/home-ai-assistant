@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// The preview retells the user's file as plain text, so a link or a quote in a memory entry shows
-// as written; /restore works as well in reply to the message that holds the file.
 func TestRestorePreviewIsPlainTextAndWorksInReplyToTheFile(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -40,8 +38,6 @@ func TestRestorePreviewIsPlainTextAndWorksInReplyToTheFile(t *testing.T) {
 	}
 }
 
-// A confirmation that comes after its card expired restores nothing, and one whose file is no
-// longer held, as after a restart, says to send the file again.
 func TestRestoreConfirmationExpiresAndForgetsTheFile(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)
@@ -72,9 +68,6 @@ func TestRestoreConfirmationExpiresAndForgetsTheFile(t *testing.T) {
 	}
 }
 
-// A restore whose file would add something else than its preview showed, because a record shown as
-// already here was deleted since, restores nothing and asks for the file again; a booking that is
-// no longer here takes its check-in reminder with it.
 func TestRestoreRefusesWhenItWouldAddOtherThanThePreviewShowed(t *testing.T) {
 	t.Parallel()
 	h := newExportHarness(t)
@@ -102,8 +95,6 @@ func TestRestoreRefusesWhenItWouldAddOtherThanThePreviewShowed(t *testing.T) {
 	}
 }
 
-// A cap holds in the transaction that writes a section: a route created there meanwhile fails the
-// section rather than letting the restore pass the cap.
 func TestRestoreHoldsCapsWhileWriting(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)

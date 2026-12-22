@@ -126,7 +126,6 @@ func TestForgetLocationIgnoresTheRunningShareForGood(t *testing.T) {
 		t.Fatalf("bob's position = %+v %v", got, found)
 	}
 
-	// The ignore outlives later shares and their deletion; only a different live message escapes it.
 	pin := location.Fix{PrincipalID: "alice", Latitude: 53.0, Longitude: 4.0, Source: location.SourcePin, UpdatedAt: locationBase.Add(3 * time.Minute)}
 	if err := store.PutLocation(ctx, pin); err != nil {
 		t.Fatal(err)

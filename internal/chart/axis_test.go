@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// TestValueAxisFailsRatherThanLoops builds axes straight from values Chart.check would refuse,
-// which once made the tick loop run without end.
+// Chart.check refuses these values, which once made the tick loop run without end.
 func TestValueAxisFailsRatherThanLoops(t *testing.T) {
 	at := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {

@@ -44,8 +44,6 @@ func (quietDeliverer) EditDirectActions(context.Context, int64, int64, approval.
 	return nil
 }
 
-// racingRepository has the assistant withdraw a change just before the user's choice reaches the
-// store.
 type racingRepository struct {
 	approval.Repository
 	before func()
@@ -85,8 +83,6 @@ func chooseProposal(summary string) approval.Proposal {
 	return approval.Proposal{Tool: chooseTool, Arguments: arguments, Summary: summary}
 }
 
-// A change the assistant withdraws between the press loading the proposal and the store's choice
-// shows as withdrawn in the answer, with the tally and the caption of the stored state.
 func TestChosenConfirmShowsAChangeWithdrawnBeforeTheStoreCall(t *testing.T) {
 	t.Parallel()
 	var withdraw func()
@@ -116,8 +112,6 @@ func TestChosenConfirmShowsAChangeWithdrawnBeforeTheStoreCall(t *testing.T) {
 	}
 }
 
-// A bundle offered outside a chat turn has no conversation to continue: a press that keeps some of
-// its changes reports no run and leaves no notice.
 func TestChosenConfirmOfAnOfferedProposalLeavesNoNotice(t *testing.T) {
 	t.Parallel()
 	service, _ := newChooseService(t, nil)
@@ -136,8 +130,6 @@ func TestChosenConfirmOfAnOfferedProposalLeavesNoNotice(t *testing.T) {
 	}
 }
 
-// A proposal's own title names it; without one the title is read from the summary, past any leading
-// warning line, and a card with a warning line is marked.
 func TestChangesAreTitledByTheirOwnTitleOrTheirSummary(t *testing.T) {
 	t.Parallel()
 	service, _ := newChooseService(t, nil)

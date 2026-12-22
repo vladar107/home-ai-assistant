@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// A precipitation forecast that fails in transit says what kind of failure it was, never the
-// request's address, which carries the coordinates.
+// The request's address carries the coordinates.
 func TestPrecipitationFailureKeepsTheCoordinatesOut(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")

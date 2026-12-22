@@ -33,8 +33,7 @@ import (
 )
 
 type Seed struct {
-	Roots []Root `json:"roots"`
-	// DefaultWrite names the writable root saves go to when the user names none.
+	Roots        []Root `json:"roots"`
 	DefaultWrite string `json:"default_write"`
 }
 
@@ -47,7 +46,6 @@ type Root struct {
 	Files         map[string]string `json:"files"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -89,13 +87,11 @@ func inside(relative string) bool {
 	return relative != "" && clean == relative && !path.IsAbs(clean) && clean != "." && clean != ".." && !strings.HasPrefix(clean, "../")
 }
 
-// Tree is the built directory tree.
 type Tree struct {
 	dir  string
 	seed Seed
 }
 
-// Start builds the tree in a new temporary directory; the caller closes it.
 func Start(raw json.RawMessage) (*Tree, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -113,7 +109,6 @@ func Start(raw json.RawMessage) (*Tree, error) {
 	return tree, nil
 }
 
-// New builds the tree for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Tree {
 	t.Helper()
 	tree, err := Start(raw)
@@ -153,8 +148,6 @@ func (t *Tree) build() error {
 	return nil
 }
 
-// Roots is the connector's roots configuration for the principal: every seeded root, as the
-// principal's own.
 func (t *Tree) Roots(principalID string) []nas.PrincipalRoots {
 	roots := make([]nas.RootPath, 0, len(t.seed.Roots))
 	for _, root := range t.seed.Roots {
@@ -166,5 +159,4 @@ func (t *Tree) Roots(principalID string) []nas.PrincipalRoots {
 	return []nas.PrincipalRoots{{PrincipalID: principalID, Roots: roots, DefaultWrite: t.seed.DefaultWrite}}
 }
 
-// Close removes the tree.
 func (t *Tree) Close() { _ = os.RemoveAll(t.dir) }

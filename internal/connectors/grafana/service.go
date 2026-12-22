@@ -1,6 +1,3 @@
-// Package grafana is the Grafana connector: for the principals the operator named, their turns
-// read the household's dashboards, query Prometheus metrics, and search Loki logs through
-// Grafana's data source proxy, all with one read-only service-account token.
 package grafana
 
 import (
@@ -27,16 +24,12 @@ const (
 )
 
 type Config struct {
-	// Token is a Grafana service-account token with the Viewer role.
-	Token string
-	// BaseURL is Grafana's address; empty means DefaultBaseURL.
-	BaseURL string
-	// Principals may use Grafana; nobody else is offered it.
+	// A service-account token with the Viewer role.
+	Token      string
+	BaseURL    string
 	Principals []string
-	// Location is the zone times are shown in; nil means UTC.
-	Location *time.Location
-	// Now is the clock that open-ended ranges end at; nil means time.Now.
-	Now func() time.Time
+	Location   *time.Location
+	Now        func() time.Time
 }
 
 type Service struct {
@@ -112,13 +105,11 @@ func (s *Service) Shutdown(context.Context) error {
 	return nil
 }
 
-// Allowed reports whether the operator named the principal; nobody else sees Grafana anywhere.
 func (s *Service) Allowed(principalID string) bool {
 	return slices.Contains(s.principals, principalID)
 }
 
-// Switch is each principal's Grafana switch, on by default for every principal the operator
-// allowed, since the token belongs to the operator.
+// On by default for every principal the operator allowed, since the token belongs to the operator.
 var Switch = integration.Switch{Integration: Integration, Name: "Grafana", DefaultOn: true}
 
 func (s *Service) Switch() integration.Switch { return Switch }

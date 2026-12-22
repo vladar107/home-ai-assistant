@@ -69,8 +69,6 @@ var definitions = []tools.Definition{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the read tools while at least one of the principal's accounts can be read; a
-// scheduled run receives them too, since both are reads.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductMail)
 	if err != nil {
@@ -82,8 +80,7 @@ func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Con
 	return tools.Contribution{Guidance: guidance, Definitions: definitions}, nil
 }
 
-// Execute runs one call with the principal's own grants. An access token Google turns away is
-// refreshed once and the call retried, which covers a token revoked or rotated mid-hour.
+// The retry covers a token revoked or rotated mid-hour.
 func (s *Service) Execute(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductMail)
 	if err != nil {
@@ -165,8 +162,6 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 	}
 }
 
-// firstRecipient is the first address the message's To header names, lowercase, or "" when it names
-// none.
 func firstRecipient(message Message) string {
 	list, err := mail.ParseAddressList(header(message.Payload, "To"))
 	if err != nil || len(list) == 0 || strings.Count(list[0].Address, "@") != 1 {
@@ -227,9 +222,8 @@ func (s *Service) failure(ctx context.Context, principalID, tool string, err err
 	return tools.Result{Text: unavailableText, IsError: true}
 }
 
-// searchAll searches each mailbox up to the limit and keeps the newest messages overall. A mailbox
-// that fails, or messages in it that could not be read, are reported in the result unless every
-// mailbox failed, so one account's trouble does not hide the others.
+// A failed mailbox is reported in the result unless every one failed, so one account's trouble does
+// not hide the others.
 func (s *Service) searchAll(ctx context.Context, principalID string, accounts []google.Account, query string, limit int) tools.Result {
 	var messages []Message
 	var failures []string
@@ -285,8 +279,6 @@ func compareReceived(a, b Message) int {
 	}
 }
 
-// mailboxSearch is what one mailbox gave: the messages read, whether more match, and how many
-// matching messages could not be read, with the last reason.
 type mailboxSearch struct {
 	messages []Message
 	more     bool
@@ -294,10 +286,8 @@ type mailboxSearch struct {
 	reason   error
 }
 
-// search lists the matching message ids in one mailbox and reads each one's headers and snippet.
-// Gmail's list call returns ids only, so this is one request per message, bounded by the limit. A
-// message that cannot be read is skipped and counted. A rejected token fails the whole search, so
-// it can be refreshed and run again, and a rate limit skips the rest, which would fail as well.
+// Gmail's list call returns ids only, so this is one request per message. A rejected token fails
+// the whole search, so it can be refreshed and run again.
 func (s *Service) search(ctx context.Context, access, query string, limit int) (mailboxSearch, error) {
 	list, err := s.client.ListMessages(ctx, access, query, limit)
 	if err != nil {

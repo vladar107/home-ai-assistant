@@ -23,8 +23,8 @@ const (
 	invalidDateError = "INVALID_TRAVELADVICE_DATE"
 )
 
-// apiError is a failed NS request reduced to a class; its text is safe for the model and the log,
-// since it never carries the key, the address, or the response body.
+// Its text is safe for the model and the log: it never carries the key, the address, or the
+// response body.
 type apiError struct {
 	class string
 	text  string
@@ -58,7 +58,6 @@ func newClient(base *url.URL, key string) *client {
 	}
 }
 
-// get calls one endpoint under the fixed base and decodes its JSON answer into into.
 func (c *client) get(ctx context.Context, path string, query url.Values, into any) error {
 	target := *c.base
 	target.Path = strings.TrimRight(c.base.Path, "/") + "/" + path
@@ -119,7 +118,7 @@ func statusError(status int, body []byte) error {
 	}
 }
 
-// transportError drops the underlying error, whose text names the address.
+// The underlying error's text names the address, so it is dropped.
 func transportError(err error) error {
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
@@ -136,7 +135,6 @@ func errorClass(err error) string {
 	return "other"
 }
 
-// modelText is the sentence the model sees for a failed request.
 func modelText(err error) string {
 	var failure *apiError
 	if errors.As(err, &failure) {

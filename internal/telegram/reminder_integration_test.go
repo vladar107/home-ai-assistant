@@ -16,7 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// createReminder stores a reminder for the principal directly, as reminder_set does.
 func (h *conversationHarness) createReminder(principalID, id, text, at string) {
 	h.t.Helper()
 	config, err := schedule.ReminderConfig(text)
@@ -50,8 +49,6 @@ func (h *conversationHarness) nextRunTime(jobID string) string {
 	return next
 }
 
-// A chat turn sets a reminder through the tool at once, with an Undo and no confirmation, and the
-// tool's result carries the time as Go rendered it.
 func TestReminderSetInConversationNeedsNoConfirmation(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -109,8 +106,6 @@ func TestReminderSetInConversationNeedsNoConfirmation(t *testing.T) {
 	}
 }
 
-// A reminder reaches its owner once, with snooze buttons, without a model turn and even when the
-// owner's model subscription is not connected.
 func TestReminderIsDeliveredOnceWithoutModelOrSubscription(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -142,8 +137,6 @@ func TestReminderIsDeliveredOnceWithoutModelOrSubscription(t *testing.T) {
 	}
 }
 
-// Snooze edits the delivered message and brings the reminder back later; a second press while it
-// is pending again moves nothing.
 func TestReminderSnoozeEditsMessageAndRedelivers(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -189,8 +182,6 @@ func TestReminderSnoozeEditsMessageAndRedelivers(t *testing.T) {
 	}
 }
 
-// Another user's snooze press or a press for a job that is not a delivered reminder changes
-// nothing.
 func TestReminderSnoozeIsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -213,8 +204,6 @@ func TestReminderSnoozeIsOwnerOnly(t *testing.T) {
 	}
 }
 
-// A reminder is delivered however late, and says when it was due once it is more than a few
-// minutes late.
 func TestReminderDeliveredLateSaysWhenItWasDue(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -246,8 +235,6 @@ func TestReminderDeliveredLateSaysWhenItWasDue(t *testing.T) {
 	}
 }
 
-// A one-time model turn is proposed with a time, confirmed once, runs once as a read-only turn,
-// and then leaves /jobs.
 func TestOneTimeJobIsProposedConfirmedRunOnceAndLeavesJobs(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -310,8 +297,6 @@ func TestOneTimeJobIsProposedConfirmedRunOnceAndLeavesJobs(t *testing.T) {
 	}
 }
 
-// A one-time model turn that was due more than its catch-up window ago is not run; its owner is
-// told it was missed.
 func TestOneTimeJobMissedForTooLongIsReportedNotRun(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -344,8 +329,6 @@ func TestOneTimeJobMissedForTooLongIsReportedNotRun(t *testing.T) {
 	}
 }
 
-// An unattended scheduled turn can read the schedule but is not offered the reminder tools, while
-// chat turns are.
 func TestScheduledTurnIsNotOfferedReminderTools(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -382,8 +365,6 @@ func TestScheduledTurnIsNotOfferedReminderTools(t *testing.T) {
 	h.wantMessage(101, "<b>Scheduled: Daily digest</b>\n\nQuiet day.")
 }
 
-// Twenty jobs span three pages that stay within Telegram's limits, navigation shows the requested
-// page, and an action on page two refreshes page two.
 func TestJobsPagingStaysWithinTelegramLimitsAndKeepsPage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -451,7 +432,6 @@ func TestJobsPagingStaysWithinTelegramLimitsAndKeepsPage(t *testing.T) {
 	}
 }
 
-// homeProvider stands in for a tool that reads the household's own devices.
 type homeProvider struct{}
 
 func (homeProvider) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -465,8 +445,6 @@ func (homeProvider) Execute(context.Context, string, tools.Call) (tools.Result, 
 	return tools.Result{Text: "lamp off"}, nil
 }
 
-// Reading the home's own devices leaves a reminder immediate; once the conversation reads outside
-// content, a reminder needs Confirm in that turn and in the conversation's later turns.
 func TestReminderAfterOutsideContentNeedsConfirmation(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

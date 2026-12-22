@@ -11,17 +11,15 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connection"
 )
 
-// Endpoints overrides the provider endpoints; the zero value is production's.
+// The zero value is production's.
 type Endpoints struct {
 	AuthBaseURL    string
 	ChatGPTBaseURL string
 	HTTPClient     *http.Client
-	// PollInterval is the shortest wait between device token polls; zero means the provider's.
+	// Zero means the provider's.
 	PollInterval time.Duration
 }
 
-// newService builds the connection service over the eval profiles root, the way the application
-// builds it over its own.
 func newService(profiles Profiles, repository connection.Repository, deliverer connection.Deliverer, endpoints Endpoints) (*connection.Service, error) {
 	return connection.NewService(connection.Config{
 		ProfilesDir:         profiles.Root,

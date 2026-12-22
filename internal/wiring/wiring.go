@@ -1,6 +1,5 @@
-// Package wiring builds the application's services and connects them, everything except the
-// Telegram service, which is built on top. Production and the Telegram tests both build through it,
-// so the tests run the services production runs, wired the way production wires them.
+// Production and the Telegram tests both build through this package, so the tests run the services
+// wired the way production wires them.
 package wiring
 
 import (
@@ -74,7 +73,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// Telemetry is what the assembled services record.
 type Telemetry interface {
 	conversation.Telemetry
 	tools.Telemetry
@@ -93,13 +91,11 @@ type Telemetry interface {
 	history.Telemetry
 	mcp.Telemetry
 	judgment.Recorder
-	// ZeroRareOutcomes and ZeroWatchOutcomes create the series of outcomes that may not happen for
-	// a long time, so they read zero rather than nothing.
+	// Outcomes that may not happen for a long time must read zero rather than nothing.
 	ZeroRareOutcomes(ctx context.Context, principals, turnErrorKinds, reactions, feedbackClasses []string)
 	ZeroWatchOutcomes(ctx context.Context, principals, kinds []string)
 }
 
-// Chat is the chat the assistant talks to its users through: the Telegram client.
 type Chat interface {
 	conversation.Deliverer
 	conversation.PhotoDeliverer
@@ -109,7 +105,6 @@ type Chat interface {
 	reaction.Reactor
 }
 
-// TripNotices sends trip cards and notices and keeps each planned trip's tab.
 type TripNotices interface {
 	trip.Tabs
 	trip.CardSender
@@ -117,220 +112,181 @@ type TripNotices interface {
 	trip.Destinations
 }
 
-// TabServices are the tabs the services deliver into: where scheduled runs and watch alerts go,
-// where a tab's first reply names it, where trip notices go, and what keeps each project's and each
-// agent watch's tab.
 type TabServices struct {
-	Feeds   thread.Feeds
-	Replies conversation.TabReplies
-	Trips   TripNotices
-	// Projects keeps each project's tab; nil leaves projects without tabs.
+	Feeds    thread.Feeds
+	Replies  conversation.TabReplies
+	Trips    TripNotices
 	Projects project.Tabs
-	// Watches keeps each agent watch's tab; nil leaves watches without tabs of their own.
-	Watches watch.Tabs
-	// Parcels shows parcel cards and notices; nil leaves Parcels out.
+	Watches  watch.Tabs
+	// Nil leaves Parcels out.
 	Parcels parcel.Cards
 }
 
-// TabsFactory builds the tab services over what only Build can supply: the engine that names tabs
-// and the trip, project, and watch readers.
 type TabsFactory func(namer *turn.Engine, trips trip.Reader, projects project.Reader, watches watch.Reader) TabServices
 
-// Inputs is everything Build needs. The connector configurations are nil for a connector the
-// operator did not configure; Build fills the fields they leave empty that it knows, such as the
-// household time zone and the credentials directory.
+// A connector configuration is nil when the operator did not configure it.
 type Inputs struct {
 	Store *sqlite.Store
-	// Registry receives the connectors' modules; nil starts a new one.
+	// Nil starts a new one.
 	Registry  *module.Registry
 	Logger    *slog.Logger
 	Telemetry Telemetry
-	// Runtime runs the model. Build wraps it in the placeholder layer, nearest the model, unless
-	// RuntimeHasPlaceholders says the caller did. Where it implements conversation.Transcripts it
-	// also forgets a finished conversation's photos.
+	// Build wraps it in the placeholder layer unless RuntimeHasPlaceholders says the caller did.
 	Runtime agentruntime.AgentRuntime
-	// RuntimeHasPlaceholders means Runtime already holds PlaceholderRuntime around the model, below
-	// a layer of the caller's own that must see real values; only the evaluation harness sets it,
-	// for its recorder.
+	// Only the evaluation harness sets it, for its recorder, which must see real values above the
+	// placeholder layer.
 	RuntimeHasPlaceholders bool
-	// SessionFiles locates the runtime's session files, for the conversation history tools and the
-	// titles in /sessions; nil leaves the history out, for a runtime that keeps no session files.
+	// Nil leaves the history out, for a runtime that keeps no session files.
 	SessionFiles history.Directories
-	// Sessions removes old runtime sessions of finished runs; nil keeps them.
+	// Nil keeps them.
 	Sessions schedule.SessionPruner
-	// ModelLists refreshes each connected principal's model list once at startup; nil leaves each
-	// list to the principal's next run.
+	// Nil leaves each principal's list to their next run.
 	ModelLists ModelLists
 
 	Chat         Chat
 	Reminders    schedule.ReminderDeliverer
 	Alerts       watch.Sender
 	TaskMessages task.Messenger
-	// Events delivers inbound events and shows event source tokens; nil leaves inbound events out.
+	// Nil leaves inbound events out.
 	Events events.Sender
-	// Tabs builds the tab services once the turn engine exists.
+	// A factory because the tab services need the turn engine, which Build creates.
 	Tabs TabsFactory
-	// LooseEnds builds what sends loose end nudges over the loose ends service; nil leaves the Loose
-	// ends job out.
+	// Nil leaves the Loose ends job out.
 	LooseEnds func(*looseend.Service) looseend.Nudger
 
 	Principals []identity.ConfiguredPrincipal
 	DataDir    string
-	// Zone is the household's IANA time zone.
-	Zone string
-	Core CoreConfig
+	Zone       string
+	Core       CoreConfig
 
-	Notion  *notion.Config
-	NAS     *nas.Config
-	Google  *GoogleConfig
-	Web     *web.Config
-	NS      *ns.Config
-	Flights *flights.Config
-	HA      *homeassistant.Config
-	Grafana *grafana.Config
-	Bus     *bus.Config
-	MCP     *mcp.Config
-	// AssistantMail is the assistant's own mailbox; nil or disabled leaves it out.
+	Notion        *notion.Config
+	NAS           *nas.Config
+	Google        *GoogleConfig
+	Web           *web.Config
+	NS            *ns.Config
+	Flights       *flights.Config
+	HA            *homeassistant.Config
+	Grafana       *grafana.Config
+	Bus           *bus.Config
+	MCP           *mcp.Config
 	AssistantMail *AssistantMailConfig
-	// ParcelSources maps a principal to the Home Assistant config entry IDs that are theirs; an
-	// entry belongs to at most one principal, and an unassigned entry is never read.
+	// Maps a principal to the Home Assistant config entry IDs that are theirs; an entry belongs to
+	// at most one principal, and an unassigned entry is never read.
 	ParcelSources map[string][]string
 
-	// ExtraProviders are tools offered ahead of every other, and WatchEvaluators replace or add the
-	// evaluators of their kinds; both are for tests.
+	// For tests only.
 	ExtraProviders  []tools.Provider
 	WatchEvaluators map[string]watch.Evaluator
-	// LooseEndScanner is the scan the Loose ends job runs after its nudges; it is for tests.
+	// For tests only.
 	LooseEndScanner looseend.Scanner
-	// Researcher runs the Research job's turn in place of the engine; it is for tests.
+	// For tests only.
 	Researcher research.Researcher
-	// NoConversationLanguage leaves the line naming the conversation's language out of chat turns,
-	// so a test compares the message the user sent; it is for tests.
+	// For tests only, so they can compare the message the user sent.
 	NoConversationLanguage bool
 }
 
-// CoreConfig configures the services every assembly has, and the optional core features.
 type CoreConfig struct {
 	TurnTimeout time.Duration
-	// ScheduledTurnTimeout bounds a scheduled model turn; zero uses TurnTimeout.
+	// Zero uses TurnTimeout.
 	ScheduledTurnTimeout time.Duration
-	// TurnZone is the zone of the time line each turn's message starts with; nil leaves the line
-	// out. The application uses the household zone.
+	// Nil leaves the time line out of each turn's message.
 	TurnZone *time.Location
-	// TypingInterval, DraftDelay, and DraftInterval replace the turn indicator's timings; zero
-	// keeps the defaults.
+	// Zero keeps the defaults.
 	TypingInterval, DraftDelay, DraftInterval time.Duration
-	// DeliveryRetryDelay replaces the wait before a conversation lane retries a failed delivery;
-	// zero keeps the default.
+	// Zero keeps the default.
 	DeliveryRetryDelay time.Duration
-	// Now is the clock of the conversation, schedules, watches, routes, trips, shared locations,
-	// and search checks; nil means time.Now.
-	Now func() time.Time
-	// ScheduleTick is how often the scheduler looks for due jobs; zero keeps the default.
+	Now                func() time.Time
+	// Zero keeps the default.
 	ScheduleTick time.Duration
-	// ChatModel and TaskModel are the defaults chat turns and background tasks run on. Pictures
-	// are generated by ChatModel.Model on the principal's own ChatGPT subscription, and never
-	// follow a conversation's choice.
-	ChatModel agentruntime.ModelEffort
-	TaskModel agentruntime.ModelEffort
-	// HeadsUpModel is what the Heads-up job runs on unless it has a model of its own.
+	// Pictures are generated by ChatModel.Model on the principal's own ChatGPT subscription, and
+	// never follow a conversation's choice.
+	ChatModel    agentruntime.ModelEffort
+	TaskModel    agentruntime.ModelEffort
 	HeadsUpModel agentruntime.ModelEffort
-	// ResearchModel is what the daily Research run asks for, falling back as job models do.
+	// Falls back as job models do.
 	ResearchModel agentruntime.ModelEffort
-	// Placeholders hides email addresses and phone numbers from the model behind tokens; false
-	// still resolves the tokens the model sends back.
+	// False still resolves the tokens the model sends back.
 	Placeholders bool
 	ChatGPT      chatgpt.Config
 	Connection   connection.Config
 	Approval     approval.Config
-	// TypeSafe turns the safety checks on when it has a key.
+	// The safety checks are off without a key.
 	TypeSafe judgment.Config
-	// Recent keeps each chat turn's exchange for the guards without TypeSafe's judge; TypeSafe
-	// keeps its own.
+	// For the guards without TypeSafe's judge; TypeSafe keeps its own.
 	Recent *turnstate.Registry
-	// Tasks turns background tasks on; nil leaves them off.
-	Tasks *task.Config
-	// Watches turns watches on.
+	// Nil leaves background tasks off.
+	Tasks   *task.Config
 	Watches bool
-	// Location turns shared locations on; nil leaves them off.
+	// Nil leaves shared locations off.
 	Location *LocationConfig
-	// EventBodyTimeout bounds reading a posted event's body, and EventAssessTimeout an event's
-	// assessment turn; zero keeps the defaults.
+	// Zero keeps the defaults.
 	EventBodyTimeout, EventAssessTimeout time.Duration
 }
 
-// LocationConfig configures shared locations and the places connector that names them.
 type LocationConfig struct {
 	Policy        userlocation.Policy
 	PruneInterval time.Duration
 	Places        places.Config
 }
 
-// GoogleConfig configures the Google accounts and the mail and calendar tools that read them.
 type GoogleConfig struct {
 	Accounts google.Config
 	Mail     gmail.Config
 	Calendar calendar.Config
 }
 
-// Assembly is what Build built. A service that was not configured is nil.
+// A service that was not configured is nil.
 type Assembly struct {
-	// LanguageRestored is told when a restore set a principal's interface language, so their chat's
-	// slash menu follows it; the Telegram service, built after the assembly, sets it.
+	// Set by the Telegram service, which is built after the assembly, so the chat's slash menu
+	// follows a restored language.
 	LanguageRestored func(ctx context.Context, principalID string)
 	Registry         *module.Registry
 	Switches         *integration.Switches
 	Tools            *tools.Broker
 	Connections      *connection.Service
-	// Models lists the models each principal can choose from; ChatModel and TaskModel are the
-	// defaults that choice falls back to.
-	Models        *modelcatalog.Catalog
-	ChatModel     agentruntime.ModelEffort
-	TaskModel     agentruntime.ModelEffort
-	ChatGPT       *chatgpt.Client
-	Attachments   *attachment.Service
-	Outbox        *outbox.Box
-	Conversation  *conversation.Service
-	Turns         *turn.Engine
-	Approvals     *approval.Service
-	SearchChecks  *searchcheck.Service
-	Scheduler     *schedule.Service
-	Tasks         *task.Service
-	Watches       *watch.Service
-	Notion        *notion.Service
-	NAS           *nas.Service
-	Google        *google.Service
-	Web           *web.Service
-	NS            *ns.Service
-	Flights       *flights.Service
-	HomeAssistant *homeassistant.Service
-	Grafana       *grafana.Service
-	Bus           *bus.Service
-	MCP           *mcp.Service
-	AssistantMail *assistantmail.Service
-	Routes        *routes.Service
-	Locations     *userlocation.Service
-	Memory        *usermemory.Service
-	Collections   *collection.Service
-	Projects      *project.Service
-	Intake        *intake.Service
-	LooseEnds     *looseend.Service
-	Research      *research.Service
-	Events        *events.Service
-	Why           *provenance.Service
-	Trips         *trip.Service
-	// TripLoop sends trip notices and starts the checks for news about trips.
-	TripLoop *trip.Loop
-	// ParcelLoop keeps the parcel cards current; nil while the tabs offer no parcel cards.
+	Models           *modelcatalog.Catalog
+	ChatModel        agentruntime.ModelEffort
+	TaskModel        agentruntime.ModelEffort
+	ChatGPT          *chatgpt.Client
+	Attachments      *attachment.Service
+	Outbox           *outbox.Box
+	Conversation     *conversation.Service
+	Turns            *turn.Engine
+	Approvals        *approval.Service
+	SearchChecks     *searchcheck.Service
+	Scheduler        *schedule.Service
+	Tasks            *task.Service
+	Watches          *watch.Service
+	Notion           *notion.Service
+	NAS              *nas.Service
+	Google           *google.Service
+	Web              *web.Service
+	NS               *ns.Service
+	Flights          *flights.Service
+	HomeAssistant    *homeassistant.Service
+	Grafana          *grafana.Service
+	Bus              *bus.Service
+	MCP              *mcp.Service
+	AssistantMail    *assistantmail.Service
+	Routes           *routes.Service
+	Locations        *userlocation.Service
+	Memory           *usermemory.Service
+	Collections      *collection.Service
+	Projects         *project.Service
+	Intake           *intake.Service
+	LooseEnds        *looseend.Service
+	Research         *research.Service
+	Events           *events.Service
+	Why              *provenance.Service
+	Trips            *trip.Service
+	TripLoop         *trip.Loop
+	// Nil while the tabs offer no parcel cards.
 	ParcelLoop *parcel.Loop
-	// ParcelSources is the Home Assistant side of Parcels, nil without a token or parcel cards.
+	// Nil without a Home Assistant token or parcel cards.
 	ParcelSources parcel.Sources
-	// ParcelTools is the parcel tools and the executor of their actions.
-	ParcelTools *parcel.Tools
-	// Exports gives each user their own data as a signed file and restores it.
-	Exports *export.Service
-	// SwitchPages are the on/off pages of the registered integrations, in registration order.
-	SwitchPages []SwitchSettings
+	ParcelTools   *parcel.Tools
+	Exports       *export.Service
+	SwitchPages   []SwitchSettings
 
 	in           Inputs
 	principals   []string
@@ -344,12 +300,10 @@ type Assembly struct {
 	watchKinds   map[string]bool
 	outcomes     *toolOutcomeLog
 	modelLists   *modelListRefresh
-	// mailNotices keeps the assistant mailbox's notices for each principal's next turn; nil
-	// without the mailbox.
+	// Nil without the assistant's mailbox.
 	mailNotices *assistantmail.Notices
 }
 
-// Build builds every service and connector the inputs configure and connects them.
 func Build(ctx context.Context, in Inputs) (*Assembly, error) {
 	switch {
 	case in.Store == nil:
@@ -403,8 +357,7 @@ func Build(ctx context.Context, in Inputs) (*Assembly, error) {
 	return a, nil
 }
 
-// Steps are the conversation and the services it runs on, in the order they start; the modules in
-// Registry are the caller's.
+// The modules in Registry are the caller's to start.
 func (a *Assembly) Steps() []Step {
 	steps := []Step{
 		{Name: "model connections", Start: a.Connections.Start, Shutdown: a.Connections.Shutdown},
@@ -427,7 +380,6 @@ func (a *Assembly) Steps() []Step {
 	return steps
 }
 
-// Start starts the steps; when one fails, it stops those already started.
 func (a *Assembly) Start(ctx context.Context) error {
 	var lifecycle Lifecycle
 	if err := lifecycle.Start(ctx, a.Steps()...); err != nil {
@@ -436,27 +388,22 @@ func (a *Assembly) Start(ctx context.Context) error {
 	return nil
 }
 
-// Shutdown stops every step, all at once.
 func (a *Assembly) Shutdown(ctx context.Context) error {
 	lifecycle := Lifecycle{started: a.Steps()}
 	return lifecycle.Shutdown(ctx)
 }
 
-// Step is one service the application starts in turn and stops together with the others.
 type Step struct {
 	Name     string
 	Start    func(context.Context) error
 	Shutdown func(context.Context) error
 }
 
-// Lifecycle remembers the steps it started, so a failed start and the end of the run stop exactly
-// those.
 type Lifecycle struct {
 	started []Step
 }
 
-// Start starts the steps in order and stops at the first one that fails, which is not counted as
-// started. The steps started before it, in this call or an earlier one, are left for Shutdown.
+// A step that fails is not counted as started; the steps started before it are left for Shutdown.
 func (l *Lifecycle) Start(ctx context.Context, steps ...Step) error {
 	for _, step := range steps {
 		if err := step.Start(ctx); err != nil {
@@ -467,7 +414,6 @@ func (l *Lifecycle) Start(ctx context.Context, steps ...Step) error {
 	return nil
 }
 
-// Shutdown stops every started step and runs the other shutdowns, all at once.
 func (l *Lifecycle) Shutdown(ctx context.Context, others ...func(context.Context) error) error {
 	shutdowns := make([]func(context.Context) error, 0, len(l.started)+len(others))
 	for _, step := range l.started {
@@ -476,9 +422,8 @@ func (l *Lifecycle) Shutdown(ctx context.Context, others ...func(context.Context
 	return ShutdownTogether(ctx, append(shutdowns, others...)...)
 }
 
-// ShutdownTogether runs every shutdown at once and waits for all of them. Each one cancels its own
-// work before it waits, so running them in turn would let one slow service spend the whole budget
-// before the next had even been told to stop.
+// Each shutdown cancels its own work before it waits, so running them in turn would let one slow
+// service spend the whole budget before the next had been told to stop.
 func ShutdownTogether(ctx context.Context, steps ...func(context.Context) error) error {
 	errs := make([]error, len(steps))
 	var wg sync.WaitGroup
@@ -493,7 +438,6 @@ func ShutdownTogether(ctx context.Context, steps ...func(context.Context) error)
 	return errors.Join(errs...)
 }
 
-// Labelled names the service a shutdown error came from.
 func Labelled(label string, shutdown func(context.Context) error) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if err := shutdown(ctx); err != nil {
@@ -503,8 +447,6 @@ func Labelled(label string, shutdown func(context.Context) error) func(context.C
 	}
 }
 
-// buildCore builds the conversation and the services around it. Web access and shared locations
-// are registered among them, where the model has always found their tools.
 func (a *Assembly) buildCore(ctx context.Context) error {
 	in := a.in
 	telemetry := in.Telemetry
@@ -554,8 +496,8 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return fmt.Errorf("initialize ChatGPT client: %w", err)
 	}
 	a.ChatGPT = chatGPT
-	// Files reach the user through their own private chat, which is the Telegram identity
-	// the allowlist already binds to the principal running the turn.
+	// The user's own private chat is the Telegram identity the allowlist already binds to the
+	// principal running the turn.
 	files, err := delivery.NewService(in.Store, in.Chat, in.Logger)
 	if err != nil {
 		return fmt.Errorf("initialize file delivery: %w", err)
@@ -798,9 +740,8 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		return fmt.Errorf("initialize projects: %w", err)
 	}
 	var conversationHistory conversation.History
-	// The weekly review reads the replies the user marked 👎 from the same files.
 	var exchanges usermemory.Exchanges
-	// The daily notes read each day's messages from them too; without them every run is quiet.
+	// Without the session files every daily notes run is quiet.
 	var days usermemory.DayReader
 	// The user's own messages are kept nowhere else, so without the files trip messages stay English.
 	var written trip.Messages
@@ -815,15 +756,13 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		conversationHistory, exchanges, written, days = reader, reader, reader, reader
 	}
 	notices := conversation.Notices{approvals}
-	// Trip updates are written by a model from mail and web pages, so a turn told of one has read
-	// outside content; only the next turn in the trip's tab is told of it. Flight messages are
-	// written by code from the provider's data, so a turn told of one has not. The loop that sends
-	// them is built later.
+	// A model writes trip updates from mail and web pages, so a turn told of one has read outside
+	// content; code writes flight messages from the provider's data, so a turn told of one has not.
 	tripUpdateNotices, flightNotices := trip.NewUpdateNotices(tabs.Trips), trip.NewFlightNotices()
 	notices = append(notices, conversation.OutsideNotice{Notice: tripUpdateNotices}, flightNotices)
 	if in.AssistantMail != nil && in.AssistantMail.Mailbox.Enabled {
 		// A mail notice shows strangers' names and subjects, so a turn told of one has read outside
-		// content. The mailbox that sends them is built with the connectors.
+		// content.
 		a.mailNotices = assistantmail.NewNotices()
 		notices = append(notices, conversation.OutsideNotice{Notice: a.mailNotices})
 	}
@@ -863,14 +802,11 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		if err := approvals.RegisterExecutor(watches); err != nil {
 			return err
 		}
-		// Alerts are written by code from transit data and Home Assistant names and states, which
-		// no tool marks as outside content, so retelling one does not withhold search or make
-		// home actions wait. An agent watch's alert is written by a model from web pages or mail,
-		// so it reaches the next turn as outside content, like a scheduled report.
+		// Code writes these alerts from transit data and Home Assistant states, so retelling one
+		// does not withhold search or make home actions wait. A model writes an agent watch's alert
+		// from web pages or mail, so it is outside content.
 		notices = append(notices, watches, conversation.OutsideNotice{Notice: watches.AgentNotices()})
-		// A reply to an alert quotes it, marked as the alert's own content is.
 		reports = conversation.ReportSources{scheduler, watches}
-		// A job's condition is checked by the evaluator of its kind of watch.
 		scheduler.SetConditions(watches)
 		a.Watches = watches
 	}
@@ -1048,8 +984,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	if err := a.buildDutchPhrase(engine); err != nil {
 		return fmt.Errorf("initialize the Dutch phrase: %w", err)
 	}
-	// The inbox check reads mail on the principal's own subscription with read-only tools, and code
-	// offers what it found; a nil watch service must reach it as a nil interface.
+	// A nil watch service must reach the inbox check as a nil interface.
 	inboxConfig := intake.ScanConfig{Checker: tripScanChecker{engine}, Mail: a.tripState, Approvals: in.Store, Offers: approvals, Chats: in.Store, Reminders: scheduler, Details: in.Store}
 	if a.Watches != nil {
 		inboxConfig.Watches = a.Watches
@@ -1115,8 +1050,6 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	return nil
 }
 
-// buildConnectors builds the connectors the operator configured and the routes and watches that
-// read them.
 func (a *Assembly) buildConnectors(ctx context.Context) error {
 	in := a.in
 	if in.Notion != nil {
@@ -1297,13 +1230,11 @@ func (a *Assembly) buildConnectors(ctx context.Context) error {
 	return a.buildParcels()
 }
 
-// mcpClientName is the name an MCP OAuth client registers under, as the published client metadata
-// document names it.
+// Must match the name in the published client metadata document.
 const mcpClientName = "Home assistant"
 
-// MCPServicesAvailable reports whether a principal sees the Services page: they may use a catalog
-// server, or they hold an orphan grant that only the page can disconnect. Orphan grants that cannot
-// be read are logged and count as none.
+// An orphan grant can be disconnected only on the Services page, so its holder must still see it.
+// Grants that cannot be read count as none.
 func MCPServicesAvailable(service *mcp.Service, servers []config.MCPServer, logger *slog.Logger) func(principalID string) bool {
 	return func(principalID string) bool {
 		if slices.ContainsFunc(servers, func(server config.MCPServer) bool { return server.Allows(principalID) }) {
@@ -1319,8 +1250,7 @@ func MCPServicesAvailable(service *mcp.Service, servers []config.MCPServer, logg
 	}
 }
 
-// transitWatches are the kinds of watch the configured transit connectors can check; each check
-// still runs under its owner's own trains or buses switch.
+// Each check still runs under its owner's own trains or buses switch.
 func (a *Assembly) transitWatches() (map[string]watch.Evaluator, error) {
 	if a.NS == nil && a.Bus == nil {
 		return nil, nil
@@ -1352,7 +1282,6 @@ func (a *Assembly) transitWatches() (map[string]watch.Evaluator, error) {
 	return evaluators, nil
 }
 
-// homeExposure hands the Home Assistant connector's exposure check to the home settings page.
 func homeExposure(home *homeassistant.Service) func(context.Context) (bool, []string) {
 	return func(ctx context.Context) (bool, []string) {
 		exposure := home.Exposure(ctx)
@@ -1360,7 +1289,7 @@ func homeExposure(home *homeassistant.Service) func(context.Context) (bool, []st
 	}
 }
 
-// hintRoutes hands the tool hint each saved route's name and weekdays, and none of its legs.
+// Hands over none of the route's legs.
 type hintRoutes struct{ repository routes.Repository }
 
 func (h hintRoutes) RouteNames(ctx context.Context, principalID string) ([]string, error) {

@@ -11,9 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// looseEndNudger sends a nudge to the recording stub as a reply, so a run_job step's checks read
-// it: a line per item with its kind, title, counterpart, and local due time, and for a sent promise
-// the day the user wrote again in its thread.
 type looseEndNudger struct {
 	chat     *Chat
 	location *time.Location
@@ -36,9 +33,6 @@ func (n looseEndNudger) Nudge(_ context.Context, _ string, items []looseend.DueI
 	return text, schedule.Sent{MessageID: n.chat.reply(0, text)}, nil
 }
 
-// seedLooseEnds starts the principal's Loose ends scan when the world has the Loose ends job or a
-// loose_ends section, from read_from with nothing to backfill when the section gives it, and tracks
-// the section's items.
 func (w *World) seedLooseEnds(ctx context.Context, hasJob bool) error {
 	var section looseEndsSection
 	hasSection, err := w.section(SectionLooseEnds, &section)

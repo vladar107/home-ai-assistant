@@ -21,9 +21,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
-// names maps the host names the tests use to what a resolver would answer. The guard vets these
-// answers, and the dialer then routes every approved connection to the loopback simulator
-// listening on the requested port.
+// The guard vets these answers; the dialer then routes every approved connection to the loopback
+// simulator on the requested port.
 var names = map[string][]netip.Addr{
 	"mcp.example.com":     {netip.MustParseAddr("93.184.215.14")},
 	"auth.example.org":    {netip.MustParseAddr("93.184.215.14")},
@@ -52,8 +51,7 @@ func dialByPort(ctx context.Context, network, address string) (net.Conn, error) 
 	return dialer.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
 }
 
-// testOptions are the guard options a test injects: the resolver, the dialer, and the
-// simulators' root, which no system pool holds.
+// No system pool holds the simulators' root.
 func testOptions() netguard.Options {
 	return netguard.Options{Resolver: resolver{}, Dial: dialByPort, ExtraRoots: oauthsim.CertificateAuthorityPEM()}
 }
@@ -67,7 +65,6 @@ func portOf(t *testing.T, raw string) string {
 	return parsed.Port()
 }
 
-// world is an MCP server and its authorization server, both reached by public-looking names.
 type world struct {
 	t         *testing.T
 	mcp       *mcpsim.Simulator
@@ -101,7 +98,6 @@ func newWorld(t *testing.T, issuerPath string) *world {
 	return w
 }
 
-// moveIssuer publishes the authorization server's metadata under host, at its own port.
 func (w *world) moveIssuer(host string) {
 	rehost := func(raw string) string {
 		parsed, err := url.Parse(raw)
@@ -382,7 +378,7 @@ func TestDiscoveryRefusals(t *testing.T) {
 		name  string
 		setup func(*world)
 		class string
-		// silent says the authorization server must have received no request at all.
+		// The authorization server must have received no request at all.
 		silent bool
 	}{
 		{"PRM names another resource", func(w *world) {

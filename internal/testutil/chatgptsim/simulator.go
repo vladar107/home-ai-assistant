@@ -1,5 +1,3 @@
-// Package chatgptsim simulates the ChatGPT backend endpoints for transcription and hosted image
-// generation, recording what each request carried.
 package chatgptsim
 
 import (
@@ -13,22 +11,18 @@ import (
 	"testing"
 )
 
-// PNG is the smallest picture the simulator returns: an 8-byte signature is enough for content
-// sniffing.
+// An 8-byte signature is enough for content sniffing.
 var PNG = []byte("\x89PNG\r\n\x1a\n pretend image bytes")
 
-// Request is one recorded call.
 type Request struct {
 	Path          string
 	Authorization string
 	AccountID     string
 	UserAgent     string
-	// FileName, MimeType, and Audio are set for a transcription.
-	FileName string
-	MimeType string
-	Audio    []byte
-	// Body is the decoded JSON of an image request.
-	Body map[string]any
+	FileName      string
+	MimeType      string
+	Audio         []byte
+	Body          map[string]any
 }
 
 type Simulator struct {
@@ -52,21 +46,18 @@ func New(t *testing.T) *Simulator {
 func (s *Simulator) URL() string          { return s.server.URL }
 func (s *Simulator) Client() *http.Client { return s.server.Client() }
 
-// SetTranscript sets what the next transcriptions return.
 func (s *Simulator) SetTranscript(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.transcript = text
 }
 
-// FailWith makes every later request fail with the status.
 func (s *Simulator) FailWith(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.status = status
 }
 
-// Refuse makes image requests finish with this message and no picture.
 func (s *Simulator) Refuse(message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

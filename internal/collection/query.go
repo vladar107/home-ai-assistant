@@ -19,25 +19,23 @@ const (
 	OpEmpty    = "empty"
 	OpNotEmpty = "not_empty"
 
-	emptyGroup = "(empty)"
-	// maximumGroups is how many groups a query lists; the rest are counted.
+	emptyGroup    = "(empty)"
 	maximumGroups = 50
 )
 
-// Filter keeps the records whose field compares to Value under Op.
 type Filter struct {
 	Field string          `json:"field"`
 	Op    string          `json:"op"`
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
-// Sort orders the matches by a field; records without a value come last either way.
+// Records without a value come last either way.
 type Sort struct {
 	Field      string `json:"field"`
 	Descending bool   `json:"descending,omitempty"`
 }
 
-// Query is what collection_query asks of one collection. A nil Limit lists MaximumQueryRecords.
+// A nil Limit lists MaximumQueryRecords.
 type Query struct {
 	Filters []Filter `json:"filters,omitempty"`
 	Sort    *Sort    `json:"sort,omitempty"`
@@ -45,8 +43,6 @@ type Query struct {
 	GroupBy string   `json:"group_by,omitempty"`
 }
 
-// Total sums one numeric field over the records that have a value for it; money is totalled per
-// currency.
 type Total struct {
 	Field    Field
 	Currency string
@@ -58,15 +54,12 @@ type Total struct {
 
 func (t Total) Mean() float64 { return t.Sum / float64(t.Count) }
 
-// Group is the matches that share one value of the group_by field.
 type Group struct {
 	Label  string
 	Count  int
 	Totals []Total
 }
 
-// Result is a query's answer: how many records match, the listed ones in order, the totals over
-// every match, and the groups.
 type Result struct {
 	Collection Collection
 	Matches    int
@@ -74,20 +67,17 @@ type Result struct {
 	Totals     []Total
 	Grouped    *Field
 	Groups     []Group
-	// MoreGroups counts the groups past maximumGroups.
 	MoreGroups int
 }
 
 type compiledFilter struct {
-	field Field
-	op    string
-	value Value
-	// dateOnly compares a datetime field by its local day.
+	field    Field
+	op       string
+	value    Value
 	dateOnly bool
 }
 
-// Run answers the query over the collection's records, which the caller loaded oldest first. An
-// error is worded for the model and names the field at fault.
+// Records must come oldest first; errors are worded for the model.
 func Run(c Collection, records []Record, query Query, location *time.Location) (Result, error) {
 	filters := make([]compiledFilter, 0, len(query.Filters))
 	for _, filter := range query.Filters {
@@ -264,7 +254,6 @@ func (f compiledFilter) equal(value Value, location *time.Location) bool {
 	}
 }
 
-// order compares a record's value with the filter's.
 func (f compiledFilter) order(value Value, location *time.Location) int {
 	if f.dateOnly {
 		return strings.Compare(value.Time.In(location).Format(dateLayout), f.value.Text)
@@ -296,8 +285,7 @@ func compare(field Field, a, b Value) int {
 	}
 }
 
-// totals sums every number and money field over the records, money per currency in cents so the
-// sums do not drift.
+// Money is summed in cents so the sums do not drift.
 func totals(c Collection, records []Record) []Total {
 	var result []Total
 	for _, field := range c.Fields {
@@ -338,8 +326,6 @@ func totals(c Collection, records []Record) []Total {
 	return result
 }
 
-// groups splits the matches by the field's value, text compared without case and a datetime by
-// its local day, largest group first.
 func groups(c Collection, field Field, records []Record, location *time.Location) ([]Group, int) {
 	type bucket struct {
 		label   string

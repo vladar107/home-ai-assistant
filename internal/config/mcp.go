@@ -33,8 +33,7 @@ const (
 	maxMCPArgumentNameLength    = 128
 	maxMCPConstants             = 16
 	maxMCPConstantsBytes        = 4 << 10
-	// maxMCPOriginLength matches the integration_connections workspace column the origin of a
-	// keyed server is recorded in.
+	// Matches the integration_connections workspace column that records a keyed server's origin.
 	maxMCPOriginLength = 128
 
 	defaultMCPKeyHeader = "Authorization"
@@ -44,16 +43,16 @@ const (
 	maxMCPOAuthScopeLength = 128
 	maxMCPClientIDLength   = 256
 	maxMCPCAFileSize       = 64 << 10
-	// maxMCPOAuthURLLength matches the mcp_oauth_grants and mcp_oauth_clients columns the
-	// issuer, resource, client ID, and redirect are recorded in.
+	// Matches the mcp_oauth_grants and mcp_oauth_clients columns that record the issuer, resource,
+	// client ID, and redirect.
 	maxMCPOAuthURLLength      = 2048
 	maxMCPOAuthSecretFileSize = 4 << 10
 )
 
 var mcpServerNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
 
-// mcpReservedHeaders are the headers a key must never be sent in: hop-by-hop headers a proxy
-// strips or acts on, and Host. Content-* headers are refused by prefix.
+// A key must never be sent in Host or in hop-by-hop headers, which a proxy strips or acts on.
+// Content-* headers are refused by prefix.
 var mcpReservedHeaders = map[string]struct{}{
 	"connection":          {},
 	"keep-alive":          {},
@@ -78,7 +77,6 @@ const (
 	MCPAuthOAuth MCPAuth = "oauth"
 )
 
-// MCPOAuthClientKind says how the application identifies itself to an OAuth server's issuer.
 type MCPOAuthClientKind string
 
 const (
@@ -87,9 +85,7 @@ const (
 	MCPOAuthClientDynamic          MCPOAuthClientKind = "dynamic"
 )
 
-// MCPOAuth is the OAuth part of an `oauth` catalog entry. Resource is empty when the entry names
-// none. ClientID and ClientSecretFile apply only to a registered client; ClientSecretFile is empty
-// for a public one. CAFile applies only with PrivateNetwork.
+// ClientSecretFile is empty for a public client; CAFile applies only with PrivateNetwork.
 type MCPOAuth struct {
 	Issuer           string
 	Scopes           []string
@@ -101,12 +97,11 @@ type MCPOAuth struct {
 	CAFile           string
 }
 
-// MCPConfig is the operator's catalog of MCP servers. An empty catalog means the feature is off.
+// An empty catalog means the feature is off.
 type MCPConfig struct {
 	ServersFile string
 	Servers     []MCPServer
-	// OAuthClientID is the URL of the client metadata document the application publishes;
-	// OAuthRedirectURL is the loopback address the browser is sent back to after consent.
+	// OAuthClientID is the URL of the client metadata document the application publishes.
 	OAuthClientID    string
 	OAuthRedirectURL string
 }
@@ -182,7 +177,6 @@ func sameOrigin(a, b *url.URL) bool {
 	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && EffectivePort(a) == EffectivePort(b)
 }
 
-// EffectivePort is the URL's port, or its scheme's default when it names none.
 func EffectivePort(u *url.URL) string {
 	if port := u.Port(); port != "" {
 		return port
@@ -197,9 +191,7 @@ func (c MCPConfig) Enabled() bool {
 	return len(c.Servers) > 0
 }
 
-// MCPServer is one catalog entry. KeyHeader, KeyPrefix, and KeyPattern apply only to a key
-// server and OAuth only to an oauth server; KeyPattern is nil when the entry names none.
-// Principals is nil when everyone may use the server.
+// KeyPattern is nil when the entry names none; Principals is nil when everyone may use the server.
 type MCPServer struct {
 	Name        string
 	Title       string
@@ -213,17 +205,11 @@ type MCPServer struct {
 	Tools       []MCPTool
 	Guidance    string
 	Principals  []string
-	// Suggestions is nil unless the entry maps the assistant's task suggestions onto a write tool.
 	Suggestions *MCPSuggestions
 }
 
-// MCPSuggestionProjectTool ends the name of the tool that stores a principal's target project for
-// suggestions, offered as mcp_<server>_set_suggestion_project.
 const MCPSuggestionProjectTool = "set_suggestion_project"
 
-// MCPSuggestions maps a suggestion onto one of the server's write tools: Tool is its remote name,
-// Title, Details, and Project the arguments that take the suggestion's title, its details, and the
-// principal's target project, and Constants the values of the other arguments the tool requires.
 type MCPSuggestions struct {
 	Tool      string
 	Title     string
@@ -232,15 +218,13 @@ type MCPSuggestions struct {
 	Constants map[string]json.RawMessage
 }
 
-// MCPTool is one allowlisted remote tool. Description is empty unless the entry pins one. Write
-// marks a tool whose every call waits for the user's confirmation.
+// Every call of a Write tool waits for the user's confirmation.
 type MCPTool struct {
 	Name        string
 	Description string
 	Write       bool
 }
 
-// Origin returns scheme://host[:port] of the server's URL, with the host in lower case.
 func (s MCPServer) Origin() string {
 	parsed, err := url.Parse(s.URL)
 	if err != nil {
@@ -249,7 +233,6 @@ func (s MCPServer) Origin() string {
 	return parsed.Scheme + "://" + strings.ToLower(parsed.Host)
 }
 
-// Allows reports whether the principal may use the server.
 func (s MCPServer) Allows(principalID string) bool {
 	if s.Principals == nil {
 		return true
@@ -266,8 +249,8 @@ type mcpServersFile struct {
 	Servers []mcpServerEntry `json:"servers"`
 }
 
-// mcpServerEntry keeps the header and prefix as pointers so an explicit empty prefix (a bare key)
-// is told apart from an absent one, which takes the default.
+// The header and prefix are pointers so an explicit empty prefix (a bare key) is told apart from an
+// absent one, which takes the default.
 type mcpServerEntry struct {
 	Name        string               `json:"name"`
 	Title       string               `json:"title"`
@@ -435,8 +418,7 @@ func singleLine(value string) bool {
 	return true
 }
 
-// validateMCPURL reports whether the URL may carry a user's key: over HTTPS, or to a loopback host.
-// It never echoes the URL, since a mistyped one may hold credentials.
+// Never echoes the URL, since a mistyped one may hold credentials.
 func validateMCPURL(server, raw string) (carriesKeys bool, err error) {
 	return validateMCPURLField(server, "url", raw)
 }
@@ -520,8 +502,8 @@ func (e mcpServerEntry) applyAuth(server *MCPServer, carriesKeys bool) error {
 	return nil
 }
 
-// applyOAuth requires https for the entry's url, issuer and resource, loopback included: the oauth
-// client reaches every one of them over https alone.
+// Loopback is no exception to https here, because the oauth client reaches the url, issuer and
+// resource over https alone.
 func (e mcpServerEntry) applyOAuth(server *MCPServer) error {
 	if e.KeyHeader != nil || e.KeyPrefix != nil || e.KeyPattern != nil {
 		return fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q sets key_header, key_prefix, or key_pattern with auth oauth", server.Name)
@@ -619,7 +601,7 @@ func isHTTPS(raw string) bool {
 	return err == nil && parsed.Scheme == "https"
 }
 
-// validScopeToken reports whether the scope is an RFC 6749 section 3.3 scope-token.
+// Follows the scope-token syntax of RFC 6749 section 3.3.
 func validScopeToken(scope string) bool {
 	for i := 0; i < len(scope); i++ {
 		c := scope[i]
@@ -670,8 +652,7 @@ var (
 	errMCPSecretFileEmpty    = errors.New("the client secret file holds no secret without whitespace")
 )
 
-// ReadMCPOAuthSecretFile reads an oauth entry's client_secret_file: a regular file of at most
-// 4 KiB holding one secret without whitespace, trimmed. Its errors never carry the contents.
+// Its errors never carry the contents.
 func ReadMCPOAuthSecretFile(file string) (string, error) {
 	info, err := os.Stat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxMCPOAuthSecretFileSize {
@@ -759,9 +740,8 @@ func (e mcpServerEntry) tools() ([]MCPTool, error) {
 	return tools, nil
 }
 
-// destructiveMCPTool reports whether a remote tool name reads as a delete or a remove, which no
-// catalog write may be. Leading characters other than letters are skipped, as the offered name
-// drops them too.
+// No catalog write may delete or remove. Leading characters other than letters are skipped, as the
+// offered name drops them too.
 func destructiveMCPTool(name string) bool {
 	lowered := strings.TrimLeftFunc(strings.ToLower(name), func(r rune) bool { return r < 'a' || r > 'z' })
 	return strings.HasPrefix(lowered, "delete") || strings.HasPrefix(lowered, "remove")
@@ -815,8 +795,6 @@ func (e mcpSuggestionsEntry) validate(server string, tools []MCPTool) (MCPSugges
 	return MCPSuggestions{Tool: e.Tool, Title: e.Title, Details: e.Details, Project: e.Project, Constants: constants}, nil
 }
 
-// MCPConstantKind is the JSON Schema type of a suggestions constant, "integer" for a whole number,
-// or "" for a value that is not a string, a number, or a boolean.
 func MCPConstantKind(value json.RawMessage) string {
 	var decoded any
 	decoder := json.NewDecoder(bytes.NewReader(value))
@@ -843,9 +821,7 @@ func validMCPArgumentName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= maxMCPArgumentNameLength && !hasSpaceOrControl(name) && singleLine(name)
 }
 
-// MCPToolNameTail is the part of the name the MCP connector offers a remote tool under that follows
-// mcp_<server>_: the name lowered, with every run of other characters than letters and digits made
-// one underscore.
+// Must match the part after mcp_<server>_ of the name the MCP connector offers the tool under.
 func MCPToolNameTail(remote string) string {
 	var builder strings.Builder
 	separated := true

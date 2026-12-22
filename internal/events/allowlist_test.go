@@ -14,7 +14,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// tokenSender keeps the tokens it is asked to show.
 type tokenSender struct {
 	tokens []string
 }
@@ -46,8 +45,6 @@ func newEvents(t *testing.T, store *sqlite.Store, sender events.Sender) *events.
 	return service
 }
 
-// A user taken out of the users file loses their event sources at the next start, and gets them
-// back when they are configured again.
 func TestEventTokenStopsWorkingForAUserRemovedFromTheUsersFile(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "state", "assistant.sqlite")

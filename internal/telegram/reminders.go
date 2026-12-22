@@ -16,7 +16,6 @@ var (
 	ReminderGoneReply = locale.T("This reminder was cancelled or is already set again.", "Это напоминание отменено или уже назначено заново.")
 )
 
-// snoozeButtons are the fixed snooze choices, in the order they are shown.
 var snoozeButtons = []struct {
 	label  locale.Text
 	snooze schedule.Snooze
@@ -28,7 +27,6 @@ var snoozeButtons = []struct {
 
 var reminderSnoozedReply = locale.T("Snoozed until %s.", "Напоминание отложено до %s.")
 
-// ReminderSender delivers the scheduler's reminders with their snooze buttons.
 type ReminderSender struct {
 	Client *Client
 }
@@ -42,7 +40,6 @@ func (r ReminderSender) SendReminder(ctx context.Context, chatID int64, jobID, t
 	return message.MessageID, message.MessageThreadID, err
 }
 
-// parseReminderCallback accepts only the fixed snooze vocabulary.
 func parseReminderCallback(data string) (schedule.Snooze, string, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", "", false
@@ -59,8 +56,6 @@ func parseReminderCallback(data string) (schedule.Snooze, string, bool) {
 	return "", "", false
 }
 
-// processSnoozePress moves the principal's own delivered reminder and replaces the buttons with
-// the outcome, so a second press on the same message has nothing left to press.
 func (s *Service) processSnoozePress(ctx context.Context, callback *CallbackQuery, principalID string, snooze schedule.Snooze, jobID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "reminder.snooze"}
 	job, snoozed, err := s.schedules.Snooze(ctx, principalID, jobID, snooze)

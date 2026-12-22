@@ -24,7 +24,6 @@ const (
 	bobMCPKey     = "bob-key-fedcba9876543210"
 )
 
-// newListingsServer is a shared MCP server whose search tool answers listingResult.
 func newListingsServer(t *testing.T) *mcpsim.Simulator {
 	t.Helper()
 	sim := mcpsim.New(t)
@@ -37,8 +36,6 @@ func newListingsServer(t *testing.T) *mcpsim.Simulator {
 	return sim
 }
 
-// sharedServer is a catalog entry for a server without keys, open to the principals given or, with
-// none, to everyone.
 func sharedServer(name string, sim *mcpsim.Simulator, principals ...string) config.MCPServer {
 	server := config.MCPServer{
 		Name: name, Title: "Listings " + name, Description: "Search classified listings.",
@@ -57,14 +54,12 @@ func (h *conversationHarness) setMCP(principal, server string, enabled bool) {
 	}
 }
 
-// mcpTurn starts a chat turn of the user and returns what the model receives.
 func (h *conversationHarness) mcpTurn(runtime *controlledRuntime, updateID, userID int64, text string) runtimeCall {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, text))
 	return receive(h.t, h.ctx, runtime.calls)
 }
 
-// endTurn answers the turn and waits until its reply is out.
 func (h *conversationHarness) endTurn(call runtimeCall, updateID, userID int64, reply string) {
 	h.t.Helper()
 	call.answer <- agentruntime.RunResult{Response: reply}
@@ -72,7 +67,6 @@ func (h *conversationHarness) endTurn(call runtimeCall, updateID, userID int64, 
 	h.waitState(updateID, "delivered")
 }
 
-// mcpTools are the offered tool names from MCP servers.
 func mcpTools(call runtimeCall) []string {
 	var names []string
 	for _, name := range toolNames(call.request.Tools) {
@@ -83,8 +77,6 @@ func mcpTools(call runtimeCall) []string {
 	return names
 }
 
-// A chat turn calls an allowlisted tool of a shared server; the server's text reaches the model,
-// and the conversation that read it is marked as having read outside content.
 func TestMCPToolRunsInAChatTurnAndExposesTheConversation(t *testing.T) {
 	t.Parallel()
 	sim := newListingsServer(t)
@@ -121,8 +113,6 @@ func TestMCPToolRunsInAChatTurnAndExposesTheConversation(t *testing.T) {
 	}
 }
 
-// Two live servers offer their tools in catalog order, not in the order of their names, and each
-// call reaches its own server.
 func TestMCPToolsAreOfferedInCatalogOrder(t *testing.T) {
 	t.Parallel()
 	shop, family := newListingsServer(t), newListingsServer(t)
@@ -149,7 +139,6 @@ func TestMCPToolsAreOfferedInCatalogOrder(t *testing.T) {
 	h.endTurn(call, 1, 101, "two bicycles")
 }
 
-// A scheduled run is read-only and still gets the server's read tool.
 func TestMCPToolReachesAScheduledRun(t *testing.T) {
 	t.Parallel()
 	sim := newListingsServer(t)
@@ -175,7 +164,6 @@ func TestMCPToolReachesAScheduledRun(t *testing.T) {
 	h.waitRun(job.ID, schedule.StatusDelivered)
 }
 
-// An agent watch's check gets the server's read tool and alerts on what it returned.
 func TestMCPToolReachesAnAgentWatchThatAlertsOnItsResult(t *testing.T) {
 	t.Parallel()
 	sim := newListingsServer(t)
@@ -214,8 +202,6 @@ func TestMCPToolReachesAnAgentWatchThatAlertsOnItsResult(t *testing.T) {
 	h.waitAlertKept(id)
 }
 
-// A server is off until its user turns it on, and a user outside its principal list gets none of
-// its tools even with a switch that says on.
 func TestMCPServerOffOrNotForTheUserOffersNothing(t *testing.T) {
 	t.Parallel()
 	shop, family := newListingsServer(t), newListingsServer(t)
@@ -266,8 +252,6 @@ func TestMCPServerOffOrNotForTheUserOffersNothing(t *testing.T) {
 	}
 }
 
-// Two users connected their own keys to one server: each turn's requests carry only its user's
-// key, in the user's own session.
 func TestMCPKeysStayWithTheirOwners(t *testing.T) {
 	t.Parallel()
 	sim := mcpsim.New(t)
@@ -322,8 +306,6 @@ func TestMCPKeysStayWithTheirOwners(t *testing.T) {
 	}
 }
 
-// An exported MCP switch restores and takes effect. A restored switch for a server the catalog no
-// longer lists, or for one outside the user's principal list, grants nothing.
 func TestMCPSwitchesRestoreAndGrantNothingBeyondTheCatalog(t *testing.T) {
 	t.Parallel()
 	shop, family, old := newListingsServer(t), newListingsServer(t), newListingsServer(t)
@@ -380,8 +362,6 @@ func TestMCPSwitchesRestoreAndGrantNothingBeyondTheCatalog(t *testing.T) {
 	}
 }
 
-// A server that is down when the application starts neither stops it nor a turn: the turn goes on
-// with the tools of the servers that answer.
 func TestMCPServerDownAtStartupLeavesTheTurnWorking(t *testing.T) {
 	t.Parallel()
 	down, shop := newListingsServer(t), newListingsServer(t)

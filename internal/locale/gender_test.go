@@ -11,11 +11,9 @@ import (
 	"testing"
 )
 
-// The assistant's grammatical gender is a deployment setting that only the model's replies follow,
-// so a fixed Russian text must not speak of the assistant in a gendered form: no first-person past
-// tense ("я проверил") and no gendered short form ("я готов", "сам я"). The check reads the word
-// after "я" and its particles, and a past form that opens a sentence without a subject ("Проверил
-// почту"), so a past form later in a sentence without the pronoun escapes it.
+// The assistant's grammatical gender is a deployment setting only the model's replies follow, so a
+// fixed Russian text must not speak of the assistant in a gendered form. A past form later in a
+// sentence without "я" escapes this check.
 var gendered = regexp.MustCompile(`(?i)(^|[^\p{L}])я(\s+(не|уже|всё|все|тоже|также|же|бы|сейчас|только|сам|сама))*\s+(\p{L}+(л|ла|лся|лась)|\p{L}*мог|рад|рада|готов|готова|уверен|уверена|должен|должна|согласен|согласна|вынужден|вынуждена|обязан|обязана|занят|занята)([^\p{L}]|$)|(^|[^\p{L}])(сам|сама)\s+я([^\p{L}]|$)|(^|[.!?;]\s+)(не\s+)?(?P<opener>\p{L}+(л|ла|лся|лась))\s+\p{L}`)
 
 // notPast lists words that open a sentence and end like a past form but are not one.

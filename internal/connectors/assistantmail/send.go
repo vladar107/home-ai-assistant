@@ -31,8 +31,8 @@ const (
 
 	maximumRecipients   = 5
 	maximumSubjectRunes = 200
-	// maximumBodyRunes keeps a body short enough that its proposal shows the whole message in one
-	// chat message; long headers or many recipients leave less room, which the proposal checks.
+	// Short enough that the proposal shows the whole message in one chat message; long headers or
+	// many recipients leave less room, which the proposal checks.
 	maximumBodyRunes    = 2000
 	maximumAddressBytes = 254
 	maximumReferences   = 10
@@ -41,15 +41,14 @@ const (
 	bodyLimit = "at most about 2,000 characters"
 )
 
-// ReasonPossiblySent fails a send whose outcome Gmail left unknown, so it may have gone out.
+// Gmail left the outcome unknown, so the message may have gone out.
 const ReasonPossiblySent = "possibly_sent"
 
-// sendDoneModel is the outcome the model reads; only the model needs the message id.
+// Only the model needs the message id.
 const sendDoneModel = "Sent from the assistant mailbox (message id %s)."
 
-// sendGuidance reaches every chat turn that offers the send tool, so it holds neither the
-// assistant's name nor a gender: code adds the signature, and Russian mail written from a chat
-// stays ungendered.
+// Reaches every chat turn that offers the send tool, so it must hold neither the assistant's name
+// nor a gender.
 const sendGuidance = "assistant_mail_send proposes an email from this user's assistant address; the user sees and confirms the exact message, so never claim it was sent. " +
 	"To answer a message, pass its id as reply_to_id. " +
 	"Write to outsiders politely, concisely and businesslike, in the language they wrote in, and set language to ru for a Russian body and en for any other. " +
@@ -75,21 +74,18 @@ var sendDefinition = tools.Definition{
 }
 
 var (
-	// sendableAddress is the only address form a send takes: no display name, no quoting, and none
-	// of the characters header syntax or chat markup give a meaning to.
+	// Allows no display name, no quoting, and none of the characters header syntax or chat markup
+	// give a meaning to.
 	sendableAddress = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
-	// messageIDPattern reads message ids out of a stranger's Message-ID and References headers as
-	// printable ASCII without spaces or angle brackets, so nothing else of those headers is copied.
+	// Matches only printable ASCII without spaces or angle brackets, so nothing else of a
+	// stranger's headers is copied.
 	messageIDPattern = regexp.MustCompile(`<[!-;=?-~]{1,250}>`)
 )
 
-// Proposer is the core approval service as the mailbox sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 }
 
-// ExposureChecker reports whether the calling conversation or run has read content written outside
-// the household.
 type ExposureChecker interface {
 	External(ctx context.Context, principalID string) bool
 }
@@ -138,7 +134,6 @@ type sendArguments struct {
 	Signature string `json:"signature,omitempty"`
 }
 
-// text is the message body as shown and sent: the model's body and the signature after it.
 func (a sendArguments) text() string {
 	if a.Signature == "" {
 		return a.Body
@@ -150,27 +145,23 @@ func (a sendArguments) recipients() []string {
 	return append(slices.Clone(a.To), a.Cc...)
 }
 
-// refusal is a send its checks refuse, with the reason for the model.
 type refusal struct{ text string }
 
 func (r refusal) Error() string { return r.text }
 
-// replied is what a reply needs of the message it answers.
 type replied struct {
-	threadID   string
-	subject    string
-	messageID  string
-	references []string
-	from       []string
-	replyTo    []string
-	// participants are the lowercase addresses of the message's From, To, Cc and Reply-To.
+	threadID     string
+	subject      string
+	messageID    string
+	references   []string
+	from         []string
+	replyTo      []string
 	participants map[string]bool
 }
 
 var repliedHeaders = []string{"From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "References"}
 
-// proposeSend checks a send and records it for the user's confirmation; nothing reaches Gmail but
-// the read of the message a reply answers.
+// Nothing reaches Gmail here but the read of the message a reply answers.
 func (s *Service) proposeSend(ctx context.Context, principalID string, raw json.RawMessage) tools.Result {
 	if s.proposer == nil {
 		return tools.Result{Text: "Sending from the assistant mailbox is not available.", IsError: true}
@@ -207,7 +198,8 @@ func (s *Service) proposeSend(ctx context.Context, principalID string, raw json.
 	}
 	intent := approval.Intent{Verb: "send", TargetKind: "email", TargetName: clip.Runes(arguments.Subject, intentNameRunes)}
 	if thread != nil {
-		// A reply's subject is the thread's, which a stranger wrote.
+		// A reply's subject is the thread's, which a stranger wrote, so the intent check must not
+		// see it.
 		intent = approval.Intent{Verb: "reply to", TargetKind: "email"}
 	}
 	if _, err := s.proposer.Propose(ctx, principalID, approval.Proposal{Tool: toolSend, Arguments: encoded, Summary: summary, Intent: intent}); err != nil {
@@ -228,8 +220,7 @@ func (s *Service) sendToolFailure(ctx context.Context, principalID string, err e
 	return s.toolFailure(ctx, principalID, toolSend, err)
 }
 
-// validateSend checks the arguments a send takes, at the proposal and again before it runs, and
-// puts them in the form that is shown and sent.
+// Runs at the proposal and again before the send.
 func (s *Service) validateSend(arguments *sendArguments) error {
 	if len(arguments.To) == 0 {
 		return refusal{"to needs at least one address"}
@@ -272,9 +263,7 @@ func (s *Service) validateSend(arguments *sendArguments) error {
 	return nil
 }
 
-// signature is the assistant's name and the user's, in the email's language: "Nova, assistant to
-// Alice Example" or "Нова, ассистент: Alice Example". Russian takes the Russian name, and the user's
-// name stays as configured because code cannot decline it.
+// The user's name stays as configured in Russian because code cannot decline it.
 func (s *Service) signature(principalID, language string) string {
 	name, format := cmp.Or(s.assistant.Name, s.mailbox.DisplayName), "%s, assistant to %s"
 	if language == "ru" {
@@ -287,8 +276,6 @@ func (s *Service) signature(principalID, language string) string {
 	return fmt.Sprintf(format, name, user)
 }
 
-// checkBody returns the body with plain line ends, refusing control characters, and a body that is
-// empty or longer than limit runes, which limitText words.
 func checkBody(body string, limit int, limitText string) (string, error) {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	if !utf8.ValidString(body) || strings.ContainsFunc(body, func(r rune) bool { return r != '\n' && r != '\t' && isControl(r) }) {
@@ -304,8 +291,7 @@ func isControl(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' '
 }
 
-// checkAddress returns the plain address a recipient names, refusing a display name, anything a
-// header could be smuggled in with, and the assistant mailbox's own address.
+// Refuses anything a header could be smuggled in with, and the assistant mailbox's own address.
 func (s *Service) checkAddress(value string) (string, error) {
 	if strings.ContainsFunc(value, isControl) {
 		return "", refusal{"an address must not hold line breaks or control characters"}
@@ -322,7 +308,6 @@ func (s *Service) checkAddress(value string) (string, error) {
 	return parsed.Address, nil
 }
 
-// own reports whether the address reaches the assistant mailbox, with or without a tag.
 func (s *Service) own(address string) bool {
 	address = strings.ToLower(address)
 	at := strings.LastIndex(address, "@")
@@ -333,8 +318,7 @@ func (s *Service) own(address string) bool {
 	return gmailBase(local, address[at+1:]) == s.base
 }
 
-// replied reads the message a reply answers, which must be one of the principal's own routed
-// messages and not spam.
+// The message must be one of the principal's own routed messages and not spam.
 func (s *Service) replied(ctx context.Context, principalID, id string) (*replied, error) {
 	if id == "" || len(id) > 64 || strings.ContainsAny(id, "/?#") {
 		return nil, refusal{notFoundText}
@@ -400,8 +384,8 @@ func (s *Service) replied(ctx context.Context, principalID, id string) (*replied
 	return thread, nil
 }
 
-// replySubject is the subject a reply goes out with: Gmail files a sent message in a thread only
-// when its subject matches the thread's, so a subject that does not becomes the thread's own.
+// Gmail files a sent message in a thread only when its subject matches the thread's, so one that
+// does not becomes the thread's own.
 func replySubject(subject, original string) string {
 	if original == "" || !utf8.ValidString(original) || strings.ContainsFunc(original, isControl) {
 		return subject
@@ -419,7 +403,6 @@ func replySubject(subject, original string) string {
 	return candidate
 }
 
-// baseSubject is the subject without its Re: and Fwd: prefixes.
 func baseSubject(subject string) string {
 	subject = strings.TrimSpace(subject)
 	for {
@@ -437,8 +420,8 @@ func baseSubject(subject string) string {
 	}
 }
 
-// sendSummary is what the user confirms: the marks that apply, and the message exactly as it will
-// be sent, in a code block so nothing in it is read as formatting.
+// The message is shown exactly as it will be sent, in a code block so nothing in it is read as
+// formatting.
 func (s *Service) sendSummary(ctx context.Context, principalID string, arguments sendArguments, thread *replied) (string, error) {
 	details, err := s.details.PersonalDetails(ctx, principalID)
 	if err != nil {
@@ -498,10 +481,8 @@ func (s *Service) sendSummary(ctx context.Context, principalID string, arguments
 	return builder.String(), nil
 }
 
-// sharesMark names the user's own saved details the message shows every recipient other than the
-// user's own saved email, and those recipients. The details are those the subject and body hold,
-// and the email when it is a recipient too, since the headers show it; a message only to that
-// address shares nothing.
+// The email counts as shared when it is a recipient too, since the headers show it; a message only
+// to that address shares nothing.
 func sharesMark(ctx context.Context, details personal.Details, arguments sendArguments) string {
 	var others []string
 	copied := false
@@ -539,8 +520,6 @@ func sharesMark(ctx context.Context, details personal.Details, arguments sendArg
 	return mark.Format(ctx, shared, strings.Join(others, ", "))
 }
 
-// replyToMark says, when the message answered has a Reply-To other than its sender, which of the
-// two each recipient is.
 func replyToMark(ctx context.Context, thread *replied, recipients []string) string {
 	if len(thread.replyTo) == 0 || len(thread.from) == 0 || slices.Equal(sortedCopy(thread.replyTo), sortedCopy(thread.from)) {
 		return ""
@@ -562,8 +541,7 @@ func replyToMark(ctx context.Context, thread *replied, recipients []string) stri
 	return markReplyTo.Format(ctx, shownAddress(ctx, thread.replyTo[0]), shownAddress(ctx, thread.from[0]), matched)
 }
 
-// shownAddress shows a stranger's address in a mark only when nothing in it could be read as
-// formatting.
+// A stranger's address is shown only when nothing in it could be read as formatting.
 func shownAddress(ctx context.Context, address string) string {
 	if sendableAddress.MatchString(address) {
 		return address
@@ -594,9 +572,8 @@ func (s *Service) ActionTools() []string {
 	return []string{toolSend}
 }
 
-// ExecuteApproved checks a confirmed send again, counts it against the principal's daily limit, and
-// sends it once. A send whose outcome Gmail leaves unknown is reported as possibly sent and never
-// repeated, since Gmail's send has no idempotency key.
+// Gmail's send has no idempotency key, so a send whose outcome is unknown is reported as possibly
+// sent and never repeated.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	if record.Tool != toolSend {
 		return approval.Outcome{}, sendFailure(ctx, "unknown_tool", sendUnsupported)
@@ -654,7 +631,6 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 	return approval.Outcome{Text: fmt.Sprintf(sendDoneModel, sent.ID), UserText: sendDone.Format(ctx)}, nil
 }
 
-// deliver sends the message once, reporting a failure as the action error the send's outcome shows.
 func (s *Service) deliver(ctx context.Context, principalID string, raw []byte, threadID string) (gmail.MessageRef, error) {
 	var sent gmail.MessageRef
 	err := s.call(ctx, func(access string) error {
@@ -678,7 +654,6 @@ func (s *Service) deliver(ctx context.Context, principalID string, raw []byte, t
 	return gmail.MessageRef{}, s.executionFailure(ctx, principalID, err)
 }
 
-// executionFailure reports a send that failed before anything reached Gmail's send.
 func (s *Service) executionFailure(ctx context.Context, principalID string, err error) error {
 	var refused refusal
 	switch {
@@ -695,8 +670,7 @@ func sendFailure(ctx context.Context, reason string, text locale.Text, args ...a
 	return &approval.ActionError{Reason: reason, Text: text.FormatIn(locale.English, args...), UserText: text.Format(ctx, args...)}
 }
 
-// compose builds the RFC 5322 message: plain UTF-8 text, quoted-printable, with CRLF line ends. A
-// reply points at the message it answers, so Gmail and the other side thread it.
+// A reply points at the message it answers, so Gmail and the other side thread it.
 func (s *Service) compose(arguments sendArguments, replyTo string, thread *replied, at time.Time) []byte {
 	var message bytes.Buffer
 	header := func(name, value string) {
@@ -724,8 +698,7 @@ func (s *Service) compose(arguments sendArguments, replyTo string, thread *repli
 	return message.Bytes()
 }
 
-// encodeHeader writes a header value as it is when it is plain ASCII, and otherwise as RFC 2047
-// encoded words, one per folded line, so no line grows past the limit.
+// One encoded word per folded line, so no line grows past the limit.
 func encodeHeader(value string) string {
 	ascii := true
 	for _, r := range value {

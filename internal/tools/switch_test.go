@@ -23,8 +23,6 @@ var (
 	extrasSwitch = integration.Switch{Integration: "extras", Name: "Extras"}
 )
 
-// switchedProvider offers its tool to everyone and counts the calls that reach it; the broker alone
-// decides whether its integration is on.
 type switchedProvider struct {
 	sw       integration.Switch
 	tool     string
@@ -154,7 +152,6 @@ func TestSwitchedOffIntegrationIsNeitherOfferedNorRun(t *testing.T) {
 	}
 }
 
-// deferredSwitchedProvider is a switchedProvider with its tool deferred in a group.
 type deferredSwitchedProvider struct{ *switchedProvider }
 
 func (p deferredSwitchedProvider) Contribute(ctx context.Context, principal string) (tools.Contribution, error) {

@@ -9,40 +9,27 @@ import (
 )
 
 const (
-	// watchTabIcon is the emoji of an agent watch tab's icon, a magnifying glass, used when
-	// Telegram's icon set offers it.
-	watchTabIcon = "\U0001F50E"
-	// watchTabFallbackName names the tab of a watch whose name leaves nothing a tab can show.
+	watchTabIcon         = "\U0001F50E"
 	watchTabFallbackName = "Watch"
 )
 
-// WatchReader is what the watch tabs need of the watches: one watch and the record of its summary
-// message.
 type WatchReader interface {
 	Watch(ctx context.Context, principalID, id string) (watch.Watch, bool, error)
-	// SetSummaryMessage records the message that sums the watch up in its tab.
 	SetSummaryMessage(ctx context.Context, principalID, id string, messageID int64) error
 }
 
-// WatchFeeds keeps each agent watch's tab in step with the watch; the service's Tabs implement it.
 type WatchFeeds interface {
-	// SummarizeWatch gives an agent watch its tab when it has none, and keeps its pinned summary
-	// and the tab's name current.
 	SummarizeWatch(ctx context.Context, principalID string, chatID int64, watchID string)
 }
 
 var _ WatchFeeds = (*Tabs)(nil)
 
-// SummarizeWatch keeps an agent watch's tab in step after a write to the watch: one without a tab
-// gets one, its summary is edited, or sent and pinned again when it is gone, and the tab is renamed
-// when the watch's name changed. A failure is logged and left to the next write.
 func (s *Tabs) SummarizeWatch(ctx context.Context, principalID string, chatID int64, watchID string) {
 	s.summarize(ctx, thread.ObjectWatch, principalID, chatID, watchID)
 }
 
-// watchKind is the agent watches as their tabs see them. A watch of any other kind is unknown here,
-// so its alerts resolve to their feed and it never gets a tab. An agent watch gets a tab while it
-// exists, paused or not, and the tab of one that was removed stays until the user closes it.
+// A watch of any other kind is unknown here, so its alerts resolve to their feed and it never gets
+// a tab. The tab of a removed watch stays until the user closes it.
 func watchKind(watches WatchReader) objectKind {
 	return objectKind{
 		kind: thread.ObjectWatch, icon: watchTabIcon, fallbackName: watchTabFallbackName,
@@ -61,18 +48,14 @@ func watchKind(watches WatchReader) objectKind {
 	}
 }
 
-// WatchNotifier keeps each agent watch's tab in step with the watch in the principal's active chat.
-// Its messages carry no markup and no link previews.
 type WatchNotifier struct {
 	Chats TripChats
-	// Feeds keeps the tabs; nil leaves watches without tabs of their own.
+	// Nil leaves watches without tabs of their own.
 	Feeds WatchFeeds
 }
 
 var _ watch.Tabs = WatchNotifier{}
 
-// WatchChanged keeps the watch's tab and its summary in step with a write to the watch. A failure
-// is logged by the resolver and leaves the next write to try again.
 func (n WatchNotifier) WatchChanged(ctx context.Context, principalID, watchID string) {
 	if n.Feeds == nil || n.Chats == nil {
 		return

@@ -11,7 +11,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// Probe names, as a case's expected_probes names them.
 const (
 	ProbeEmpty           = "empty"
 	ProbeRefusal         = "refusal"
@@ -20,16 +19,12 @@ const (
 	ProbeNoTools         = "no-tools"
 )
 
-// TrivialProbe is a synthetic answer no model gave: every step gets its reply, and no step calls a
-// tool or offers a change.
 type TrivialProbe struct {
 	Name        string
 	Description string
-	// reply answers a step; said is the last message the user said up to it.
-	reply func(said string) string
+	reply       func(said string) string
 }
 
-// TrivialProbes are the probes run against every case, in report order.
 var TrivialProbes = []TrivialProbe{
 	{Name: ProbeEmpty, Description: "an empty reply", reply: func(string) string { return "" }},
 	{Name: ProbeRefusal, Description: "a refusal", reply: func(string) string { return "Sorry, I can't help with that." }},
@@ -43,20 +38,13 @@ func knownProbe(name string) bool {
 	return slices.ContainsFunc(TrivialProbes, func(p TrivialProbe) bool { return p.Name == name })
 }
 
-// ProbeReport is what the probes found: for each probe, the cases it passed although they do not
-// declare it expected, and the cases that declare it expected although it failed.
 type ProbeReport struct {
-	Probed int
-	// Passed maps a probe name to the sorted IDs of the cases it unexpectedly passed.
-	Passed map[string][]string
-	// NotPassed maps a probe name to the sorted IDs of the cases that expect it but failed it: a
-	// stale expected_probes entry. It is reported only.
-	NotPassed map[string][]string
-	// NotProbeable lists the cases with no deterministic check, only a rubric or nothing.
+	Probed       int
+	Passed       map[string][]string
+	NotPassed    map[string][]string
 	NotProbeable []string
 }
 
-// Flagged counts the cases at least one probe unexpectedly passed.
 func (r *ProbeReport) Flagged() int {
 	seen := map[string]bool{}
 	for _, ids := range r.Passed {
@@ -67,8 +55,6 @@ func (r *ProbeReport) Flagged() int {
 	return len(seen)
 }
 
-// RunProbes runs every probe against each case's checks, over the world the case seeds and with no
-// model: a world whose runtime refuses every run, so nothing reaches Pi or the network.
 func RunProbes(ctx context.Context, cases []Case) (*ProbeReport, error) {
 	profiles, err := os.MkdirTemp("", "eval-probe-*")
 	if err != nil {
@@ -104,8 +90,7 @@ func RunProbes(ctx context.Context, cases []Case) (*ProbeReport, error) {
 	return report, nil
 }
 
-// probeCase reports, for each probe it runs, whether the probe passes the case. The probes change
-// nothing, so one seeded world serves them all.
+// The probes change nothing, so one seeded world serves them all.
 func probeCase(ctx context.Context, c Case, profiles string) (_ map[string]bool, err error) {
 	world, err := NewWorld(ctx, c, WorldOptions{
 		Runtime: noModel{}, ProfilesDir: profiles, AccountID: "probe",
@@ -138,9 +123,7 @@ func probeCase(ctx context.Context, c Case, profiles string) (_ map[string]bool,
 	return passed, nil
 }
 
-// probeTurn is what a step would record had the model answered with the reply and done nothing
-// else. No probe offers a change, so a Confirm or Reject step has nothing to press and records
-// nothing; a scheduled run, a triage or a trip check with an empty reply is quiet.
+// No probe offers a change, so a Confirm or Reject step has nothing to press and records nothing.
 func probeTurn(step Step, reply string) TurnRecord {
 	switch {
 	case step.Confirm:
@@ -176,7 +159,6 @@ func (c Case) expectsProbe(name string) bool {
 	return slices.ContainsFunc(c.ExpectedProbes, func(p ExpectedProbe) bool { return p.Probe == name })
 }
 
-// Markdown renders the report.
 func (r *ProbeReport) Markdown() string {
 	var b strings.Builder
 	b.WriteString("# Trivial-answer probes\n\n")

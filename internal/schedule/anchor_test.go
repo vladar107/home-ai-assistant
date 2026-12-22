@@ -14,8 +14,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// A job anchored to arriving at a place waits for an arrival, runs when one sets its next run, and
-// with once finishes after that run.
 func TestAPlaceJobWithOnceFinishesAfterItsRun(t *testing.T) {
 	f := newTravelFixture(t)
 	config, err := schedule.ReminderConfig("Water the plants")
@@ -66,7 +64,6 @@ func TestAPlaceJobWithOnceFinishesAfterItsRun(t *testing.T) {
 	}
 }
 
-// A job anchored to a trip's start runs when the trip starts, and a cancelled trip finishes it.
 func TestATripAnchoredJobFollowsTheTrip(t *testing.T) {
 	f := newTravelFixture(t)
 	start := f.clock().Add(48 * time.Hour)
@@ -117,9 +114,6 @@ func TestATripAnchoredJobFollowsTheTrip(t *testing.T) {
 	}
 }
 
-// holdingResolver reads a repeating anchor slowly: it signals when it is asked, waits to be
-// released, and answers with the next event once the 6th's has passed, as a calendar read while the
-// time moves on may.
 type holdingResolver struct {
 	entered chan struct{}
 	release chan struct{}
@@ -138,8 +132,6 @@ func (r *holdingResolver) ResolveAnchor(ctx context.Context, _ string, _ schedul
 	return schedule.AnchorOccurrence{Key: "meeting-8", At: utc(8, 10, 0)}, nil
 }
 
-// A run that falls due while its anchor is being read still happens: the read's answer never moves
-// the job past it.
 func TestARunThatFallsDueWhileItsAnchorIsReadStillHappens(t *testing.T) {
 	f := newTravelFixture(t)
 	resolver := &holdingResolver{entered: make(chan struct{}, 1), release: make(chan struct{})}

@@ -16,7 +16,7 @@ const (
 	locationSectionPrefix = "location"
 	locationForgetAction  = "forget"
 
-	// indefiniteLivePeriod is Telegram's live_period for a share that runs until the user stops it.
+	// Telegram's live_period for a share that runs until the user stops it.
 	indefiniteLivePeriod = 0x7FFFFFFF
 
 	maximumVenueTitleRunes   = 200
@@ -37,11 +37,9 @@ var (
 	locationSummaryLine   = locale.T("Location: %s.", "Местоположение: %s.")
 	locationForgetButton  = locale.T("Forget my location", "Забыть моё местоположение")
 	LocationForgottenNote = locale.T("Location forgotten.", "Местоположение забыто.")
-	// LocationPrivacyLine is added to /privacy while location sharing is enabled.
-	LocationPrivacyLine = locale.T("Location: only the latest is kept, until it expires; it goes to your model, Transitous, and OpenStreetMap. Places you save by name are kept until a day after you delete them, never saved from a location without your asking.", "Местоположение: хранится только последнее, пока не истечёт срок; оно передаётся твоей модели, Transitous и OpenStreetMap. Места, которые ты сохраняешь по названию, хранятся до дня после их удаления и никогда не сохраняются по местоположению без твоей просьбы.")
+	LocationPrivacyLine   = locale.T("Location: only the latest is kept, until it expires; it goes to your model, Transitous, and OpenStreetMap. Places you save by name are kept until a day after you delete them, never saved from a location without your asking.", "Местоположение: хранится только последнее, пока не истечёт срок; оно передаётся твоей модели, Transitous и OpenStreetMap. Места, которые ты сохраняешь по названию, хранятся до дня после их удаления и никогда не сохраняются по местоположению без твоей просьбы.")
 )
 
-// LocationController is implemented by the location service; nil turns shared locations away.
 type LocationController interface {
 	Share(context.Context, location.Fix) (string, error)
 	Move(context.Context, location.Fix) (bool, error)
@@ -49,8 +47,6 @@ type LocationController interface {
 	Forget(context.Context, string) (bool, error)
 }
 
-// processLocation stores a newly shared pin, venue, or live location and acknowledges it without
-// a model call; the question about it comes in a later message.
 func (s *Service) processLocation(ctx context.Context, message *Message, principalID string) (processingResult, string, error) {
 	if s.locations == nil {
 		return s.sendLocationReply(ctx, message, principalID, "disabled", LocationDisabledReply.Format(ctx))
@@ -69,8 +65,6 @@ func (s *Service) processLocation(ctx context.Context, message *Message, princip
 	return s.sendLocationReply(ctx, message, principalID, string(fix.Source), ack)
 }
 
-// processEdit moves a live location silently and guards an edited text for a card number; every
-// other edit is ignored.
 func (s *Service) processEdit(ctx context.Context, message *Message) (processingResult, string, error) {
 	if message.Location == nil {
 		return s.processEditedText(ctx, message)
@@ -118,8 +112,8 @@ func (s *Service) sendLocationReply(ctx context.Context, message *Message, princ
 	return result, "", nil
 }
 
-// locationFix reads a message's position. An edit of a live location without live_period is the
-// one Telegram sends when the user stops sharing.
+// An edit of a live location without live_period is the one Telegram sends when the user stops
+// sharing.
 func locationFix(principalID string, message *Message, edited bool) location.Fix {
 	sent := time.Unix(message.Date, 0).UTC()
 	at := sent
@@ -162,7 +156,6 @@ func clipText(text string, limit int) string {
 	return clip.Runes(text, limit)
 }
 
-// NewLocationSection is the page that shows and forgets the principal's shared location.
 func NewLocationSection(locations LocationController, logger *slog.Logger, telemetry Telemetry) Section {
 	return locationSection{locations: locations, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }

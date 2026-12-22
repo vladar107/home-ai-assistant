@@ -177,7 +177,6 @@ func TestEveryRunSavesTheModelsPiOffers(t *testing.T) {
 	}
 }
 
-// saveOlderModels gives the principal the list an earlier Pi release offered.
 func saveOlderModels(t *testing.T, cfg pi.Config) {
 	t.Helper()
 	older := []json.RawMessage{json.RawMessage(`{"id":"older-model","name":"Older","provider":"fixture-provider","reasoning":true}`)}
@@ -201,8 +200,6 @@ func wantSavedModels(t *testing.T, cfg pi.Config, want ...string) {
 	}
 }
 
-// readModelsReport reads what the stand-in was started with to list its models, and false before
-// it was asked.
 func readModelsReport(t *testing.T, cfg pi.Config) (pifixture.Report, bool) {
 	t.Helper()
 	var report pifixture.Report
@@ -237,7 +234,6 @@ func TestRefreshModelsSavesWhatPiOffersWithoutASession(t *testing.T) {
 		t.Errorf("session directory holds %v, %v; want nothing", files, err)
 	}
 
-	// A turn without tools is started the same way, except for its session and its prompt.
 	if _, err := r.Run(context.Background(), request("turn", "hello"), &eventSink{}); err != nil {
 		t.Fatal(err)
 	}

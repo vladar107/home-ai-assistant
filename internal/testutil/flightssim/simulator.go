@@ -32,8 +32,8 @@ type Seed struct {
 	Flights []Flight `json:"flights"`
 }
 
-// Flight is one flight on one departure day. Status is one of AeroDataBox's status words, such as
-// Expected, Departed, Delayed, Arrived or Canceled. Codeshare is IsOperator or IsCodeshared.
+// Status is one of AeroDataBox's status words, such as Expected, Departed, Delayed, Arrived or
+// Canceled; Codeshare is IsOperator or IsCodeshared.
 type Flight struct {
 	Number    string   `json:"number"`
 	Date      string   `json:"date"`
@@ -45,8 +45,6 @@ type Flight struct {
 	Arrival   Movement `json:"arrival"`
 }
 
-// Movement is one end of a flight; its times are RFC 3339 and may be empty except for the
-// departure's scheduled time.
 type Movement struct {
 	IATA      string `json:"iata"`
 	ICAO      string `json:"icao"`
@@ -61,7 +59,6 @@ type Movement struct {
 	Gate      string `json:"gate"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -96,13 +93,11 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	seed Seed
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -117,7 +112,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)

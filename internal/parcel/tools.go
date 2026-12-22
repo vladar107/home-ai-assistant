@@ -17,9 +17,7 @@ import (
 )
 
 const (
-	// ToolList lists the principal's parcels.
 	ToolList = "parcel_list"
-	// ToolStop stops tracking one parcel.
 	ToolStop = "parcel_stop"
 
 	listLimit = 30
@@ -75,47 +73,39 @@ var (
 	stopSummary      = locale.T("Stop following the parcel %s.", "Прекратить отслеживание посылки %s.")
 )
 
-// Actor is the approval service as the tools use it: it acts at once or proposes, and returns the
-// record of a proposal it made.
 type Actor interface {
 	ActRecord(ctx context.Context, principalID string, proposal approval.Proposal) (string, *approval.Record, error)
 }
 
-// ToolLoop is the loop as the tools use it.
 type ToolLoop interface {
 	Stop(ctx context.Context, principalID, parcelID string) (Parcel, bool, error)
-	// Poke asks for a read of the principal's sources without waiting for it.
+	// Returns without waiting for the read.
 	Poke(principalID string)
-	// Release drops the Home Assistant parcel of a number removed from Home Assistant again.
 	Release(ctx context.Context, principalID, carrier, number string) error
 }
 
-// HomeSource is the Home Assistant side the tools need: the principal's sources, and adding and
-// removing a number. nil means Home Assistant has no token, and every number is followed by mail.
+// Nil means Home Assistant has no token, and every number is followed by mail.
 type HomeSource interface {
 	Sources
 	Track(ctx context.Context, principalID, number, carrier string) (AddedNumber, bool, error)
 	Untrack(ctx context.Context, principalID, carrier, number string) error
 }
 
-// ToolsConfig is what the tools are built from.
 type ToolsConfig struct {
 	Repository Repository
 	Proposals  Proposals
 	Actor      Actor
-	// Home is nil when Home Assistant is not connected, which must be a nil interface.
+	// Must be a nil interface when Home Assistant is not connected.
 	Home    HomeSource
 	Tracker ToolLoop
-	// Location is the zone expected windows are shown in; nil means UTC.
+	// Nil means UTC.
 	Location *time.Location
 	Now      func() time.Time
 	Logger   *slog.Logger
 }
 
-// Tools offers parcel_list, parcel_track, and parcel_stop while the principal has Parcels on, and
-// executes what they proposed. Undoing parcel_track removes the number from Home Assistant and
-// returns the number to proposed, not declined: the user only reversed an addition, so a later
-// message about it may offer it again.
+// Undoing parcel_track returns the number to proposed, not declined: the user only reversed an
+// addition, so a later message about it may offer it again.
 type Tools struct {
 	cfg ToolsConfig
 }
@@ -128,7 +118,6 @@ var (
 	_ approval.Rejecter    = (*Tools)(nil)
 )
 
-// NewTools builds the tools.
 func NewTools(cfg ToolsConfig) (*Tools, error) {
 	switch {
 	case cfg.Repository == nil || cfg.Actor == nil || cfg.Tracker == nil:
@@ -145,7 +134,6 @@ func NewTools(cfg ToolsConfig) (*Tools, error) {
 	return &Tools{cfg: cfg}, nil
 }
 
-// Switch is the Parcels switch.
 func (t *Tools) Switch() integration.Switch { return Switch }
 
 func (t *Tools) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -170,8 +158,7 @@ func (t *Tools) list(ctx context.Context, principalID string) (tools.Result, err
 	if err != nil {
 		return tools.Result{}, err
 	}
-	// Open parcels come first and the newest of each kind before older ones, so the limit leaves
-	// out the oldest finished parcels first.
+	// Sorted so the limit leaves out the oldest finished parcels first.
 	slices.SortStableFunc(parcels, func(a, b Parcel) int {
 		if isOpen(a) != isOpen(b) {
 			if isOpen(a) {
@@ -197,8 +184,8 @@ func (t *Tools) list(ctx context.Context, principalID string) (tools.Result, err
 	return tools.Result{Text: strings.Join(lines, "\n")}, nil
 }
 
-// recency orders finished parcels by delivery: a baseline stores a source's whole history at one
-// moment, so its creation time says nothing about which arrived last.
+// A baseline stores a source's whole history at one moment, so creation time says nothing about
+// which parcel arrived last.
 func recency(held Parcel) time.Time {
 	if !held.DeliveredAt.IsZero() {
 		return held.DeliveredAt
@@ -258,8 +245,8 @@ func (t *Tools) track(ctx context.Context, principalID string, call tools.Call) 
 	return t.propose(ctx, principalID, number, carrier)
 }
 
-// proposal is the check before a proposal, which a number the user asked for in their own message
-// passes even when they declined it or left it unanswered before.
+// A number the user asked for in their own message passes even when they declined it or left it
+// unanswered before.
 func (t *Tools) proposal(ctx context.Context, principalID, number, carrier string) (approval.Proposal, error) {
 	if run := tools.RunFrom(ctx); run != nil && run.UserMessage() {
 		return t.cfg.Proposals.Requested(ctx, principalID, number, carrier)
@@ -267,7 +254,6 @@ func (t *Tools) proposal(ctx context.Context, principalID, number, carrier strin
 	return t.cfg.Proposals.Proposal(ctx, principalID, number, carrier)
 }
 
-// followByMail follows the number through mail and tells the model what came of it.
 func (t *Tools) followByMail(ctx context.Context, principalID, number, carrier string) (tools.Result, error) {
 	followed, err := t.cfg.Proposals.FollowMail(ctx, principalID, number, carrier, "", "")
 	if err != nil {
@@ -370,7 +356,6 @@ type undoPayload struct {
 	Number  string `json:"number"`
 }
 
-// ExecuteApproved runs a confirmed or direct action.
 func (t *Tools) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case ToolTrack:
@@ -454,7 +439,6 @@ func (t *Tools) executeTrack(ctx context.Context, record approval.Record) (appro
 	return done(trackedOutcome, undo), nil
 }
 
-// Undo removes the number a direct parcel_track added and sets it back to proposed.
 func (t *Tools) Undo(ctx context.Context, record approval.Record, undo json.RawMessage) (approval.Outcome, error) {
 	var payload undoPayload
 	if err := json.Unmarshal(undo, &payload); err != nil || t.cfg.Home == nil {
@@ -474,7 +458,6 @@ func (t *Tools) Undo(ctx context.Context, record approval.Record, undo json.RawM
 
 var cannotUndo = locale.T("This cannot be undone.", "Это нельзя отменить.")
 
-// Rejected records that the user declined the proposed number.
 func (t *Tools) Rejected(ctx context.Context, record approval.Record) error {
 	if record.Tool != ToolTrack {
 		return nil

@@ -11,29 +11,24 @@ import (
 	"strings"
 )
 
-// Comparison is a paired comparison of two runs over the cases both played.
 type Comparison struct {
 	First, Second *RunDetail
-	// Shared lists the cases both runs played, sorted; OnlyFirst and OnlySecond are the rest.
-	Shared     []string
-	OnlyFirst  []string
-	OnlySecond []string
-	Paired     Paired
-	// Rates are each run's pass rates over the shared cases alone.
+	Shared        []string
+	OnlyFirst     []string
+	OnlySecond    []string
+	Paired        Paired
+	// Over the shared cases alone.
 	FirstRate, SecondRate   Rate
 	FirstPassK, SecondPassK float64
 	FirstHappy, SecondHappy Rate
-	// FirstCost and SecondCost add up the shared cases' trials.
+	// Over the shared cases' trials alone.
 	FirstCost, SecondCost cost
-	// ModelChanged is set when the second run is on a different model from the first, as under a
-	// variant that names one. NotSensitive then lists the shared cases whose own model changed too,
-	// with at least minSensitivityTrials trials in each run, that passed every first-run trial and
-	// whose pass rate did not drop: cases that may not be testing the model.
+	// NotSensitive lists cases that may not be testing the model: their own model changed too, yet
+	// they passed every first-run trial and their pass rate did not drop.
 	ModelChanged bool
 	NotSensitive []string
 }
 
-// minSensitivityTrials is the fewest trials a case needs in each run to count as not sensitive.
 const minSensitivityTrials = 3
 
 type cost struct {
@@ -48,7 +43,6 @@ func (c *cost) add(r CaseRate) {
 	c.Output += r.Output
 }
 
-// Compare pairs two stored runs by case. Only the cases both ran count; the rest are listed.
 func Compare(ctx context.Context, store *ResultsStore, first, second string) (*Comparison, error) {
 	a, err := store.Detail(ctx, first)
 	if err != nil {
@@ -102,8 +96,6 @@ func Compare(ctx context.Context, store *ResultsStore, first, second string) (*C
 	return c, nil
 }
 
-// accumulate adds one case to a run's pooled rate, happy-path rate and count of cases whose every
-// trial passed.
 func accumulate(overall, happy *Rate, allPassed *float64, c CaseRate) {
 	overall.Ran += c.Ran
 	overall.Passed += c.Passed
@@ -116,7 +108,6 @@ func accumulate(overall, happy *Rate, allPassed *float64, c CaseRate) {
 	}
 }
 
-// Verdict is the comparison's conclusion in one sentence.
 func (c *Comparison) Verdict() string {
 	p := c.Paired
 	switch {
@@ -157,7 +148,6 @@ func describeRun(run StoredRun) string {
 	return text
 }
 
-// Markdown renders the comparison.
 func (c *Comparison) Markdown() string {
 	var b strings.Builder
 	a, z := c.First, c.Second
@@ -227,7 +217,6 @@ func (c *Comparison) Markdown() string {
 	return b.String()
 }
 
-// WriteComparison writes compare.md under <results>/compare-<first>-<second> and returns its path.
 func WriteComparison(resultsDir string, c *Comparison) (string, error) {
 	dir := filepath.Join(resultsDir, fmt.Sprintf("compare-%s-%s", c.First.Run.RunID, c.Second.Run.RunID))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -240,7 +229,6 @@ func WriteComparison(resultsDir string, c *Comparison) (string, error) {
 	return path, nil
 }
 
-// Summary is the few lines the compare command prints.
 func (c *Comparison) Summary() string {
 	p := c.Paired
 	summary := fmt.Sprintf("%s\nshared cases %d, better %d, worse %d, unchanged %d; pass rate %s -> %s; pass^k %.1f%% -> %.1f%%",
@@ -254,8 +242,8 @@ func (c *Comparison) Summary() string {
 	return summary
 }
 
-// JudgeWarning says when the runs' rubric failures do not compare: one run was judged and the other
-// was not, or they were judged with different trusted questions on their shared cases.
+// Rubric failures do not compare when only one run was judged, or when the trusted questions on the
+// shared cases differ.
 func (c *Comparison) JudgeWarning() string {
 	first, second := c.First.Run.Judge, c.Second.Run.Judge
 	switch {

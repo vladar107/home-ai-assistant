@@ -23,9 +23,8 @@ const (
 	parcelPrefix     = "parcel"
 	parcelStopAction = "stop"
 
-	// parcelDataVersion is the version of the data a parcel widget carries. A view reads what it
-	// knows and ignores the rest, and a field it does not find is left out, so cards sent by an older
-	// version keep working and older views keep drawing newer data.
+	// Cards sent by an older version must keep working and older views must keep drawing newer
+	// data, so a view ignores fields it does not know and leaves out those it does not find.
 	parcelDataVersion = 1
 
 	maximumParcelTitleRunes  = 60
@@ -60,7 +59,6 @@ var (
 	parcelTrackingCount        = locale.N("Tracking %[1]d parcel", "Tracking %[1]d parcels", "Слежу за %[1]d посылкой", "Слежу за %[1]d посылками", "Слежу за %[1]d посылками")
 )
 
-// parcelStatusWords are the words for a parcel's status.
 var parcelStatusWords = map[parcel.Status]locale.Text{
 	parcel.StatusRegistered:     parcelStatusRegistered,
 	parcel.StatusInTransit:      parcelStatusInTransit,
@@ -71,7 +69,6 @@ var parcelStatusWords = map[parcel.Status]locale.Text{
 	parcel.StatusUnknown:        parcelStatusUnknown,
 }
 
-// parcelLabels are the words the parcel view draws, in a language.
 func parcelLabels(language locale.Language) map[string]any {
 	statuses := make(map[string]string, len(parcelStatusWords))
 	for status, word := range parcelStatusWords {
@@ -124,13 +121,9 @@ const (
 	parcelModeIdle        = "i"
 )
 
-// ParcelChats resolves the principal's active chat.
 type ParcelChats = TripChats
 
-// ParcelNotifier shows parcels as cards, one message each, in the principal's Parcels tab, and
-// follows their statuses with short notices, all without sound. A card is a widget while the
-// principal has widgets on, and text otherwise. Everything it shows from a carrier, sender, or shop
-// is plain text.
+// Everything shown from a carrier, sender, or shop is plain text.
 type ParcelNotifier struct {
 	Client *Client
 	Chats  ParcelChats
@@ -143,20 +136,17 @@ type ParcelNotifier struct {
 	}
 	// Languages gives each principal's language; nil writes English.
 	Languages locale.Preferences
-	// Settings gives each principal's postcode, which a carrier's link takes where it can; nil keeps
-	// the links as stored.
+	// Nil keeps the links as stored.
 	Settings interface {
 		LoadSettings(ctx context.Context, principalID string) (parcel.Settings, error)
 	}
 	Carriers parcel.Carriers
-	// Location is the zone the expected day is worded in.
 	Location *time.Location
 	Logger   *slog.Logger
 }
 
 var _ parcel.Cards = ParcelNotifier{}
 
-// SendCard sends the parcel's card to the Parcels tab and returns its message and kind.
 func (n ParcelNotifier) SendCard(ctx context.Context, found parcel.Parcel) (int64, parcel.CardKind, error) {
 	ctx, chatID, err := n.prepare(ctx, found.PrincipalID, true)
 	if err != nil {
@@ -184,8 +174,8 @@ func (n ParcelNotifier) SendCard(ctx context.Context, found parcel.Parcel) (int6
 	return message.MessageID, parcel.CardText, nil
 }
 
-// EditCard shows the parcel on its stored card, in place. It returns parcel.ErrCardGone when the
-// parcel has no card or Telegram no longer has its message or tab.
+// Returns parcel.ErrCardGone when the parcel has no card or Telegram no longer has its message or
+// tab.
 func (n ParcelNotifier) EditCard(ctx context.Context, found parcel.Parcel, mode parcel.CardMode) error {
 	if found.CardMessage <= 0 {
 		return parcel.ErrCardGone
@@ -207,8 +197,6 @@ func (n ParcelNotifier) EditCard(ctx context.Context, found parcel.Parcel, mode 
 	return err
 }
 
-// SendNotice replies to the parcel's card with the status's notice. A status without one sends
-// nothing.
 func (n ParcelNotifier) SendNotice(ctx context.Context, found parcel.Parcel) error {
 	ctx, chatID, err := n.prepare(ctx, found.PrincipalID, true)
 	if err != nil {
@@ -222,7 +210,6 @@ func (n ParcelNotifier) SendNotice(ctx context.Context, found parcel.Parcel) err
 	return err
 }
 
-// SendSummary posts the line that follows a silent baseline.
 func (n ParcelNotifier) SendSummary(ctx context.Context, principalID string, count int) error {
 	ctx, chatID, err := n.prepare(ctx, principalID, true)
 	if err != nil {
@@ -232,8 +219,6 @@ func (n ParcelNotifier) SendSummary(ctx context.Context, principalID string, cou
 	return err
 }
 
-// prepare finds the principal's chat and puts the context in their language and, when the message
-// is new, in their Parcels tab.
 func (n ParcelNotifier) prepare(ctx context.Context, principalID string, routed bool) (context.Context, int64, error) {
 	chatID, found, err := n.Chats.ResolveActiveChat(ctx, principalID)
 	if err != nil {
@@ -261,11 +246,8 @@ func (n ParcelNotifier) widgetsOn(ctx context.Context, principalID string) bool 
 	return err == nil && on
 }
 
-// link is the parcel's link as its card shows it: the carrier's page with the principal's postcode
-// when the stored link is the carrier's plain page for the number and the carrier has one that
-// takes it. Any other link, such as an order page or one a source supplied, is shown as stored. The
-// postcode is read at every draw, so a card picks up a changed one at its next edit, and it never
-// enters the stored link or a log.
+// The postcode is read at every draw, so a card picks up a changed one at its next edit, and it
+// never enters the stored link or a log.
 func (n ParcelNotifier) link(ctx context.Context, found parcel.Parcel) string {
 	carrier, known := n.Carriers.ByID(found.Carrier)
 	if n.Settings == nil || !known || carrier.PostcodeLinkTemplate == "" || found.Link == "" || found.Link != carrier.Link(found.Number) {
@@ -281,8 +263,7 @@ func (n ParcelNotifier) link(ctx context.Context, found parcel.Parcel) string {
 	return carrier.LinkFor(found.Number, settings.Postcode)
 }
 
-// sender is the parcel's sender as a card shows it, or "" when it is one of the parcel's carrier's
-// own domains, which mail the carrier sends itself records as the sender.
+// Mail the carrier sends itself records the carrier's own domain as the sender.
 func (n ParcelNotifier) sender(found parcel.Parcel) string {
 	if carrier, known := n.Carriers.BySender(found.Sender); known && carrier.ID == found.Carrier {
 		return ""
@@ -297,7 +278,6 @@ func (n ParcelNotifier) location() *time.Location {
 	return n.Location
 }
 
-// carrierName is the carrier's name from the list, or the word the parcel's carrier is known by.
 func (n ParcelNotifier) carrierName(found parcel.Parcel) string {
 	if carrier, known := n.Carriers.ByID(found.Carrier); known && carrier.Name != "" {
 		return carrier.Name
@@ -310,7 +290,6 @@ func (n ParcelNotifier) carrierName(found parcel.Parcel) string {
 	return string(unicode.ToUpper(first)) + word[size:]
 }
 
-// parcelText is a carrier's, sender's, or shop's text as one short plain line.
 func parcelText(text string, limit int) string {
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && !unicode.IsSpace(r) {
@@ -321,13 +300,11 @@ func parcelText(text string, limit int) string {
 	return clip.Runes(strings.Join(strings.Fields(text), " "), limit)
 }
 
-// parcelShown is parcelText as a card or notice draws it: a domain in it, such as a shop named
-// SHOP.NL, gets a one-dot leader for each dot, which reads the same and which Telegram does not link.
+// Telegram does not link a one-dot leader, which reads the same as a dot.
 func parcelShown(text string, limit int) string {
 	return parcelText(parcel.Unlinked(text), limit)
 }
 
-// statusWord is what the card says about the parcel in a mode.
 func statusWord(ctx context.Context, found parcel.Parcel, mode parcel.CardMode) string {
 	switch {
 	case mode == parcel.CardStopped || (found.Stopped() && mode == parcel.CardCurrent):
@@ -343,12 +320,10 @@ func statusWord(ctx context.Context, found parcel.Parcel, mode parcel.CardMode) 
 	return parcelStatusUnknown.Format(ctx)
 }
 
-// closed reports whether the card shows a final state, with nothing left to stop.
 func closed(found parcel.Parcel, mode parcel.CardMode) bool {
 	return mode != parcel.CardCurrent || found.Stopped() || found.Status == parcel.StatusDelivered
 }
 
-// expected words the day and window the parcel is due, or "" when there is none.
 func (n ParcelNotifier) expected(language locale.Language, found parcel.Parcel) string {
 	if found.WindowFrom.IsZero() {
 		return ""
@@ -399,8 +374,7 @@ func (n ParcelNotifier) widgetData(ctx context.Context, found parcel.Parcel, mod
 	return marshalWidgetData(data)
 }
 
-// caption is the line under a widget: the carrier, linking to its page when the parcel has a link,
-// and the state. It carries nothing from outside, so it stays short and keeps its link.
+// It carries nothing from outside, so it stays short and keeps its link.
 func (n ParcelNotifier) caption(ctx context.Context, found parcel.Parcel, mode parcel.CardMode) string {
 	name := parcelText(n.carrierName(found), 32)
 	if link := captionLink(found.Link); link != "" {
@@ -409,7 +383,6 @@ func (n ParcelNotifier) caption(ctx context.Context, found parcel.Parcel, mode p
 	return "📦 " + name + " · " + statusWord(ctx, found, mode)
 }
 
-// captionLink is the link as a caption's markup can carry it, or "" when it cannot.
 func captionLink(link string) string {
 	parsed, err := url.Parse(link)
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || strings.IndexFunc(link, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 {
@@ -418,7 +391,7 @@ func captionLink(link string) string {
 	return strings.NewReplacer("(", "%28", ")", "%29").Replace(link)
 }
 
-// cardText is the text card: plain lines, with nothing from outside read as markup.
+// Nothing from outside is read as markup.
 func (n ParcelNotifier) cardText(ctx context.Context, found parcel.Parcel, mode parcel.CardMode) string {
 	lines := []string{"📦 " + n.carrierName(found)}
 	if title := parcelShown(found.Title, maximumParcelTitleRunes); title != "" {
@@ -441,8 +414,6 @@ func (n ParcelNotifier) cardText(ctx context.Context, found parcel.Parcel, mode 
 	return strings.Join(lines, "\n")
 }
 
-// keyboard is the text card's buttons: the carrier's page, and Stop tracking while there is
-// something to stop.
 func (n ParcelNotifier) keyboard(ctx context.Context, found parcel.Parcel, mode parcel.CardMode) InlineKeyboard {
 	var row []InlineButton
 	if link := found.Link; link != "" && mode == parcel.CardCurrent && !found.Stopped() {
@@ -459,7 +430,6 @@ func (n ParcelNotifier) keyboard(ctx context.Context, found parcel.Parcel, mode 
 	return InlineKeyboard{row}
 }
 
-// noticeText is the notice for the parcel's status, and false for a status that has none.
 func (n ParcelNotifier) noticeText(ctx context.Context, found parcel.Parcel) (string, bool) {
 	subject := parcelShown(found.Title, maximumParcelTitleRunes)
 	if subject == "" {
@@ -486,8 +456,6 @@ func isMessageGone(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.MessageGone()
 }
 
-// sendPlainCard posts plain text, without link previews or a notification, in the context's tab, as
-// a reply to replyTo when it is set.
 func (c *Client) sendPlainCard(ctx context.Context, chatID, replyTo int64, text string, keyboard InlineKeyboard) (Message, error) {
 	params := url.Values{"chat_id": {strconv.FormatInt(chatID, 10)}, "disable_notification": {"true"}}
 	if replyTo > 0 {
@@ -508,8 +476,7 @@ func (c *Client) sendPlainCard(ctx context.Context, chatID, replyTo int64, text 
 	return message, err
 }
 
-// editPlainCard replaces a bot message's text and buttons, with no markup read from the text. An
-// edit that changes nothing is a success.
+// No markup is read from the text, and an edit that changes nothing is a success.
 func (c *Client) editPlainCard(ctx context.Context, chatID, messageID int64, text string, keyboard InlineKeyboard) error {
 	params := url.Values{
 		"chat_id":    {strconv.FormatInt(chatID, 10)},
@@ -526,14 +493,12 @@ func (c *Client) editPlainCard(ctx context.Context, chatID, messageID int64, tex
 	return err
 }
 
-// ParcelTaps is what Stop tracking taps need, from the widget and from the text card's button. The
-// tracker does the stopping and the edit of the card; a tap only authorizes it.
+// The tracker does the stopping and the edit of the card; a tap only authorizes it.
 type ParcelTaps struct {
 	Parcels parcel.Repository
 	Tracker parcel.Tracker
 }
 
-// parseParcelCallback accepts only the fixed vocabulary of parcel taps.
 func parseParcelCallback(data string) (parcelID string, ok bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", false
@@ -545,14 +510,12 @@ func parseParcelCallback(data string) (parcelID string, ok bool) {
 	return parts[2], true
 }
 
-// processParcelPress stops tracking from the text card's button.
 func (s *Service) processParcelPress(ctx context.Context, callback *CallbackQuery, principalID, parcelID string) (processingResult, string, error) {
 	tap := press{chatID: callback.Message.Chat.ID, messageID: callback.Message.MessageID, failure: "answer_callback"}
 	return s.stopParcelFromTap(ctx, tap, principalID, parcelID, func(context.Context) error { return nil })
 }
 
-// processParcelWidgetTap stops tracking from the widget's control. The tap is answered before the
-// parcel is stopped, so the answer never waits on Home Assistant.
+// The tap is answered before the parcel is stopped, so the answer never waits on Home Assistant.
 func (s *Service) processParcelWidgetTap(ctx context.Context, _ Bot, _ int64, tap press, principalID, data string) (bool, processingResult, string, error) {
 	parcelID, ok := parseParcelCallback(data)
 	if !ok || s.parcels == nil {
@@ -564,9 +527,7 @@ func (s *Service) processParcelWidgetTap(ctx context.Context, _ Bot, _ int64, ta
 	return true, result, failure, err
 }
 
-// stopParcelFromTap stops the principal's parcel when the tap comes from the message that shows its
-// card, and edits the card to Stopped. answer answers the tap once the parcel is known to be the
-// principal's; a tap for another parcel is answered as doing nothing.
+// answer is called only once the parcel is known to be the principal's.
 func (s *Service) stopParcelFromTap(ctx context.Context, tap press, principalID, parcelID string, answer func(context.Context) error) (processingResult, string, error) {
 	found, exists, err := s.parcels.Parcels.LoadParcel(ctx, principalID, parcelID)
 	if err != nil {

@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	// personalPhone is in a range kept for fiction; personalPhoneNational is the same number
-	// written without the country code.
+	// The number is in a range kept for fiction.
 	personalPhone         = "+44 20 7946 0958"
 	personalPhoneNational = "020 7946 0958"
 	personalEmail         = "Jane.Doe@example.com"
@@ -37,8 +36,6 @@ func personalAskText(kind personal.Kind) string {
 	return personalTexts[kind].ask.FormatIn(locale.English, 10)
 }
 
-// setPersonal presses the detail's Set button on the open settings message and sends text as the
-// next message, expecting it deleted.
 func (h *conversationHarness) setPersonal(pressID, userID, settingsID int64, kind personal.Kind, text string) {
 	h.t.Helper()
 	h.press(pressID, userID, settingsID, personalCallback(personalSetVerb, kind))
@@ -47,9 +44,6 @@ func (h *conversationHarness) setPersonal(pressID, userID, settingsID int64, kin
 	h.wantDeleted(userID, pressID+1)
 }
 
-// A detail sent after its Set button is stored, deleted from the chat and answered masked, and no
-// model run starts for it; the next ordinary message is a turn of its own. The page shows each
-// detail masked, never whole, and another user's page shows nothing of them.
 func TestPersonalDetailsAreSetThroughSettingsWithoutTheModel(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -122,9 +116,6 @@ func TestPersonalDetailsAreSetThroughSettingsWithoutTheModel(t *testing.T) {
 	}
 }
 
-// Clear removes the detail, and the page offers Set for it again.
-// Clear removes the detail, and the page offers Set for it again. An email whose local part is
-// shorter than three characters shows none of it.
 func TestPersonalDetailIsCleared(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -155,16 +146,12 @@ func TestPersonalDetailIsCleared(t *testing.T) {
 		t.Fatalf("details after clearing the phone = %+v", details)
 	}
 
-	// A stale Clear changes nothing and says nothing.
 	again := h.press(4, 101, settingsMessageID(1), personalCallback(personalClearVerb, personal.Phone))
 	if strings.HasSuffix(again.text, localetest.English(personalTexts[personal.Phone].cleared)) {
 		t.Fatalf("a stale clear = %q", again.text)
 	}
 }
 
-// Text that is not a valid detail is deleted and refused with a hint that names the problem, and the
-// saved value stays. The intake keeps waiting until a command ends it, after which the next message
-// is an ordinary turn.
 func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -215,8 +202,6 @@ func TestPersonalDetailRefusesInvalidInputWithAHint(t *testing.T) {
 	}
 }
 
-// After invalid input the intake keeps waiting, so the corrected detail sent next is saved and
-// deleted like the first, and neither reaches the model.
 func TestPersonalDetailIntakeTakesTheCorrectionAfterInvalidInput(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -240,8 +225,6 @@ func TestPersonalDetailIntakeTakesTheCorrectionAfterInvalidInput(t *testing.T) {
 	}
 }
 
-// When the message cannot be deleted, the detail is still saved and the reply asks the user to
-// delete it themselves.
 func TestPersonalDetailThatCannotBeDeletedIsLeftToTheUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -262,8 +245,6 @@ func TestPersonalDetailThatCannotBeDeletedIsLeftToTheUser(t *testing.T) {
 	}
 }
 
-// A card number sent while the intake waits is caught by the card guard first, and the intake
-// still takes the next message.
 func TestCardGuardRunsBeforeThePersonalDetailIntake(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -281,8 +262,6 @@ func TestCardGuardRunsBeforeThePersonalDetailIntake(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 6)
 }
 
-// After a detail is saved, the reply points to /memory when a memory entry or a procedure already
-// holds it in another format, and says nothing of memory when none does.
 func TestPersonalDetailWarnsWhenMemoryHoldsIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -314,9 +293,6 @@ func TestPersonalDetailWarnsWhenMemoryHoldsIt(t *testing.T) {
 	}
 }
 
-// Through the real Pi adapter, the message holding the detail never becomes part of a run: the
-// next turn's fixture sees only the next message, the session files hold no trace of the value,
-// and app_help tells the model only whether a detail is set.
 func TestPersonalDetailNeverReachesTheFixture(t *testing.T) {
 	t.Parallel()
 	h, profiles := newHistoryHarness(t)
@@ -342,8 +318,6 @@ func TestPersonalDetailNeverReachesTheFixture(t *testing.T) {
 	}
 }
 
-// When the reply to a taken message fails with a temporary error, the update is retried: the retry
-// finds the intake closed but is consumed again, deleted and answered, and no model run starts.
 func TestRetriedPersonalDetailNeverReachesTheModel(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -380,9 +354,6 @@ func TestRetriedPersonalDetailNeverReachesTheModel(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 7)
 }
 
-// The answer to a taken detail is replayed only for a retry of its update. Once another message
-// arrives, the same text sent again is an ordinary message, which the guard deletes with its own
-// reply rather than the stale "saved" answer.
 func TestReplayOfATakenDetailEndsWithTheNextMessage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -406,8 +377,6 @@ func TestReplayOfATakenDetailEndsWithTheNextMessage(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 8)
 }
 
-// Clear ends the replay of a taken detail: the same text sent next is not deleted with a Saved reply
-// for a detail no longer saved, but goes on as an ordinary turn.
 func TestClearEndsTheReplayOfATakenDetail(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -435,8 +404,6 @@ func TestClearEndsTheReplayOfATakenDetail(t *testing.T) {
 	}
 }
 
-// A message that is only a saved detail, in any format, is deleted and kept from the model; a
-// sentence holding it still reaches the model.
 func TestMessageThatIsOnlyASavedDetailIsDeleted(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -460,8 +427,6 @@ func TestMessageThatIsOnlyASavedDetailIsDeleted(t *testing.T) {
 	}
 }
 
-// A voice message while the intake waits is deleted untranscribed and starts no turn; the intake
-// still takes the text after it.
 func TestVoiceMessageIsRefusedWhileAPersonalDetailIsAwaited(t *testing.T) {
 	t.Parallel()
 	chatSim := chatgptsim.New(t)
@@ -488,8 +453,6 @@ func TestVoiceMessageIsRefusedWhileAPersonalDetailIsAwaited(t *testing.T) {
 	}
 }
 
-// The newest Set press wins: a detail sent after Set postcode and then Set phone is saved as the
-// phone and deleted, and a postcode sent after Set email and then Set postcode goes to Parcels.
 func TestNewestIntakePressWins(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)

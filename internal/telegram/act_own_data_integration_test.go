@@ -10,8 +10,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// readOutside makes the chat turn read outside content, after which its conversation's writes are
-// proposed instead of made.
 func readOutside(t *testing.T, chat runtimeCall) {
 	t.Helper()
 	if result := toolCaller(t, chat)("read_outside", `{}`); result.IsError {
@@ -19,7 +17,6 @@ func readOutside(t *testing.T, chat runtimeCall) {
 	}
 }
 
-// runExposedTool runs one tool in a chat turn of the given user that read outside content first.
 func (h *conversationHarness) runExposedTool(runtime *controlledRuntime, updateID, userID int64, name, arguments string) agentruntime.ToolResult {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, "about my routes"))
@@ -32,9 +29,6 @@ func (h *conversationHarness) runExposedTool(runtime *controlledRuntime, updateI
 	return result
 }
 
-// ownDataTurn runs one of alice's chat turns that calls the tool, reading outside content first when
-// exposed, and waits for the reply and the message that follows it: the "Done" message of a direct
-// action, recorded so an Undo edits it, or the proposal's bundle.
 func (h *conversationHarness) ownDataTurn(runtime *controlledRuntime, updateID int64, exposed bool, name, arguments string) agentruntime.ToolResult {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "change my things"))
@@ -52,7 +46,6 @@ func (h *conversationHarness) ownDataTurn(runtime *controlledRuntime, updateID i
 	return result
 }
 
-// wantDirect asserts that a tool made its change at once, and returns its approval record's ID.
 func (h *conversationHarness) wantDirect(result agentruntime.ToolResult, tool string) string {
 	h.t.Helper()
 	if result.IsError || !strings.Contains(result.Text, "\nDone: the change is made") || !strings.Contains(result.Text, "Undo button") {
@@ -70,7 +63,6 @@ func (h *conversationHarness) wantDirect(result agentruntime.ToolResult, tool st
 	return id
 }
 
-// undoDirect presses Undo on alice's direct action and waits for its "Done" message to be edited.
 func (h *conversationHarness) undoDirect(id string) string {
 	h.t.Helper()
 	undid, err := h.approvals.Undo(h.ctx, "alice", id)
@@ -90,7 +82,6 @@ func (h *conversationHarness) approvalRecordStatus(id string) (string, string) {
 	return status, reason
 }
 
-// wantProposedOnly asserts that a tool proposed its change and wrote nothing.
 func (h *conversationHarness) wantProposedOnly(result agentruntime.ToolResult, tool string) {
 	h.t.Helper()
 	if result.IsError || !strings.HasSuffix(result.Text, approval.ProposedText) {
@@ -110,9 +101,6 @@ func (h *conversationHarness) storedJob(id string) (schedule.Job, bool) {
 	return job, found
 }
 
-// Jobs: a clean turn schedules, changes, and deletes at once, and Undo reverses each, even after a
-// run moved the job; a job changed since and a one-time job whose time passed are refused. After
-// outside content the same call is only proposed.
 func TestJobsAreChangedAtOnceAndUndone(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -195,9 +183,6 @@ func TestJobsAreChangedAtOnceAndUndone(t *testing.T) {
 	}
 }
 
-// Watches: a clean turn sets up, changes, and removes at once, and Undo reverses each; a removed
-// watch comes back with its pause. A watch changed since is refused, and after outside content the
-// same call is only proposed.
 func TestWatchesAreChangedAtOnceAndUndone(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -265,8 +250,6 @@ func TestWatchesAreChangedAtOnceAndUndone(t *testing.T) {
 	}
 }
 
-// Routes: a clean turn saves, changes, and deletes at once, and Undo reverses each; a route
-// changed since is refused, and after outside content the same call is only proposed.
 func TestRoutesAreChangedAtOnceAndUndone(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

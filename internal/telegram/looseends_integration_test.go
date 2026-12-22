@@ -25,7 +25,6 @@ import (
 // Monday 30 November 2026, before the Loose ends run, in Amsterdam.
 const looseEndsMorning = "2026-11-30T07:00:00+01:00"
 
-// fakeLooseEndScan stands for the daily scan: it runs what the test sets and says whose scan ran.
 type fakeLooseEndScan struct {
 	mu   sync.Mutex
 	next func(ctx context.Context, principalID string, now time.Time) error
@@ -63,8 +62,6 @@ func newLooseEndsHarness(t *testing.T, scan *fakeLooseEndScan, clock *testClock)
 	return h, runtime
 }
 
-// enableLooseEnds turns Loose ends on for the principal as the settings page does, without the run
-// it starts.
 func (h *conversationHarness) enableLooseEnds(principalID string) string {
 	h.t.Helper()
 	if err := h.assembly.Switches.Toggle(looseend.Switch).SetEnabled(h.ctx, principalID, true); err != nil {
@@ -99,14 +96,12 @@ func (h *conversationHarness) looseEnd(principalID, id string) looseend.Item {
 	return item
 }
 
-// runLooseEnds moves the clock to an instant and lets the scheduler run what is due.
 func (h *conversationHarness) runLooseEndsAt(clock *testClock, at string) {
 	h.t.Helper()
 	clock.Set(h.t, at)
 	h.scheduler.Wake()
 }
 
-// pressNudge presses a nudge button on the message as the user sees it now.
 func (h *conversationHarness) pressNudge(updateID, userID, messageID int64, text string, keyboard InlineKeyboard, data string) editedMessage {
 	h.t.Helper()
 	update := callbackUpdate(updateID, userID, messageID, data)
@@ -132,9 +127,6 @@ func looseEndData(action, line, id string) string {
 	return "loose:" + action + ":" + line + ":" + id
 }
 
-// The day's nudges go out before the scan and whatever the scan does: one message lists each item
-// due with its buttons, is the job's report for later turns and Heads-up, and is outside content
-// when an item in it came from someone else's text, so replying to it exposes the turn.
 func TestLooseEndNudgesComeBeforeTheScanAndWhenItFails(t *testing.T) {
 	t.Parallel()
 	scan := newFakeLooseEndScan()
@@ -187,7 +179,6 @@ func TestLooseEndNudgesComeBeforeTheScanAndWhenItFails(t *testing.T) {
 	}
 }
 
-// A nudge of items the user stated alone is not outside content.
 func TestLooseEndNudgeOfTheUsersOwnItemsIsNotOutside(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, looseEndsMorning)
@@ -206,7 +197,6 @@ func TestLooseEndNudgeOfTheUsersOwnItemsIsNotOutside(t *testing.T) {
 	}
 }
 
-// A nudge and its outcomes are written in the user's interface language; titles stay as found.
 func TestLooseEndNudgeFollowsTheInterfaceLanguage(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, looseEndsMorning)
@@ -229,9 +219,6 @@ func TestLooseEndNudgeFollowsTheInterfaceLanguage(t *testing.T) {
 	}
 }
 
-// Done, Tomorrow, and Drop change the principal's own item and edit its line; Tomorrow is not
-// offered on the due day; a press on an item no longer open, or another user's, says so. A snoozed
-// item comes back the next morning, and a morning with nothing due sends nothing.
 func TestLooseEndButtonsChangeTheItemAndEditItsLine(t *testing.T) {
 	t.Parallel()
 	scan := newFakeLooseEndScan()
@@ -310,7 +297,6 @@ func TestLooseEndButtonsChangeTheItemAndEditItsLine(t *testing.T) {
 	receive(t, h.ctx, scan.ran)
 	h.waitRuns(jobID, schedule.StatusSkipped, 3)
 	h.expectNoMessage(50 * time.Millisecond)
-	// Tomorrow pressed on an earlier nudge on the due day keeps Done and Drop.
 	today := h.pressNudge(6, 101, again.messageID, again.text, again.keyboard, looseEndData("tomorrow", "1", booking.ID))
 	if !strings.HasSuffix(today.text, "— due today, so it cannot wait until tomorrow") ||
 		!slices.Equal(buttonData(today.keyboard), []string{looseEndData("done", "1", booking.ID), looseEndData("drop", "1", booking.ID)}) {
@@ -318,8 +304,6 @@ func TestLooseEndButtonsChangeTheItemAndEditItsLine(t *testing.T) {
 	}
 }
 
-// A missed morning is caught up the next; an expiry is nudged a month and a week ahead; an item
-// past its due time expires without a word, a date without a time at the end of its local day.
 func TestLooseEndsCatchUpNudgeExpiriesTwiceAndExpireSilently(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, "2026-11-30T12:00:00+01:00")
@@ -373,7 +357,6 @@ func TestLooseEndsCatchUpNudgeExpiriesTwiceAndExpireSilently(t *testing.T) {
 	}
 }
 
-// Nudge days are local days across a daylight-saving change.
 func TestLooseEndNudgeDaysAcrossDaylightSavingChange(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, "2026-10-23T12:00:00+02:00")
@@ -396,9 +379,6 @@ func TestLooseEndNudgeDaysAcrossDaylightSavingChange(t *testing.T) {
 	}
 }
 
-// What the scan finds inside its lead time is nudged in a second, short message the same morning;
-// what it finds further ahead waits. Heads-up reads both nudges through job_reports with its
-// read-only tools, which leave the items as they are.
 func TestLooseEndScanFindingsGetASecondNudgeThatHeadsUpSees(t *testing.T) {
 	t.Parallel()
 	scan := newFakeLooseEndScan()
@@ -458,9 +438,6 @@ func TestLooseEndScanFindingsGetASecondNudgeThatHeadsUpSees(t *testing.T) {
 	h.expectNoMessage(50 * time.Millisecond)
 }
 
-// The switch is off by default. Turning it on creates the principal's own job, starts the scan
-// state, and checks at once; Check now runs it again; turning it off disables the job and forgets
-// the scan state, keeps the items, and leaves no run.
 func TestLooseEndsSwitchManagesItsJob(t *testing.T) {
 	t.Parallel()
 	scan := newFakeLooseEndScan()
@@ -528,7 +505,6 @@ func TestLooseEndsSwitchManagesItsJob(t *testing.T) {
 		t.Fatalf("runs = %d, want only the two checks", count)
 	}
 
-	// A job resumed in /jobs while the switch is off runs and sends nothing.
 	if _, err := h.scheduler.SetEnabled(h.ctx, "alice", jobID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +526,6 @@ func TestLooseEndsSwitchManagesItsJob(t *testing.T) {
 	}
 }
 
-// An item whose nudge day is its due day is sent without Tomorrow.
 func TestLooseEndTomorrowIsAbsentWhenTheNudgeDayIsTheDueDay(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, looseEndsMorning)
@@ -572,8 +547,6 @@ func TestLooseEndTomorrowIsAbsentWhenTheNudgeDayIsTheDueDay(t *testing.T) {
 	}
 }
 
-// A failed scan says what failed: the turn's own failure, or that new mail it could not read twice
-// in a row was skipped, with when.
 func TestLooseEndScanFailureSaysWhatHappened(t *testing.T) {
 	t.Parallel()
 	scan := newFakeLooseEndScan()
@@ -605,8 +578,6 @@ func TestLooseEndScanFailureSaysWhatHappened(t *testing.T) {
 	}
 }
 
-// newSentPromiseHarness runs the Loose ends job with alice's mailbox readable, and tracks a promise
-// she made in a sent message of the thread, due on the morning of the run.
 func newSentPromiseHarness(t *testing.T, sim *googlesim.Simulator, thread string) (*conversationHarness, *testClock, string, looseend.Item) {
 	t.Helper()
 	clock := newTestClock(t, looseEndsMorning)
@@ -634,8 +605,7 @@ func sentPromiseThread(thread string) []googlesim.Message {
 	}
 }
 
-// A later message the user sent in a sent promise's thread, such as a thanks, is said on its line,
-// and the promise is still nudged as outside content, since a thanks keeps no promise.
+// A later message in the thread may be only a thanks, which keeps no promise.
 func TestLooseEndSentPromiseSaysTheUserWroteAgain(t *testing.T) {
 	t.Parallel()
 	sim := googlesim.New(t)
@@ -656,7 +626,6 @@ func TestLooseEndSentPromiseSaysTheUserWroteAgain(t *testing.T) {
 	}
 }
 
-// A sent promise whose thread cannot be read is still nudged, without the note.
 func TestLooseEndSentPromiseWithAnUnreadableThreadIsStillNudged(t *testing.T) {
 	t.Parallel()
 	sim := googlesim.New(t)
@@ -675,8 +644,6 @@ func TestLooseEndSentPromiseWithAnUnreadableThreadIsStillNudged(t *testing.T) {
 	}
 }
 
-// Check now with the switch on but neither the job nor the scan state there, as a restore can
-// leave them, creates both and runs the check.
 func TestLooseEndsCheckNowRepairsAMissingJobAndScanState(t *testing.T) {
 	t.Parallel()
 	scan := newFakeLooseEndScan()
@@ -702,7 +669,6 @@ func TestLooseEndsCheckNowRepairsAMissingJobAndScanState(t *testing.T) {
 	}
 }
 
-// A promise due before the next morning's run is nudged the morning before, without Tomorrow.
 func TestLooseEndDueBeforeTheMorningRunIsNudgedTheDayBefore(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, looseEndsMorning)

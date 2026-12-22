@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 )
 
-// wantRussianList fails when a text the user reads holds a word written only in Latin letters, other
-// than the allowed ones: commands, and values that come from the test's own data.
 func wantRussianList(t *testing.T, text string, allowed ...string) {
 	t.Helper()
 	if found := localetest.Latin(text, allowed...); len(found) != 0 {
@@ -41,8 +39,6 @@ func newRussianListsHarness(t *testing.T) (*conversationHarness, *controlledRunt
 	return h, runtime
 }
 
-// /collections writes its title, counts, and buttons in Russian, a count takes the form its number
-// needs, and the delete question and its buttons follow. Bob, who never chose, reads English.
 func TestCollectionsReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, _ := newRussianListsHarness(t)
@@ -104,8 +100,6 @@ func TestCollectionsReadInRussian(t *testing.T) {
 	}
 }
 
-// /jobs writes its title, the state it adds to a job's description, its buttons, and its page
-// line in Russian; what a job's description and its next run say is the scheduler's own text.
 func TestJobsReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, _ := newRussianListsHarness(t)
@@ -144,7 +138,6 @@ func TestJobsReadInRussian(t *testing.T) {
 	}
 }
 
-// A reminder arrives with its snooze buttons in the language of the context it is sent in.
 func TestReminderSnoozeButtonsReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, _ := newRussianListsHarness(t)
@@ -157,8 +150,6 @@ func TestReminderSnoozeButtonsReadInRussian(t *testing.T) {
 	}
 }
 
-// /tasks writes its title and Cancel buttons in Russian; the line under each task is the task
-// package's own text.
 func TestTasksReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, runtime := newRussianListsHarness(t)
@@ -193,8 +184,6 @@ var (
 	russianLongDate = regexp.MustCompile(`\d{1,2} (января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) \d{4}`)
 )
 
-// /sessions writes its title, the current mark, the date, and its buttons in Russian, and a resume
-// answers in Russian with its date.
 func TestSessionsReadInRussian(t *testing.T) {
 	t.Parallel()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -239,8 +228,6 @@ func TestSessionsReadInRussian(t *testing.T) {
 	wantRussianList(t, followUp.text)
 }
 
-// A trip card draws its labels, dates, and buttons in Russian for a context in Russian, and the
-// Track press, which reads the user's own choice, answers in Russian with its reminders.
 func TestTripCardReadsInRussian(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, mondayMorning)

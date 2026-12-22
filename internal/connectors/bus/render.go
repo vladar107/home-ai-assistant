@@ -17,7 +17,6 @@ const (
 	transitousAttribution = "Planned with Transitous (https://transitous.org/sources/), using open transit data and © OpenStreetMap contributors."
 )
 
-// view prints times in Dutch local time, naming the day whenever it is not the day asked about.
 type view struct {
 	location *time.Location
 	day      time.Time
@@ -31,7 +30,6 @@ func (v view) clock(at time.Time) string {
 	return local.Format("15:04")
 }
 
-// timed renders an expected time against its plan: "08:04 (planned 08:01, 3 min late)".
 func (v view) timed(planned, expected time.Time) string {
 	switch {
 	case planned.IsZero() && expected.IsZero():
@@ -165,8 +163,6 @@ func renderStopTimes(v view, group *stopGroup, response stopTimesResponse, notic
 	return builder.String()
 }
 
-// renderPlan states the trip's moment against the day it was asked on, and its times against the
-// trip's own day, so a date is written once.
 func renderPlan(asked, v view, from, to place, at time.Time, arriveBy bool, response planResponse, notices noticeList) string {
 	var builder strings.Builder
 	moment := "departing from " + asked.clock(at)
@@ -228,7 +224,7 @@ func renderLeg(v view, leg planLeg, from, to place) string {
 	return line
 }
 
-// legEnd names a leg's end, swapping Transitous's START and END for the places asked about.
+// Transitous names the ends of a trip START and END.
 func legEnd(name string, endpoint place) string {
 	switch name {
 	case "START", "END", "":
@@ -340,7 +336,6 @@ func joinPresent(separator string, parts ...string) string {
 	return strings.Join(kept, separator)
 }
 
-// text collapses the whitespace in one field of outside text and bounds it.
 func text(value string) string {
 	return clip.Bytes(strings.Join(strings.Fields(value), " "), maximumTextBytes)
 }

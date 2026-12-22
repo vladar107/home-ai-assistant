@@ -18,8 +18,8 @@ import (
 // maximumClientIDLength is the longest client ID the mcp_oauth_clients table holds.
 const maximumClientIDLength = 2048
 
-// Registrar keeps the household's dynamic registrations (RFC 7591): one public native client per
-// issuer and redirect, registered on first use and reused by every user.
+// One public client per issuer and redirect (RFC 7591), registered on first use and reused by every
+// user.
 type Registrar struct {
 	clients    integration.MCPClients
 	clientName string
@@ -34,15 +34,11 @@ type registrationKey struct {
 	redirect string
 }
 
-// NewRegistrar builds the registrar over the stored registrations. clientName is the client_name
-// a registration asks for; logger takes the operator's lines about the store.
 func NewRegistrar(clients integration.MCPClients, clientName string, logger *slog.Logger) *Registrar {
 	return &Registrar{clients: clients, clientName: clientName, logger: logger, gates: make(map[registrationKey]chan struct{})}
 }
 
-// Client returns the household's public client at the discovered issuer for redirectURL. It
-// registers one at the discovery's registration endpoint, through the guard, when none is stored;
-// concurrent first calls for the same issuer and redirect register once.
+// Concurrent first calls for the same issuer and redirect register once.
 func (r *Registrar) Client(ctx context.Context, guard *Guard, discovery Discovery, redirectURL string) (ClientAuth, error) {
 	if discovery.Issuer == "" || redirectURL == "" {
 		return ClientAuth{}, ErrInvalidEntry
@@ -72,10 +68,8 @@ func (r *Registrar) Client(ctx context.Context, guard *Guard, discovery Discover
 	return PublicClient(clientID), nil
 }
 
-// ExchangeFailed handles a failed code exchange of a Connect that used a dynamic registration. An
-// invalid_client forgets the registration the code was issued to, unless a newer one has replaced
-// it, and becomes ErrRegistrationDropped, also when forgetting fails; any other error is returned
-// as it is. Grants keep the client ID they were issued to and are not touched.
+// A newer registration that replaced the refused one is kept. Grants keep the client ID they were
+// issued to and are not touched.
 func (r *Registrar) ExchangeFailed(ctx context.Context, pending *Pending, err error) error {
 	if !errors.Is(err, ErrInvalidClient) {
 		return err
@@ -97,8 +91,6 @@ func (r *Registrar) stored(ctx context.Context, key registrationKey) (ClientAuth
 	return PublicClient(row.ClientID), true, nil
 }
 
-// storeError reduces a failed read or write of the stored registrations to a class, logging it
-// for the operator unless the caller gave up.
 func (r *Registrar) storeError(ctx context.Context, step string, err error) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ErrCancelled
@@ -107,7 +99,6 @@ func (r *Registrar) storeError(ctx context.Context, step string, err error) erro
 	return ErrUnavailable
 }
 
-// acquire waits for the key's registration gate, or for ctx.
 func (r *Registrar) acquire(ctx context.Context, key registrationKey) (func(), error) {
 	r.mu.Lock()
 	gate, found := r.gates[key]
@@ -124,8 +115,8 @@ func (r *Registrar) acquire(ctx context.Context, key registrationKey) (func(), e
 	}
 }
 
-// register sends the registration request and returns the client ID assigned. The answer's
-// registration_access_token and registration_client_uri are never read, so they are not kept.
+// The answer's registration_access_token and registration_client_uri are never read, so they are
+// not kept.
 func (r *Registrar) register(ctx context.Context, guard *Guard, endpoint, redirectURL string) (string, error) {
 	body, err := json.Marshal(struct {
 		RedirectURIs            []string `json:"redirect_uris"`

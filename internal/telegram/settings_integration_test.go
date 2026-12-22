@@ -28,7 +28,6 @@ func TestSettingsCallbacksAreAuthorizedAnsweredAndRefreshed(t *testing.T) {
 		callbackUpdate(6, 101, settingsMessageID(1), "nope"),
 		callbackUpdate(7, 101, settingsMessageID(1), strings.Repeat("model:disconnect", 5)),
 	)
-	// Only Alice's presses are answered; an unknown action refreshes its section and unknown data the overview.
 	for _, id := range []int64{5, 6, 7} {
 		h.wantAnswer(id)
 		edit := h.nextEdit()
@@ -68,8 +67,6 @@ func TestSettingsCallbacksAreAuthorizedAnsweredAndRefreshed(t *testing.T) {
 	}
 }
 
-// A press on a button of an old /backlog message, which no longer exists, is answered and changes
-// no message.
 func TestRemovedBacklogButtonIsAnsweredAndIgnored(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarness(t, newControlledRuntime())

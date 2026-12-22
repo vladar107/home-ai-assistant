@@ -7,9 +7,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 )
 
-// proposeBundle makes a chat turn's proposals for Alice and delivers them, and returns the bundle's
-// ID and the ID of each record in order. The proposal goes out as today's widget, which the test
-// takes off the queue.
 func (h *conversationHarness) proposeBundle(proposals ...approval.Proposal) (string, []string) {
 	h.t.Helper()
 	records, err := h.approvals.ProposeAll(h.ctx, "alice", proposals)
@@ -27,7 +24,6 @@ func (h *conversationHarness) proposeBundle(proposals ...approval.Proposal) (str
 	return records[0].BundleID, ids
 }
 
-// withdraw has the assistant withdraw the numbered change of the waiting proposal.
 func (h *conversationHarness) withdraw(number int) {
 	h.t.Helper()
 	if _, refused, err := h.approvals.Withdraw(h.ctx, "alice", []int{number}, false); err != nil || refused {
@@ -45,9 +41,6 @@ func (h *conversationHarness) wantStatuses(ids []string, want ...string) {
 	}
 }
 
-// A Confirm that keeps the first of two runs it and ends the second as left out; the message shows
-// both, the caption and the tally count both, the assistant's notice names the one left out, and the
-// press reports that the model has an outcome to continue from.
 func TestChosenConfirmRunsTheKeptChangesAndLeavesOutTheRest(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -77,8 +70,6 @@ func TestChosenConfirmRunsTheKeptChangesAndLeavesOutTheRest(t *testing.T) {
 	}
 }
 
-// A Confirm that names another number of changes than the proposal shows, or keeps none that still
-// waits, resolves nothing and reports the proposal as changed, with its stored state.
 func TestChosenConfirmThatDoesNotMatchTheProposalResolvesNothing(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -103,7 +94,6 @@ func TestChosenConfirmThatDoesNotMatchTheProposalResolvesNothing(t *testing.T) {
 	h.wantStatuses(ids, "pending", "rejected/withdrawn", "pending")
 }
 
-// A kept change the assistant withdrew meanwhile is passed over, and the rest of the kept ones run.
 func TestChosenConfirmPassesOverAWithdrawnChange(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -124,7 +114,6 @@ func TestChosenConfirmPassesOverAWithdrawnChange(t *testing.T) {
 	}
 }
 
-// A Confirm after the deadline expires everything and leaves nothing out.
 func TestChosenConfirmAfterTheDeadlineExpiresEverything(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -141,7 +130,6 @@ func TestChosenConfirmAfterTheDeadlineExpiresEverything(t *testing.T) {
 	h.wantStatuses(ids, "expired/timeout", "expired/timeout")
 }
 
-// Another principal's proposal is neither pressed nor read.
 func TestChosenConfirmAndReadingRefuseAnotherPrincipal(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -158,8 +146,6 @@ func TestChosenConfirmAndReadingRefuseAnotherPrincipal(t *testing.T) {
 	h.wantStatuses(ids, "pending", "pending")
 }
 
-// One change is read in full by its number, whatever became of it, and a number the proposal does
-// not have reads nothing.
 func TestChangeSummaryIsReadByNumber(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -185,9 +171,6 @@ func TestChangeSummaryIsReadByNumber(t *testing.T) {
 	}
 }
 
-// A title is the first line of the summary after any intent warning, joined with the next line when
-// the first ends with a colon; a record of the changes kind shows its numbered titles with what
-// became of each, not the full summaries.
 func TestChangesAreTitledAndShownAsAListForTheChangesKind(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})

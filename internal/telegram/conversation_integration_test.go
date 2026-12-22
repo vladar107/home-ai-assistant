@@ -77,12 +77,10 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/wiring"
 )
 
-// integrationTimeout bounds a whole test, not one exchange, and the longest tests here run more
-// than a dozen sequential round-trips. It is only an upper bound, so a generous value costs a
-// passing run nothing and keeps a loaded CI runner from failing at whatever step crosses it.
+// It bounds a whole test, and the longest run more than a dozen sequential round-trips. A generous
+// value costs a passing run nothing and keeps a loaded CI runner from failing.
 const integrationTimeout = 60 * time.Second
 
-// testMediaQuiet is how long the poller under test waits for more photos and files.
 const testMediaQuiet = 20 * time.Millisecond
 
 const (
@@ -122,15 +120,11 @@ type sentMessage struct {
 	parseMode string
 	keyboard  InlineKeyboard
 	status    int
-	// gated is whether the test held back Telegram's answer to it.
 	gated     bool
 	messageID int64
-	// threadID is the tab the message was sent to, or zero for the main view.
-	threadID int64
-	// preview is the link preview options the message was sent with.
-	preview string
-	// silent is whether the message was sent without a notification.
-	silent bool
+	threadID  int64
+	preview   string
+	silent    bool
 }
 
 type sentDocument struct {
@@ -180,14 +174,8 @@ func (b *lockedBuffer) String() string {
 	return b.buffer.String()
 }
 
-// harnessOptions configure the application a test runs, as the operator's settings do: each names
-// a connector or optional feature to add, against its simulator, or a timing or clock to replace.
-// Everything production always runs, such as memory, trips, routes, and reactions,
-// runs in every test, and so does the conversation history with a runtime that keeps session files.
 type harnessOptions struct {
-	// telemetry replaces the services' no-op telemetry, for tests that read their metrics; nil records nothing.
-	telemetry *observability.Telemetry
-	// chatGPT is the backend for voice transcription and pictures; nil gives an idle one.
+	telemetry           *observability.Telemetry
 	chatGPT             *chatgptsim.Simulator
 	profilesDir         string
 	codeTimeout         time.Duration
@@ -197,104 +185,61 @@ type harnessOptions struct {
 	notionIntakeTimeout time.Duration
 	approvalSweep       time.Duration
 	nasRoots            []nas.PrincipalRoots
-	// schedules runs the scheduler, the watches, the routes, and the trips on the given clock, and
-	// ticks the scheduler quickly.
-	schedules *testClock
-	google    *googlesim.Simulator
-	// calendar serves the Calendar API for the google simulator's tokens.
-	calendar *calendarsim.Simulator
-	// web adds the web connector and its settings section, as HOME_AGENT_WEB_ENABLED does.
-	web bool
-	// ns adds the NS connector against the given gateway, as an operator key does.
-	ns string
-	// flights adds the flight status connector against the given AeroDataBox address, as an
-	// operator key does; its limiter does not wait.
-	flights string
-	// parcels adds Parcels as the application wires it: the cards, the loop, the tools, and the
-	// settings page, with parcelSources assigning Home Assistant entries to principals.
-	parcels bool
-	// buildError, when set, receives the error of building the assembly instead of failing the test.
-	buildError    *error
-	parcelSources map[string][]string
-	// homeAssistant adds the Home Assistant connector against the given URL, as an operator token does.
-	homeAssistant string
-	// grafana adds the Grafana connector against the given URL for alice alone, as an operator token does.
-	grafana string
-	// bus adds the bus connector against the given base URL, as HOME_AGENT_BUS_ENABLED does, with
-	// busContact as the operator's Transitous contact.
-	bus        string
-	busContact string
-	// cards adds the stage_card test tool that stages a card for the turn's reply.
-	cards       bool
-	turnTimeout time.Duration
-	// deliveryRetry replaces the wait before a failed delivery is retried, for the tests that wait
-	// for a retry.
-	deliveryRetry time.Duration
-	// location is the household's time zone, Europe/Amsterdam without it, and turns on the
-	// current-time line, read from clock when one is given.
-	location *time.Location
-	clock    *testClock
-	// locations enables shared locations on the clock, naming every place locationName.
+	schedules           *testClock
+	google              *googlesim.Simulator
+	calendar            *calendarsim.Simulator
+	web                 bool
+	ns                  string
+	flights             string
+	parcels             bool
+	buildError          *error
+	parcelSources       map[string][]string
+	homeAssistant       string
+	grafana             string
+	bus                 string
+	busContact          string
+	cards               bool
+	turnTimeout         time.Duration
+	deliveryRetry       time.Duration
+	// Nil is Europe/Amsterdam; setting it also turns on the current-time line, read from clock when
+	// one is given.
+	location     *time.Location
+	clock        *testClock
 	locations    bool
 	locationName string
 	pinTTL       time.Duration
-	// places serves the map search and the reverse geocoding in place of locationName.
-	places *placessim.Server
-	// tasks adds background tasks with this configuration, as HOME_AGENT_TASKS_ENABLED does.
-	tasks *task.Config
-	// watches adds the watch service, on the schedules clock, checking departures with this
-	// evaluator; tests run its cycles themselves.
+	places       *placessim.Server
+	tasks        *task.Config
+	// Tests run the watch cycles themselves.
 	watches watch.Evaluator
-	// agentWatches checks agent watches in place of a model turn, when watches is set.
-	agentWatches watch.Evaluator
-	// recent keeps each chat turn's message and plain reply for the guards, as a TypeSafe key does.
-	recent *turnstate.Registry
-	// typingInterval, draftDelay, and draftInterval replace the turn indicator's timings.
+	// Used only when watches is set.
+	agentWatches                              watch.Evaluator
+	recent                                    *turnstate.Registry
 	typingInterval, draftDelay, draftInterval time.Duration
-	// topics turns the bot's tabs on, as BotFather's switch does.
-	topics bool
-	// typeSafe configures a TypeSafe key, which nothing in the test calls.
-	typeSafe bool
-	// events adds inbound events and their settings page, with eventBodyTimeout bounding a posted
-	// body's read and eventAssessTimeout an assessment turn when they are set.
-	events                               bool
-	eventBodyTimeout, eventAssessTimeout time.Duration
-	// mcp is the operator's MCP catalog, as HOME_AGENT_MCP_SERVERS_FILE lists it; its servers point
-	// at simulators.
-	mcp []config.MCPServer
-	// mcpNetwork is the base of every MCP OAuth guard, reaching the simulators; mcpRedirect is
-	// HOME_AGENT_MCP_OAUTH_REDIRECT_URL; and mcpNow replaces the connector's clock.
-	mcpNetwork  netguard.Options
-	mcpRedirect string
-	mcpNow      func() time.Time
-	// debugLogs captures the logs at every level.
-	debugLogs bool
-	// stateDir holds the SQLite database and the data directory, so a second harness on the same
-	// directory plays the application after a restart; empty uses fresh temporary directories.
-	stateDir string
-	// languages adds the Language page to /settings and gives each chat a slash menu in its user's
-	// language, as the application does.
+	topics                                    bool
+	typeSafe                                  bool
+	events                                    bool
+	eventBodyTimeout, eventAssessTimeout      time.Duration
+	mcp                                       []config.MCPServer
+	mcpNetwork                                netguard.Options
+	mcpRedirect                               string
+	mcpNow                                    func() time.Time
+	debugLogs                                 bool
+	// A second harness on the same directory plays the application after a restart; empty uses
+	// fresh temporary directories.
+	stateDir  string
 	languages bool
-	// conversationLanguage starts each chat turn's message with the line naming its conversation's
-	// language, as the application does; without it tests compare the message the user sent.
+	// Without it tests compare the message the user sent.
 	conversationLanguage bool
-	// deps changes the Telegram service's dependencies before it is built, for a feature the
-	// application assembles outside the assembly.
-	deps func(h *conversationHarness, deps *Dependencies)
-	// assistantMail adds the assistant's own mailbox against the simulator, authorized with
-	// assistantMailToken, with alice's address tagged a1 and bob without one.
+	// For a feature the application assembles outside the assembly.
+	deps               func(h *conversationHarness, deps *Dependencies)
 	assistantMail      *googlesim.Simulator
 	assistantMailToken string
-	// placeholders hides personal values from the model, as HOME_AGENT_PLACEHOLDERS does.
-	placeholders bool
-	// modelLists refreshes the connected principals' model lists at startup, as the application's
-	// runtime does; nil refreshes none.
-	modelLists wiring.ModelLists
-	// looseEndScanner is the scan the Loose ends job runs after its nudges.
-	looseEndScanner looseend.Scanner
+	placeholders       bool
+	modelLists         wiring.ModelLists
+	looseEndScanner    looseend.Scanner
 }
 
-// testFile is one attachment the Telegram simulator will hand out through getFile.
 type testFile struct {
 	path   string
 	data   []byte
@@ -302,98 +247,87 @@ type testFile struct {
 }
 
 type conversationHarness struct {
-	t              *testing.T
-	ctx            context.Context
-	store          *sqlite.Store
-	db             *sql.DB
-	client         *Client
-	service        *Service
-	conversation   *conversation.Service
-	engine         *turn.Engine
-	attachments    *attachment.Service
-	attachmentsDir string
-	files          map[string]testFile
-	connections    *connection.Service
-	notion         *notion.Service
-	nas            *nas.Service
-	google         *google.Service
-	web            *web.Service
-	ns             *ns.Service
-	homeAssistant  *homeassistant.Service
-	grafana        *grafana.Service
-	bus            *bus.Service
-	mcp            *mcp.Service
-	mcpCatalog     []config.MCPServer
-	languages      bool
-	extraDeps      func(h *conversationHarness, deps *Dependencies)
-	switches       *integration.Switches
-	locations      *location.Service
-	memory         *memory.Service
-	events         *events.Service
-	searches       *searchcheck.Service
-	approvals      *approval.Service
-	scheduler      *schedule.Service
-	tasks          *task.Service
-	watches        *watch.Service
-	routes         *routes.Service
-	trips          *trip.Service
-	assembly       *wiring.Assembly
-	tabSet         *Tabs
-	tripNotifier   *TripNotifier
-	auth           *codexauth.Simulator
-	profilesDir    string
-	credentialsDir string
-	sent           []string
-	updates        chan []Update
-	// unconfirmed are the updates handed out and not yet confirmed by a later offset.
-	unconfirmed   []Update
-	messages      chan sentMessage
-	documents     chan sentDocument
-	photos        chan sentPhoto
-	outbox        *outbox.Box
-	outboxDir     string
-	photoStatuses []int
-	photoReason   string
-	edits         chan editedMessage
-	deletes       chan deletedMessage
-	answers       chan callbackAnswer
-	offsets       chan int64
-	registrations chan commandRegistration
-	turns         chan turnOutcome
-	logs          *lockedBuffer
-	mu            sync.Mutex
-	sentCount     int64
-	sendStatuses  []int
-	sendReason    string
-	sendGate      <-chan struct{}
-	commandStatus int
-	editStatus    int
-	editReason    string
-	deleteStatus  int
-	drafts        []draftRequest
-	chatActions   []time.Time
-	actionStatus  int
-	draftStatus   int
-	// indicatorFailures counts the typing and draft failures the conversation reported, by method.
+	t                 *testing.T
+	ctx               context.Context
+	store             *sqlite.Store
+	db                *sql.DB
+	client            *Client
+	service           *Service
+	conversation      *conversation.Service
+	engine            *turn.Engine
+	attachments       *attachment.Service
+	attachmentsDir    string
+	files             map[string]testFile
+	connections       *connection.Service
+	notion            *notion.Service
+	nas               *nas.Service
+	google            *google.Service
+	web               *web.Service
+	ns                *ns.Service
+	homeAssistant     *homeassistant.Service
+	grafana           *grafana.Service
+	bus               *bus.Service
+	mcp               *mcp.Service
+	mcpCatalog        []config.MCPServer
+	languages         bool
+	extraDeps         func(h *conversationHarness, deps *Dependencies)
+	switches          *integration.Switches
+	locations         *location.Service
+	memory            *memory.Service
+	events            *events.Service
+	searches          *searchcheck.Service
+	approvals         *approval.Service
+	scheduler         *schedule.Service
+	tasks             *task.Service
+	watches           *watch.Service
+	routes            *routes.Service
+	trips             *trip.Service
+	assembly          *wiring.Assembly
+	tabSet            *Tabs
+	tripNotifier      *TripNotifier
+	auth              *codexauth.Simulator
+	profilesDir       string
+	credentialsDir    string
+	sent              []string
+	updates           chan []Update
+	unconfirmed       []Update
+	messages          chan sentMessage
+	documents         chan sentDocument
+	photos            chan sentPhoto
+	outbox            *outbox.Box
+	outboxDir         string
+	photoStatuses     []int
+	photoReason       string
+	edits             chan editedMessage
+	deletes           chan deletedMessage
+	answers           chan callbackAnswer
+	offsets           chan int64
+	registrations     chan commandRegistration
+	turns             chan turnOutcome
+	logs              *lockedBuffer
+	mu                sync.Mutex
+	sentCount         int64
+	sendStatuses      []int
+	sendReason        string
+	sendGate          <-chan struct{}
+	commandStatus     int
+	editStatus        int
+	editReason        string
+	deleteStatus      int
+	drafts            []draftRequest
+	chatActions       []time.Time
+	actionStatus      int
+	draftStatus       int
 	indicatorFailures map[string]int
 	reactions         []setReaction
-	// reactionCounts counts the reactions the react tool reported to telemetry, by emoji.
-	reactionCounts map[string]int
-	// feedbackCounts counts the user reactions and reconsider outcomes the conversation reported,
-	// and the reply conversions the react tool reported.
-	feedbackCounts map[string]int
-	// tabs simulates the chat's tabs while topics are on.
-	tabs tabSimulator
-	// widgets simulates the widget messages the bot sent and the methods that act on them.
-	widgets widgetSimulator
-	// retryGate, when set, holds every send or photo that succeeds after a failed one until it is
-	// closed, so that a test can read what the failure left before the retry changes it.
-	retryGate <-chan struct{}
-	failed    bool
-	// namedTabs are the methods of the requests that named a tab, in the order they came.
-	namedTabs []string
-	// getMeStatus fails getMe when set, getMeGate holds its answer until it is closed, and
-	// getMeCalls counts the getMe requests.
+	reactionCounts    map[string]int
+	feedbackCounts    map[string]int
+	tabs              tabSimulator
+	widgets           widgetSimulator
+	// It lets a test read what a failure left before the retry changes it.
+	retryGate   <-chan struct{}
+	failed      bool
+	namedTabs   []string
 	getMeStatus int
 	getMeGate   <-chan struct{}
 	getMeCalls  int
@@ -412,8 +346,6 @@ type draftRequest struct {
 
 type turnOutcome struct{ outcome, errorKind string }
 
-// integrationTelemetry records nothing but what the tests read: turn outcomes, failed turn
-// indicators, reactions, and reply feedback.
 type integrationTelemetry struct {
 	*observability.Telemetry
 	h *conversationHarness
@@ -529,8 +461,6 @@ func newConversationHarnessWithOptions(t *testing.T, runtime agentruntime.AgentR
 	return h
 }
 
-// wiringInputs is the application's configuration as each test sets it: every connector the
-// options name, against its simulator, and the clocks and timings the options replace.
 func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.AgentRuntime, options harnessOptions, logger *slog.Logger, principals []identity.ConfiguredPrincipal) wiring.Inputs {
 	t.Helper()
 	// The application always holds ChatGPT for voice and pictures; a test that brings no backend of
@@ -539,8 +469,7 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 	if chatGPT == nil {
 		chatGPT = chatgptsim.New(t)
 	}
-	// The application's runtime keeps session files, which the history reads; the history runs here
-	// only with a runtime that keeps them too.
+	// The history reads session files, so it runs only with a runtime that keeps them.
 	sessionFiles, _ := runtime.(history.Directories)
 	clock := options.clock
 	if clock == nil {
@@ -550,10 +479,8 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 	if clock != nil {
 		now = clock.Now
 	}
-	// The application starts every turn's message with the time, the user's name and, in a chat
-	// turn, the conversation's language. Here a turn carries the time only with the location option,
-	// the language only with the conversationLanguage option and never the name, so tests compare
-	// the message the user sent.
+	// A turn carries the time and the language only when an option asks for them, and never the
+	// user's name, so tests compare the message the user sent.
 	unnamed := make([]identity.ConfiguredPrincipal, 0, len(principals))
 	for _, principal := range principals {
 		principal.DisplayName = ""
@@ -692,7 +619,6 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 	return in
 }
 
-// newTabs builds the tab services as the application does, once the engine and the readers exist.
 func (h *conversationHarness) newTabs(logger *slog.Logger, namer *turn.Engine, trips trip.Reader, projects project.Reader, watches watch.Reader) wiring.TabServices {
 	h.tabSet = NewTabs(h.client, h.store, trips, projects, watches, namer, logger, nil)
 	h.tripNotifier = &TripNotifier{Client: h.client, Chats: h.store, Feeds: h.tabSet}
@@ -703,7 +629,6 @@ func (h *conversationHarness) newTabs(logger *slog.Logger, namer *turn.Engine, t
 	}
 }
 
-// telegramService builds the Telegram service on the assembly as the application does.
 func (h *conversationHarness) telegramService(identities *identity.Service, logger *slog.Logger) *Service {
 	h.t.Helper()
 	asm := h.assembly
@@ -804,7 +729,6 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 	return service
 }
 
-// placeNamer serves Transitous's reverse geocoding, naming every point name.
 func placeNamer(t *testing.T, name string) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1097,7 +1021,6 @@ func (h *conversationHarness) serveHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// noteTab records the method of a parsed request that named a tab.
 func (h *conversationHarness) noteTab(r *http.Request) {
 	if !r.Form.Has("message_thread_id") {
 		return
@@ -1107,7 +1030,6 @@ func (h *conversationHarness) noteTab(r *http.Request) {
 	h.namedTabs = append(h.namedTabs, filepath.Base(r.URL.Path))
 }
 
-// wantNoTabNamed expects no request so far to have named a tab, of any method.
 func (h *conversationHarness) wantNoTabNamed() {
 	h.t.Helper()
 	h.mu.Lock()
@@ -1124,7 +1046,7 @@ func (h *conversationHarness) getMeCount() int {
 	return h.getMeCalls
 }
 
-// serveDocumentUpload answers an upload, whose multipart body ParseForm does not read.
+// ParseForm does not read an upload's multipart body.
 func (h *conversationHarness) serveDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	chatID, err := strconv.ParseInt(r.FormValue("chat_id"), 10, 64)
 	if err != nil {
@@ -1163,9 +1085,8 @@ func (h *conversationHarness) serveDocumentUpload(w http.ResponseWriter, r *http
 	}
 }
 
-// nextUpdates is what getUpdates returns for an offset, as Telegram does: every update from the
-// offset on that was handed out before, at once, and otherwise what arrives next. Each pushed batch
-// arrives with its own request, so that a test decides where Telegram splits a burst.
+// As Telegram does, it returns again every update from the offset on. Each pushed batch arrives
+// with its own request, so that a test decides where Telegram splits a burst.
 func (h *conversationHarness) nextUpdates(ctx context.Context, offset int64) ([]Update, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1191,7 +1112,6 @@ func (h *conversationHarness) nextUpdates(ctx context.Context, offset int64) ([]
 	return arrived, open
 }
 
-// serveFileDownload answers the bot file route, which returns bytes rather than a JSON envelope.
 func (h *conversationHarness) serveFileDownload(w http.ResponseWriter, route string) {
 	_, filePath, _ := strings.Cut(route, "/")
 	h.mu.Lock()
@@ -1220,7 +1140,6 @@ func (h *conversationHarness) file(fileID string) (testFile, bool) {
 	return file, known
 }
 
-// addFile registers what the simulator will serve for one file identifier.
 func (h *conversationHarness) addFile(fileID, filePath string, data []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1248,8 +1167,6 @@ func (h *conversationHarness) parseKeyboard(raw string) InlineKeyboard {
 	return markup.InlineKeyboard
 }
 
-// start starts what the application starts before it polls: the assembly, then the Notion and
-// Google modules the tests use and the MCP module as the assembly registered it, then the poller.
 // The other modules' loops stay off, so tests run their cycles themselves.
 func (h *conversationHarness) start() {
 	h.t.Helper()
@@ -1298,8 +1215,8 @@ func (h *conversationHarness) stop() {
 	}
 }
 
-// registered is the module the assembly registered under id, which production starts and stops,
-// so a connector built but never registered fails the test instead of running anyway.
+// Production starts the registered module, so a connector built but never registered must fail the
+// test instead of running anyway.
 func (h *conversationHarness) registered(id string) module.Module {
 	h.t.Helper()
 	for _, registered := range h.assembly.Registry.Ordered() {
@@ -1311,7 +1228,6 @@ func (h *conversationHarness) registered(id string) module.Module {
 	return nil
 }
 
-// provision installs a credential file and account row directly, the way a completed ceremony does.
 func (h *conversationHarness) provision(principal, accountID string) {
 	h.t.Helper()
 	directory := filepath.Join(h.profilesDir, principal)
@@ -1370,7 +1286,6 @@ func (h *conversationHarness) feedbackCount(counted string) int {
 	return h.feedbackCounts[counted]
 }
 
-// reactionTelemetry counts what the react tool reports on the harness.
 func (h *conversationHarness) sentTexts() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1407,10 +1322,8 @@ func voiceUpdate(id, userID int64) Update {
 	return update
 }
 
-// settingsMessageID stands for the bot's settings message that a button press refers to.
 func settingsMessageID(updateID int64) int64 { return 5000 + updateID }
 
-// sentMessageID is the ID the Telegram simulator assigns to the n-th message the bot sends.
 func sentMessageID(n int64) int64 { return 9000 + n }
 
 func callbackID(updateID int64) string { return fmt.Sprintf("cb-%d", updateID) }
@@ -1463,7 +1376,6 @@ func (h *conversationHarness) nextMessage() sentMessage {
 
 func (h *conversationHarness) nextDocument() sentDocument { return receive(h.t, h.ctx, h.documents) }
 
-// documentCount is the number of uploads the simulator has taken and no test has collected yet.
 func (h *conversationHarness) documentCount() int { return len(h.documents) }
 
 func (h *conversationHarness) nextEdit() editedMessage { return receive(h.t, h.ctx, h.edits) }
@@ -1475,7 +1387,6 @@ func (h *conversationHarness) wantAnswer(updateID int64) {
 	}
 }
 
-// wantMessage expects an unquoted send, as connection notifications are.
 func (h *conversationHarness) wantMessage(chatID int64, text string) {
 	h.t.Helper()
 	message := h.nextMessage()
@@ -1484,7 +1395,6 @@ func (h *conversationHarness) wantMessage(chatID int64, text string) {
 	}
 }
 
-// wantReply expects a send that answers the update by quoting its message.
 func (h *conversationHarness) wantReply(chatID, updateID int64, text string) {
 	h.t.Helper()
 	message := h.nextMessage()
@@ -1493,8 +1403,6 @@ func (h *conversationHarness) wantReply(chatID, updateID int64, text string) {
 	}
 }
 
-// wantStatusReply expects /status to answer with its fixed first line, whatever the model lines
-// below it say.
 func (h *conversationHarness) wantStatusReply(chatID, updateID int64) {
 	h.t.Helper()
 	message := h.nextMessage()

@@ -16,9 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 )
 
-// The Loose ends scan reads the calendar through the Calendar connector: each event with its
-// account, description, organiser, and update time, and the accounts read; before the connector is
-// set up it reads nothing.
 func TestLooseEndCalendarReadsTheConnectorsEvents(t *testing.T) {
 	ctx := t.Context()
 	dataDir := t.TempDir()

@@ -12,8 +12,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// phraseChecker runs the Dutch phrase's turn on the background task model, or on the chat default
-// when the principal's subscription does not offer it, as a task created now would.
+// Falls back to the chat default when the principal's subscription does not offer the task model.
 type phraseChecker struct {
 	engine     *turn.Engine
 	models     modelcatalog.Reader
@@ -31,7 +30,6 @@ func (c phraseChecker) RunPhrase(ctx context.Context, principalID, message strin
 	return reply.Text, reply.ErrorKind, err
 }
 
-// headsUpPhrase gives Heads-up the Dutch phrase while the principal has its switch on.
 type headsUpPhrase struct {
 	toggle  integration.Toggle
 	service *dutchphrase.Service
@@ -45,7 +43,6 @@ func (p headsUpPhrase) Phrase(ctx context.Context, principalID string, scheduled
 	return p.service.Phrase(ctx, principalID, scheduledFor, location, notes, manual)
 }
 
-// buildDutchPhrase gives the scheduler the Dutch phrase that ends the first Heads-up of each day.
 func (a *Assembly) buildDutchPhrase(engine *turn.Engine) error {
 	service, err := dutchphrase.NewService(dutchphrase.Config{
 		Repository: a.in.Store, Preferences: a.in.Store, Logger: a.in.Logger, Now: a.in.Core.Now,

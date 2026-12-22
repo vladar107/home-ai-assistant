@@ -23,16 +23,14 @@ func (c tripScanChecker) RunCheck(ctx context.Context, principalID, message stri
 	return reply.Text, reply.ErrorKind, err
 }
 
-// tripScanState tells the Trips scan, the check for trip updates, and trip_list what Google and
-// the web can be read and whether the scan is on, and reads the mail the check reports. google,
-// gmail, and calendar stay nil until the connector is set up, and while they are nil nothing can be
-// read.
+// google, gmail, and calendar stay nil until the connector is set up, and nothing can be read until
+// then.
 type tripScanState struct {
 	schedules *schedule.Service
 	google    *google.Service
 	gmail     *gmail.Service
 	calendar  *calendar.Service
-	// web is nil while the web connector is not configured.
+	// Nil while the web connector is not configured.
 	web turn.WebSearch
 }
 
@@ -55,7 +53,6 @@ func (s *tripScanState) WebReadable(ctx context.Context, principalID string) (bo
 	return s.web.WebSearchEnabled(ctx, principalID)
 }
 
-// ReadMail reads one message of the principal's mailboxes for the check for trip updates.
 func (s *tripScanState) ReadMail(ctx context.Context, principalID string, ref gmail.MailRef) (gmail.Mail, error) {
 	if s.gmail == nil {
 		return gmail.Mail{}, google.ErrNotConnected
@@ -63,7 +60,6 @@ func (s *tripScanState) ReadMail(ctx context.Context, principalID string, ref gm
 	return s.gmail.ReadMail(ctx, principalID, ref)
 }
 
-// SearchMail searches the principal's mailboxes for the watch for booking mail.
 func (s *tripScanState) SearchMail(ctx context.Context, principalID, query string, limit int) ([]gmail.MailRef, error) {
 	if s.gmail == nil {
 		return nil, google.ErrNotConnected
@@ -71,12 +67,10 @@ func (s *tripScanState) SearchMail(ctx context.Context, principalID, query strin
 	return s.gmail.SearchMail(ctx, principalID, query, limit)
 }
 
-// RequestScan queues one unattended run of the principal's Trips job.
 func (s *tripScanState) RequestScan(ctx context.Context, principalID string) error {
 	return s.schedules.RunSoon(ctx, principalID, schedule.TripsJobID(principalID))
 }
 
-// ScanEnabled is true while the principal's Trips job exists and is enabled.
 func (s *tripScanState) ScanEnabled(ctx context.Context, principalID string) (bool, error) {
 	jobs, err := s.schedules.Jobs(ctx, principalID)
 	if err != nil {
@@ -91,8 +85,7 @@ func (s *tripScanState) ScanEnabled(ctx context.Context, principalID string) (bo
 	return false, nil
 }
 
-// ScanOff is true while the principal has no enabled Trips job and a Google account whose mail or
-// calendar can be read, the test the Trips section in /settings uses.
+// The Trips section in /settings uses the same test.
 func (s *tripScanState) ScanOff(ctx context.Context, principalID string) (bool, error) {
 	if enabled, err := s.ScanEnabled(ctx, principalID); err != nil || enabled {
 		return false, err
@@ -118,7 +111,6 @@ func (s *tripScanState) readable(ctx context.Context, principalID string, test f
 	return false, nil
 }
 
-// tripFlights adapts the flight status connector to what the trips loop needs to follow flights.
 // Its lookups count as tracking, against the household budget alone.
 type tripFlights struct {
 	service *flights.Service

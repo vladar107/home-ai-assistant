@@ -12,8 +12,7 @@ const (
 	linksTable    = "project_links"
 )
 
-// Exporter is the projects section of a user's export: each project with its checklist and its
-// links. A project's summary message belongs to one chat's tab, so it is left out.
+// A project's summary message belongs to one chat's tab, so it is left out.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}
@@ -28,8 +27,6 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds each new project with its items and links, which come only with their project. A link
-// to a collection or an intake record that is neither restored nor already here is left out.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, projectsTable)
 	if err != nil {
@@ -121,7 +118,6 @@ func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables e
 	return nil
 }
 
-// checkProject checks a stored project and its items as starting it would.
 func checkProject(row export.Row, items []export.Row) string {
 	_, createdOK := row.Time("created_at")
 	_, updatedOK := row.Time("updated_at")

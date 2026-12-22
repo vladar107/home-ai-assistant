@@ -10,8 +10,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// routeUndo reverses a direct route action: UpdatedAt is when a save or an update left the route,
-// Before the route an update replaced, and Removed the whole route a removal deleted.
 type routeUndo struct {
 	RouteID   string    `json:"route_id"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
@@ -19,7 +17,6 @@ type routeUndo struct {
 	Removed   *Route    `json:"removed,omitempty"`
 }
 
-// undoPayload is the payload that reverses a save, or an update of before, read back as stored.
 func (s *Service) undoPayload(ctx context.Context, principalID, routeID string, before *Route) (json.RawMessage, error) {
 	route, found, err := s.repository.LoadRoute(ctx, principalID, routeID)
 	if err != nil || !found {
@@ -28,9 +25,6 @@ func (s *Service) undoPayload(ctx context.Context, principalID, routeID string, 
 	return json.Marshal(routeUndo{RouteID: routeID, UpdatedAt: route.UpdatedAt, Before: before})
 }
 
-// Undo reverses a direct route action: it deletes a saved route, puts back the route an update
-// replaced, or recreates a removed route under its own ID. A route changed since, or one that is
-// gone, is refused.
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	var undo routeUndo
 	if err := json.Unmarshal(raw, &undo); err != nil || undo.RouteID == "" {
@@ -64,7 +58,7 @@ var (
 	routeRestoredOutcome   = locale.T("Restored the route %s.", "Маршрут %s восстановлен.")
 )
 
-// undoRefusal keeps the English reason for the record and the user's language for the user.
+// The record gets the English reason, the user their own language.
 func undoRefusal(ctx context.Context, message locale.Text, arguments ...any) *approval.UndoRefusal {
 	return &approval.UndoRefusal{Reason: message.FormatIn(locale.English, arguments...), UserReason: message.Format(ctx, arguments...)}
 }
@@ -73,7 +67,6 @@ func undoOutcome(ctx context.Context, message locale.Text, arguments ...any) app
 	return approval.Outcome{Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }
 
-// unchanged loads the route an Undo works on, refusing one that is gone or was changed since.
 func (s *Service) unchanged(ctx context.Context, principalID string, undo routeUndo) (Route, error) {
 	route, found, err := s.repository.LoadRoute(ctx, principalID, undo.RouteID)
 	if err != nil {

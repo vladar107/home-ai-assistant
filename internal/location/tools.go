@@ -25,14 +25,10 @@ const (
 	placeActTimeout = 45 * time.Second
 )
 
-// Proposer is the core approval service as the location service sees it.
 type Proposer interface {
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
-// SetPlaceTools turns on the place tools that save, change, and delete places, which need the
-// approval service, and the check that keeps a place in use from being deleted, at wiring time
-// before turns start. Without a proposer, place_list is the only place tool.
 func (s *Service) SetPlaceTools(proposer Proposer, dependents PlaceDependents) {
 	s.proposer, s.dependents = proposer, dependents
 }
@@ -134,9 +130,8 @@ type placeNameArguments struct {
 	Name string `json:"name"`
 }
 
-// confirmedPlace is a place to save as proposed. It names the shared position it was proposed from
-// rather than copying its point, which approvals would keep for good: a pin or venue by when it was
-// shared, a live share by its message, whose latest position is saved.
+// It names the shared position it was proposed from rather than copying its point, which approvals
+// would keep for good.
 type confirmedPlace struct {
 	Name          string    `json:"name"`
 	RadiusM       int       `json:"radius_m"`
@@ -144,8 +139,8 @@ type confirmedPlace struct {
 	LiveMessageID int64     `json:"live_message_id,omitempty"`
 }
 
-// confirmedPlaceUpdate is the place as it will be, with its last change as proposed, so a place
-// changed before the press is not overwritten.
+// It carries the place's last change as proposed, so a place changed before the press is not
+// overwritten.
 type confirmedPlaceUpdate struct {
 	PlaceID   string    `json:"place_id"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -188,17 +183,14 @@ func (s *Service) listPlaces(ctx context.Context, principalID string) (tools.Res
 	return tools.Result{Text: text}, nil
 }
 
-// NotSharingNote tells the user that arrivals and leavings wait for a live share.
 const NotSharingNote = "Arriving and leaving are noticed only while you share your live location in this chat, and you are not sharing it now."
 
-// describePlace is a place as the user reads it, with its point rounded to four decimals.
 func describePlace(place Place) string {
 	return fmt.Sprintf("%s (%s, %s; radius %d m)", place.Name, rounded(place.Latitude), rounded(place.Longitude), place.RadiusM)
 }
 
 func rounded(value float64) string { return strconv.FormatFloat(value, 'f', 4, 64) }
 
-// named finds the principal's place by name; a refusal is text for the model.
 func (s *Service) named(ctx context.Context, principalID, name string) (Place, string, error) {
 	places, err := s.repository.ListPlaces(ctx, principalID)
 	if err != nil {
@@ -227,7 +219,6 @@ func placeByName(places []Place, name string) (Place, bool) {
 	return Place{}, false
 }
 
-// PlaceNamed is the principal's place with the name, compared without case.
 func (s *Service) PlaceNamed(ctx context.Context, principalID, name string) (Place, bool, error) {
 	places, err := s.repository.ListPlaces(ctx, principalID)
 	if err != nil {
@@ -237,7 +228,6 @@ func (s *Service) PlaceNamed(ctx context.Context, principalID, name string) (Pla
 	return place, found, nil
 }
 
-// PlaceByID is the principal's place with the ID.
 func (s *Service) PlaceByID(ctx context.Context, principalID, placeID string) (Place, bool, error) {
 	return s.repository.LoadPlace(ctx, principalID, strings.TrimSpace(placeID))
 }
@@ -370,7 +360,6 @@ func (s *Service) proposeDelete(ctx context.Context, principalID string, call to
 	return s.act(ctx, principalID, approval.Proposal{Tool: toolPlaceDelete, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "delete", TargetKind: "place", TargetName: place.Name}})
 }
 
-// inUse refuses to delete a place a watch or an anchored job uses, naming them.
 func (s *Service) inUse(ctx context.Context, place Place) (string, error) {
 	if s.dependents == nil {
 		return "", nil
@@ -382,7 +371,6 @@ func (s *Service) inUse(ctx context.Context, place Place) (string, error) {
 	return "The place " + place.Name + " is used by " + strings.Join(dependents, "; ") + ". Remove or change those first, then delete the place.", nil
 }
 
-// act makes the change at once in a clean turn and proposes it otherwise.
 func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	return approvaltool.Act(ctx, s.proposer, s.logger, "place.proposal.failed", principalID, proposal), nil
 }
@@ -391,8 +379,7 @@ func (s *Service) ActionTools() []string {
 	return []string{toolPlaceSave, toolPlaceUpdate, toolPlaceDelete}
 }
 
-// ExecuteApproved saves, changes, or deletes the confirmed place. The approval's own ID becomes the
-// place ID, so a second execution cannot save a second place.
+// The approval's own ID becomes the place ID, so a second execution cannot save a second place.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case toolPlaceSave:
@@ -493,8 +480,6 @@ func (s *Service) executeUpdate(ctx context.Context, record approval.Record) (ap
 	return withUndo(doneOutcome(ctx, execChanged, name, confirmed.RadiusM), undo), nil
 }
 
-// proposedFix is the shared position a confirmed place was proposed from, as it is now: the same
-// pin or venue, or the latest position of the same live share. A refusal is text for the user.
 func (s *Service) proposedFix(ctx context.Context, principalID string, confirmed confirmedPlace) (Fix, string, error) {
 	fix, found, err := s.Current(ctx, principalID)
 	if err != nil {
@@ -510,7 +495,6 @@ func (s *Service) proposedFix(ctx context.Context, principalID string, confirmed
 	return fix, "", nil
 }
 
-// newPlace is a place to store from a shared position, checked again as it is stored.
 func (s *Service) newPlace(id, principalID, name string, radius int, fix Fix) (Place, error) {
 	name, err := normalizePlaceName(name)
 	if err != nil {
@@ -523,17 +507,16 @@ func (s *Service) newPlace(id, principalID, name string, radius int, fix Fix) (P
 	return Place{ID: id, PrincipalID: principalID, Name: name, Latitude: fix.Latitude, Longitude: fix.Longitude, RadiusM: radius, CreatedAt: now, UpdatedAt: now}, nil
 }
 
-// updatePlace changes a place's name or radius while no fix is stepping its presence, so a step
-// read with the old radius cannot store its state after the new radius forgot it.
+// Runs while no fix is stepping the place's presence, so a step read with the old radius cannot
+// store its state after the new radius forgot it.
 func (s *Service) updatePlace(ctx context.Context, place Place, expectedUpdatedAt time.Time) (bool, error) {
 	s.presenceMu.Lock()
 	defer s.presenceMu.Unlock()
 	return s.repository.UpdatePlace(ctx, place, expectedUpdatedAt)
 }
 
-// deleteUnused deletes the principal's place unless a watch or an anchored job uses it, checking
-// and deleting while nothing that names it can be stored; refusals end with suffix. It returns the
-// place and when it was deleted.
+// The check and the deletion share placeUse, so nothing that names the place can be stored between
+// them.
 func (s *Service) deleteUnused(ctx context.Context, principalID, placeID, suffix string) (Place, time.Time, error) {
 	s.placeUse.Lock()
 	defer s.placeUse.Unlock()
@@ -606,8 +589,6 @@ func placeError(text string) tools.Result {
 	return tools.Result{Text: text, IsError: true}
 }
 
-// actionFailed keeps the English sentence for the record and the model, and the user's language
-// for the user.
 func actionFailed(ctx context.Context, reason string, message locale.Text, arguments ...any) *approval.ActionError {
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }

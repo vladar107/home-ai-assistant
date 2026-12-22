@@ -1,8 +1,5 @@
-// Package memory is each user's small, curated memory: instructions that say how the assistant
-// should behave and facts about the user and the household. The application renders it into every
-// turn's system prompt; the model changes it through tools, and the user sees and deletes entries
-// with /memory. Outside content must not be able to write it silently, so an instruction, and any
-// write after third-party content was read, is a proposal the user confirms.
+// Outside content must not be able to write memory silently, so any write after third-party content
+// was read is a proposal the user confirms.
 package memory
 
 import (
@@ -25,17 +22,13 @@ import (
 const (
 	KindInstruction = "instruction"
 	KindFact        = "fact"
-	// KindProcedure labels procedure writes in telemetry; procedures are kept apart from entries.
+	// Only labels procedure writes in telemetry; procedures are kept apart from entries.
 	KindProcedure = "procedure"
 
 	SourceModel     = "model"
 	SourceConfirmed = "confirmed"
-	// SourceLearned is an entry or procedure the user confirmed from a lesson: the proposal of the
-	// turn a 👎 started, or of the weekly review.
-	SourceLearned = "learned"
+	SourceLearned   = "learned"
 
-	// The mechanisms a lesson comes from: the turn a 👎 started, a chat turn's procedure, and the
-	// weekly review.
 	MechanismFeedback  = "feedback"
 	MechanismProcedure = "procedure"
 	MechanismReview    = "review"
@@ -62,35 +55,30 @@ type Entry struct {
 }
 
 type Repository interface {
-	// ListMemory returns the principal's entries, instructions first, each kind oldest first.
 	ListMemory(ctx context.Context, principalID string) ([]Entry, error)
 	LoadMemory(ctx context.Context, principalID, id string) (Entry, bool, error)
 	AddMemory(context.Context, Entry) error
 	ReplaceMemory(ctx context.Context, principalID, id, text, source string, at time.Time) (bool, error)
 	RemoveMemory(ctx context.Context, principalID, id string) (bool, error)
-	// MergeMemory gives the entry keep the text and source and removes the entries removed, all or
-	// none; false means one of them is gone.
+	// All or none; false means one of the entries is gone.
 	MergeMemory(ctx context.Context, principalID, keep, text, source string, removed []string, at time.Time) (bool, error)
-	// ClearMemory deletes the principal's entries, procedures, and daily notes together, sets at as
-	// the earliest time later notes may cover, and counts the entries and procedures only.
+	// Also sets at as the earliest time later daily notes may cover; the count leaves the notes
+	// out.
 	ClearMemory(ctx context.Context, principalID string, at time.Time) (int, error)
 	// MemoryEnabled is true for a principal who never changed the switch.
 	MemoryEnabled(ctx context.Context, principalID string) (bool, error)
-	// SetMemoryEnabled sets the switch; turning memory back on from off sets the time as the
-	// earliest that daily notes may cover.
+	// Turning memory back on from off also sets the time as the earliest that daily notes may
+	// cover.
 	SetMemoryEnabled(ctx context.Context, principalID string, enabled bool) error
 	// LearnFromFeedback is true for a principal who never changed the switch.
 	LearnFromFeedback(ctx context.Context, principalID string) (bool, error)
 	SetLearnFromFeedback(ctx context.Context, principalID string, learn bool) error
-	// ConversationExposed reports whether the session the chat request belongs to has read
-	// third-party content.
 	ConversationExposed(ctx context.Context, principalID, requestID string) (bool, error)
 
-	// ListProcedures returns the principal's procedures, oldest first.
 	ListProcedures(ctx context.Context, principalID string) ([]Procedure, error)
 	AddProcedure(context.Context, Procedure) error
 	ReplaceProcedure(ctx context.Context, principalID, id, title, steps, source string, at time.Time) (bool, error)
-	// ReadProcedure returns the procedure and stamps at as when it was last read.
+	// Also stamps at as when the procedure was last read.
 	ReadProcedure(ctx context.Context, principalID, id string, at time.Time) (Procedure, bool, error)
 	RemoveProcedure(ctx context.Context, principalID, id string) (bool, error)
 	// LearnProcedures is true for a principal who never changed the switch.
@@ -98,14 +86,12 @@ type Repository interface {
 	SetLearnProcedures(ctx context.Context, principalID string, learn bool) error
 }
 
-// Proposer is the core approval service as memory sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
-// Telemetry records memory writes by kind and outcome, lessons by mechanism and outcome, procedure
-// reads, and weekly reviews by outcome with the changes they sent, never their content.
+// Never records the content of a memory.
 type Telemetry interface {
 	RecordMemoryWrite(ctx context.Context, principal, kind, outcome string)
 	RecordMemoryLesson(ctx context.Context, principal, mechanism, outcome string)
@@ -114,7 +100,6 @@ type Telemetry interface {
 }
 
 type Config struct {
-	// Now is the clock for entry timestamps; nil means time.Now.
 	Now func() time.Time
 }
 
@@ -124,10 +109,8 @@ type Service struct {
 	logger     *slog.Logger
 	now        func() time.Time
 
-	screener  tools.Screener
-	telemetry Telemetry
-	// dailyNotes and location are where daily notes are kept and the zone their days are in; nil
-	// dailyNotes leaves the notes out of prompts and tools.
+	screener   tools.Screener
+	telemetry  Telemetry
 	dailyNotes DailyNotes
 	location   *time.Location
 
@@ -135,8 +118,7 @@ type Service struct {
 	// held while proposing, because an approval executes under its own locks and takes mu.
 	mu      sync.Mutex
 	notesMu sync.Mutex
-	// notes are the lines a turn's writes owe its reply, keyed by principal and turn.
-	notes map[string][]string
+	notes   map[string][]string
 }
 
 var (
@@ -160,14 +142,11 @@ func NewService(cfg Config, repository Repository, proposer Proposer, logger *sl
 	return &Service{repository: repository, proposer: proposer, logger: logger, now: now, location: time.UTC, notes: make(map[string][]string)}, nil
 }
 
-// SetScreener sets who screens a fact proposed while the principal is exposed, at wiring time.
 func (s *Service) SetScreener(screener tools.Screener) { s.screener = screener }
 
-// SetTelemetry sets where write metrics are recorded, at wiring time before turns start.
+// Call at wiring time, before turns start.
 func (s *Service) SetTelemetry(telemetry Telemetry) { s.telemetry = telemetry }
 
-// SetDailyNotes sets where daily notes are kept and the zone their days are in, nil for UTC, at
-// wiring time; without it, turns get neither the notes' section nor daily_notes_read.
 func (s *Service) SetDailyNotes(notes DailyNotes, location *time.Location) {
 	if location == nil {
 		location = time.UTC
@@ -195,14 +174,10 @@ func (s *Service) Remove(ctx context.Context, principalID, id string) (bool, err
 	return s.repository.RemoveMemory(ctx, principalID, id)
 }
 
-// Clear deletes the principal's entries, procedures, and daily notes together, sets now as the
-// earliest time later notes may cover, and returns how many entries and procedures there were.
 func (s *Service) Clear(ctx context.Context, principalID string) (int, error) {
 	return s.repository.ClearMemory(ctx, principalID, s.now())
 }
 
-// HasDailyNotes reports whether the principal holds a daily note that is not empty; false when no
-// daily notes are kept.
 func (s *Service) HasDailyNotes(ctx context.Context, principalID string) (bool, error) {
 	if s.dailyNotes == nil {
 		return false, nil
@@ -218,8 +193,6 @@ func (s *Service) SetEnabled(ctx context.Context, principalID string, enabled bo
 	return s.repository.SetMemoryEnabled(ctx, principalID, enabled)
 }
 
-// LearnsFromFeedback reports whether the turn a 👎 starts may propose an instruction: the user has
-// memory on and has not turned learning from 👎 off.
 func (s *Service) LearnsFromFeedback(ctx context.Context, principalID string) (bool, error) {
 	enabled, err := s.repository.MemoryEnabled(ctx, principalID)
 	if err != nil || !enabled {
@@ -232,9 +205,8 @@ func (s *Service) SetLearnFromFeedback(ctx context.Context, principalID string, 
 	return s.repository.SetLearnFromFeedback(ctx, principalID, learn)
 }
 
-// Render is the principal's memory as the section of the system prompt, or "" when memory is off
-// or empty. It changes only when an entry or a procedure's title does, so the prompt stays
-// cacheable between writes; a procedure's steps are read with procedure_read.
+// Changes only when an entry or a procedure's title does, so the prompt stays cacheable between
+// writes.
 func (s *Service) Render(ctx context.Context, principalID string) (string, error) {
 	enabled, err := s.repository.MemoryEnabled(ctx, principalID)
 	if err != nil || !enabled {
@@ -270,7 +242,6 @@ func (s *Service) Render(ctx context.Context, principalID string) (string, error
 	return strings.Join(sections, "\n\n"), nil
 }
 
-// TakeNotes returns, and forgets, the lines the turn's memory writes owe its reply.
 func (s *Service) TakeNotes(principalID, turn string) []string {
 	s.notesMu.Lock()
 	defer s.notesMu.Unlock()
@@ -280,7 +251,7 @@ func (s *Service) TakeNotes(principalID, turn string) []string {
 	return notes
 }
 
-// The notes a memory change leaves under the reply; only the user reads them, the model never does.
+// Only the user reads these notes; the model never does.
 var (
 	rememberedNote = locale.T("Remembered: %s", "Запомнено: %s")
 	updatedNote    = locale.T("Updated: %s", "Обновлено: %s")
@@ -309,8 +280,7 @@ func newID() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-// uniqueID draws an id no entry or procedure of the principal has, so an id in the prompt names
-// one thing.
+// Unique across entries and procedures, so an id in the prompt names one thing.
 func (s *Service) uniqueID(ctx context.Context, principalID string) (string, error) {
 	entries, err := s.repository.ListMemory(ctx, principalID)
 	if err != nil {
@@ -335,8 +305,7 @@ func (s *Service) uniqueID(ctx context.Context, principalID string) (string, err
 	}
 }
 
-// normalize makes an entry a single line: the model's formatting is not worth keeping, and a
-// newline in an entry could pass for the start of another prompt section.
+// A newline in an entry could pass for the start of another prompt section.
 func normalize(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
@@ -350,14 +319,11 @@ func capFor(kind string) int {
 	return MaximumFactRunes
 }
 
-// rejection says why a write cannot be made, in words for the model; outcome is "" when it can.
 type rejection struct {
 	outcome string
 	text    string
 }
 
-// check judges a new or replacing text against the principal's entries; replacing is the entry
-// being replaced, whose old text no longer counts.
 func check(entries []Entry, kind, text, replacing string) rejection {
 	total := utf8.RuneCountInString(text)
 	for _, entry := range entries {

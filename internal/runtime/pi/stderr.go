@@ -12,15 +12,12 @@ import (
 )
 
 const (
-	// stderrTailBytes is how much of the end of Pi's stderr a turn keeps.
-	stderrTailBytes = 4 << 10
-	// loggedStderrBytes bounds the scrubbed tail an early exit logs.
+	stderrTailBytes   = 4 << 10
 	loggedStderrBytes = 1 << 10
 	redactedText      = "[redacted]"
 )
 
-// tailBuffer keeps the last bytes written to it. exec copies the process's stderr into it from its
-// own goroutine.
+// exec copies the process's stderr into it from its own goroutine.
 type tailBuffer struct {
 	limit int
 
@@ -59,7 +56,6 @@ var stderrSecrets = []struct {
 	{regexp.MustCompile(`[A-Za-z0-9+_=-]{32,}`), redactedText},
 }
 
-// scrubStderr redacts credentials from Pi's stderr and keeps its last loggedStderrBytes.
 func scrubStderr(text string) string {
 	for _, secret := range stderrSecrets {
 		text = secret.pattern.ReplaceAllString(text, secret.replacement)
@@ -74,9 +70,7 @@ func scrubStderr(text string) string {
 	return text
 }
 
-// exitedEarly logs why Pi stopped before the turn completed, with the scrubbed end of its stderr,
-// and returns the error the turn ends with. The error carries the exit code only: it travels
-// further than the log.
+// The error carries the exit code only, because it travels further than the log.
 func (r *Runtime) exitedEarly(ctx context.Context, principal, reason string, waitErr error, exited bool, stderr *tailBuffer) error {
 	exitCode := -1
 	var exitErr *exec.ExitError

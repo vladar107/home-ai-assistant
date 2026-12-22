@@ -31,7 +31,6 @@ import (
 
 const nsTimeLayout = "2006-01-02T15:04:05-0700"
 
-// recorded reads a response recorded from a real service, kept beside its connector.
 func recorded(t *testing.T, connector, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "connectors", connector, "testdata", name))
@@ -41,8 +40,6 @@ func recorded(t *testing.T, connector, name string) []byte {
 	return data
 }
 
-// gateway stands in for the NS gateway and the bus services: it answers by path and counts the
-// requests to each.
 type gateway struct {
 	mu       sync.Mutex
 	bodies   map[string][]byte
@@ -109,14 +106,11 @@ func (f *fakeProposer) Propose(_ context.Context, principalID string, proposal a
 	return approval.Record{}, nil
 }
 
-// Act records the change as a proposal, as it is made outside a clean chat turn.
 func (f *fakeProposer) Act(ctx context.Context, principalID string, proposal approval.Proposal) (string, error) {
 	_, err := f.Propose(ctx, principalID, proposal)
 	return approval.ProposedText, err
 }
 
-// transitEngine is the watch service with the real departure and disruption evaluators, on the
-// real NS and bus connectors talking to a gateway that serves recorded responses.
 type transitEngine struct {
 	t         *testing.T
 	ctx       context.Context
@@ -210,8 +204,6 @@ func newTransitEngine(t *testing.T) *transitEngine {
 	return e
 }
 
-// stopDirectory is the national stop directory the bus connector downloads, built from the
-// recorded tables.
 func stopDirectory(t *testing.T) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
@@ -235,7 +227,6 @@ func stopDirectory(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
-// trips is the recorded trip plan with its first trip, the 07:56 from Amersfoort Schothorst, changed.
 func trips(t *testing.T, change func(trip map[string]any, legs []map[string]any)) []byte {
 	t.Helper()
 	var response map[string]any
@@ -295,7 +286,6 @@ func (e *transitEngine) propose(principalID string, arguments map[string]any) to
 	return result
 }
 
-// wantSent checks what was sent since the last call, in order, each to its owner's chat.
 func (e *transitEngine) wantSent(chatID int64, contains ...string) {
 	e.t.Helper()
 	sent := e.sender.take()
@@ -309,7 +299,7 @@ func (e *transitEngine) wantSent(chatID int64, contains ...string) {
 	}
 }
 
-// Monday 5 October 2026, the day the recorded trip plan is for.
+// The recorded trip plan is for Monday 5 October 2026.
 func trainSpec() watch.Spec {
 	return watch.Spec{
 		Kind:         watch.KindDeparture,
@@ -323,9 +313,6 @@ func trainSpec() watch.Spec {
 	}
 }
 
-// An on-time train stays silent; a delay over the threshold alerts once with NS's own status
-// words, a few more minutes of it do not, and its end sends "back to normal". A delay a step
-// further alerts again, and a cancellation alerts.
 func TestDepartureWatchAlertsOnRealTrainChanges(t *testing.T) {
 	e := newTransitEngine(t)
 	e.create("alice", watchID, trainSpec())
@@ -364,8 +351,6 @@ func TestDepartureWatchAlertsOnRealTrainChanges(t *testing.T) {
 	}
 }
 
-// A train that leaves the timetable alerts, while a delay on a watch that only asks about
-// cancellations stays silent.
 func TestDepartureWatchAlertsWhenTheTrainIsGone(t *testing.T) {
 	e := newTransitEngine(t)
 	gone := trainSpec()
@@ -380,8 +365,6 @@ func TestDepartureWatchAlertsWhenTheTrainIsGone(t *testing.T) {
 	e.wantSent(101, "08:10 Amersfoort Schothorst → Utrecht Centraal: not in the timetable\nNS plans no trip whose first train leaves Amersfoort Schothorst at exactly 08:10")
 }
 
-// Three failed NS checks in a row send one notice, and the cycle asks NS once for two watches on
-// the same train.
 func TestDepartureWatchTellsOnceWhenNSKeepsFailing(t *testing.T) {
 	e := newTransitEngine(t)
 	e.create("alice", watchID, trainSpec())
@@ -408,7 +391,6 @@ func TestDepartureWatchTellsOnceWhenNSKeepsFailing(t *testing.T) {
 	e.wantSent(101)
 }
 
-// A live bus delay from OVapi alerts under the bus switch.
 func TestDepartureWatchChecksABus(t *testing.T) {
 	e := newTransitEngine(t)
 	e.create("alice", watchID, watch.Spec{
@@ -426,9 +408,6 @@ func TestDepartureWatchChecksABus(t *testing.T) {
 	e.wantSent(101, "18:18 Amersfoort, Stadhuis → Centraal Station: delayed +1 min\n- Bus 3 towards Centraal Station")
 }
 
-// One user's trains and buses switches decide only their own watches: a user with trains off
-// cannot propose a train watch, and a stored one fails its checks without asking NS, while
-// another user's watch on the same train runs. Names resolve when a watch is proposed.
 func TestDepartureWatchRespectsEachUsersSwitches(t *testing.T) {
 	e := newTransitEngine(t)
 	e.clock.Set(t, "2026-10-05 05:00")
@@ -475,8 +454,6 @@ func TestDepartureWatchRespectsEachUsersSwitches(t *testing.T) {
 	}
 }
 
-// disruptions is a station's answer made of recorded NS entries by ID, each changed by change when
-// it is given.
 func disruptions(t *testing.T, change func(entry map[string]any), ids ...string) []byte {
 	t.Helper()
 	var recordedEntries []map[string]any
@@ -508,9 +485,6 @@ const (
 	brusselsLine   = "7008228"
 )
 
-// A disruption watch alerts on a new disruption at its stations once, however often NS repeats
-// it or reflows its text; a new expected end alerts as a change; one of two ending is silent; and
-// when none is left it says so once. Three failed checks send one notice.
 func TestDisruptionWatchAlertsOnNewAndChangedDisruptions(t *testing.T) {
 	e := newTransitEngine(t)
 	e.create("alice", watchID, watch.Spec{
@@ -575,8 +549,6 @@ func TestDisruptionWatchAlertsOnNewAndChangedDisruptions(t *testing.T) {
 	}
 }
 
-// A disruption watch is proposed with full station names, and refused for a user with trains off,
-// whose stored watch is then never checked against NS.
 func TestDisruptionWatchRespectsEachUsersTrainsSwitch(t *testing.T) {
 	e := newTransitEngine(t)
 	e.clock.Set(t, "2026-10-04 12:00")
@@ -606,8 +578,6 @@ func TestDisruptionWatchRespectsEachUsersTrainsSwitch(t *testing.T) {
 	}
 }
 
-// saveRoute stores a route for principalID: a bike ride, the recorded train, and a walk, arriving
-// by 08:45 on weekdays.
 func (e *transitEngine) saveRoute(principalID, id, name string, departures ...string) {
 	e.t.Helper()
 	now := e.clock.Now()
@@ -640,11 +610,7 @@ func routeSpec(name string) watch.Spec {
 	}
 }
 
-// A route on time stays silent. A cancelled only train alerts once with the route check's own
-// leg lines and its recovery says back to normal; a later departure that still runs leaves the
-// leg alone and alerts only on the arrival target, and a delay alerts.
-// wantSentAnyOrder is wantSent for watches checked in the same cycle, whose messages come in no
-// particular order.
+// Watches checked in the same cycle send in no particular order.
 func (e *transitEngine) wantSentAnyOrder(chatID int64, contains ...string) {
 	e.t.Helper()
 	sent := e.sender.take()
@@ -689,9 +655,8 @@ func TestRouteWatchAlertsOnLegsAndTheArrivalTarget(t *testing.T) {
 	e.wantSentAnyOrder(101, "Route \"work\": leg 2 delayed +6 min", "Route \"short\": leg 2 delayed +6 min")
 }
 
-// A route watch kept in a zone ahead of the household's checks the route on its own day. Its
-// Monday window in Tokyo ends before midnight at home, so read in the household's zone the window
-// would check Sunday's trains instead of Monday's.
+// The Monday window in Tokyo ends before midnight at home, so read in the household's zone it would
+// check Sunday's trains.
 func TestRouteWatchInAnotherZoneChecksItsOwnDay(t *testing.T) {
 	e := newTransitEngine(t)
 	e.saveRoute("alice", "0000000000000001", "work", "07:56")
@@ -707,8 +672,6 @@ func TestRouteWatchInAnotherZoneChecksItsOwnDay(t *testing.T) {
 	}
 }
 
-// Route names are looked up among the owner's own routes when a watch is proposed, whatever the
-// case, and the saved name is kept; no one can watch another user's route.
 func TestRouteWatchProposalNeedsTheOwnersRoute(t *testing.T) {
 	e := newTransitEngine(t)
 	e.clock.Set(t, "2026-10-05 05:00")
@@ -735,8 +698,6 @@ func TestRouteWatchProposalNeedsTheOwnersRoute(t *testing.T) {
 	}
 }
 
-// A watch whose route has been deleted fails its checks as a plain error, so the owner gets the
-// failure notice and NS is never asked.
 func TestRouteWatchTellsWhenTheRouteIsGone(t *testing.T) {
 	e := newTransitEngine(t)
 	e.saveRoute("alice", "0000000000000001", "work", "07:56")
@@ -754,8 +715,6 @@ func TestRouteWatchTellsWhenTheRouteIsGone(t *testing.T) {
 	}
 }
 
-// A route watch whose owner turned trains off fails its checks as they are, while every leg
-// failing because NS is down is an upstream failure.
 func TestRouteWatchTellsTrainsOffApartFromNSFailing(t *testing.T) {
 	e := newTransitEngine(t)
 	e.saveRoute("alice", "0000000000000001", "work", "07:56")
@@ -773,14 +732,10 @@ func TestRouteWatchTellsTrainsOffApartFromNSFailing(t *testing.T) {
 	}
 }
 
-// A leg that continues on an alternative alerts that its saved train is cancelled, and again when
-// the alternative it takes runs late.
 func TestRouteWatchAlertsWhenTheAlternativeRunsLate(t *testing.T) {
 	e := newTransitEngine(t)
 	e.saveRoute("alice", "0000000000000001", "short", "07:56")
 	e.create("alice", watchID, routeSpec("short"))
-	// cancelled is the recorded plan with the 07:56 cancelled and the 08:04 after it leaving late
-	// by lateMinutes.
 	cancelled := func(lateMinutes int) []byte {
 		var response map[string]any
 		if err := json.Unmarshal(recorded(t, "ns", "trips.json"), &response); err != nil {

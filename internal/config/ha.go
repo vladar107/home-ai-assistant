@@ -7,8 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// HAConfig holds the household's Home Assistant access token and address; the feature is on when
-// a token is set. An empty URL means the connector's default.
+// An empty URL means the connector's default.
 type HAConfig struct {
 	Token string
 	URL   string

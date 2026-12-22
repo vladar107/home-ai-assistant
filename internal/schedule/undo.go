@@ -29,31 +29,27 @@ var (
 	undoRestoredGone = locale.T("Restored the scheduled job %s; its earlier runs are not.", "Задание %s восстановлено; прошлые запуски не вернутся.")
 )
 
-// undoRefusal refuses an Undo with the reason in English for the model and the logs and in the
-// context's language for the user.
+// The model and the logs read the English reason, the user their own language.
 func undoRefusal(ctx context.Context, reason locale.Text, args ...any) *approval.UndoRefusal {
 	return &approval.UndoRefusal{Reason: reason.FormatIn(locale.English, args...), UserReason: reason.Format(ctx, args...)}
 }
 
-// jobUndo reverses a direct job action: After is the job as a create or an update left it, Before
-// the job an update replaced, and Removed the whole job a removal deleted.
 type jobUndo struct {
 	JobID   string         `json:"job_id"`
 	After   *jobDefinition `json:"after,omitempty"`
 	Before  *Job           `json:"before,omitempty"`
 	Removed *Job           `json:"removed,omitempty"`
-	// TravelChanged is true when the update changed the travel flag, which is then the only case an
-	// Undo restores it; an older payload lacks it and leaves the flag as it is.
+	// An Undo restores the travel flag only when this is set; an older payload lacks it and leaves
+	// the flag as it is.
 	TravelChanged bool `json:"travel_changed,omitempty"`
-	// DestinationChanged is true when the update moved the job to or off a project, which is then
-	// the only case an Undo restores the destination, and only while it is still Destination, the
+	// An Undo restores the destination only when this is set and the job still has Destination, the
 	// one the update left; an older payload lacks it and leaves the destination as it is.
 	DestinationChanged bool   `json:"destination_changed,omitempty"`
 	Destination        string `json:"destination,omitempty"`
 }
 
-// jobDefinition is what the user can change about a job. Every run moves a job's UpdatedAt, so an
-// Undo compares this instead, and only a change the user made refuses it.
+// Every run moves a job's UpdatedAt, so an Undo compares this instead, and only a change the user
+// made refuses it.
 type jobDefinition struct {
 	Name    string          `json:"name"`
 	Type    string          `json:"type"`
@@ -77,7 +73,6 @@ func (d jobDefinition) same(other jobDefinition) bool {
 		d.Zone == other.Zone && d.Enabled == other.Enabled && bytes.Equal(config.Bytes(), otherConfig.Bytes())
 }
 
-// undoCreate is the payload that deletes a job just created, read back as stored.
 func (s *Service) undoCreate(ctx context.Context, principalID, jobID string) (json.RawMessage, error) {
 	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, jobID)
 	if err != nil || !found {
@@ -87,7 +82,6 @@ func (s *Service) undoCreate(ctx context.Context, principalID, jobID string) (js
 	return json.Marshal(jobUndo{JobID: jobID, After: &after})
 }
 
-// undoUpdate is the payload that puts back the job an update replaced, with the job as it is now.
 func (s *Service) undoUpdate(ctx context.Context, before Job, travelChanged bool) (json.RawMessage, error) {
 	job, found, err := s.repository.LoadScheduledJob(ctx, before.PrincipalID, before.ID)
 	if err != nil || !found {
@@ -100,9 +94,6 @@ func (s *Service) undoUpdate(ctx context.Context, before Job, travelChanged bool
 	})
 }
 
-// Undo reverses a direct job action: it deletes a created job, puts back the job an update
-// replaced, or recreates a removed job under its own ID. A job the user changed since, one that is
-// gone, and a one-time job whose time has passed are refused.
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	var undo jobUndo
 	if err := json.Unmarshal(raw, &undo); err != nil || undo.JobID == "" {
@@ -120,8 +111,6 @@ func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.Raw
 	}
 }
 
-// current loads the job an Undo works on, refusing one that is gone, was changed since, or has
-// already run.
 func (s *Service) current(ctx context.Context, principalID string, undo jobUndo) (Job, error) {
 	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, undo.JobID)
 	if err != nil {
@@ -205,8 +194,6 @@ func (s *Service) undoRemoved(ctx context.Context, principalID string, removed J
 	return approval.Outcome{Text: fmt.Sprintf("Restored the scheduled job %q; its earlier runs are not.", removed.Name), UserText: undoRestoredGone.Format(ctx, quotedIn(locale.From(ctx), removed.Name))}, nil
 }
 
-// restorable validates a job as it was, to store it again, with its next run worked out from now.
-// A one-time job whose time has passed, or that has already run, cannot come back.
 func (s *Service) restorable(ctx context.Context, job Job) (Prepared, error) {
 	timing := Timing{Cron: job.Cron, Zone: job.Zone}
 	anchored := JobAnchor(job) != nil

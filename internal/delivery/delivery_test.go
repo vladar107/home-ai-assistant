@@ -12,8 +12,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/delivery"
 )
 
-// allowlist is the identity mapping as delivery sees it: only a principal with an entry has a
-// chat, which is what a revoked entry or a disabled principal looks like from here.
+// A principal without an entry has no chat, which is what a revoked or disabled one looks like from
+// here.
 type allowlist struct {
 	chats map[string]int64
 }
@@ -30,7 +30,6 @@ type upload struct {
 	content []byte
 }
 
-// telegram is the Bot API as delivery sees it, recording what an upload actually carried.
 type telegram struct {
 	uploads []upload
 	err     error

@@ -17,18 +17,14 @@ import (
 )
 
 const (
-	// ToolTrack tracks one loose end the user stated or sent.
 	ToolTrack = "loose_end_track"
-	// ToolList lists the open loose ends.
-	ToolList = "loose_ends_list"
-	// ToolClose marks a loose end done or drops it.
+	ToolList  = "loose_ends_list"
 	ToolClose = "loose_end_close"
 
 	closeDone = "done"
 	closeDrop = "drop"
 
-	// listLimit is how many items one loose_ends_list shows; listResultBytes fits them with the
-	// longest titles.
+	// listResultBytes fits listLimit items with the longest titles.
 	listLimit       = 50
 	listResultBytes = 32 << 10
 	// actTimeout lets a change made at once run as long as one made after Confirm.
@@ -120,14 +116,11 @@ var (
 	notUndoable       = locale.T("this action cannot be undone.", "это действие нельзя отменить.")
 )
 
-// Actor is the approval service as the tools use it: it acts at once in a clean chat turn and
-// proposes otherwise.
+// Acts at once in a clean chat turn and proposes otherwise.
 type Actor interface {
 	Act(ctx context.Context, principalID string, proposal approval.Proposal) (string, error)
 }
 
-// Tools offers loose_end_track, loose_ends_list, and loose_end_close while the principal has Loose
-// ends on, and executes and undoes what the first and the last did or proposed.
 type Tools struct {
 	service *Service
 	actor   Actor
@@ -151,7 +144,6 @@ func NewTools(service *Service, actor Actor, logger *slog.Logger) (*Tools, error
 	return &Tools{service: service, actor: actor, logger: logger}, nil
 }
 
-// Switch is the Loose ends switch.
 func (t *Tools) Switch() integration.Switch { return Switch }
 
 func (t *Tools) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -174,7 +166,6 @@ func (t *Tools) Execute(ctx context.Context, principalID string, call tools.Call
 	}
 }
 
-// trackArguments are loose_end_track's arguments, and, cleaned, what a track proposes.
 type trackArguments struct {
 	Kind        Kind   `json:"kind"`
 	Title       string `json:"title"`
@@ -191,14 +182,12 @@ type closeArguments struct {
 	Status string `json:"status"`
 }
 
-// itemUndo reverses a direct track or close while the item is as the action left it.
 type itemUndo struct {
 	ID        string    `json:"id"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// track validates the loose end before it is acted on, so a refusal reaches the model at once, and
-// proposes it cleaned, with its due date as the service reads it.
+// Validated before it is acted on, so a refusal reaches the model at once.
 func (t *Tools) track(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	var arguments trackArguments
 	if err := tools.DecodeArguments(call.Arguments, &arguments); err != nil {
@@ -251,7 +240,6 @@ func (t *Tools) close(ctx context.Context, principalID string, call tools.Call) 
 		Intent:  approval.Intent{Verb: verb, TargetKind: "loose end", TargetName: item.Title}})
 }
 
-// act makes the change at once in a clean turn and proposes it otherwise.
 func (t *Tools) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	return approvaltool.Act(ctx, t.actor, t.logger, "looseend.proposal.failed", principalID, proposal), nil
 }
@@ -287,8 +275,6 @@ func (t *Tools) list(ctx context.Context, principalID string, call tools.Call) (
 	return tools.Result{Text: strings.Join(lines, "\n")}, nil
 }
 
-// brief is one item in a line for the model: its id, kind, title, counterpart, due date, next
-// nudge, and where it was found.
 func (t *Tools) brief(item Item) string {
 	text := fmt.Sprintf("[%s] %s: %s", item.ID, item.Kind, item.Title)
 	if item.Counterpart != "" {
@@ -299,8 +285,7 @@ func (t *Tools) brief(item Item) string {
 
 func (t *Tools) ActionTools() []string { return []string{ToolTrack, ToolClose} }
 
-// ExecuteApproved tracks or closes the loose end as acted on or confirmed. A loose end tracked from
-// a card, which only a conversation that read outside content proposes, is outside.
+// Only a conversation that read outside content tracks from a card, so that loose end is outside.
 func (t *Tools) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case ToolTrack:
@@ -374,8 +359,6 @@ func (t *Tools) executeClose(ctx context.Context, record approval.Record, confir
 	return done, nil
 }
 
-// Undo takes back a direct track by deleting the item, and a direct close by reopening it, each
-// only while the item is as the action left it.
 func (t *Tools) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	var undo itemUndo
 	if err := json.Unmarshal(raw, &undo); err != nil || undo.ID == "" {
@@ -408,15 +391,12 @@ func (t *Tools) Undo(ctx context.Context, record approval.Record, raw json.RawMe
 	return approval.Outcome{}, refusal(ctx, changedRefusal)
 }
 
-// afterOutsideContent reports whether an action was taken after outside content: a proposal the
-// user confirmed on a card, which Act makes only then, or an unattended action, which no message
-// of the user's asked for.
+// Act makes a card only after outside content, and no message of the user's asked for an unattended
+// action.
 func afterOutsideContent(record approval.Record) bool {
 	return record.Mode != approval.ModeDirect || strings.HasPrefix(record.RequestID, approval.UnattendedRequest)
 }
 
-// dueArgument is the item's due date as a track proposes it: the local date of an all-day item, or
-// the instant with its local offset.
 func (t *Tools) dueArgument(item Item) string {
 	if item.DueAllDay {
 		return LocalDate(item.DueAt, t.service.location)
@@ -424,7 +404,6 @@ func (t *Tools) dueArgument(item Item) string {
 	return item.DueAt.In(t.service.location).Format(time.RFC3339)
 }
 
-// modelDue is the item's local due date, with its time unless it is all day, for the model.
 func (t *Tools) modelDue(item Item) string {
 	local := item.DueAt.In(t.service.location)
 	if item.DueAllDay {
@@ -433,7 +412,6 @@ func (t *Tools) modelDue(item Item) string {
 	return local.Format("2006-01-02 15:04 (Mon)")
 }
 
-// userDue is the item's local due date in the user's language.
 func (t *Tools) userDue(ctx context.Context, item Item) string {
 	local := item.DueAt.In(t.service.location)
 	if item.DueAllDay {
@@ -446,8 +424,6 @@ func kindLabel(ctx context.Context, kind Kind) string {
 	return kindLabels[kind].In(locale.From(ctx))
 }
 
-// actionFailed keeps the English sentence for the record and the model, and the user's language
-// for the user.
 func actionFailed(ctx context.Context, reason string, message locale.Text, arguments ...any) *approval.ActionError {
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }

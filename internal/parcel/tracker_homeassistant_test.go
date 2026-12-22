@@ -17,8 +17,7 @@ import (
 )
 
 // Home Assistant can answer while the carrier entries assigned to the user have not read once, as
-// when their sensors are unavailable after a restart. Their parcels are still unknown then, so the
-// baseline is not over for them, however many empty reads come first.
+// when their sensors are unavailable after a restart.
 func TestTheBaselineStaysSilentUntilEveryAssignedSourceHasRead(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "connectors", "homeassistant", "testdata", "parcels", "household.json"))

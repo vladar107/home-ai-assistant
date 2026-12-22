@@ -21,9 +21,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// confirmer stands in for the approval service with a user who confirms every proposal at once: a
-// proposal is executed as Confirm would execute it, and an action as a clean chat turn would. It
-// keeps which tools were proposed rather than acted on, and each action's undo payload.
 type confirmer struct {
 	mu       sync.Mutex
 	service  *collection.Service
@@ -445,8 +442,6 @@ func TestCollectionsAreThePrincipalsOwn(t *testing.T) {
 	}
 }
 
-// holdingProposer records proposals and actions without executing them, so a test can change the
-// collection before it confirms one.
 type holdingProposer struct {
 	mu   sync.Mutex
 	held []approval.Proposal
@@ -572,7 +567,6 @@ func TestBatchUndoSkipsRemovedRecordsAndRefusesChangedOnes(t *testing.T) {
 	h.refused("alice", "collection_add", `{"collection":"gifts","records":[{"person":"Ana","price":{"amount":2e12,"currency":"EUR"}}]}`, `field "price" needs an amount of at most`)
 }
 
-// currencyCode is the n-th three-letter code: AAA, AAB, and so on.
 func currencyCode(n int) string {
 	return string([]byte{byte('A' + n/676%26), byte('A' + n/26%26), byte('A' + n%26)})
 }

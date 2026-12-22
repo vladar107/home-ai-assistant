@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// alertMessagesKept matches the job reports kept per principal.
+	// Matches the job reports kept per principal.
 	alertMessagesKept   = 200
 	maximumQuotedRunes  = 2000
 	maximumLabelRunes   = 100
@@ -20,8 +20,7 @@ const (
 
 var _ conversation.Reports = (*Service)(nil)
 
-// keepMessage records a delivered alert's message, so a reply to it finds its watch and what it
-// said. A failure only costs that reply its quote, so it is logged.
+// A failure only costs a reply to this alert its quote, so it is logged.
 func (s *Service) keepMessage(ctx context.Context, alert Alert, sent string, messageID, threadID int64) {
 	if messageID <= 0 {
 		return
@@ -48,9 +47,8 @@ func (s *Service) keepMessage(ctx context.Context, alert Alert, sent string, mes
 	}
 }
 
-// TurnReports quotes the alert the turn's message replied to, and drops it from the notices so the
-// turn is told of it once. The quote is outside content when a model wrote the alert from what it
-// read, and private when the check read private content.
+// Drops the alert from the notices, so the turn is told of it once. The quote is outside content
+// when a model wrote the alert from what it read.
 func (s *Service) TurnReports(ctx context.Context, principalID string, turn conversation.ReportTurn) (string, bool, bool) {
 	if turn.ReplyToMessageID <= 0 {
 		return "", false, false

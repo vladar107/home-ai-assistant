@@ -11,14 +11,12 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/mcpsim"
 )
 
-// taskServer is a shared server with a read tool and a write tool that task suggestions map onto.
 func taskServer(t *testing.T) config.MCPServer {
 	t.Helper()
 	server, _ := newTaskServer(t)
 	return server
 }
 
-// newTaskServer is taskServer with the simulator behind it.
 func newTaskServer(t *testing.T) (config.MCPServer, *mcpsim.Simulator) {
 	t.Helper()
 	sim := newListingsServer(t)
@@ -47,8 +45,6 @@ func (h *conversationHarness) saveProjectFor(principal, server, name string) {
 	}
 }
 
-// The detail lists reads apart from the changes that always ask for Confirm; the project row
-// appears only with a stored project, and its button clears it for the pressing user alone.
 func TestServicesPageShowsWriteToolsAndTheSuggestionProject(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -91,8 +87,6 @@ func TestServicesPageShowsWriteToolsAndTheSuggestionProject(t *testing.T) {
 	}
 }
 
-// A keyed server's stored project shows before any chat turn has listed its tools, as after a
-// restart, so the user sees and can clear where the weekly review proposes into.
 func TestServicesPageShowsAKeyedServersProjectBeforeAnyTurn(t *testing.T) {
 	t.Parallel()
 	server := taskServer(t)
@@ -120,8 +114,6 @@ func TestServicesPageShowsAKeyedServersProjectBeforeAnyTurn(t *testing.T) {
 	}
 }
 
-// A full catalog of twelve servers with the longest titles, descriptions, tool lists, and project
-// names fits Telegram's limit in Russian, with a note, and clips no description beyond its own bound.
 func TestServicesPageWithEveryDetailFitsInRussian(t *testing.T) {
 	t.Parallel()
 	sim := newListingsServer(t)

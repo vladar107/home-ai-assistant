@@ -12,8 +12,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// newHistoryHarness runs turns through the real Pi adapter, whose fixture records each exchange in
-// a session file the way Pi does, and reads those files back for /sessions and the history tools.
 func newHistoryHarness(t *testing.T) (*conversationHarness, string) {
 	t.Helper()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -27,7 +25,6 @@ func newHistoryHarness(t *testing.T) (*conversationHarness, string) {
 	return h, profiles
 }
 
-// talk sends a message and returns the answer the bot sent for it.
 func (h *conversationHarness) talk(updateID, userID int64, text string) sentMessage {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, text))
@@ -50,7 +47,6 @@ func (h *conversationHarness) activeSession(principal string) (string, string) {
 	return id, runtimeID
 }
 
-// sessionFiles returns the Pi session files recorded for one runtime session, joined.
 func sessionFiles(t *testing.T, profiles, principal, runtimeID string) (int, string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(profiles, principal, "sessions", "*_"+runtimeID+".jsonl"))
@@ -112,7 +108,6 @@ func TestSessionsResumeContinuesTheEarlierPiSession(t *testing.T) {
 		t.Fatalf("resumed turn did not continue the earlier Pi session: %d files\n%s", files, recorded)
 	}
 
-	// Bob's press on Alice's conversation reaches nothing.
 	h.push(callbackUpdate(7, 202, list.messageID, "sessions:resume:"+laterID))
 	h.wantAnswer(7)
 	if edit := h.nextEdit(); edit.text != localetest.English(NoSessionsReply) {
@@ -174,14 +169,12 @@ func TestReplyToAnEarlierAnswerReturnsToItsConversation(t *testing.T) {
 		t.Fatalf("earlier Pi session did not get the reply:\n%s", recorded)
 	}
 
-	// Replying to the answer that just came keeps the conversation, without a note.
 	followUp := textUpdate(5, 101, "thanks")
 	followUp.Message.ReplyToMessage = &Message{MessageID: answer.messageID}
 	h.push(followUp)
 	h.wantReply(101, 5, "reply: thanks")
 	h.waitState(5, "delivered")
 
-	// Replying to the later conversation's answer switches back to it.
 	back := textUpdate(6, 101, "make it 8 pm")
 	back.Message.ReplyToMessage = &Message{MessageID: laterAnswer.messageID}
 	h.push(back)
@@ -193,7 +186,6 @@ func TestReplyToAnEarlierAnswerReturnsToItsConversation(t *testing.T) {
 		t.Fatalf("active session = %s, want %s", id, laterID)
 	}
 
-	// Bob replying to Alice's answer stays in his own conversation.
 	h.talk(7, 202, "hello")
 	bobID, _ := h.activeSession("bob")
 	foreign := textUpdate(8, 202, "what about mine?")
@@ -240,8 +232,6 @@ func TestConversationSearchFindsOnlyTheUsersOwnEarlierConversations(t *testing.T
 		!strings.Contains(read.text, "the boiler service code is 4417") || !strings.Contains(read.text, "[2] you") {
 		t.Fatalf("Alice's read = %q", read.text)
 	}
-	// Neither the search nor the read of a conversation that read no private content makes this one
-	// private.
 	h.wantPrivate("alice", 6, false)
 
 	missing := h.talk(7, 202, `fixture:call conversation_search {"query":"4417"}`)
@@ -254,8 +244,6 @@ func TestConversationSearchFindsOnlyTheUsersOwnEarlierConversations(t *testing.T
 		t.Fatalf("Bob's read of Alice's conversation = %q", foreign.text)
 	}
 
-	// A conversation that read private content is found without its excerpt, and only reading it
-	// makes the current conversation private.
 	h.push(textUpdate(9, 101, "/new"))
 	h.wantReply(101, 9, localetest.English(NewSessionReply))
 	h.talk(10, 101, "the alarm panel code is 2580")

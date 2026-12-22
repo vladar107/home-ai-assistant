@@ -38,14 +38,12 @@ const (
 	bobKey         = "bob-key-fedcba9876543210"
 	rotatedKey     = "rotated-key-0123456789"
 	someoneElseKey = "someone-else-0123456789"
-	// refreshBound is the fixture's refresh timeout.
-	refreshBound = 300 * time.Millisecond
+	refreshBound   = 300 * time.Millisecond
 )
 
-// everyKey is every key the tests use, none of which may reach a log line.
+// None of these may reach a log line.
 var everyKey = []string{aliceKey, aliceNewKey, bobKey, rotatedKey, someoneElseKey}
 
-// failingStore fails saving or deleting a connection record on demand, as a full disk would.
 type failingStore struct {
 	integration.Repository
 	failSave   atomic.Bool
@@ -66,7 +64,6 @@ func (r *failingStore) SaveIntegrationConnection(ctx context.Context, record int
 	return r.Repository.SaveIntegrationConnection(ctx, record)
 }
 
-// failingSwitches fails changing a switch on demand.
 type failingSwitches struct {
 	*integration.Switches
 	failSet atomic.Bool
@@ -113,7 +110,6 @@ func (c *clock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// exposure records what the broker marks after a third-party call.
 type exposure struct {
 	mu       sync.Mutex
 	external []bool
@@ -149,9 +145,8 @@ type fixture struct {
 	exposure    *exposure
 	service     *mcp.Service
 	broker      *tools.Broker
-	// writes builds an approval service with every rebuild, so write tools are offered and run.
-	writes    bool
-	approvals *approval.Service
+	writes      bool
+	approvals   *approval.Service
 }
 
 func newFixture(t *testing.T, servers ...config.MCPServer) *fixture {
@@ -203,8 +198,6 @@ func newFixtureWithRefresh(t *testing.T, refresh time.Duration, servers ...confi
 	return f
 }
 
-// rebuild replaces the service and broker over the same store, key files, clock, and logs, as a
-// restart with a changed catalog does.
 func (f *fixture) rebuild(servers ...config.MCPServer) {
 	f.t.Helper()
 	if f.service != nil {
@@ -258,8 +251,8 @@ func (f *fixture) connect(principalID, server, key string) {
 	}
 }
 
-// turn collects the principal's tools and waits for any background refresh it started, so what
-// the refresh did is settled before the test looks.
+// Waits for any background refresh it started, so what the refresh did is settled before the test
+// looks.
 func (f *fixture) turn(principalID string) agentruntime.ToolSet {
 	f.t.Helper()
 	set, err := f.broker.ToolsFor(f.ctx, principalID)
@@ -396,7 +389,6 @@ func TestKeysStayWithTheirOwnersAndSessionsAreNotShared(t *testing.T) {
 			}
 		})
 	}
-	// Each user's turn after the other's still carries only their own key.
 	acting(aliceKey, func() { f.call(f.turn("alice"), "mcp_market_search", `{}`) })
 	acting(bobKey, func() { f.call(f.turn("bob"), "mcp_market_search", `{}`) })
 
@@ -442,8 +434,7 @@ func TestSwitchKeyAndPrincipalListGateTools(t *testing.T) {
 		t.Fatalf("a keyed tool ran without a key: %+v", result)
 	}
 
-	// Bob is outside the private server's list: the switch cannot grant it, the settings refuse it,
-	// and the provider refuses a call made past the broker.
+	// Bob is outside the private server's list.
 	if err := f.switches.SetEnabled(f.ctx, "bob", f.provider("private").(integration.Switched).Switch(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -602,8 +593,7 @@ func TestMalformedDefinitionsAndFailingServersLeaveTheTurnWorking(t *testing.T) 
 		}
 	}
 
-	// The failed servers are in backoff: later turns skip them without contacting them, until the
-	// backoff passes and they are retried in the background.
+	// The failed servers are in backoff, so later turns skip them until it passes.
 	failing := []*mcpsim.Simulator{down, hanging, hangingList}
 	counts := func() []int {
 		var seen []int
@@ -642,7 +632,6 @@ func TestToolListIsCachedServedStaleAndBackedOff(t *testing.T) {
 	f.enable("bob", "shop")
 	lists := func() int { return len(sim.RequestsFor("tools/list")) }
 
-	// A caller that gives up gets nothing but does not stop the refresh, which the next turn uses.
 	<-arrived
 	cancelled, cancel := context.WithCancel(f.ctx)
 	cancel()
@@ -694,7 +683,6 @@ func TestToolListIsCachedServedStaleAndBackedOff(t *testing.T) {
 		t.Fatalf("a list over an hour old was served: %v", names(set))
 	}
 
-	// A server with nothing to serve is skipped at once and retried in the background.
 	sim.SetDown(false)
 	f.clock.Advance(10 * time.Minute)
 	if set := f.turn("alice"); !set.Empty() {
@@ -811,7 +799,6 @@ func TestConnectVerifyOriginProblemAndDisconnect(t *testing.T) {
 		t.Fatalf("call with a connected key = %+v", result)
 	}
 
-	// The server stops taking the key: the call fails and the connection shows a problem.
 	sim.RequireHeader("Authorization", "Bearer rotated-key-0123456789")
 	if result := f.call(set, "mcp_market_search", `{}`); !result.IsError || strings.Contains(result.Text, mcpsim.ServerErrorText) {
 		t.Fatalf("refused call = %+v", result)
@@ -827,7 +814,6 @@ func TestConnectVerifyOriginProblemAndDisconnect(t *testing.T) {
 		t.Fatalf("a successful call left the state %s", got)
 	}
 
-	// The catalog moves the server to another origin: the key is never sent there.
 	moved := server
 	moved.URL = strings.Replace(server.URL, "127.0.0.1", "localhost", 1)
 	if moved.Origin() == server.Origin() {
@@ -906,7 +892,6 @@ func TestKeyIntake(t *testing.T) {
 		t.Fatalf("a message that is not a key reached the server: %d requests", len(requests))
 	}
 
-	// One intake per principal: the later one replaces the earlier.
 	if _, err := f.service.BeginIntake("alice", "market"); err != nil {
 		t.Fatal(err)
 	}
@@ -920,7 +905,6 @@ func TestKeyIntake(t *testing.T) {
 		t.Fatal("CancelIntake found nothing pending")
 	}
 
-	// An expired intake takes a late key, but lets an ordinary message through.
 	expires, err := f.service.BeginIntake("alice", "market")
 	if err != nil {
 		t.Fatal(err)
@@ -949,7 +933,6 @@ func TestKeyIntake(t *testing.T) {
 		t.Fatal("a key offered to an expired intake reached the server")
 	}
 
-	// A refused or unverified key leaves the intake pending, so the key pasted again is still taken.
 	if _, err := f.service.BeginIntake("alice", "market"); err != nil {
 		t.Fatal(err)
 	}
@@ -983,7 +966,6 @@ func TestKeyIntake(t *testing.T) {
 		t.Fatalf("offered after intake %v", got)
 	}
 
-	// Disconnecting one server leaves an intake for another pending.
 	if _, err := f.service.BeginIntake("alice", "market"); err != nil {
 		t.Fatal(err)
 	}
@@ -1001,8 +983,6 @@ func TestKeyIntake(t *testing.T) {
 	}
 }
 
-// A message that ended an intake is consumed again when it is offered once more while no intake
-// is pending, as a retried update is, until the intake lifetime has passed; the memory is bounded.
 func TestAConsumedMessageIsConsumedAgainWhenReplayed(t *testing.T) {
 	sim := newSim(t, "search")
 	sim.RequireHeader("Authorization", "Bearer "+aliceKey)
@@ -1044,7 +1024,6 @@ func TestAConsumedMessageIsConsumedAgainWhenReplayed(t *testing.T) {
 		t.Fatalf("a replay after the intake lifetime = %+v", late)
 	}
 
-	// Only the latest messages are kept.
 	for i := range 9 {
 		if _, err := f.service.BeginIntake("alice", "market"); err != nil {
 			t.Fatal(err)
@@ -1061,8 +1040,6 @@ func TestAConsumedMessageIsConsumedAgainWhenReplayed(t *testing.T) {
 	}
 }
 
-// An intake that expired longer ago than its lifetime takes nothing, so a token sent days after an
-// abandoned Connect passes on as an ordinary message.
 func TestAnAbandonedIntakeTakesNothing(t *testing.T) {
 	sim := newSim(t, "search")
 	f := newFixture(t, keyedServer("market", sim, "search"))
@@ -1078,8 +1055,6 @@ func TestAnAbandonedIntakeTakesNothing(t *testing.T) {
 	}
 }
 
-// A key is never an absolute URL, and only a server's own key pattern recognises a key outside an
-// intake.
 func TestKeyShapes(t *testing.T) {
 	sim := newSim(t, "search")
 	market, other, private := keyedServer("market", sim, "search"), keyedServer("other", sim, "search"), keyedServer("private", sim, "search")
@@ -1103,8 +1078,6 @@ func TestKeyShapes(t *testing.T) {
 	}
 }
 
-// After an idle hour a turn that must wait for its lists waits for all of them together, so several
-// hanging servers cost about one refresh bound rather than one each; healthy ones are all offered.
 func TestListsDueTogetherAreRefreshedTogether(t *testing.T) {
 	var sims []*mcpsim.Simulator
 	var servers []config.MCPServer
@@ -1198,8 +1171,6 @@ func TestStaleListIsServedAtOnceAndRefreshedInTheBackground(t *testing.T) {
 	}
 }
 
-// A healthy server's list that aged past the hour because nobody asked, as before an hourly agent
-// watch, is refreshed before the turn instead of leaving the turn without the server's tools.
 func TestAListIdleForOverAnHourIsRefreshedBeforeTheTurn(t *testing.T) {
 	sim := newSim(t, "search")
 	f := newFixture(t, sharedServer("shop", sim, "search"))
@@ -1231,7 +1202,6 @@ func TestReconnectRetiresTheOldSessionAndKeepsTheOldKeyOnFailure(t *testing.T) {
 		t.Fatal("no session opened")
 	}
 
-	// A record that cannot be saved leaves the working key in place.
 	f.repository.failSave.Store(true)
 	if _, err := f.service.Connect(f.ctx, "alice", "market", aliceNewKey); err == nil {
 		t.Fatal("Connect succeeded without saving the record")
@@ -1260,7 +1230,6 @@ func TestReconnectRetiresTheOldSessionAndKeepsTheOldKeyOnFailure(t *testing.T) {
 		}
 	}
 
-	// A key stored while the switch cannot be turned on is reported as stored, with the switch off.
 	if _, err := f.service.SetEnabled(f.ctx, "alice", "market", false); err != nil {
 		t.Fatal(err)
 	}

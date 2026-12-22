@@ -34,19 +34,18 @@ const (
 	pruneInterval      = time.Hour
 	maximumNoticeRunes = 1000
 
-	// checkSlack lets a check run when it is due within the jitter of the tick that finds it.
+	// Ticks jitter, so a check that is due within this of the tick still runs.
 	checkSlack = time.Second
-	// carryGap is how long before a window opens the previous day's last check may be for the
-	// watch to have been watching without a break: two intervals and the slack.
+	// A last check within two intervals of the window opening means the watch was watching without
+	// a break.
 	carryGap = 2*HomeCheckInterval + checkSlack
 
 	rewriteTimeout       = 30 * time.Second
 	deliveryStoreTimeout = 5 * time.Second
-	// maximumMessageRunes is what one Telegram message holds.
+	// What one Telegram message holds.
 	maximumMessageRunes = 4096
 )
 
-// Check outcomes and alert outcomes recorded in metrics.
 const (
 	checkNormal    = "normal"
 	checkTriggered = "triggered"
@@ -62,30 +61,25 @@ const (
 	rewriteTimedOut  = "timeout"
 )
 
-// Chats resolves the principal's own private chat, the only place a watch sends to.
+// The principal's own private chat is the only place a watch sends to.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// Proposer is the core approval service as the watch service sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
-// Sender delivers one alert to its owner's chat with buttons that mute or pause the watch, and
-// returns the sent message's ID and the tab it landed in.
 type Sender interface {
 	SendAlert(ctx context.Context, chatID int64, watchID, text string) (int64, int64, error)
 }
 
-// Rewriter rewrites a message the code wrote into the owner's language, with the owner's own model
-// subscription.
+// Runs on the owner's own model subscription.
 type Rewriter interface {
 	RewriteAlert(ctx context.Context, principalID, language, text string) (string, error)
 }
 
-// Telemetry records watch metrics.
 type Telemetry interface {
 	RecordWatchCheck(ctx context.Context, principal, kind, outcome string)
 	RecordWatchAlert(ctx context.Context, principal, kind, alertType, outcome string)
@@ -94,35 +88,20 @@ type Telemetry interface {
 }
 
 type Config struct {
-	// Zone is the IANA time zone a watch gets when none is named.
 	Zone         string
 	TickInterval time.Duration
-	// CheckTimeout bounds one evaluator call.
 	CheckTimeout time.Duration
 	Now          func() time.Time
-	// Travel is the trip lookup that watches flagged to pause while traveling consult; without it
-	// nobody is ever traveling.
-	Travel Travel
-	// Telemetry records watch metrics.
+	// Without it nobody is ever traveling.
+	Travel    Travel
 	Telemetry Telemetry
-	// Rewriter lets watches with a language send their messages in it; without one they go out in
-	// English.
-	Rewriter Rewriter
-	// Feeds are the tabs that alerts are delivered to while the bot has tabs on; without them every
-	// alert goes to the main view.
-	Feeds thread.Feeds
-	// Tabs keeps each agent watch's tab; nil leaves watches without tabs of their own.
-	Tabs Tabs
-	// Languages gives each alert the owner's chosen interface language: its fixed lines are written
-	// in it, and a watch with no language of its own is rewritten into Russian when that is the
-	// choice. Nil leaves every watch in English.
+	Rewriter  Rewriter
+	Feeds     thread.Feeds
+	Tabs      Tabs
 	Languages locale.Preferences
-	// Traces keeps what each delivered alert was based on: the check turn of an agent watch, or for
-	// the others the rules code checked; nil keeps nothing.
-	Traces Traces
+	Traces    Traces
 }
 
-// Traces keeps the records of what turns did and links delivered alerts to them.
 type Traces interface {
 	turn.TraceStore
 	turn.MessageRecorder
@@ -149,8 +128,8 @@ type Service struct {
 
 	cycleMu sync.Mutex
 	pruned  time.Time
-	// placeMu keeps two arrivals or leavings from counting one window's messages at once; the loop
-	// never checks place watches, so it does not wait for a cycle.
+	// Keeps two arrivals or leavings from counting one window's messages at once; the loop never
+	// checks place watches, so this does not wait for a cycle.
 	placeMu sync.Mutex
 
 	mu       sync.Mutex
@@ -161,26 +140,24 @@ type Service struct {
 	unserved map[string]bool
 }
 
-// notice is a delivered message kept for its owner's next turn. Agent watches' messages are kept
-// apart, since a model wrote them from what it read outside the household.
+// Agent watches' messages are kept apart, since a model wrote them from what it read outside the
+// household.
 type notice struct {
 	text    string
 	agent   bool
 	private bool
-	// messageID is the message the alert was sent as, so a reply that quotes it drops the notice.
+	// Lets a reply that quotes the alert drop the notice.
 	messageID int64
 }
 
-// Stopper is an evaluator with work of its own running between checks, which the service stops
-// when it shuts down.
 type Stopper interface {
 	Stop(ctx context.Context) error
 }
 
 var _ module.Module = (*Service)(nil)
 
-// NewService builds the watch service. A nil proposer leaves out the tools that create, change,
-// and remove watches; /jobs still manages existing ones.
+// A nil proposer leaves out the tools that create, change, and remove watches; /jobs still manages
+// existing ones.
 func NewService(cfg Config, repository Repository, chats Chats, sender Sender, proposer Proposer, logger *slog.Logger) (*Service, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("watch repository is required")
@@ -233,8 +210,8 @@ func NewService(cfg Config, repository Repository, chats Chats, sender Sender, p
 	}, nil
 }
 
-// Register adds the evaluator of one kind at wiring time, before the service starts. A kind
-// without one is not offered and its stored watches are not checked.
+// Call it before the service starts. A kind without an evaluator is not offered and its stored
+// watches are not checked.
 func (s *Service) Register(kind string, evaluator Evaluator) error {
 	if _, known := kindTriggers[kind]; !known || evaluator == nil {
 		return fmt.Errorf("register watch evaluator: unknown kind %q or no evaluator", kind)
@@ -246,14 +223,11 @@ func (s *Service) Register(kind string, evaluator Evaluator) error {
 	return nil
 }
 
-// Travel reports whether a principal is on a trip at an instant.
 type Travel interface {
 	Traveling(ctx context.Context, principalID string, at time.Time) (bool, error)
 }
 
-// travelingAt reports whether the watch's owner is on a trip at the instant, asking once per
-// principal and instant within the cache's cycle. A failed lookup counts as not traveling, so an
-// alert is never lost to it.
+// A failed lookup counts as not traveling, so an alert is never lost to it.
 func (s *Service) travelingAt(ctx context.Context, cache *Cache, principalID, watchID string, at time.Time) bool {
 	if s.travel == nil {
 		return false
@@ -268,7 +242,6 @@ func (s *Service) travelingAt(ctx context.Context, cache *Cache, principalID, wa
 	return traveling
 }
 
-// feed is the tab of the alert's kind: Home Assistant watches have their own, and the others share one.
 func feed(alert Alert) string {
 	if alert.Kind == KindHome {
 		return thread.FeedHome
@@ -276,11 +249,7 @@ func feed(alert Alert) string {
 	return thread.FeedWatches
 }
 
-// inFeed returns a context whose sends go to the alert's tab: the watch's own for an agent watch,
-// which gets one when it has none, and the feed of the alert's kind for any other and for an agent
-// watch whose tab cannot be had. A feed tab that cannot be had leaves the alert in the main view,
-// the resolver logs why, and the next alert tries again. The tab is found when the alert is sent.
-// An alert of a departure, route, or home watch sounds; anything else arrives without sound.
+// A tab that cannot be had leaves the alert in the main view, and the next alert tries again.
 func (s *Service) inFeed(ctx context.Context, alert Alert, chatID int64) context.Context {
 	if alert.Type == alertTypeAlert && (alert.Kind == KindDeparture || alert.Kind == KindRoute || alert.Kind == KindHome) {
 		ctx = notify.With(ctx, notify.Urgent)
@@ -297,8 +266,7 @@ func (s *Service) inFeed(ctx context.Context, alert Alert, chatID int64) context
 	return thread.WithRoute(ctx, s.feeds.Route(ctx, alert.PrincipalID, chatID, destination, feed(alert)))
 }
 
-// withLanguage returns ctx carrying the principal's chosen language, as the conversation service
-// does for a turn; a store failure is logged and leaves the context in English.
+// A store failure is logged and leaves the context in English.
 func (s *Service) withLanguage(ctx context.Context, principalID string) context.Context {
 	withLanguage, err := locale.ForPrincipal(ctx, s.languages, principalID)
 	if err != nil && ctx.Err() == nil {
@@ -307,7 +275,7 @@ func (s *Service) withLanguage(ctx context.Context, principalID string) context.
 	return withLanguage
 }
 
-// SetTelemetry sets where watch metrics are recorded, at wiring time before the service starts.
+// Call it before the service starts.
 func (s *Service) SetTelemetry(telemetry Telemetry) {
 	s.telemetry = telemetry
 }
@@ -316,8 +284,8 @@ func (s *Service) Descriptor() module.Descriptor {
 	return module.Descriptor{ID: "watch", Version: moduleVersion, Kind: module.KindSystem}
 }
 
-// Start begins the check loop. Alerts a previous process left ready are sent, or dropped once
-// their window is over, by the first cycle.
+// The first cycle sends the alerts a previous process left ready, or drops them once their window
+// is over.
 func (s *Service) Start(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -363,7 +331,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// Wake asks for a cycle now instead of at the next tick.
 func (s *Service) Wake() {
 	select {
 	case s.wake <- struct{}{}:
@@ -386,8 +353,6 @@ func (s *Service) loop(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// Cycle checks every watch that is due, sends the alerts that are ready, and expires finished
-// one-off watches. The loop runs it on every tick; it is safe to call directly.
 func (s *Service) Cycle(ctx context.Context) {
 	s.cycleMu.Lock()
 	defer s.cycleMu.Unlock()
@@ -423,8 +388,6 @@ func (s *Service) Cycle(ctx context.Context) {
 	}
 }
 
-// check runs one watch's check when it is inside its window and due, and stores what changed,
-// queueing at most one message.
 func (s *Service) check(ctx context.Context, watch Watch, now time.Time, cache *Cache) {
 	if !watch.Enabled || watch.Kind == KindPlace {
 		return
@@ -574,21 +537,19 @@ func (s *Service) check(ctx context.Context, watch Watch, now time.Time, cache *
 	}
 }
 
-// followsDirectly reports whether date is the calendar day after earlier.
 func followsDirectly(earlier, date string) bool {
 	day, err := time.Parse(dateLayout, earlier)
 	return err == nil && day.AddDate(0, 0, 1).Format(dateLayout) == date
 }
 
-// wanted reports whether the watch messages on enter, change, or clear. Only a home or agent watch
-// can leave one of them out; the other kinds message on every change their evaluator reports.
+// Only a home or agent watch can leave a trigger out; the other kinds message on every change their
+// evaluator reports.
 func wanted(watch Watch, trigger string) bool {
 	return !allDay(watch.Kind) || slices.Contains(watch.Triggers, trigger)
 }
 
-// interval is how long after a check the next one is due: a home or weather watch is checked at a
-// fixed pace, an agent watch's evaluator is asked every AgentPollInterval and decides itself, and the
-// others are checked more often near the end of the window.
+// An agent watch's evaluator is asked every AgentPollInterval and decides itself when a check is
+// due.
 func interval(kind string, now, end time.Time) time.Duration {
 	switch kind {
 	case KindHome:
@@ -611,9 +572,6 @@ func maximumMessages(kind string) int {
 	return MaximumMessages
 }
 
-// queue counts one more message for the window and returns it, or nil once the window has sent
-// its maximum. A home or agent alert expires HomeAlertLifetime after now; the others with their
-// window.
 func queue(state *State, watch Watch, occurrence Occurrence, now time.Time, alertType, text string) *Alert {
 	if state.Messages >= maximumMessages(watch.Kind) {
 		return nil
@@ -672,9 +630,8 @@ func failureText(ctx context.Context, watch Watch) string {
 	return "**❔ " + watch.LabelIn(locale.From(ctx)) + "**\n\n" + cannotCheck.Format(ctx)
 }
 
-// deliver sends the ready alerts to their owners. An alert past its window, or of a watch paused
-// or muted since it was queued, or of a watch that pauses while its owner travels, is dropped
-// rather than sent late; a transient failure leaves it ready for the next cycle.
+// An alert whose time has passed is dropped rather than sent late; a transient failure leaves it
+// ready for the next cycle.
 func (s *Service) deliver(ctx context.Context) {
 	alerts, err := s.repository.ReadyWatchAlerts(ctx)
 	if err != nil {
@@ -739,7 +696,6 @@ func (s *Service) deliver(ctx context.Context) {
 	}
 }
 
-// withOutsideNote puts the outside-origin note under an alert's heading line.
 func withOutsideNote(ctx context.Context, text string) string {
 	note := turn.OutsideOriginNote.Format(ctx)
 	heading, rest, found := strings.Cut(text, "\n")
@@ -749,9 +705,8 @@ func withOutsideNote(ctx context.Context, text string) string {
 	return heading + "\n" + note + "\n" + rest
 }
 
-// localize returns the alert in its watch's language, or its English text when it has none or the
-// rewrite fails, is late, or loses one of the text's numbers, so a message is never lost or held
-// back by its translation.
+// Falls back to the English text when the rewrite fails, is late, or loses a number, so a message
+// is never lost or held back by its translation.
 func (s *Service) localize(ctx context.Context, alert Alert) string {
 	if s.rewriter == nil {
 		return alert.Text
@@ -803,16 +758,13 @@ func (s *Service) localize(ctx context.Context, alert Alert) string {
 	return rewritten
 }
 
-// placedLink is a link line taken out of an alert, with how many of the other lines stood before
-// it.
 type placedLink struct {
 	before int
 	line   string
 }
 
-// withoutLinks takes the link lines out of an agent watch's alert, so the rewrite never sees an
-// address: the rewriting model cannot alter one, and an address's digits are not held against a
-// good rewrite.
+// The rewriting model never sees an address, so it cannot alter one and an address's digits are not
+// held against a good rewrite.
 func withoutLinks(text string) (string, []placedLink) {
 	var kept []string
 	var links []placedLink
@@ -826,8 +778,8 @@ func withoutLinks(text string) (string, []placedLink) {
 	return strings.Join(kept, "\n"), links
 }
 
-// withLinks puts the link lines back into the rewrite where they stood in the original. A rewrite
-// that did not keep the original's lines has no such place, and carries them at its end.
+// A rewrite that did not keep the original's lines has no such places, so it carries the links at
+// its end.
 func withLinks(original, rewritten string, links []placedLink) string {
 	if len(links) == 0 {
 		return rewritten
@@ -850,8 +802,7 @@ func withLinks(original, rewritten string, links []placedLink) string {
 
 var numberPattern = regexp.MustCompile(`\d+`)
 
-// faithful reports whether a rewrite can stand in for the original: it fits one message and keeps
-// every number, which carry the times, delays, lines, and platforms.
+// The numbers carry the times, delays, lines, and platforms, so a rewrite must keep every one.
 func faithful(original, rewritten string) bool {
 	rewritten = strings.TrimSpace(rewritten)
 	if rewritten == "" || utf8.RuneCountInString(rewritten) > maximumMessageRunes {
@@ -897,9 +848,6 @@ func (s *Service) logAlertError(ctx context.Context, alert Alert, stage string, 
 	s.logger.WarnContext(ctx, "watch.alert.retry", "principal_id", alert.PrincipalID, "watch_id", alert.WatchID, "stage", stage, "error", err)
 }
 
-// traceAlert links a delivered alert to what it was based on: the trace of the check turn that
-// raised an agent watch's alert, or else a trace of its own saying that code wrote it from the
-// watch's rules, with no model turn.
 func (s *Service) traceAlert(ctx context.Context, alert Alert, chatID, messageID int64) {
 	if s.traces == nil {
 		return
@@ -919,9 +867,7 @@ func (s *Service) traceAlert(ctx context.Context, alert Alert, chatID, messageID
 	turn.RecordMessage(ctx, s.traces, s.logger, alert.PrincipalID, key, chatID, messageID)
 }
 
-// remember keeps the delivered message for the owner's next conversation turn, so a reply to it has
-// something to refer to. A message too long for it is cut, before a link line that would not fit
-// whole, so the turn is never told half an address.
+// Cut before a link line that would not fit whole, so the turn is never told half an address.
 func (s *Service) remember(alert Alert, sent string, messageID int64) {
 	text := []rune(strings.TrimSpace(sent))
 	if len(text) > maximumNoticeRunes {
@@ -953,8 +899,6 @@ func (s *Service) remember(alert Alert, sent string, messageID int64) {
 	s.notices[alert.PrincipalID] = notices
 }
 
-// take returns and forgets the principal's kept messages of agent watches, or of the other kinds,
-// and whether any of them may retell private content.
 func (s *Service) take(principalID string, agent bool) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -977,19 +921,15 @@ func (s *Service) take(principalID string, agent bool) (string, bool) {
 	return strings.Join(texts, "\n\n"), private
 }
 
-// PendingNotice returns and forgets the messages of code-checked watches delivered since the
-// principal's last turn; AgentNotices hands out those of agent watches.
 func (s *Service) PendingNotice(principalID string) string {
 	text, _ := s.take(principalID, false)
 	return text
 }
 
-// AgentNotices is the source of the agent watches' delivered messages for the next turn. A model
-// wrote them from web pages or mail, so the conversation should take them as outside content.
+// A model wrote these from web pages or mail, so the conversation should take them as outside
+// content.
 func (s *Service) AgentNotices() AgentNotices { return AgentNotices{service: s} }
 
-// AgentNotices returns and forgets the agent watches' messages delivered since a principal's last
-// turn.
 type AgentNotices struct{ service *Service }
 
 func (n AgentNotices) PendingNotice(principalID string) string {
@@ -997,18 +937,15 @@ func (n AgentNotices) PendingNotice(principalID string) string {
 	return text
 }
 
-// TakeNotice is PendingNotice that also reports whether any of the messages may retell private
-// content the check read.
+// The bool reports whether any message may retell private content the check read.
 func (n AgentNotices) TakeNotice(principalID string) (string, bool) {
 	return n.service.take(principalID, true)
 }
 
-// Watches lists the principal's own watches.
 func (s *Service) Watches(ctx context.Context, principalID string) ([]Watch, error) {
 	return s.repository.ListWatches(ctx, principalID)
 }
 
-// SetEnabled pauses or resumes one of the principal's watches.
 func (s *Service) SetEnabled(ctx context.Context, principalID, watchID string, enabled bool) (bool, error) {
 	changed, err := s.repository.SetWatchEnabled(ctx, principalID, watchID, enabled, s.now())
 	if err == nil && changed {
@@ -1018,8 +955,6 @@ func (s *Service) SetEnabled(ctx context.Context, principalID, watchID string, e
 	return changed, err
 }
 
-// SetTravelPause flags or unflags one of the principal's watches to stay silent while the
-// principal is traveling.
 func (s *Service) SetTravelPause(ctx context.Context, principalID, watchID string, on bool) (bool, error) {
 	changed, err := s.repository.SetWatchTravelPause(ctx, principalID, watchID, on)
 	if err == nil && changed {
@@ -1029,8 +964,6 @@ func (s *Service) SetTravelPause(ctx context.Context, principalID, watchID strin
 	return changed, err
 }
 
-// TravelPausedNames returns the labels of the principal's enabled watches flagged to pause while
-// traveling.
 func (s *Service) TravelPausedNames(ctx context.Context, principalID string) ([]string, error) {
 	watches, err := s.repository.ListWatches(ctx, principalID)
 	if err != nil {
@@ -1045,8 +978,6 @@ func (s *Service) TravelPausedNames(ctx context.Context, principalID string) ([]
 	return names, nil
 }
 
-// Mute silences one of the principal's watches for the rest of its local day; it checks again the
-// next day it runs.
 func (s *Service) Mute(ctx context.Context, principalID, watchID string) (bool, error) {
 	watch, found, err := s.repository.LoadWatch(ctx, principalID, watchID)
 	if err != nil || !found {
@@ -1078,8 +1009,6 @@ var (
 	stateTraveling = locale.T("%s, pauses while traveling", "%s, на паузе в поездках")
 )
 
-// DescribeState is a watch's days and window with its pause and mute state, for /jobs, in the
-// context's language.
 func (s *Service) DescribeState(ctx context.Context, watch Watch) string {
 	language := locale.From(ctx)
 	state := watch.DescribeDaysIn(language) + ", " + watch.DescribeWindowIn(language)
@@ -1095,7 +1024,6 @@ func (s *Service) DescribeState(ctx context.Context, watch Watch) string {
 	return state
 }
 
-// Available reports whether any kind of watch can be checked, so it can be offered.
 func (s *Service) Available() bool { return len(s.evaluators) > 0 }
 
 func isPermanent(err error) bool {

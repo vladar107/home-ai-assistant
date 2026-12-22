@@ -21,24 +21,20 @@ var (
 	InboxTooManyNote = locale.T("You already have the maximum number of scheduled jobs. Remove one in /jobs, then turn Inbox intake on.", "У тебя уже максимальное число заданий по расписанию. Удали одно в /jobs, а затем включи разбор почты.")
 	InboxBusyNote    = locale.T("A check is already running; anything that needs you arrives in the Inbox tab, or here while tabs are off.", "Проверка уже идёт; всё, что требует твоего внимания, придёт во вкладку «Входящие» или сюда, пока вкладки выключены.")
 
-	inboxName      = locale.T("Inbox intake", "Разбор почты")
-	inboxCheckBtn  = locale.T("Check now", "Проверить сейчас")
-	inboxOffButton = locale.T("Turn off Inbox intake", "Выключить разбор почты")
-	inboxOnButton  = locale.T("Turn on Inbox intake", "Включить разбор почты")
-	InboxOnLine    = locale.T("Inbox intake: on. Every hour between 08:00 and 22:00 I check your mail that is still unread and tell you only about what needs something from you or is important news about something already in motion, with the follow-ups I propose, such as a reminder before a deadline, on one card to confirm; receipts, confirmations, newsletters, and other mail that needs nothing send nothing. Tell me in chat what matters to you in mail and I follow it; turning this off forgets those preferences. Press Check now to look at once. Uses your model subscription.", "Разбор почты: включён. Каждый час с 08:00 до 22:00 я проверяю твою ещё не прочитанную почту и сообщаю только о том, от чего что-то требуется или что является важной новостью о том, что уже идёт, вместе с предлагаемыми действиями, например напоминанием перед сроком, одной карточкой для подтверждения; чеки, подтверждения, рассылки и другая почта, от которой ничего не требуется, ничего не присылают. Напиши мне в чате, что для тебя важно в почте, и я буду это учитывать; если выключить разбор, эти пожелания забываются. Нажми «Проверить сейчас», чтобы посмотреть сразу. Использует твою подписку на модель.")
-	InboxOffLine   = locale.T("Inbox intake: off. Turn it on and I check your unread mail from the last day at once and then every hour between 08:00 and 22:00, and tell you only about what needs something from you or is important news about something already in motion, and propose follow-ups on one card; nothing is set without your press. You can tell me in chat what matters to you in mail. Needs a connected model subscription, which it uses.", "Разбор почты: выключен. Включи, и я сразу проверю твою непрочитанную почту за последние сутки, а затем буду проверять её каждый час с 08:00 до 22:00 и сообщать только о том, от чего что-то требуется или что является важной новостью о том, что уже идёт, и предлагать действия одной карточкой; без твоего нажатия ничего не назначается. Можешь написать мне в чате, что для тебя важно в почте. Нужна подключённая подписка на модель, которую эта функция использует.")
-	// InboxNeedsMailLine explains why the switch is not offered.
+	inboxName          = locale.T("Inbox intake", "Разбор почты")
+	inboxCheckBtn      = locale.T("Check now", "Проверить сейчас")
+	inboxOffButton     = locale.T("Turn off Inbox intake", "Выключить разбор почты")
+	inboxOnButton      = locale.T("Turn on Inbox intake", "Включить разбор почты")
+	InboxOnLine        = locale.T("Inbox intake: on. Every hour between 08:00 and 22:00 I check your mail that is still unread and tell you only about what needs something from you or is important news about something already in motion, with the follow-ups I propose, such as a reminder before a deadline, on one card to confirm; receipts, confirmations, newsletters, and other mail that needs nothing send nothing. Tell me in chat what matters to you in mail and I follow it; turning this off forgets those preferences. Press Check now to look at once. Uses your model subscription.", "Разбор почты: включён. Каждый час с 08:00 до 22:00 я проверяю твою ещё не прочитанную почту и сообщаю только о том, от чего что-то требуется или что является важной новостью о том, что уже идёт, вместе с предлагаемыми действиями, например напоминанием перед сроком, одной карточкой для подтверждения; чеки, подтверждения, рассылки и другая почта, от которой ничего не требуется, ничего не присылают. Напиши мне в чате, что для тебя важно в почте, и я буду это учитывать; если выключить разбор, эти пожелания забываются. Нажми «Проверить сейчас», чтобы посмотреть сразу. Использует твою подписку на модель.")
+	InboxOffLine       = locale.T("Inbox intake: off. Turn it on and I check your unread mail from the last day at once and then every hour between 08:00 and 22:00, and tell you only about what needs something from you or is important news about something already in motion, and propose follow-ups on one card; nothing is set without your press. You can tell me in chat what matters to you in mail. Needs a connected model subscription, which it uses.", "Разбор почты: выключен. Включи, и я сразу проверю твою непрочитанную почту за последние сутки, а затем буду проверять её каждый час с 08:00 до 22:00 и сообщать только о том, от чего что-то требуется или что является важной новостью о том, что уже идёт, и предлагать действия одной карточкой; без твоего нажатия ничего не назначается. Можешь написать мне в чате, что для тебя важно в почте. Нужна подключённая подписка на модель, которую эта функция использует.")
 	InboxNeedsMailLine = locale.T("Inbox intake: off. It reads your mail, so turn on Mail for a connected Google account in Accounts › Google first.", "Разбор почты: выключен. Он читает твою почту, поэтому сначала включи «Почту» для подключённого аккаунта Google в разделе «Аккаунты › Google».")
 	InboxCheckingNote  = locale.T("Checking your new mail now; anything that needs you arrives in the Inbox tab, or here while tabs are off.", "Проверяю новую почту; всё, что требует твоего внимания, придёт во вкладку «Входящие» или сюда, пока вкладки выключены.")
 )
 
-// InboxController is the intake service as the Inbox intake switch sees it.
 type InboxController interface {
-	// ResetInbox forgets where the check read to and the follow-ups waiting for a card.
 	ResetInbox(ctx context.Context, principalID string) error
 }
 
-// NewInboxSection is the page that turns the principal's inbox check of Google mail on and off.
 func NewInboxSection(schedules ScheduleController, google GoogleController, inbox InboxController, logger *slog.Logger, telemetry Telemetry) Section {
 	return inboxSection{schedules: schedules, google: google, inbox: inbox, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -69,7 +65,6 @@ func (i inboxSection) enabled(ctx context.Context, principalID string) (bool, er
 	return false, nil
 }
 
-// readable is true while a connected Google account has Mail granted and turned on.
 func (i inboxSection) readable(ctx context.Context, principalID string) (bool, error) {
 	statuses, err := i.google.Status(ctx, principalID)
 	if err != nil {
@@ -188,9 +183,8 @@ func (i inboxSection) act(ctx context.Context, principalID string, _ int64, acti
 	}
 }
 
-// check queues one run of the principal's inbox check, named by the press so a retried update
-// queues no second one. A check already queued or running is left to finish, so two never share
-// the user's subscription.
+// The press names the run, so a retried update queues no second one. A check already queued or
+// running is left to finish, so two never share the user's subscription.
 func (i inboxSection) check(ctx context.Context, principalID string) (settingsOutcome, error) {
 	logger := i.telemetry.ContextLogger(ctx, i.logger)
 	return queueJobRun(ctx, i.schedules, logger, principalID, schedule.InboxJobID(principalID), "inbox.check.queued", InboxBusyNote, InboxCheckingNote)

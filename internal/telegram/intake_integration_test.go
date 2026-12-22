@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/notionsim"
 )
 
-// A message the conversation refuses as invalid is answered and its update committed, so the
-// poller moves on to the next one.
 func TestInvalidMessageIsAnsweredAndThePollerMovesOn(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -33,8 +31,6 @@ func TestInvalidMessageIsAnsweredAndThePollerMovesOn(t *testing.T) {
 	h.wantReply(101, 2, "here")
 }
 
-// The Notion token guard covers captions and transcripts too, without a photo or recording ever
-// completing a pending intake.
 func TestNotionTokenGuardCoversCaptionsAndTranscripts(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -79,7 +75,6 @@ func TestNotionTokenGuardCoversCaptionsAndTranscripts(t *testing.T) {
 	h.wantMessage(101, localetest.English(NotionTokenGuardReply))
 	expectNoRuntimeCall(t, runtime, 50*time.Millisecond)
 
-	// The intake is still pending for the text message it asked for.
 	h.push(textUpdate(7, 101, aliceNotionToken))
 	h.nextDelete()
 	h.wantMessage(101, NotionConnectedReply(aliceStatus))

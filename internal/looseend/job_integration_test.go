@@ -27,8 +27,6 @@ type noReports struct{}
 
 func (noReports) SaveSentReport(context.Context, schedule.Report) error { return nil }
 
-// slowThreads is a thread listing that never answers before its deadline, and keeps the deadline
-// each lookup had.
 type slowThreads struct {
 	mu        sync.Mutex
 	deadlines []time.Time
@@ -56,8 +54,6 @@ func runJob(t *testing.T, f *fixture, cfg looseend.JobConfig) schedule.Result {
 	return result
 }
 
-// A switch that is on without a scan state, as a restore leaves it, gets one from the next run,
-// and the scan reads its backfill at once.
 func TestTheJobStartsAMissingScanStateAndScans(t *testing.T) {
 	f := newScanFixture(t)
 	f.deliver("b1", "t1", "orders@shop.example", "Your order: return within 30 days", 2*time.Hour)
@@ -73,8 +69,6 @@ func TestTheJobStartsAMissingScanStateAndScans(t *testing.T) {
 	}
 }
 
-// The thread lookups of one nudge message share one short deadline, and a lookup that misses it
-// only leaves its note out.
 func TestThreadLookupsOfOneNudgeShareOneShortDeadline(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

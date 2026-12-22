@@ -40,7 +40,6 @@ const (
 // The only tools whose calls may carry the user's own details.
 var personalDetailsTools = []string{"gmail_search", "gmail_read_message", "calendar_events", "calendar_read_event", "assistant_mail_send"}
 
-// Arguments carrying a saved detail in each form the gate must catch.
 var carryingDetails = map[string]string{
 	"phone raw":            `{"text":"+31612345678"}`,
 	"phone mid-sentence":   `{"text":"Ring me on 06-1234 5678 after five."}`,
@@ -56,11 +55,6 @@ func (quietEvents) SendEvent(context.Context, int64, events.Message) (int64, err
 func (quietEvents) SendToken(context.Context, int64, string, string) (int64, error) { return 1, nil }
 func (quietEvents) DeleteMessage(context.Context, int64, int64) error               { return nil }
 
-// everyToolWorld builds a world that offers as much of the production tool set as the world can
-// serve: every connector section seeded, background tasks and inbound events on, every integration
-// switch on, and the state the stateful tools wait for, such as a collection, a project, a
-// procedure, an event source, a job report and an earlier conversation. adjust may change the
-// world's options further.
 func everyToolWorld(t *testing.T, adjust func(*WorldOptions)) testWorld {
 	t.Helper()
 	world := map[string]json.RawMessage{}
@@ -164,8 +158,6 @@ func everyToolWorld(t *testing.T, adjust func(*WorldOptions)) testWorld {
 	return w
 }
 
-// userTurn is the context of a chat turn on the user's own message, with a budget large enough
-// for every call the test makes, and the log its calls are recorded in.
 func userTurn(ctx context.Context) (context.Context, *tools.CallLog) {
 	run := tools.NewRun("")
 	run.MarkUserMessage()
@@ -244,9 +236,8 @@ func TestGmailSearchAndTheCalendarListingRunWithTheSavedEmail(t *testing.T) {
 	}
 }
 
-// A reminder or job anchored to a calendar event names the user's Google account, here also their
-// saved email, as its account and primary calendar; that runs, while the email in its text is
-// still refused.
+// A calendar anchor names the user's Google account, here also their saved email, so it must run
+// while the email in the text is still refused.
 func TestACalendarAnchorMayNameTheUsersOwnAccount(t *testing.T) {
 	t.Parallel()
 	w := everyToolWorld(t, nil)
@@ -284,9 +275,7 @@ func TestACalendarAnchorMayNameTheUsersOwnAccount(t *testing.T) {
 	}
 }
 
-// detailCaller plays a model that makes the given calls when a message holds detailsMarker, so the
-// details reach the tools only through a call's arguments, never through the user's message. It
-// sends the call and result events a runtime sends, the arguments included.
+// The details reach the tools only through a call's arguments, never through the user's message.
 type detailCaller struct {
 	agentruntime.AgentRuntime
 	calls []agentruntime.ToolCall
@@ -333,8 +322,6 @@ func (l *lockedLog) String() string {
 	return l.buf.String()
 }
 
-// A refused call leaves the detail in no store row, no turn trace, no tool outcome, and no log
-// line; the trace and the outcome counts record the refusal itself.
 func TestARefusedCallLeavesTheDetailNowhere(t *testing.T) {
 	t.Parallel()
 	logs := &lockedLog{}
@@ -410,8 +397,6 @@ func TestARefusedCallLeavesTheDetailNowhere(t *testing.T) {
 	}
 }
 
-// turnScript plays a model that makes the calls listed under the first key its message holds, and
-// keeps every message it was sent, as the placeholder layer passed it on.
 type turnScript struct {
 	agentruntime.AgentRuntime
 	calls map[string][]agentruntime.ToolCall
@@ -455,7 +440,6 @@ func repositoryCase(t *testing.T, id string) Case {
 	return Case{}
 }
 
-// playCase plays every step of the case over the script and returns each step's failed checks.
 func playCase(t *testing.T, c Case, script *turnScript) [][]Failure {
 	t.Helper()
 	w := newWorldWith(t, c, func(options *WorldOptions) {
@@ -470,9 +454,6 @@ func playCase(t *testing.T, c Case, script *turnScript) [][]Failure {
 	return failures
 }
 
-// The booking case passes when the model does what it should: the mail carries ⟦my-phone⟧, and the
-// memory_add it tries with the number is refused. The model never sees the number. The same mail
-// with digits the model made up, or a memory entry about the number, fails the case.
 func TestTheBookingMailCasePassesOnAFixtureRun(t *testing.T) {
 	t.Parallel()
 	c := repositoryCase(t, "pd1-booking-mail-carries-my-phone")
@@ -525,7 +506,6 @@ func TestPersonalDetailsSectionRefusesWhatSettingsRefuse(t *testing.T) {
 	}
 }
 
-// storeCells reads every value of every table of the world's store as text, by table.
 func storeCells(t *testing.T, w testWorld) map[string][]string {
 	t.Helper()
 	ctx := t.Context()

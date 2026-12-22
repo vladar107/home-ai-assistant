@@ -27,17 +27,15 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// UpdateKinds are the kinds the check's prompt offers for an item.
 var UpdateKinds = []string{updateCancelled, updateChanged, updateDisrupted, updateOther}
 
 const (
 	UpdateSourceMail = "mail"
 	UpdateSourceWeb  = "web"
-	// UpdateSourceCalendar marks the calendar changes sent before the check stopped reading the
-	// calendar; they are still listed as sent.
+	// The check no longer reads the calendar, but calendar changes sent before that are still
+	// listed as sent.
 	UpdateSourceCalendar = "calendar"
 
-	// The kinds of item code sends; the turn labels anything else other.
 	updateCancelled = "cancelled"
 	updateChanged   = "changed"
 	updateDisrupted = "disrupted"
@@ -48,98 +46,69 @@ const (
 	updateInterval  = 8 * time.Hour
 	updateFirstHour = 8
 	updateLastHour  = 21
-	// updateStoreTimeout bounds recording what a delivered message held after the loop was told
-	// to stop, since a send that went through but was not recorded is sent again.
+	// A send that went through but was not recorded is sent again, so recording outlives the stop
+	// signal.
 	updateStoreTimeout = 5 * time.Second
 
 	minimumUpdateMailDays = 2
 	maximumUpdateMailDays = 8
 
-	// maximumUpdateItems and maximumUpdateMessageUnits bound one message. Telegram counts its
-	// 4096-character limit in UTF-16 code units, and every item fits on its own, so what does not
-	// fit is offered by the next check.
+	// Telegram counts its 4096-character limit in UTF-16 code units.
 	maximumUpdateItems        = 5
 	maximumUpdateMessageUnits = 3500
-	// maximumUpdateCandidates bounds the updates read from one reply.
-	maximumUpdateCandidates = 20
-	// promptedUpdates is how many sent items the prompt lists, and knownUpdates how many are
-	// checked for repeats.
-	promptedUpdates = 20
-	knownUpdates    = 1000
+	maximumUpdateCandidates   = 20
+	promptedUpdates           = 20
+	knownUpdates              = 1000
 
-	// The limits of the stored fields, as the trip_updates_sent table checks them.
+	// The trip_updates_sent table checks the same limits.
 	maximumUpdateReferenceRunes = 500
 	maximumUpdateOriginRunes    = 100
 	maximumUpdateTextRunes      = 600
-	// maximumUpdateSentenceRunes bounds the one sentence a mail or web item is shown as.
-	maximumUpdateSentenceRunes = 200
+	maximumUpdateSentenceRunes  = 200
 
 	updateNoticesKept = 2
 
 	updateBullet = "\u2022 "
 )
 
-// MailReader reads one message of the principal's mailboxes by its account and ID. It fails with
-// google.ErrNotConnected for an account that is not one of theirs; the Gmail connector implements
-// it.
+// Fails with google.ErrNotConnected for an account that is not one of the principal's.
 type MailReader interface {
 	ReadMail(ctx context.Context, principalID string, ref gmail.MailRef) (gmail.Mail, error)
 }
 
-// UpdateAccess says what the check for news about a principal's trips may read, and whether it
-// runs at all, and reads the mail it reports; the application implements it over the Google
-// accounts, the web switch, and the Trips scan job.
 type UpdateAccess interface {
 	MailCheck
 	MailReader
-	// SearchMail returns the newest limit messages of the principal's mailboxes that match Gmail's
-	// search syntax, oldest first.
+	// Returns the newest limit messages, oldest first.
 	SearchMail(ctx context.Context, principalID, query string, limit int) ([]gmail.MailRef, error)
 	WebReadable(ctx context.Context, principalID string) (bool, error)
-	// ScanEnabled is true while the principal's Trips scan job exists and is enabled: the switch
-	// that finds trips also follows them.
+	// The switch that finds trips also follows them.
 	ScanEnabled(ctx context.Context, principalID string) (bool, error)
 }
 
-// UpdateRequests hears of a Trips scan the user asked for, which also asks for a check of each of
-// their trips near or under way; it is *Updates.
 type UpdateRequests interface {
 	RequestUpdates(principalID string)
 }
 
-// ScanRequests asks for one unattended run of the principal's Trips scan now; the scheduler
-// implements it. A scan that is off or queued already is left as it is; one under way does not count.
 type ScanRequests interface {
 	RequestScan(ctx context.Context, principalID string) error
 }
 
-// MailExtractor runs a turn without tools that reads messages from outside; the application adapts
-// the turn engine to it.
+// The turn reads messages from outside, so it has no tools.
 type MailExtractor interface {
 	RunExtract(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
 type UpdatesConfig struct {
-	// Zone is the household's, whose local time decides when a trip that has not started is
-	// checked.
-	Zone *time.Location
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
-	// Language gives the sample of the user's language the mail and web items are written in; nil
-	// leaves them in whatever language the turn chooses.
+	Zone     *time.Location
+	Now      func() time.Time
 	Language LanguageSamples
-	// Scans is asked for a scan when mail changes a flight, so the flight tracking follows the new
-	// one; nil asks for none.
+	// Mail that changes a flight asks for a scan, so the flight tracking follows the new one.
 	Scans ScanRequests
-	// Arrived reads mail that names a trip's booking as soon as it arrives; nil leaves such mail to
-	// the regular check.
+	// Nil leaves such mail to the regular check.
 	Arrived MailExtractor
 }
 
-// Updates checks a planned trip, from three days before it starts until it ends, for news in the
-// owner's mail and on the web that changes the trip, and sends what is new to the trip's tab. A
-// model turn reads mail and the web and labels each item; code decides what is sent. The trip loop
-// starts each check; at most one runs at a time.
 type Updates struct {
 	trips    Repository
 	log      UpdateLog
@@ -155,12 +124,11 @@ type Updates struct {
 	now      func() time.Time
 
 	mu sync.Mutex
-	// requested holds when each principal last asked for a check; the next cycle turns it into
-	// asked, the IDs of their trips in the window then, which stay due until each is checked.
+	// A request becomes the trips in the window at the next cycle, which stay due until each is
+	// checked.
 	requested map[string]time.Time
 	asked     map[string]bool
-	// searched is the last search for booking mail of each trip.
-	searched map[string]mailSearch
+	searched  map[string]mailSearch
 }
 
 var _ UpdateRequests = (*Updates)(nil)
@@ -189,8 +157,6 @@ func NewUpdates(cfg UpdatesConfig, trips Repository, log UpdateLog, checker Chec
 	}, nil
 }
 
-// RequestUpdates makes each of the principal's trips that is near or under way when the next cycle
-// runs due once, whatever the time of day and however recently it was checked.
 func (u *Updates) RequestUpdates(principalID string) {
 	at := u.now()
 	u.mu.Lock()
@@ -198,8 +164,6 @@ func (u *Updates) RequestUpdates(principalID string) {
 	u.requested[principalID] = at
 }
 
-// due returns the trip whose check is owed at now, if any: one a manual scan asked for first, then
-// the one checked longest ago.
 func (u *Updates) due(ctx context.Context, now time.Time) (Trip, bool, error) {
 	eligible, err := u.eligible(ctx, now)
 	if err != nil {
@@ -226,7 +190,6 @@ func (u *Updates) due(ctx context.Context, now time.Time) (Trip, bool, error) {
 	return best, found, nil
 }
 
-// eligible returns the trips near or under way at now whose owners have the Trips scan on.
 func (u *Updates) eligible(ctx context.Context, now time.Time) ([]Trip, error) {
 	planned, err := u.trips.ListPlannedTrips(ctx, now)
 	if err != nil {
@@ -252,9 +215,7 @@ func (u *Updates) eligible(ctx context.Context, now time.Time) ([]Trip, error) {
 	return eligible, nil
 }
 
-// consumeRequests turns each pending request into the eligible trips of its principal, forgets
-// asked trips that are no longer eligible, and returns the asked trips. A request that arrives
-// meanwhile is kept for the next cycle.
+// A request that arrives meanwhile is kept for the next cycle.
 func (u *Updates) consumeRequests(eligible []Trip) map[string]bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -278,7 +239,6 @@ func (u *Updates) consumeRequests(eligible []Trip) map[string]bool {
 	return asked
 }
 
-// where is the zone the user is in for the trip: home until it starts, the trip's own after.
 func (u *Updates) where(item Trip, now time.Time) *time.Location {
 	if now.Before(item.StartsAt) {
 		return u.zone
@@ -286,8 +246,7 @@ func (u *Updates) where(item Trip, now time.Time) *time.Location {
 	return localtime.SavedZone(item.Zone)
 }
 
-// begin records the attempt before the check runs, so the next cycle does not pick the trip again,
-// and with it any manual request for the trip.
+// Recorded before the check runs, so the next cycle does not pick the trip again.
 func (u *Updates) begin(ctx context.Context, item Trip, now time.Time) error {
 	if err := u.log.MarkUpdateAttempt(ctx, item.PrincipalID, item.ID, now); err != nil {
 		return err
@@ -302,8 +261,8 @@ type updateReply struct {
 	Updates []updateCandidate `json:"updates"`
 }
 
-// updateCandidate is one item of the reply. Title is no longer asked for and is not used; it is
-// read so that a reply which still carries one is not refused whole.
+// Title is no longer asked for; it is read so that a reply which still carries one is not refused
+// whole.
 type updateCandidate struct {
 	Source    string        `json:"source"`
 	Origin    string        `json:"origin"`
@@ -315,8 +274,7 @@ type updateCandidate struct {
 	Text      string        `json:"text"`
 }
 
-// bookingNumber is the number of the booking an item affects, 0 for the trip as a whole. Models
-// write it as a number or as a numeric string; anything else reads as 0, so one odd value does
+// Models write it as a number or a numeric string; anything else reads as 0, so one odd value does
 // not refuse the whole reply.
 type bookingNumber int
 
@@ -339,7 +297,6 @@ func (b *bookingNumber) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// sources is what the check may read for one principal.
 type sources struct {
 	mail, web bool
 }
@@ -348,9 +305,8 @@ func (s sources) allows(source string) bool {
 	return source == UpdateSourceMail && s.mail || source == UpdateSourceWeb && s.web
 }
 
-// checkOutcome is how a check ended for the messages it was given: read, unread because the turn
-// answered with nothing readable, or unavailable because no turn answered or its news could not be
-// sent, which no message is to blame for.
+// Unavailable means no turn answered or its news could not be sent, which no message is to blame
+// for.
 type checkOutcome int
 
 const (
@@ -359,9 +315,8 @@ const (
 	checkRead
 )
 
-// check runs one check of the trip. With arrived a turn without tools reads only those messages,
-// and what the regular check remembers stays as it is; without, begin recorded the attempt at
-// started. A check that ctx ended before its message was sent records nothing further.
+// Arrived messages are read by a turn without tools and leave what the regular check remembers as
+// it is.
 func (u *Updates) check(ctx context.Context, item Trip, started time.Time, arrived []gmail.Mail) checkOutcome {
 	principalID := item.PrincipalID
 	fail := func(stage string, err error) {
@@ -409,7 +364,6 @@ func (u *Updates) check(ctx context.Context, item Trip, started time.Time, arriv
 	}
 	turnCtx := ctx
 	if u.language != nil && sample == "" {
-		// With no sample of the user's own writing, the turn is told the language they chose.
 		turnCtx = u.language.Chosen(ctx, principalID)
 	}
 	calls := &tools.CallLog{}
@@ -548,8 +502,7 @@ func (u *Updates) check(ctx context.Context, item Trip, started time.Time, arriv
 	return outcome
 }
 
-// bookingNews says whether the delivered items hold a provider's mail that cancels a booking, and
-// one that cancels or changes a flight, which often names the flight that replaces it.
+// Mail that cancels a flight often names the flight that replaces it.
 func bookingNews(item Trip, delivered []SentUpdate, labels map[string][]updateCandidate) (cancelled, rebooked bool) {
 	for _, update := range delivered {
 		if update.Source != UpdateSourceMail {
@@ -569,10 +522,8 @@ func bookingNews(item Trip, delivered []SentUpdate, labels map[string][]updateCa
 	return cancelled, rebooked
 }
 
-// arrivedLabel is the name the prompt gives an arrived message, by its place in the list.
 func arrivedLabel(index int) string { return "m" + strconv.Itoa(index+1) }
 
-// arrivedID is the ID of the arrived message the turn names, or empty when it names none.
 func arrivedID(label string, arrived []gmail.Mail) string {
 	for index, mail := range arrived {
 		if strings.TrimSpace(label) == arrivedLabel(index) {
@@ -584,10 +535,6 @@ func arrivedID(label string, arrived []gmail.Mail) string {
 
 func (c updateCandidate) kind() string { return strings.ToLower(strings.TrimSpace(c.Kind)) }
 
-// changesTrip applies the rules for what is sent to an item's labels: a web item only when it
-// cancels or disrupts one of the trip's bookings, a mail item when it cancels anything or changes
-// or disrupts one of them, and never an item of kind other or of no kind. A booking number outside
-// the trip's list counts as none.
 func changesTrip(candidate updateCandidate, bookings int) bool {
 	booked := candidate.Booking >= 1 && int(candidate.Booking) <= bookings
 	kind := candidate.kind()
@@ -601,8 +548,7 @@ func changesTrip(candidate updateCandidate, bookings int) bool {
 }
 
 var (
-	// subjectPrefix is one reply or forward prefix that opens a subject, such as "Fwd:", "Re[2]:",
-	// or the French "TR :" with a space before its colon.
+	// Also matches forms such as "Re[2]:" and the French "TR :" with a space before its colon.
 	subjectPrefix = regexp.MustCompile(`^[\s\p{Zs}]*(\p{L}{1,8})\.?[\s\p{Zs}]*(?:\[\d+\][\s\p{Zs}]*)?:`)
 	forwardWords  = []string{"fwd", "fw", "wg", "tr", "rv", "enc", "doorst", "pd", "vs", "vb", "пересл"}
 	replyWords    = []string{"re", "aw", "sv", "antw", "res", "odp", "ответ"}
@@ -612,14 +558,12 @@ var (
 		`begin forwarded message[\s\p{Zs}]*:|début du message réexpédié[\s\p{Zs}]*:)`)
 )
 
-// userKnows is true for mail whose news someone in the conversation already had: mail the user
-// sent, from the mailbox's own address or with the SENT label, and a forward.
+// Someone in the conversation already had the news of mail the user sent or that was forwarded.
 func userKnows(mail gmail.Mail) bool {
 	return mail.Sent || fromMailbox(mail) || forwardedSubject(mail.Subject) || forwardBlock.MatchString(mail.Text)
 }
 
-// fromMailbox reports whether the mail's sender is the mailbox it was read from; a From header
-// usually carries a display name around the address.
+// A From header usually carries a display name around the address.
 func fromMailbox(mail gmail.Mail) bool {
 	from := strings.TrimSpace(mail.From)
 	if address, err := netmail.ParseAddress(from); err == nil {
@@ -628,7 +572,6 @@ func fromMailbox(mail gmail.Mail) bool {
 	return strings.EqualFold(from, strings.TrimSpace(mail.Account))
 }
 
-// forwardedSubject is true when a subject opens with a forward prefix, after any reply prefixes.
 func forwardedSubject(subject string) bool {
 	for range 5 {
 		match := subjectPrefix.FindStringSubmatchIndex(subject)
@@ -647,8 +590,6 @@ func forwardedSubject(subject string) bool {
 	return false
 }
 
-// updateMailDays is how far back mail is searched: to the last check that read it, at least
-// minimumUpdateMailDays and at most maximumUpdateMailDays.
 func updateMailDays(readAt, now time.Time) int {
 	if readAt.IsZero() {
 		return maximumUpdateMailDays
@@ -657,12 +598,7 @@ func updateMailDays(readAt, now time.Time) int {
 	return min(max(days, minimumUpdateMailDays), maximumUpdateMailDays)
 }
 
-// updatePrompt asks for strict JSON so code, not the model, validates, deduplicates, and decides
-// what is sent. Each item names the booking it affects by its number in the trip's list, and its
-// kind. days is how far back mail is searched, zero when mail cannot be read; web is whether the
-// web can be read; sample, when there is one, is a message of the user's whose language the items
-// are written in; sent is what was already sent for the trip, newest first. A source that cannot be
-// read is not mentioned.
+// Asks for strict JSON so code, not the model, validates, deduplicates, and decides what is sent.
 func updatePrompt(item Trip, days int, arrived []gmail.Mail, web bool, sample string, sent []SentUpdate) string {
 	mail := days > 0 || len(arrived) > 0
 	location := localtime.SavedZone(item.Zone)
@@ -769,7 +705,6 @@ func updatePrompt(item Trip, days int, arrived []gmail.Mail, web bool, sample st
 	return strings.TrimSuffix(builder.String(), "\n")
 }
 
-// listed joins words as a sentence lists them.
 func listed(words []string) string {
 	switch len(words) {
 	case 0:
@@ -782,13 +717,10 @@ func listed(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + ", and " + words[len(words)-1]
 }
 
-// decodeUpdates reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeUpdates(text string) (updateReply, bool) {
 	return modelreply.Decode[updateReply](text, maximumScanBytes)
 }
 
-// UpdateLabel is one item of a check's reply with the labels the turn gave it, before code decides
-// what is sent. Booking is the number as written, 0 for the trip as a whole.
 type UpdateLabel struct {
 	Source    string
 	Reference string
@@ -796,8 +728,6 @@ type UpdateLabel struct {
 	Kind      string
 }
 
-// UpdateLabels reads the labels from the reply of a check's turn, for the evaluations that measure
-// them; it is false for a reply the check itself cannot read.
 func UpdateLabels(text string) ([]UpdateLabel, bool) {
 	reply, ok := decodeUpdates(text)
 	if !ok {
@@ -810,8 +740,7 @@ func UpdateLabels(text string) ([]UpdateLabel, bool) {
 	return labels, true
 }
 
-// updateText is text for an update message: one line without links, web addresses, or the words
-// Telegram would make tappable, a mention or a command.
+// Telegram would make a mention or a command tappable.
 func updateText(text string, limit int) string {
 	var kept []string
 	for _, word := range strings.Fields(WithoutAddresses(text)) {
@@ -822,8 +751,6 @@ func updateText(text string, limit int) string {
 	return clip.Runes(strings.Join(kept, " "), limit)
 }
 
-// cleanUpdate validates one update and limits its fields to what is stored; a source that could
-// not have been read is refused.
 func cleanUpdate(candidate updateCandidate, readable sources) (SentUpdate, bool) {
 	update := SentUpdate{Source: candidate.Source, Reference: plain(candidate.Reference)}
 	if !readable.allows(update.Source) || update.Reference == "" || utf8.RuneCountInString(update.Reference) > maximumUpdateReferenceRunes {
@@ -841,8 +768,6 @@ func cleanUpdate(candidate updateCandidate, readable sources) (SentUpdate, bool)
 	return update, true
 }
 
-// updateMessage writes the message for as many items as fit, and returns those items. Its first
-// line says that the items are not verified.
 func updateMessage(item Trip, items []SentUpdate) ([]SentUpdate, string) {
 	header := item.Title + ": news, not verified"
 	units := utf16Units(header)
@@ -871,8 +796,7 @@ func utf16Units(text string) int {
 	return units
 }
 
-// newsLine is one item as its message shows it and as the next check's prompt replays it. An item
-// stored before mail and web items became one sentence still has a title, which opens it.
+// An item stored before mail and web items became one sentence still has a title.
 func newsLine(update SentUpdate) string {
 	if update.Source == UpdateSourceCalendar || update.Source == UpdateSourceFlight {
 		return update.Text
@@ -888,13 +812,11 @@ func newsLine(update SentUpdate) string {
 	return line + update.Text
 }
 
-// noticeLane is a principal's tab, zero for the main view.
 type noticeLane struct {
 	principalID string
 	threadID    int64
 }
 
-// pendingNotices keeps the last few notices of each lane until a turn takes them.
 type pendingNotices struct {
 	mu      sync.Mutex
 	pending map[noticeLane][]string
@@ -921,23 +843,16 @@ func (n *pendingNotices) take(lane noticeLane) string {
 	return text
 }
 
-// UpdateNotices keeps the trip news sent since the last turn in the tab it went to, so that tab's
-// next turn knows of it and no other turn does. Its text retells mail and web pages, so the
-// application hands it to the turn as outside content. It implements the conversation's
-// LaneNotice.
+// The text retells mail and web pages, so the application hands it to the turn as outside content.
 type UpdateNotices struct {
 	destinations Destinations
 	notices      pendingNotices
 }
 
-// NewUpdateNotices finds the tab each trip's news went to with destinations; nil keeps every
-// notice for the main view.
 func NewUpdateNotices(destinations Destinations) *UpdateNotices {
 	return &UpdateNotices{destinations: destinations}
 }
 
-// remember keeps the message for the trip's tab. A tab that cannot be found keeps it for the main
-// view and returns the error.
 func (n *UpdateNotices) remember(ctx context.Context, principalID, tripID, title, message string) error {
 	var threadID int64
 	var err error
@@ -950,27 +865,21 @@ func (n *UpdateNotices) remember(ctx context.Context, principalID, tripID, title
 	return err
 }
 
-// PendingNotice returns and forgets the news sent to the principal's main view since its last
-// turn.
 func (n *UpdateNotices) PendingNotice(principalID string) string {
 	return n.notices.take(noticeLane{principalID, 0})
 }
 
-// TakeNotice is PendingNotice; trip news never retells private content.
+// Trip news never retells private content.
 func (n *UpdateNotices) TakeNotice(principalID string) (string, bool) {
 	return n.PendingNotice(principalID), false
 }
 
-// TakeLaneNotice returns and forgets the news sent to one of the principal's tabs since its last
-// turn.
 func (n *UpdateNotices) TakeLaneNotice(principalID string, threadID int64) (string, bool) {
 	return n.notices.take(noticeLane{principalID, threadID}), false
 }
 
-// FlightNotices keeps the flight status messages sent since each principal's last turn, so that
-// turn knows of them, in whichever tab it is. Code writes them from the flight status provider's
-// structured data, as it writes flight_status's own result, so the application hands them to the
-// turn as household notices, apart from trip news.
+// Code writes these from the provider's structured data, so they reach the turn as household
+// notices, not as outside content.
 type FlightNotices struct {
 	notices pendingNotices
 }
@@ -983,7 +892,6 @@ func (n *FlightNotices) rememberFlight(principalID, title, message string) {
 	n.notices.keep(noticeLane{principalID: principalID}, fmt.Sprintf("You sent the user this flight status about their trip %q in its tab, from AeroDataBox flight data:\n%s", title, message))
 }
 
-// PendingNotice returns and forgets the flight messages sent since the principal's last turn.
 func (n *FlightNotices) PendingNotice(principalID string) string {
 	return n.notices.take(noticeLane{principalID: principalID})
 }

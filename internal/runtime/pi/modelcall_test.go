@@ -22,15 +22,12 @@ import (
 type modelCallTurn struct {
 	err      error
 	outcomes map[string]int64
-	// finished counts the duration histogram's records, one per assistant message.
 	finished uint64
 	spans    []sdktrace.ReadOnlySpan
 	turn     trace.SpanContext
 	logs     string
 }
 
-// runModelCallTurn runs one turn under a conversation turn span and collects the model call
-// counter, the model call spans, and the runtime's log.
 func runModelCallTurn(t *testing.T, message string, timeout time.Duration) modelCallTurn {
 	t.Helper()
 	reader := sdkmetric.NewManualReader()

@@ -52,40 +52,31 @@ import (
 )
 
 const (
-	// Token is the bearer token the fake accepts when the seed names none.
 	Token = "sim-home-token"
 
 	liveContextTool = "homeassistant__GetLiveContext"
 )
 
 type Seed struct {
-	// Token overrides Token.
-	Token string `json:"token"`
-	// TimeZone is Home Assistant's own zone; default UTC.
-	TimeZone string    `json:"time_zone"`
-	Entities []Entity  `json:"entities"`
-	Tools    []Tool    `json:"tools"`
-	Services []Service `json:"services"`
-	// Registry and ConfigEntries are what the entity registry and config entries commands list; a
-	// case that reads integrations' entities invents them.
+	Token         string           `json:"token"`
+	TimeZone      string           `json:"time_zone"`
+	Entities      []Entity         `json:"entities"`
+	Tools         []Tool           `json:"tools"`
+	Services      []Service        `json:"services"`
 	Registry      []RegistryEntity `json:"registry"`
 	ConfigEntries []ConfigEntry    `json:"config_entries"`
 }
 
-// RegistryEntity is one entry of the entity registry list.
 type RegistryEntity struct {
 	EntityID      string `json:"entity_id"`
 	Platform      string `json:"platform"`
 	UniqueID      string `json:"unique_id"`
 	ConfigEntryID string `json:"config_entry_id"`
-	// DisabledBy is empty for an enabled entity.
-	DisabledBy string `json:"disabled_by"`
-	// Name and OriginalName are the registry's names for the entity.
-	Name         string `json:"name"`
-	OriginalName string `json:"original_name"`
+	DisabledBy    string `json:"disabled_by"`
+	Name          string `json:"name"`
+	OriginalName  string `json:"original_name"`
 }
 
-// ConfigEntry is one config entry; State is "loaded" unless the case says otherwise.
 type ConfigEntry struct {
 	EntryID string `json:"entry_id"`
 	Domain  string `json:"domain"`
@@ -101,13 +92,9 @@ type Entity struct {
 	DeviceClass string         `json:"device_class"`
 	Area        string         `json:"area"`
 	Attributes  map[string]any `json:"attributes"`
-	// Exposed lists the entity in the live context, as exposing it to Assist does.
-	Exposed bool `json:"exposed"`
-	// Labels are label names, such as assistant-confirm; each becomes a registry label.
-	Labels []string `json:"labels"`
-	// Statistics are the entity's long-term statistics, one point per hour or day as the case likes;
-	// queries aggregate them into buckets.
-	Statistics []Statistic `json:"statistics"`
+	Exposed     bool           `json:"exposed"`
+	Labels      []string       `json:"labels"`
+	Statistics  []Statistic    `json:"statistics"`
 }
 
 type Statistic struct {
@@ -119,8 +106,6 @@ type Statistic struct {
 	State  *float64 `json:"state"`
 }
 
-// Tool is an MCP tool the server lists. Its answer is the text a call returns; effects set entity
-// states when it is called.
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
@@ -135,20 +120,17 @@ type Effect struct {
 	State    string `json:"state"`
 }
 
-// Service is a domain's services with the field names each accepts.
 type Service struct {
 	Domain   string              `json:"domain"`
 	Services map[string][]string `json:"services"`
 }
 
-// Call is one recorded tool or service call.
 type Call struct {
 	// Tool is an MCP tool name, or "service:<domain>.<service>" for a REST service call.
 	Tool      string
 	Arguments json.RawMessage
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -199,29 +181,23 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	token    string
 	location *time.Location
 	now      func() time.Time
 
-	mu     sync.Mutex
-	seed   Seed
-	states map[string]string
-	calls  []Call
-	tools  []Tool
-	// failStates makes reading an entity's state fail with a server error.
+	mu         sync.Mutex
+	seed       Seed
+	states     map[string]string
+	calls      []Call
+	tools      []Tool
 	failStates bool
-	// holdStates, while set, holds every read of an entity's state until it is closed.
 	holdStates chan struct{}
-	// stateReads are the entities whose state was asked for, and requests counts every REST call
-	// and WebSocket connection.
 	stateReads []string
 	requests   int
 }
 
-// StartAt is Start with the clock that "today", "this week" and rolling periods count from.
 func StartAt(raw json.RawMessage, now func() time.Time) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -259,7 +235,6 @@ func StartAt(raw json.RawMessage, now func() time.Time) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test, with now as its clock.
 func New(t testing.TB, raw json.RawMessage, now func() time.Time) *Server {
 	t.Helper()
 	s, err := StartAt(raw, now)
@@ -270,17 +245,14 @@ func New(t testing.TB, raw json.RawMessage, now func() time.Time) *Server {
 	return s
 }
 
-// Token is the bearer token the fake accepts.
 func (s *Server) Token() string { return s.token }
 
-// Calls are the tool and service calls received so far, oldest first.
 func (s *Server) Calls() []Call {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.calls)
 }
 
-// State is an entity's current state, and whether the entity exists.
 func (s *Server) State(entityID string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -288,7 +260,6 @@ func (s *Server) State(entityID string) (string, bool) {
 	return state, found
 }
 
-// SetAttributes replaces the extra attributes of a seeded entity, as a sensor's update would.
 func (s *Server) SetAttributes(entityID string, attributes map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -299,29 +270,24 @@ func (s *Server) SetAttributes(entityID string, attributes map[string]any) {
 	}
 }
 
-// StateReads are the entities whose state was read, in order.
 func (s *Server) StateReads() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.stateReads)
 }
 
-// Requests counts the REST requests and WebSocket connections received so far.
 func (s *Server) Requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.requests
 }
 
-// FailStates makes every read of an entity's state fail until it is called again with false.
 func (s *Server) FailStates(fail bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failStates = fail
 }
 
-// HoldStates makes every read of an entity's state wait until release is called or the request
-// ends, as a Home Assistant that stopped answering would.
 func (s *Server) HoldStates() (release func()) {
 	hold := make(chan struct{})
 	s.mu.Lock()
@@ -338,14 +304,12 @@ func (s *Server) HoldStates() (release func()) {
 	}
 }
 
-// RemoveConfigEntry drops a config entry, as deleting the integration's entry would.
 func (s *Server) RemoveConfigEntry(entryID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seed.ConfigEntries = slices.DeleteFunc(s.seed.ConfigEntries, func(entry ConfigEntry) bool { return entry.EntryID == entryID })
 }
 
-// SetConfigEntryState changes the state a config entry reports, such as "setup_retry".
 func (s *Server) SetConfigEntryState(entryID, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -469,8 +433,6 @@ func (s *Server) callService(w http.ResponseWriter, r *http.Request) {
 	simkit.WriteJSON(w, http.StatusOK, []any{})
 }
 
-// trackParcel makes a parcel integration's track_parcel and untrack_parcel services do what they
-// do in Home Assistant: the number joins, or leaves, the parcels of the entry's incoming sensor.
 // The caller holds the lock.
 func (s *Server) trackParcel(domain, service string, body []byte) {
 	if service != "track_parcel" && service != "untrack_parcel" {
@@ -572,7 +534,6 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// liveContext writes the exposed entities in the overview format Home Assistant's own tool uses.
 func (s *Server) liveContext() string {
 	var builder strings.Builder
 	builder.WriteString("Live Context: An overview of the areas and the devices in this smart home:\n")
@@ -770,8 +731,6 @@ func advance(at time.Time, unit string, count int) time.Time {
 	return at.AddDate(0, 0, count)
 }
 
-// periodStatistic aggregates a statistic over a calendar or rolling period counted from the
-// fake's clock; without a period it covers every point.
 func (s *Server) periodStatistic(command socketCommand) (any, bool) {
 	start, end := time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 	now := s.now().In(s.location)
@@ -821,7 +780,6 @@ func (s *Server) periodStatistic(command socketCommand) (any, bool) {
 	return result, true
 }
 
-// bucketStatistics groups a statistic's points into day, week or month buckets over a time range.
 func (s *Server) bucketStatistics(command socketCommand) (any, bool) {
 	start, startErr := time.Parse(time.RFC3339, command.StartTime)
 	end, endErr := time.Parse(time.RFC3339, command.EndTime)

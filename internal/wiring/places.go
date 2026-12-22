@@ -13,8 +13,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// placeAnchors resolves a job's place anchor to the owner's own saved place. A place has no
-// occurrence until an arrival or a leaving, which placeEvents hands to the scheduler.
+// A place has no occurrence until an arrival or a leaving, which placeEvents hands to the
+// scheduler.
 type placeAnchors struct {
 	locations *userlocation.Service
 }
@@ -34,7 +34,6 @@ func (p placeAnchors) ResolveAnchor(ctx context.Context, principalID string, anc
 	return occurrence, nil
 }
 
-// GuardAnchor stores a job anchored to a place while the place cannot be deleted.
 func (p placeAnchors) GuardAnchor(ctx context.Context, principalID string, anchor schedule.Anchor, store func() error) error {
 	err := p.locations.GuardPlace(ctx, principalID, anchor.PlaceID, store)
 	if errors.Is(err, userlocation.ErrPlaceGone) {
@@ -43,7 +42,6 @@ func (p placeAnchors) GuardAnchor(ctx context.Context, principalID string, ancho
 	return err
 }
 
-// watchPlaces hands the user's saved places to place watches.
 type watchPlaces struct {
 	locations *userlocation.Service
 }
@@ -68,8 +66,6 @@ func (p watchPlaces) GuardPlace(ctx context.Context, principalID, placeID string
 	return err
 }
 
-// webPlaces hands the user's saved places to the weather forecast and weather watches, which look
-// them up before geocoding a name.
 type webPlaces struct {
 	locations *userlocation.Service
 }
@@ -82,8 +78,6 @@ func (p webPlaces) FindSavedPlace(ctx context.Context, principalID, name string)
 	return web.Place{Name: place.Name, Latitude: place.Latitude, Longitude: place.Longitude}, true, nil
 }
 
-// placeEvents hands each arrival and leaving to the jobs anchored to the place and to the place
-// watches on it; nil leaves either out.
 type placeEvents struct {
 	scheduler *schedule.Service
 	watches   *watch.Service
@@ -101,8 +95,7 @@ func (p placeEvents) PlaceEvent(ctx context.Context, event userlocation.PlaceEve
 	}
 }
 
-// placeDependents names the jobs anchored to a place and the place watches on it, so a place in use
-// is not deleted.
+// Names what uses a place, so a place in use is not deleted.
 type placeDependents struct {
 	scheduler *schedule.Service
 	watches   *watch.Service

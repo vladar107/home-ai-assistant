@@ -18,7 +18,7 @@ const (
 	// limiter's wait behind another lookup.
 	toolTimeout = 40 * time.Second
 
-	// lookupHorizon keeps the units for flights that are near.
+	// In days; keeps the units for flights that are near.
 	lookupHorizon = 7
 )
 
@@ -44,8 +44,7 @@ var definitions = []tools.Definition{{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the tool; the broker asks only while the principal has Flight status on. A
-// scheduled run receives it too, since it only reads.
+// The broker asks only while the principal has Flight status on.
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	return tools.Contribution{Guidance: guidance, Definitions: definitions}, nil
 }

@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// A web search whose query holds a placeholder is denied before the search check, so the user is
-// offered no card showing a token and nothing is searched, and the turn's trace labels the search
-// with the real value.
 func TestWebSearchWithAPlaceholderIsDenied(t *testing.T) {
 	t.Parallel()
 	profiles := filepath.Join(t.TempDir(), "profiles")

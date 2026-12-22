@@ -18,8 +18,6 @@ import (
 
 const olderModelList = `{"openai-codex":{"models":[{"id":"older-model","name":"Older","reasoning":true,"contextWindow":200000}]}}`
 
-// newModelListHarness is the application on the Pi stand-in, not started yet, with a list of an
-// earlier Pi release in each user's profile.
 func newModelListHarness(t *testing.T) *conversationHarness {
 	t.Helper()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -34,7 +32,6 @@ func newModelListHarness(t *testing.T) *conversationHarness {
 	return h
 }
 
-// waitFor returns once done holds, or fails with the test's own time limit.
 func (h *conversationHarness) waitFor(what string, done func() bool) {
 	h.t.Helper()
 	for !done() {
@@ -54,7 +51,6 @@ func (h *conversationHarness) waitModelList(principal, model string) {
 	})
 }
 
-// modelsReport reads how Pi was asked for the principal's models, and false when it was not.
 func (h *conversationHarness) modelsReport(principal string) (pifixture.Report, bool) {
 	h.t.Helper()
 	var report pifixture.Report
@@ -71,7 +67,6 @@ func (h *conversationHarness) modelsReport(principal string) (pifixture.Report, 
 	return report, true
 }
 
-// wantModels asks /model as the user and compares the models it offers.
 func (h *conversationHarness) wantModels(updateID, userID int64, want ...string) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, "/model"))
@@ -148,7 +143,6 @@ func TestSilentPiAtStartupDelaysNeitherTheStartNorTheShutdown(t *testing.T) {
 	})
 	h.wantModels(1, 101, "older-model")
 
-	// stop fails the test when a service does not end within its limit.
 	h.stop()
 	if err := syscall.Kill(report.PID, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("Pi %d still runs after the shutdown: %v", report.PID, err)

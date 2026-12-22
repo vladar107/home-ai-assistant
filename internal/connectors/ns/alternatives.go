@@ -11,19 +11,13 @@ import (
 )
 
 const (
-	// MaximumAlternatives is how many trips one alternatives query returns at most.
 	MaximumAlternatives = 6
-	// shortTransferMinutes is the change between trains short enough that NS is also asked for the
-	// trips it plans with extra transfer time.
+	// At or below this change between trains, NS is also asked for trips with extra transfer time.
 	shortTransferMinutes = 2
 )
 
-// Alternatives plans the next trips under the principal's own trains switch: those whose first
-// train leaves at or after At, none cancelled. When the first one leaves 2 minutes or less to change
-// between trains, NS is also asked with the first extra transfer time its departure checks use:
-// a trip from that plan whose first train is new is included, noted as planned with it, and one
-// whose first train a plain trip already takes is told on that trip as the connection if the change
-// is missed.
+// After a short first change NS is also asked with extra transfer time, so the user sees the
+// connection they get if the change is missed.
 func (s *Service) Alternatives(ctx context.Context, principalID string, query transit.AlternativeQuery) ([]transit.Departure, error) {
 	if query.Limit < 1 || query.Limit > MaximumAlternatives {
 		return nil, &transit.RefusalError{Text: fmt.Sprintf("ask for 1 to %d alternatives.", MaximumAlternatives)}
@@ -54,9 +48,6 @@ func (s *Service) Alternatives(ctx context.Context, principalID string, query tr
 	return found[:min(len(found), query.Limit)], nil
 }
 
-// upcomingTrips are the plan's trips whose first train leaves at or after at, as alternatives,
-// leaving out cancelled ones; short reports that the first of them has a change between trains of
-// shortTransferMinutes or less.
 func (s *Service) upcomingTrips(response tripsResponse, from, to station, at time.Time, changeTime int) ([]transit.Departure, bool) {
 	var found []transit.Departure
 	short := false
@@ -81,8 +72,6 @@ func (s *Service) upcomingTrips(response tripsResponse, from, to station, at tim
 	return found, short
 }
 
-// shortTransfer reports whether the trip changes between two trains with shortTransferMinutes or
-// less between arriving and leaving, by live times where NS has them.
 func shortTransfer(item trip) bool {
 	moment := func(at stop) (time.Time, bool) {
 		if actual, ok := parseTime(at.ActualDateTime); ok {
@@ -104,7 +93,6 @@ func shortTransfer(item trip) bool {
 	return false
 }
 
-// sameTrip reports whether two planned trips take the same trains at the same times.
 func sameTrip(a, b transit.Departure) bool {
 	if !a.Planned.Equal(b.Planned) || !a.PlannedArrival.Equal(b.PlannedArrival) || len(a.Legs) != len(b.Legs) {
 		return false
@@ -117,9 +105,8 @@ func sameTrip(a, b transit.Departure) bool {
 	return true
 }
 
-// mergeLonger adds the trips planned with extra transfer time to the plain ones. A trip whose first
-// train a plain trip takes too is not its own alternative, so the limit counts distinct first
-// trains; its later connection is noted on the plain trip instead.
+// A trip whose first train a plain trip takes too is not its own alternative, so the limit counts
+// distinct first trains.
 func (s *Service) mergeLonger(found, longer []transit.Departure) []transit.Departure {
 	plain := len(found)
 	noted := make(map[int]bool)
@@ -140,8 +127,6 @@ func (s *Service) mergeLonger(found, longer []transit.Departure) []transit.Depar
 	return found
 }
 
-// missedChange tells the connection a longer trip takes where it parts from the plain one, such as
-// "If the 2-minute change is missed: IC 1724 at 08:40 from Amersfoort Centraal, arriving 08:53."
 func (s *Service) missedChange(plain, longer transit.Departure) string {
 	clock := func(at time.Time) string { return at.In(s.location).Format("15:04") }
 	moment := func(planned, actual time.Time) time.Time {

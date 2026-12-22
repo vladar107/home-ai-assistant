@@ -9,9 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// Migration 022 rebuilds the three watch tables; the transit watch, window state, and queued alert
-// stored before it must survive with their values, and the rebuilt tables must accept a home
-// watch, ten messages in a window, and the start of a condition.
 func TestMigrationHomeWatchesKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -116,9 +113,6 @@ func TestMigrationHomeWatchesKeepsExistingRows(t *testing.T) {
 	}
 }
 
-// Migration 025 rebuilds the three watch tables again; transit and home watches, their window
-// states with the start of a condition, and their queued and finished alerts must survive, and the
-// rebuilt tables must accept an agent watch whose alert is private.
 func TestMigrationAgentWatchesKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

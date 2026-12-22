@@ -1,10 +1,5 @@
-// Package placeholder replaces email addresses and phone numbers in model-bound text with
-// per-principal tokens such as ⟦email-k3f9qa example.com⟧, and resolves tokens the model sends
-// back, including address tokens allocated when calendar addresses were hidden too. Tokens live in
-// a vault, so the same value always gets the same token, and only the principal's own vault can
-// resolve them. The user's own saved email address and phone number become the fixed tokens
-// ⟦my-email⟧ and ⟦my-phone⟧ instead, and ⟦my-email⟧, ⟦my-phone⟧ and ⟦my-address⟧ resolve to the
-// user's saved details.
+// The same value always gets the same token, and only the principal's own vault can resolve it.
+// Address tokens remain from when calendar addresses were hidden too.
 package placeholder
 
 import (
@@ -17,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 )
 
-// Kind is the kind of value a token stands for.
 type Kind string
 
 const (
@@ -26,29 +20,23 @@ const (
 	Address Kind = "address"
 )
 
-// Vault keeps one principal's values and their token suffixes. Token allocates a suffix for a new
-// value and returns the existing one for a known value. A suffix is six characters of lowercase
-// base32 (a-z, 2-7).
+// A suffix is six characters of lowercase base32 (a-z, 2-7).
 type Vault interface {
 	Token(ctx context.Context, principalID string, kind Kind, value string) (string, error)
 	Value(ctx context.Context, principalID string, kind Kind, suffix string) (string, bool, error)
 }
 
-// Mapper hides and resolves values for one principal. It holds no state of its own, so it is safe
-// for concurrent use when its vault is.
+// Holds no state of its own, so it is safe for concurrent use when its vault is.
 type Mapper struct {
 	vault       Vault
 	principalID string
 	details     personal.Details
 }
 
-// New returns the mapper for principalID over vault, for a principal with no saved details.
 func New(vault Vault, principalID string) *Mapper {
 	return &Mapper{vault: vault, principalID: principalID}
 }
 
-// WithDetails returns a copy of the mapper over the principal's saved details: it hides their own
-// email and phone behind fixed tokens and resolves the fixed tokens to the details.
 func (m *Mapper) WithDetails(details personal.Details) *Mapper {
 	copied := *m
 	copied.details = details
@@ -57,15 +45,12 @@ func (m *Mapper) WithDetails(details personal.Details) *Mapper {
 
 var (
 	neutralizer = strings.NewReplacer("⟦", "[", "⟧", "]")
-	// forgedFixed is what concealOwn neutralizes: text that reads as a fixed token or a near miss.
+	// Text that reads as a fixed token or a near miss.
 	forgedFixed = regexp.MustCompile(`(?i)⟦\s*my[-_ ][^⟦⟧]{0,40}⟧?`)
 	fixedToken  = map[personal.Kind]string{personal.Email: "⟦my-email⟧", personal.Phone: "⟦my-phone⟧"}
 )
 
-// Hide returns text with the principal's own saved email and phone replaced by ⟦my-email⟧ and
-// ⟦my-phone⟧, and every other email address and phone number found by pattern replaced by its
-// token. Literal ⟦ and ⟧ in text become ordinary brackets first, so text cannot carry a forged
-// token.
+// Literal ⟦ and ⟧ become ordinary brackets first, so text cannot carry a forged token.
 func (m *Mapper) Hide(ctx context.Context, text string) (string, error) {
 	text = m.hideOwn(neutralizer.Replace(text))
 	text, err := m.replaceSpans(ctx, text, Email, findEmails(text))
@@ -75,7 +60,6 @@ func (m *Mapper) Hide(ctx context.Context, text string) (string, error) {
 	return m.replaceSpans(ctx, text, Phone, findPhones(text))
 }
 
-// conceal is Hide when hide is on, and concealOwn otherwise.
 func (m *Mapper) conceal(ctx context.Context, text string, hide bool) (string, error) {
 	if hide {
 		return m.Hide(ctx, text)
@@ -83,16 +67,13 @@ func (m *Mapper) conceal(ctx context.Context, text string, hide bool) (string, e
 	return m.concealOwn(text), nil
 }
 
-// concealOwn returns text with only the principal's own saved email and phone replaced by their
-// fixed tokens, for runs that hide nothing else. Text that reads as a fixed token becomes ordinary
-// brackets first, so it cannot forge one; other tokens are left as they are, since they resolve
-// whether or not hiding is on.
+// Text that reads as a fixed token becomes ordinary brackets first, so it cannot forge one. Other
+// tokens are left as they are, since they resolve whether or not hiding is on.
 func (m *Mapper) concealOwn(text string) string {
 	return m.hideOwn(forgedFixed.ReplaceAllStringFunc(text, neutralizer.Replace))
 }
 
-// hideOwn replaces every occurrence of the saved email and phone, however it is written. The
-// saved address is never replaced: it stays readable.
+// The saved address is never replaced: it stays readable.
 func (m *Mapper) hideOwn(text string) string {
 	own := personal.Details{Email: m.details.Email, Phone: m.details.Phone}
 	matches := own.Find(text)

@@ -17,14 +17,13 @@ var _ export.Store = (*Store)(nil)
 
 var identifierPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// exportColumn is one column of a table a section exports, with its declared type.
 type exportColumn struct {
 	name     string
 	typeName string
 }
 
-// exportColumns returns the table's columns other than principal_id. Only a table that has a
-// principal_id column is exported, so every query below is scoped to one principal.
+// Only a table that has a principal_id column is exported, so every query below is scoped to one
+// principal.
 func exportColumns(ctx context.Context, queryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, table string) ([]exportColumn, error) {
@@ -223,7 +222,6 @@ func (s *Store) RestoreRows(ctx context.Context, principalID string, writes []ex
 	return nil
 }
 
-// storedValue turns a value read from a file back into what its column holds.
 func storedValue(value any, typeName string) (any, error) {
 	switch v := value.(type) {
 	case nil, string, int64, float64:

@@ -15,8 +15,8 @@ const (
 	settingsTable   = "memory_settings"
 )
 
-// Exporter is the memory section of a user's export: every entry and procedure. Each one shapes
-// what the assistant does, so a restore preview shows its text in full.
+// Each entry and procedure shapes what the assistant does, so a restore preview shows its text in
+// full.
 func Exporter() export.Exporter { return memoryExporter{} }
 
 type memoryExporter struct{}
@@ -27,8 +27,6 @@ func (memoryExporter) Section() export.Section {
 
 func (memoryExporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds each entry and procedure the memory does not hold, judged as a new one would be: the
-// same text or title already kept counts as already there, and the memory's caps still hold.
 func (memoryExporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, entriesTable)
 	if err != nil {
@@ -137,9 +135,6 @@ func planProcedures(ctx context.Context, plan *export.Planning, rows []export.Ro
 	return nil
 }
 
-// SettingsExporter is the settings section of a user's export: whether the assistant keeps a
-// memory and learns from feedback and from finished requests. A setting already chosen here is
-// left as it is.
 func SettingsExporter() export.Exporter { return settingsExporter{} }
 
 type settingsExporter struct{}
@@ -201,9 +196,8 @@ const (
 	storedLayout = "2006-01-02T15:04:05.000Z"
 )
 
-// DailyNotesExporter is the daily notes section of a user's export: the note of each day, empty
-// ones included, so a restored account does not summarise those days again. It is a section of
-// its own, so the memory section's version stays as it was.
+// Empty notes are included, so a restored account does not summarise those days again. It is a
+// section of its own, so the memory section's version stays as it was.
 func DailyNotesExporter() export.Exporter { return dailyNotesExporter{} }
 
 type dailyNotesExporter struct{}
@@ -214,8 +208,6 @@ func (dailyNotesExporter) Section() export.Section {
 
 func (dailyNotesExporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds the note of each day the principal holds no note for. A day that has one keeps it: the
-// same note counts as already there, and a different one is skipped.
 func (dailyNotesExporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, dailyNotesTable)
 	if err != nil {
@@ -249,7 +241,6 @@ func (dailyNotesExporter) Plan(ctx context.Context, plan *export.Planning, _ int
 	return nil
 }
 
-// dailyNote reads a row of the file as the note it holds, and whether the run could have stored it.
 func dailyNote(row export.Row) (DailyNote, bool) {
 	_, dayText := row["day"].(string)
 	_, noteText := row["note"].(string)

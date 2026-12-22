@@ -7,9 +7,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// Migration 060 rebuilds trip_updates_sent to take flight changes: every row sent before it keeps
-// its fields, the recent index is back, the trip's cascade still holds, and a flight change can be
-// recorded.
 func TestMigrationTripFlightsKeepsEverySentUpdate(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

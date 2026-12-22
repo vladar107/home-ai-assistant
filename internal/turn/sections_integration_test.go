@@ -57,15 +57,12 @@ func (plainTelemetry) ContextLogger(_ context.Context, logger *slog.Logger) *slo
 	return logger
 }
 
-// unreadableRoutes is the store with its route list failing, as a locked or damaged table would.
 type unreadableRoutes struct{ routes.Repository }
 
 func (unreadableRoutes) ListRoutes(context.Context, string) ([]routes.Route, error) {
 	return nil, errors.New("routes table is unreadable")
 }
 
-// A section whose read fails is left out and logged while the others stay and the turn answers;
-// a user with no routes or watches gets no section, and an agent watch check gets none either.
 func TestAFailingSectionReadLeavesOnlyThatSectionOut(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

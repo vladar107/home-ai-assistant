@@ -70,8 +70,8 @@ const listGuidance = "Watches: watch_list shows the user's watches with their id
 
 const agentListGuidance = " An agent watch instead runs one read-only model turn per check, on the user's own subscription, to check anything the tools can look at, such as a price, a mail, or a page."
 
-// triggerGuidance is when to offer or propose a watch. It stays direct while the write tools are
-// deferred, so the model offers a watch it has not loaded yet.
+// Stays direct while the write tools are deferred, so the model offers a watch it has not loaded
+// yet.
 func triggerGuidance(kinds []string) string {
 	guidance := "Suggest a watch instead of a scheduled report when the user wants to hear only when something goes wrong, such as tell me if my 07:42 is cancelled or more than 5 minutes late, or warn me about disruptions before I leave: a watch stays silent while all is fine, costs no model turn, and alerts within minutes, while a scheduled report runs the model at a fixed time and always sends a message. A report remains right for a summary the user wants every time."
 	if slices.Contains(kinds, KindHome) {
@@ -126,8 +126,8 @@ func proposeGuidance(zone string, kinds []string) string {
 
 const listDescription = "List the user's watches with their ids, targets, triggers, days, and windows."
 
-// listWritesDescription is watch_list's description while the write tools are offered, which a chat
-// turn declares only once their group is loaded.
+// Used only while the write tools are offered; a chat turn declares them once their group is
+// loaded.
 const listWritesDescription = listDescription + " watch_propose, watch_update, and watch_remove, in the " + writeGroup + " group, set up, change, and delete a watch."
 
 var listDefinition = tools.Definition{
@@ -211,8 +211,8 @@ var _ tools.Provider = (*Service)(nil)
 var _ approval.Executor = (*Service)(nil)
 var _ approval.Undoer = (*Service)(nil)
 
-// Contribute offers nothing until an evaluator is registered, so watches are never promised before
-// they can be checked; the write tools need the approval service as well.
+// Offers nothing until an evaluator is registered, so watches are never promised before they can be
+// checked.
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	if !s.Available() {
 		return tools.Contribution{}, nil
@@ -262,35 +262,33 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 	}
 }
 
-// specArguments are the fields of a watch as the model gives them.
 type specArguments struct {
-	Mode          string     `json:"mode"`
-	From          string     `json:"from"`
-	To            string     `json:"to"`
-	Via           string     `json:"via"`
-	Stop          string     `json:"stop"`
-	Line          string     `json:"line"`
-	Stations      []string   `json:"stations"`
-	Route         string     `json:"route"`
-	Name          string     `json:"name"`
-	Entity        string     `json:"entity"`
-	Condition     *Condition `json:"condition"`
-	Check         *Check     `json:"check"`
-	Departure     string     `json:"departure"`
-	MinutesBefore int        `json:"minutes_before"`
-	WindowFrom    string     `json:"window_from"`
-	WindowUntil   string     `json:"window_until"`
-	Days          []string   `json:"days"`
-	Date          string     `json:"date"`
-	Triggers      []string   `json:"triggers"`
-	DelayMinutes  int        `json:"delay_minutes"`
-	Timezone      string     `json:"timezone"`
-	Language      string     `json:"language"`
-	// CurrentLocation, WithinMinutes, and ThresholdMM are a weather watch's.
-	CurrentLocation bool     `json:"current_location"`
-	WithinMinutes   int      `json:"within_minutes"`
-	ThresholdMM     *float64 `json:"threshold_mm"`
-	// PauseWhileTraveling is nil when the model left the flag alone.
+	Mode            string     `json:"mode"`
+	From            string     `json:"from"`
+	To              string     `json:"to"`
+	Via             string     `json:"via"`
+	Stop            string     `json:"stop"`
+	Line            string     `json:"line"`
+	Stations        []string   `json:"stations"`
+	Route           string     `json:"route"`
+	Name            string     `json:"name"`
+	Entity          string     `json:"entity"`
+	Condition       *Condition `json:"condition"`
+	Check           *Check     `json:"check"`
+	Departure       string     `json:"departure"`
+	MinutesBefore   int        `json:"minutes_before"`
+	WindowFrom      string     `json:"window_from"`
+	WindowUntil     string     `json:"window_until"`
+	Days            []string   `json:"days"`
+	Date            string     `json:"date"`
+	Triggers        []string   `json:"triggers"`
+	DelayMinutes    int        `json:"delay_minutes"`
+	Timezone        string     `json:"timezone"`
+	Language        string     `json:"language"`
+	CurrentLocation bool       `json:"current_location"`
+	WithinMinutes   int        `json:"within_minutes"`
+	ThresholdMM     *float64   `json:"threshold_mm"`
+	// Nil when the model left the flag alone.
 	PauseWhileTraveling *bool `json:"pause_while_traveling"`
 }
 
@@ -308,15 +306,15 @@ type removeArguments struct {
 	WatchID string `json:"watch_id"`
 }
 
-// confirmedWatch is a proposed watch. Its spec is flattened into it, so a proposal recorded before
-// the travel flag existed, which is a bare spec, still decodes.
+// The spec is flattened, so a proposal recorded before the travel flag existed, which is a bare
+// spec, still decodes.
 type confirmedWatch struct {
 	Spec
 	TravelPause bool `json:"pause_while_traveling,omitempty"`
 }
 
-// confirmedUpdate is the watch as it will be, with its last change as proposed, so a watch changed
-// before the press is not overwritten. A nil TravelPause keeps the watch's flag.
+// Holds the watch's last change as proposed, so a watch changed before the press is not
+// overwritten. A nil TravelPause keeps the flag.
 type confirmedUpdate struct {
 	WatchID     string    `json:"watch_id"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -324,8 +322,6 @@ type confirmedUpdate struct {
 	TravelPause *bool     `json:"pause_while_traveling,omitempty"`
 }
 
-// prepare turns a kind and the model's arguments into a normalized spec, refusing a kind that
-// cannot be checked yet and a target its evaluator cannot check for the principal.
 func (s *Service) prepare(ctx context.Context, principalID, kind string, arguments specArguments) (Spec, error) {
 	spec, err := s.specOf(kind, arguments)
 	if err != nil {
@@ -402,7 +398,6 @@ func (s *Service) specOf(kind string, arguments specArguments) (Spec, error) {
 	return normalize(spec, s.now())
 }
 
-// argumentsOf is a stored spec in the form the model gives, for applying a change to it.
 func argumentsOf(spec Spec) specArguments {
 	arguments := specArguments{
 		Mode: spec.Target.Mode, From: spec.Target.From, To: spec.Target.To, Via: spec.Target.Via,
@@ -427,9 +422,6 @@ func argumentsOf(spec Spec) specArguments {
 	return arguments
 }
 
-// overlay applies the fields the model gave to the current ones. Days and a date replace each
-// other, a new mode drops the other mode's target fields, and a new device name or entity replaces
-// both of the device's.
 func overlay(current, change specArguments) specArguments {
 	next := current
 	if mode := strings.TrimSpace(change.Mode); mode != "" && !strings.EqualFold(mode, current.Mode) {
@@ -523,10 +515,6 @@ func (s *Service) proposeWatch(ctx context.Context, principalID string, call too
 	return s.act(ctx, principalID, proposal)
 }
 
-// AgentProposal builds the proposal of an agent watch named name that runs check every day and
-// all day, in the principal's default zone, for a caller outside a chat turn to offer, such as the
-// inbox check. It is the proposal watch_propose makes, refused past the watch caps; an error says
-// why the watch cannot be set up.
 func (s *Service) AgentProposal(ctx context.Context, principalID, name string, check Check) (approval.Proposal, error) {
 	proposal, refusal, err := s.newWatchProposal(ctx, principalID, KindAgent, specArguments{Name: name, Check: &check})
 	if err != nil {
@@ -538,8 +526,6 @@ func (s *Service) AgentProposal(ctx context.Context, principalID, name string, c
 	return proposal, nil
 }
 
-// newWatchProposal builds the proposal of a new watch of the kind, or the refusal the model reads:
-// a spec that cannot be checked, or one more watch than the caps allow.
 func (s *Service) newWatchProposal(ctx context.Context, principalID, kind string, arguments specArguments) (approval.Proposal, string, error) {
 	spec, err := s.prepare(ctx, principalID, kind, arguments)
 	if err != nil {
@@ -650,7 +636,6 @@ func (s *Service) proposeRemoval(ctx context.Context, principalID string, call t
 	return s.act(ctx, principalID, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: watch.Kind + " watch", TargetName: watch.Label()}, ActAfterOutside: true})
 }
 
-// act makes the change at once in a clean turn and proposes it otherwise.
 func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	return approvaltool.Act(ctx, s.proposer, s.logger, "watch.proposal.failed", principalID, proposal), nil
 }
@@ -659,9 +644,8 @@ func (s *Service) ActionTools() []string {
 	return []string{toolPropose, toolUpdate, toolRemove}
 }
 
-// ExecuteApproved stores, changes, or deletes the confirmed watch. The spec is validated again,
-// because a one-off window can pass and the principal's count can change before the press, and
-// the approval's own ID becomes the watch ID so a second execution cannot create a second watch.
+// Validated again because a one-off window can pass and the principal's count can change before the
+// press. The approval's ID becomes the watch ID so a second execution cannot create a second watch.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	language := locale.From(ctx)
 	switch record.Tool {
@@ -814,8 +798,6 @@ func (s *Service) executeUpdate(ctx context.Context, record approval.Record) (ap
 	return approval.Outcome{Text: "Changed. " + s.nextWindow(spec, locale.English), UserText: changedNext.FormatIn(language, s.nextWindow(spec, language)), Undo: undo}, nil
 }
 
-// nextWindow says when the watch next checks, within the coming week. A watch that checks all day
-// says how often instead, since the end of today's window is no end to it.
 func (s *Service) nextWindow(spec Spec, language locale.Language) string {
 	if allDay(spec.Kind) && spec.Start == startOfDay && spec.End == endOfDay {
 		return checkingAllDay.FormatIn(language, spec.DescribeDaysIn(language), spec.checkEveryIn(language))
@@ -843,8 +825,7 @@ func (s *Service) nextWindow(spec Spec, language locale.Language) string {
 	return ""
 }
 
-// intentName is the watch as the intent check reads it: its label and, when it has one, its
-// language, so a request to change only the language still reads as requested.
+// Includes the language, so a request to change only the language still reads as requested.
 func intentName(spec Spec) string {
 	name := spec.Label()
 	if spec.Kind == KindAgent && spec.Check != nil {
@@ -880,7 +861,6 @@ func tooManyText() string {
 	return fmt.Sprintf("You already have %d watches, which is the most allowed; delete one in /jobs first.", MaximumWatchesPerPrincipal)
 }
 
-// renderWatches is the principal's watches as the model reads them.
 func (s *Service) renderWatches(watches []Watch) string {
 	if len(watches) == 0 {
 		return "The user has no watches."

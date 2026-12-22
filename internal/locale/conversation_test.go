@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// A turn's language changes for everything that reads it afterwards, the goroutines the turn
-// started included, while a context below that sets its own language keeps it and a context
-// outside any turn has nothing to change.
 func TestATurnsLanguageChangesMidTurn(t *testing.T) {
 	turn := WithTurn(context.Background(), Russian)
 	if From(turn) != Russian {

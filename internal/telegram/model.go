@@ -21,14 +21,12 @@ const (
 	modelDefaultAction = "d"
 	modelListAction    = "l"
 
-	// modelUsageMaxAge bounds how old a cached usage read may be to mark a model unavailable.
 	modelUsageMaxAge = 15 * time.Minute
 )
 
 var (
 	ModelTitle = locale.T("Model and effort", "Модель и глубина рассуждений")
 
-	// ModelCommandDescription is the slash menu entry.
 	ModelCommandDescription = locale.T("Show and change the model and effort", "Показать и сменить модель и глубину рассуждений")
 
 	modelHereDefaultLine    = locale.T("Here: %s, effort %s (the default).", "Здесь: %s, глубина рассуждений %s (по умолчанию).")
@@ -61,7 +59,6 @@ var (
 	modelSavedReply           = locale.T("Saved: %s, effort %s, in this conversation until /new.", "Сохранено: %s, глубина рассуждений %s, в этом разговоре до /new.")
 )
 
-// ModelLanes is the conversation's per-lane model choice, implemented by conversation.Service.
 type ModelLanes interface {
 	Choice(ctx context.Context, lane conversation.Lane) (agentruntime.ModelEffort, bool, error)
 	SetChoiceFrom(ctx context.Context, lane conversation.Lane, choice agentruntime.ModelEffort, models []modelcatalog.Model) error
@@ -70,35 +67,29 @@ type ModelLanes interface {
 	EffectiveChoiceFrom(ctx context.Context, lane conversation.Lane, models []modelcatalog.Model) (choice agentruntime.ModelEffort, stale bool, err error)
 }
 
-// ModelCommand is what /model needs; a nil one leaves the command out.
 type ModelCommand struct {
 	Lanes   ModelLanes
 	Catalog modelcatalog.Reader
 	// Usage is optional; without it no model is marked unavailable.
 	Usage chatgpt.UsageReader
-	// ChatDefault and TaskDefault are the configured defaults, shown and offered when the
-	// principal's catalog cannot be read.
+	// Offered when the principal's catalog cannot be read.
 	ChatDefault agentruntime.ModelEffort
 	TaskDefault agentruntime.ModelEffort
-	// Turns, Tasks and Location add the last turn, the task model, and the household time zone to
-	// /status; each is optional.
+	// Each is optional.
 	Turns    LaneTurns
 	Tasks    TaskModels
 	Location *time.Location
 }
 
-// LaneTurns reports the latest chat turn of a lane, implemented by conversation.Service.
 type LaneTurns interface {
 	LaneTurn(lane conversation.Lane) conversation.LaneTurn
 }
 
-// TaskModels reports the pair a task created now would run on and why it is the chat default when
-// it is, implemented by task.Service.
+// The string says why the pair is the chat default when it is.
 type TaskModels interface {
 	EffectiveModel(ctx context.Context, principalID string) (agentruntime.ModelEffort, string)
 }
 
-// modelCatalog is the models to offer for one request.
 type modelCatalog struct {
 	models []modelcatalog.Model
 	// listed is nil when the catalog could not be read, which SetChoiceFrom takes as such.
@@ -132,8 +123,6 @@ func (m *ModelCommand) unavailable(principalID, modelID string) bool {
 	return known && !available
 }
 
-// renderModel shows the pair the lane's next turn runs on, the task default, and every model the
-// principal can choose, with the buttons to change them.
 func (s *Service) renderModel(ctx context.Context, principalID, note string, catalog modelCatalog) (string, InlineKeyboard, error) {
 	m := s.model
 	lane := laneOf(ctx, principalID)
@@ -219,13 +208,10 @@ func modelCallback(action, value string) string {
 }
 
 type modelPress struct {
-	action string
-	// model is set for the pick and apply actions, effort for apply.
+	action        string
 	model, effort string
 }
 
-// parseModelCallback accepts only the fixed vocabulary: mdl:m:<model>, mdl:e:<model>:<effort>,
-// mdl:d, and mdl:l.
 func parseModelCallback(data string) (modelPress, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return modelPress{}, false
@@ -248,7 +234,6 @@ func parseModelCallback(data string) (modelPress, bool) {
 	return modelPress{}, false
 }
 
-// processModelCommand answers /model and its typed forms.
 func (s *Service) processModelCommand(ctx context.Context, message *Message, principalID, command string) (processingResult, string, error) {
 	args := strings.Fields(strings.ToLower(message.Text))[1:]
 	reply, keyboard, err := s.modelReply(ctx, principalID, args)
@@ -327,8 +312,6 @@ func (s *Service) modelReply(ctx context.Context, principalID string, args []str
 	return modelNowRunsReply.Format(ctx, applied.Model, applied.Effort), nil, nil
 }
 
-// defaultEffortFor keeps the effort in use when the model supports it, then medium, then the
-// model's lowest level.
 func defaultEffortFor(model modelcatalog.Model, current string) string {
 	for _, effort := range []string{current, agentruntime.DefaultEffort} {
 		if canonical, ok := model.Canonical(effort); ok {
@@ -349,8 +332,7 @@ func modelUsage(ctx context.Context, models []modelcatalog.Model) string {
 	return modelUsageReply.Format(ctx, strings.Join(ids, ", "), strings.Join(agentruntime.Efforts, ", "))
 }
 
-// processModelPress acts on a button of the /model message and refreshes it from current state. A
-// press always acts on the lane of the tab the message is in, so it can only change the
+// A press always acts on the lane of the tab the message is in, so it can only change the
 // principal's own choice.
 func (s *Service) processModelPress(ctx context.Context, callback *CallbackQuery, principalID string, press modelPress) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "model." + press.action}

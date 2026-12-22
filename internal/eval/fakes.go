@@ -36,8 +36,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/wiring"
 )
 
-// The world sections that start a connector's loopback fake. A section holds the fake's own seed,
-// documented in the fake's package; "places" stays the user's saved places.
+// "places" stays the user's saved places, not a connector's fake.
 const (
 	SectionTrains       = "trains"
 	SectionBuses        = "buses"
@@ -121,8 +120,6 @@ func mcpToolNames(seed json.RawMessage) ([]string, error) {
 	return names, nil
 }
 
-// startFake starts the section's fake if the case has the section, and queues its shutdown with
-// the world's.
 func startFake[S any](w *World, name string, start func(json.RawMessage) (S, error), closer func(S)) (S, bool, error) {
 	var zero S
 	raw, ok := w.Case.World[name]
@@ -137,8 +134,7 @@ func startFake[S any](w *World, name string, start func(json.RawMessage) (S, err
 	return fake, true, nil
 }
 
-// seedConnectorFakes starts the fake of every connector section the case has and points the
-// connector at it; a connector without a section stays unconfigured.
+// A connector without a section stays unconfigured.
 func (w *World) seedConnectorFakes(in *wiring.Inputs) error {
 	now := w.Clock.Now
 	if fake, ok, err := startFake(w, SectionTrains, nssim.Start, (*nssim.Server).Close); err != nil {
@@ -187,8 +183,8 @@ func (w *World) seedConnectorFakes(in *wiring.Inputs) error {
 	return w.seedMCP(in)
 }
 
-// seedWeb serves the web connector's weather and page fakes through one router, so its address
-// guard stays whole and nothing but the seeded names resolves.
+// Served through one router, so the connector's address guard stays whole and nothing but the
+// seeded names resolves.
 func (w *World) seedWeb(in *wiring.Inputs) error {
 	router := simkit.NewRouter()
 	cfg := web.Config{Resolver: router, Dial: router.DialContext, Now: w.Clock.Now}
@@ -222,8 +218,6 @@ func (w *World) seedWeb(in *wiring.Inputs) error {
 	return nil
 }
 
-// seedMCP serves each seeded catalogue server and switches it on for the principal, as the
-// operator's catalogue and the user's own choice would.
 func (w *World) seedMCP(in *wiring.Inputs) error {
 	raw, ok := w.Case.World[SectionMCP]
 	if !ok {
@@ -263,9 +257,8 @@ func (w *World) seedMCP(in *wiring.Inputs) error {
 	return nil
 }
 
-// seedPlaces configures shared locations and the places connector behind them. Saved places need
-// the location service, and place search is served by the fake when the case seeds it; without it
-// every lookup fails fast on an address nothing listens on.
+// Saved places need the location service. Without a seeded fake, every place lookup fails fast on
+// an address nothing listens on.
 func (w *World) seedPlaces(in *wiring.Inputs) error {
 	_, hasSaved := w.Case.World[SectionPlaces]
 	fake, hasSearch, err := startFake(w, SectionPlacesSearch, placessim.Start, (*placessim.Server).Close)

@@ -37,7 +37,6 @@ import (
 )
 
 const (
-	// Host is the name the fake answers under on a router.
 	Host            = "weather.example"
 	GeocodingPath   = "/v1/search"
 	ForecastPath    = "/v1/forecast"
@@ -55,7 +54,6 @@ type Seed struct {
 	Forecasts []Forecast `json:"forecasts"`
 }
 
-// Place is a geocoder answer.
 type Place struct {
 	ID          int64   `json:"id"`
 	Name        string  `json:"name"`
@@ -69,8 +67,6 @@ type Place struct {
 	FeatureCode string  `json:"feature_code"`
 }
 
-// Forecast is the weather at coordinates. Days and hours are the whole series; a request takes
-// the part it asks for.
 type Forecast struct {
 	Latitude  float64   `json:"latitude"`
 	Longitude float64   `json:"longitude"`
@@ -122,7 +118,6 @@ type Quarter struct {
 	Precipitation *float64 `json:"precipitation"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -153,13 +148,11 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	seed Seed
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -174,7 +167,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)
@@ -185,8 +177,6 @@ func New(t testing.TB, raw json.RawMessage) *Server {
 	return s
 }
 
-// Mount routes Host to the fake and returns the addresses for the web connector's GeocodingURL and
-// ForecastURL.
 func (s *Server) Mount(router *simkit.Router) (geocodingURL, forecastURL string) {
 	router.Add(Host, strings.TrimPrefix(s.URL(), "http://"))
 	return "http://" + Host + GeocodingPath, "http://" + Host + ForecastPath
@@ -321,7 +311,6 @@ func (s *Server) forecast(w http.ResponseWriter, r *http.Request) {
 	simkit.WriteJSON(w, http.StatusOK, answer)
 }
 
-// outside reports whether a date is outside the request's start_date to end_date.
 func outside(query map[string][]string, date string) bool {
 	if values := query["start_date"]; len(values) > 0 && date < values[0] {
 		return true

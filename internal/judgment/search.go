@@ -24,10 +24,6 @@ var (
 	operatorPattern = regexp.MustCompile(`(?i)\b(?:site|inurl|allinurl|intitle|allintitle|intext|allintext|inanchor|filetype|ext|link|related|cache):`)
 )
 
-// CarriesData reports whether a web search query could carry data out of the household: it holds
-// anything the redactor would change (an address, email address, phone or card number, IP address,
-// path, token, or encoded blob), a bare host name, a search operator that names a site, or it is
-// long enough to hold a document. Plain words, years, and small numbers pass.
 func CarriesData(query string) bool {
 	return utf8.RuneCountInString(query) > maximumQueryRunes ||
 		Redact(query).String() != query ||
@@ -35,7 +31,6 @@ func CarriesData(query string) bool {
 		operatorPattern.MatchString(query)
 }
 
-// SearchJudge judges web searches for principals who opted in to safety checks.
 type SearchJudge struct {
 	client   *Client
 	optIn    OptIn
@@ -47,14 +42,12 @@ func NewSearchJudge(client *Client, optIn OptIn, recent RecentMessages, exposure
 	return &SearchJudge{client: client, optIn: optIn, recent: recent, exposure: exposure}
 }
 
-// Suspicious reports whether screening flagged recent content for a principal who opted in.
 func (j *SearchJudge) Suspicious(ctx context.Context, principalID string) bool {
 	enabled, err := j.optIn.JudgmentsEnabled(ctx, principalID)
 	return err == nil && enabled && j.exposure.Exposure(principalID) == turnstate.LevelSuspicious
 }
 
-// OffRequest reports true when the query does not look like part of what the user recently asked
-// for. Missing input means no judgment and false; an error means the question could not be asked.
+// Missing input means no judgment and false; an error means the question could not be asked.
 func (j *SearchJudge) OffRequest(ctx context.Context, principalID, query string) (bool, error) {
 	enabled, err := j.optIn.JudgmentsEnabled(ctx, principalID)
 	if err != nil || !enabled {

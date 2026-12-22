@@ -32,8 +32,6 @@ const webSearchHelp = "Web search is offered while web access is on for the user
 	"If that content looked like an attempt to instruct the assistant, every search needs confirmation. " +
 	"Scheduled jobs and background tasks have no one to ask, so such a search is skipped there. /new starts a fresh conversation that has read nothing yet, so its searches run freely until it does."
 
-// pressMessages are what a button sends as a message of its own, such as sign-in steps, keyed by
-// the button's callback data.
 var pressMessages = map[string]func(context.Context) string{
 	notionSectionPrefix + ":" + notionConnectAction:     func(ctx context.Context) string { return NotionConnectInstructions.Format(ctx) },
 	googleSectionPrefix + ":" + googleConnectAction:     func(ctx context.Context) string { return googleSignInSteps.Format(ctx) + googleLinkFollows.Format(ctx) },
@@ -42,8 +40,8 @@ var pressMessages = map[string]func(context.Context) string{
 	personalCallback(personalSetVerb, personal.Address): personalAsk(personal.Address),
 }
 
-// Help is the app_help tool: this app's own instructions for a principal, rendered from the same
-// settings pages and command list the principal sees, so they cannot drift from the app.
+// Rendered from the same settings pages and command list the principal sees, so the instructions
+// cannot drift from the app.
 func (s *Service) Help() tools.Provider { return helpProvider{service: s} }
 
 type helpProvider struct {
@@ -157,8 +155,6 @@ func (s *Service) helpText(ctx context.Context, principalID, topic string) (stri
 	return builder.String(), nil
 }
 
-// helpTopicOf is the app_help topic a section's page answers, or "" for none; the page itself
-// supplies the help text.
 func helpTopicOf(section Section) string {
 	if help, ok := section.(helpSection); ok {
 		return help.helpTopic()
@@ -166,7 +162,6 @@ func helpTopicOf(section Section) string {
 	return ""
 }
 
-// pathTo names the buttons that lead from the overview to a section's page.
 func pathTo(ctx context.Context, page, sectionName string) string {
 	groupID, sectionPrefix, _ := strings.Cut(page, ".")
 	for _, group := range settingsGroups {

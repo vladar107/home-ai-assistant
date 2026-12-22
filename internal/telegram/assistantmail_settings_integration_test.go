@@ -11,9 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 )
 
-// A principal with a tag sees their own address on the mailbox, can switch it and its routine
-// replies off and on, and is told when the mailbox needs the operator; a principal without a tag
-// sees nothing of it.
 func TestAssistantMailboxSettings(t *testing.T) {
 	t.Parallel()
 	h, _, sim := newAssistantMailHarness(t)
@@ -89,7 +86,6 @@ func TestAssistantMailboxSettings(t *testing.T) {
 	}
 }
 
-// A Russian user reads the page and the privacy line in Russian.
 func TestAssistantMailboxSettingsReadInRussian(t *testing.T) {
 	t.Parallel()
 	sim := googlesim.New(t)

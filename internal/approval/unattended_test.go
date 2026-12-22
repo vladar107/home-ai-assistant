@@ -13,7 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
 
-// replyExecutor stands in for the routine-reply send.
 type replyExecutor struct{ tool string }
 
 func (e replyExecutor) ActionTools() []string { return []string{e.tool} }
@@ -22,7 +21,6 @@ func (replyExecutor) ExecuteApproved(context.Context, approval.Record) (approval
 	return approval.Outcome{Text: "Sent.", UserText: "Sent."}, nil
 }
 
-// countingDeliverer counts the "Done" messages it is asked to post.
 type countingDeliverer struct {
 	quietDeliverer
 	done int
@@ -33,8 +31,6 @@ func (d *countingDeliverer) SendDirectActions(context.Context, int64, approval.D
 	return 1, nil
 }
 
-// An unattended action is made only for the routine-reply tool, through the executor its caller
-// passes, and is recorded as a done direct action without Undo that no "Done" message ever shows.
 func TestAnUnattendedActionIsOnlyTheRoutineReplyAndIsRecordedInFull(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))

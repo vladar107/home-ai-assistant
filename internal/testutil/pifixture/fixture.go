@@ -20,7 +20,6 @@ import (
 
 const Version = "0.0.0-fixture"
 
-// RetryBackoff is how long the retry scenario waits between its failed attempt and the retry.
 const RetryBackoff = 300 * time.Millisecond
 
 type Report struct {
@@ -32,32 +31,23 @@ type Report struct {
 	PromptID    string   `json:"prompt_id"`
 	Message     string   `json:"message"`
 	Images      []Image  `json:"images"`
-	// SystemPrompt is the prompt Pi would use: the contents of the --system-prompt file when the
-	// argument names one, as Pi 1.10.0 reads it, and the argument itself otherwise.
-	// SystemPromptMode is that file's permission bits, zero when it is not a file.
+	// Pi 1.10.0 reads the contents of the file when the --system-prompt argument names one.
 	SystemPrompt     string      `json:"system_prompt"`
 	SystemPromptMode os.FileMode `json:"system_prompt_mode"`
-	// BridgeFiles lists the directory of the --extension argument and Tools holds the tools.json
-	// beside it, both captured while the turn is running because the adapter removes them after.
-	BridgeFiles []string        `json:"bridge_files"`
-	Tools       json.RawMessage `json:"tools"`
-	// Commands are the commands sent before the prompt, in order.
-	Commands []string `json:"commands"`
-	// AbortReceived is rewritten by the retry scenarios once they stop waiting for abort_retry.
-	AbortReceived bool `json:"abort_received"`
-	// Results are the tool results the relay scenario read, as the model would, rewritten after
-	// each call.
-	Results []BridgeResult `json:"results"`
+	// Captured while the turn is running because the adapter removes the files after.
+	BridgeFiles   []string        `json:"bridge_files"`
+	Tools         json.RawMessage `json:"tools"`
+	Commands      []string        `json:"commands"`
+	AbortReceived bool            `json:"abort_received"`
+	Results       []BridgeResult  `json:"results"`
 }
 
-// Image is one picture the prompt carried, kept as Pi receives it.
 type Image struct {
 	Type     string `json:"type"`
 	Data     string `json:"data"`
 	MimeType string `json:"mimeType"`
 }
 
-// BridgeCall is what the tool scenario posts to the application, mirroring the real extension.
 type BridgeCall struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
@@ -69,8 +59,6 @@ type BridgeResult struct {
 	IsError bool   `json:"isError"`
 }
 
-// OfferedModels is what the stand-in answers to get_available_models: two models of provider, as
-// Pi describes them, and one of another provider.
 func OfferedModels(provider string) []map[string]any {
 	return []map[string]any{
 		{"id": "fixture-sol", "name": "Fixture Sol", "provider": provider, "reasoning": true, "contextWindow": 500000,
@@ -85,14 +73,12 @@ func ReportPath(sessionDir, sessionID string) string {
 	return filepath.Join(sessionDir, sessionID+".fixture.json")
 }
 
-// What the stand-in does when it is asked for its models without a session, instead of answering
-// with OfferedModels. SetModelsScenario selects one.
 const (
 	ModelsFail    = "fail"
 	ModelsExit    = "exit"
 	ModelsNone    = "none"
 	ModelsGarbage = "garbage"
-	// ModelsSilent never answers and outlives its closed input, so only a signal ends it.
+	// It outlives its closed input, so only a signal ends it.
 	ModelsSilent = "silent"
 )
 
@@ -101,18 +87,16 @@ const (
 	modelsReportFile   = "models.fixture.json"
 )
 
-// SetModelsScenario selects the scenario of a run without a session, which has no message to
-// select it by, for the principal of agentDir.
+// A run without a session has no message to select its scenario by.
 func SetModelsScenario(agentDir, scenario string) error {
 	return os.WriteFile(filepath.Join(agentDir, modelsScenarioFile), []byte(scenario), 0o600)
 }
 
-// ModelsReportPath is where a run without a session leaves its report.
 func ModelsReportPath(agentDir string) string {
 	return filepath.Join(agentDir, modelsReportFile)
 }
 
-// RunIfRequested dispatches before testing parses flags in the child test binary.
+// Must run before testing parses flags in the child test binary.
 func RunIfRequested() {
 	// syscall.Exit skips the race detector's one-second sleep in os.Exit; the trade-off is that a
 	// race inside the fixture child no longer changes its exit status.
@@ -280,13 +264,9 @@ func run() error {
 		return err
 	}
 	if _, steps, relay := strings.Cut(prompt.Message, "fixture:relay "); relay {
-		// Calls tools in turn, each written "<name> <arguments>" and joined by " then " after
-		// "fixture:relay ", which may follow what the application puts before the user's text or a
-		// scheduled job's instructions. In the arguments, $email, $phone and $address stand for the
-		// first placeholder of that kind an earlier result held, and [[ and ]] for placeholder
-		// brackets, as a model copying or making one up would write them. The reply is the last
-		// result, streamed a few characters at a time and recorded in the session file with the
-		// message.
+		// In the arguments, $email, $phone and $address stand for the first placeholder of that
+		// kind an earlier result held, and [[ and ]] for placeholder brackets, as a model copying
+		// or making one up would write them.
 		ack()
 		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
 		delta("Checking.")
@@ -333,8 +313,7 @@ func run() error {
 	}
 	if strings.HasPrefix(prompt.Message, "fixture:load ") {
 		// load_tools runs inside the bridge extension and answers from tools.json, as the real one
-		// does; a tool named after the group is then called through the bridge. The fixture does not
-		// track which tools are declared.
+		// does.
 		fields := strings.SplitN(strings.TrimPrefix(prompt.Message, "fixture:load "), " ", 3)
 		group := fields[0]
 		var manifest struct {
@@ -389,8 +368,8 @@ func run() error {
 		return err
 	}
 	if strings.HasPrefix(prompt.Message, "fixture:search ") {
-		// web_search asks the application's search check first, as the vendored extension does, and
-		// runs only on "allow".
+		// The vendored extension asks the application's search check first and runs only on
+		// "allow".
 		query := strings.TrimPrefix(prompt.Message, "fixture:search ")
 		ack()
 		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
@@ -419,7 +398,6 @@ func run() error {
 	}
 	switch prompt.Message {
 	case "fixture:model":
-		// The answering model is the one the command line named, as Pi reports it per message.
 		ack()
 		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant", "provider": args["--provider"], "model": args["--model"]}})
 		delta("answered by " + args["--model"] + ":" + args["--thinking"])
@@ -429,7 +407,6 @@ func run() error {
 		}})
 		settle()
 	case "fixture:usage", "fixture:usage-missing":
-		// Two assistant messages around a web_search call, as Pi reports model usage per message.
 		ack()
 		// User and tool result messages carry usage-shaped fields the runtime must ignore.
 		noise := map[string]int{"input": 1000, "output": 1000, "cacheRead": 1000, "cacheWrite": 1000}
@@ -564,8 +541,6 @@ func run() error {
 		delta("found: synthetic search answer")
 		settle()
 	case "fixture:stall-once":
-		// The first run records the user's message as Pi does and then goes silent; the run after
-		// it answers.
 		marker := filepath.Join(args["--session-dir"], args["--session-id"]+".stalled")
 		if _, statErr := os.Stat(marker); statErr != nil {
 			if err := os.WriteFile(marker, nil, 0o600); err != nil {
@@ -586,7 +561,6 @@ func run() error {
 		delta("recovered")
 		settle()
 	case "fixture:stall-after-tool":
-		// Counts its starts in a file beside the session so a test can tell a retry happened.
 		starts, err := os.OpenFile(filepath.Join(args["--session-dir"], args["--session-id"]+".starts"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 		if err != nil {
 			return err
@@ -600,8 +574,6 @@ func run() error {
 			time.Sleep(time.Hour)
 		}
 	case "fixture:stall-after-load":
-		// The first run loads a tool group and then goes silent; the run after it answers. Starts are
-		// counted beside the session.
 		starts := filepath.Join(args["--session-dir"], args["--session-id"]+".starts")
 		previous, _ := os.ReadFile(starts)
 		if err := os.WriteFile(starts, append(previous, 'x'), 0o600); err != nil {
@@ -623,7 +595,7 @@ func run() error {
 			time.Sleep(time.Hour)
 		}
 	case "fixture:busy":
-		// A turn that keeps working: its events keep the stall timer from firing.
+		// Its events keep the stall timer from firing.
 		ack()
 		for {
 			emit(map[string]string{"type": "message_update"})
@@ -750,7 +722,6 @@ func run() error {
 	return err
 }
 
-// userContent is a user message's content: its text, followed by its images when it has any.
 func userContent(message string, images []Image) any {
 	if len(images) == 0 {
 		return message
@@ -762,8 +733,7 @@ func userContent(message string, images []Image) any {
 	return blocks
 }
 
-// runWithoutSession answers each get_available_models as it arrives, as Pi does, and ends with its
-// input. The report is written before the answer, so it is there once the answer is.
+// The report is written before the answer, so it is there once the answer is.
 func runWithoutSession(args map[string]string) error {
 	if args["--provider"] != "" && args["--model"] == "" {
 		return fmt.Errorf("--provider requires --model")
@@ -828,10 +798,7 @@ func runWithoutSession(args map[string]string) error {
 	}
 }
 
-// recordExchange appends the turn to the session file the way Pi 1.10.0 does: a JSONL file named
-// <timestamp>_<session id>.jsonl, resumed only when its header records the same working directory,
-// with the prompt and the answer as message entries chained by parentId. A prompt's images follow
-// its text in the user message's content, as base64 image blocks.
+// Pi 1.10.0 resumes a session file only when its header records the same working directory.
 func recordExchange(sessionDir, sessionID, cwd, message string, images []Image, answer string) error {
 	matches, err := filepath.Glob(filepath.Join(sessionDir, "*_"+sessionID+".jsonl"))
 	if err != nil {
@@ -897,8 +864,6 @@ func appendLines(path string, lines []any) error {
 	return file.Close()
 }
 
-// callBridge posts the call the way the real extension does and returns the text the model would
-// read; a rejected request is reported as an error result naming the HTTP status.
 func callBridge(id, name, arguments string) (string, bool, error) {
 	if arguments == "" {
 		arguments = "{}"
@@ -928,8 +893,6 @@ func callBridge(id, name, arguments string) (string, bool, error) {
 	return result.Text, result.IsError, nil
 }
 
-// checkSearch posts the query to the application's search check and returns what the model would
-// read: synthetic results on "allow", otherwise the decision's text.
 func checkSearch(query string) (string, error) {
 	body, err := json.Marshal(struct {
 		Query string `json:"query"`

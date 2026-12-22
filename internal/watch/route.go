@@ -24,8 +24,6 @@ var (
 	routeArrivalMiss  = locale.T("arrival target missed", "к нужному времени не успеть")
 )
 
-// RouteEvaluator checks route watches: the owner's saved route checked leg by leg for the
-// occurrence's day, under the owner's own trains and buses switches.
 type RouteEvaluator struct {
 	routes *routes.Service
 }
@@ -42,8 +40,6 @@ func NewRouteEvaluator(service *routes.Service) (*RouteEvaluator, error) {
 	return &RouteEvaluator{routes: service}, nil
 }
 
-// Resolve refuses a route the owner has not saved, listing the ones they have, and stores the
-// route under its saved name.
 func (e *RouteEvaluator) Resolve(ctx context.Context, principalID string, spec Spec) (Spec, error) {
 	route, err := e.routes.Find(ctx, principalID, spec.Target.Route)
 	if err != nil {
@@ -53,10 +49,8 @@ func (e *RouteEvaluator) Resolve(ctx context.Context, principalID string, spec S
 	return spec, nil
 }
 
-// Evaluate checks the route for the occurrence's day, the calendar day of its window in the
-// watch's zone, whatever the routes service's zone. A route that is gone fails the check as it
-// is, while every train and bus leg failing to check is an upstream failure; a partial failure is
-// told in the details and leaves the state of an alert already sent as it was.
+// The day is that of the window in the watch's zone, whatever the routes service's zone. A partial
+// failure leaves the state of an alert already sent as it was.
 func (e *RouteEvaluator) Evaluate(ctx context.Context, principalID string, watch Watch, occurrence Occurrence) (Observation, error) {
 	key := strings.Join([]string{KindRoute, principalID, strings.ToLower(watch.Target.Route), occurrence.Date}, "\x00")
 	result, err := Cached(ctx, occurrence.Cache, key, func(ctx context.Context) (routes.Result, error) {
@@ -71,8 +65,7 @@ func (e *RouteEvaluator) Evaluate(ctx context.Context, principalID string, watch
 	return e.observation(ctx, watch.Spec, result, occurrence.Previous), nil
 }
 
-// allLegsFailed is an upstream failure when no departure of any train or bus leg could be
-// checked, unless that is only because the owner switched trains and buses off.
+// Legs that fail only because the owner switched trains and buses off are not an upstream failure.
 func allLegsFailed(result routes.Result) error {
 	var notes []string
 	disabled := true
@@ -96,11 +89,8 @@ func allLegsFailed(result routes.Result) error {
 	return &UpstreamError{Service: "routes", Err: fmt.Errorf("no leg of the route %q could be checked", result.Route.Name)}
 }
 
-// observation normalizes a checked route to the watch's triggers. A leg counts by the departure
-// the route takes: a delay in steps as a departure watch has them, a platform change, or no
-// saved departure left to take, with the alternative the leg takes instead counted the same way. The arrival counts as missed when it is late or when a leg leaves no way
-// to get there. Legs that failed to check are not part of the state, and while some are failing an
-// alert already sent is not called off.
+// Legs that failed to check are not part of the state, and while some are failing an alert already
+// sent is not called off.
 func (e *RouteEvaluator) observation(ctx context.Context, spec Spec, result routes.Result, previous string) Observation {
 	watched := func(trigger string) bool { return slices.Contains(spec.Triggers, trigger) }
 	var parts, phrases []string
@@ -178,8 +168,6 @@ func allCancelled(departures []transit.Departure) bool {
 	})
 }
 
-// details are the lines of the route check as the routes package writes them, without its
-// heading.
 func (e *RouteEvaluator) details(result routes.Result) []string {
 	lines := strings.Split(e.routes.Render(result), "\n")
 	details := make([]string, 0, len(lines))

@@ -39,7 +39,6 @@ func authorizeQuery() url.Values {
 	}
 }
 
-// authorize plays the browser and returns the query the redirect carries.
 func authorize(t *testing.T, sim *oauthsim.Simulator, query url.Values) url.Values {
 	t.Helper()
 	location, err := sim.Visit(sim.AuthorizationEndpoint() + "?" + query.Encode())

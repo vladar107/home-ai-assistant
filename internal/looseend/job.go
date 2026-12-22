@@ -21,8 +21,8 @@ import (
 const (
 	jobCatchUp         = 12 * time.Hour
 	jobMinimumInterval = time.Hour
-	// maximumNudgeItems keeps one nudge message within Telegram's limits on text and buttons; more
-	// items due on one day go out as further messages.
+	// Keeps one message within Telegram's limits on text and buttons; more items due on one day go
+	// out as further messages.
 	maximumNudgeItems = 10
 	// threadLookupTimeout bounds every thread lookup of one nudge message together, so slow mail
 	// delays the message by at most that; a lookup that misses it only leaves its note out.
@@ -34,24 +34,20 @@ var (
 	skippedNote = locale.T("Two Loose ends checks in a row could not read your new mail from %s to %s, so I skipped it and will not look for deadlines in it again; look through it yourself.", "Две проверки незакрытых дел подряд не смогли прочитать твою новую почту с %s по %s, поэтому она пропущена, и я не буду снова искать в ней сроки; просмотри её самостоятельно.")
 )
 
-// SwitchState reports whether a principal has Loose ends on; it is the switch's toggle.
 type SwitchState interface {
 	Enabled(ctx context.Context, principalID string) (bool, error)
 }
 
-// Reports keeps a nudge message as one of the job's reports; it is the scheduler.
 type Reports interface {
 	SaveSentReport(ctx context.Context, report schedule.Report) error
 }
 
-// Threads lists the messages of one Gmail thread; it is the Gmail service.
 type Threads interface {
 	ListThread(ctx context.Context, principalID, account, threadID string) ([]gmail.ThreadMessage, error)
 }
 
-// JobConfig is what the daily Loose ends run needs besides the service. Scanner is nil while no
-// scan is wired; a run then only expires and nudges. Threads is nil while no mail is wired; sent
-// promises are then nudged without saying whether the user wrote again.
+// Scanner is nil while no scan is wired; a run then only expires and nudges. Threads is nil while
+// no mail is wired; sent promises are then nudged without saying whether the user wrote again.
 type JobConfig struct {
 	Switch  SwitchState
 	Nudger  Nudger
@@ -61,7 +57,6 @@ type JobConfig struct {
 	Now     func() time.Time
 }
 
-// JobType is the job type of the daily Loose ends run.
 func (s *Service) JobType(cfg JobConfig) (schedule.JobType, error) {
 	if cfg.Switch == nil || cfg.Nudger == nil || cfg.Reports == nil {
 		return schedule.JobType{}, fmt.Errorf("the Loose ends job needs a switch, a nudger, and reports")
@@ -77,7 +72,6 @@ func (s *Service) JobType(cfg JobConfig) (schedule.JobType, error) {
 	}, nil
 }
 
-// JobConfigJSON is the stored configuration of a Loose ends job, which holds nothing.
 func JobConfigJSON() json.RawMessage { return json.RawMessage(`{}`) }
 
 type job struct {
@@ -95,9 +89,7 @@ func (job) Validate(config json.RawMessage) error {
 	return nil
 }
 
-// Run expires what is past due, sends the day's nudges, runs the scan, and then nudges what the
-// scan found already inside its lead time. The nudges come before the scan, so a slow or failed
-// scan never holds them back.
+// The nudges come before the scan, so a slow or failed scan never holds them back.
 func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.Result, error) {
 	s, principalID := j.service, occurrence.PrincipalID
 	enabled, err := j.config.Switch.Enabled(ctx, principalID)
@@ -157,8 +149,6 @@ func (j job) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule.
 	return schedule.Result{Quiet: true}, nil
 }
 
-// scanFailure is what a failed scan tells the user: the turn's own failure, that new mail it could
-// not read twice in a row is skipped, or that the run could not be completed.
 func (j job) scanFailure(ctx context.Context, occurrence schedule.Occurrence, err error) schedule.Result {
 	var failed *FailedError
 	if !errors.As(err, &failed) {
@@ -181,15 +171,11 @@ func (j job) scan(ctx context.Context, principalID string, now time.Time) error 
 	return j.config.Scanner.Scan(ctx, principalID, now)
 }
 
-// nudges numbers the messages one run sends, each its own report.
 type nudges struct {
 	occurrence schedule.Occurrence
 	count      int
 }
 
-// nudge sends the principal's items due at now, in messages of at most maximumNudgeItems, keeps
-// each message as a report, and records the items it sent as nudged. It returns how many items it
-// sent.
 func (j job) nudge(ctx context.Context, sent *nudges, now time.Time) (int, error) {
 	principalID := sent.occurrence.PrincipalID
 	due, err := j.service.Due(ctx, principalID, now)
@@ -224,9 +210,8 @@ func (j job) nudge(ctx context.Context, sent *nudges, now time.Time) (int, error
 	return total, nil
 }
 
-// wroteAgain is when the user last sent a message in a sent promise's thread after the promise, or
-// zero when they did not. A thanks keeps no promise, so the item is nudged either way; a thread that
-// cannot be read only leaves the note out.
+// A thanks keeps no promise, so the item is nudged either way; a thread that cannot be read only
+// leaves the note out.
 func (j job) wroteAgain(ctx context.Context, principalID string, item Item) time.Time {
 	if item.Source != SourceSent || item.ThreadRef == "" || j.config.Threads == nil {
 		return time.Time{}
@@ -249,8 +234,8 @@ func (j job) wroteAgain(ctx context.Context, principalID string, item Item) time
 	return latest
 }
 
-// report keeps one nudge message as a report. A failure only costs later turns the report, so it is
-// logged rather than failing the run, which would send the message again.
+// A failure only costs later turns the report, so it is logged rather than failing the run, which
+// would send the message again.
 func (j job) report(ctx context.Context, sent *nudges, text string, outside bool, message schedule.Sent) {
 	occurrence := sent.occurrence
 	report := schedule.Report{
@@ -266,8 +251,7 @@ func (j job) report(ctx context.Context, sent *nudges, text string, outside bool
 	}
 }
 
-// nudgeReportID is the report ID of a run's nth nudge message, shaped like a run's own so it is
-// stored and read as any report is.
+// Shaped like a run's own report ID, so it is stored and read as any report is.
 func nudgeReportID(runID string, n int) string {
 	sum := sha256.Sum256([]byte("loose-end-nudge\x00" + runID + "\x00" + strconv.Itoa(n)))
 	return hex.EncodeToString(sum[:8])

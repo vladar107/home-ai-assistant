@@ -1,6 +1,3 @@
-// Package google holds each principal's Google accounts: the sign-in they complete from the chat,
-// the grant of each account, which products they switched on for it, and access tokens. The Gmail
-// and Calendar connectors ask it for accounts and tokens; neither holds a credential itself.
 package google
 
 import (
@@ -36,18 +33,12 @@ const (
 )
 
 var (
-	// ErrNoSignIn means no sign-in is waiting for this principal, or it expired.
-	ErrNoSignIn = errors.New("no Google sign-in is pending")
-	// ErrNotRedirect means the message does not carry an authorization code.
-	ErrNotRedirect = errors.New("the message is not a Google sign-in address")
-	// ErrDenied means the user declined, or granted neither Gmail nor Calendar.
-	ErrDenied = errors.New("Google access was not granted")
-	// ErrRejected means Google refused the authorization code.
-	ErrRejected = errors.New("Google refused the sign-in")
-	// ErrAccountTaken means another principal has already connected this Google account.
+	ErrNoSignIn     = errors.New("no Google sign-in is pending")
+	ErrNotRedirect  = errors.New("the message is not a Google sign-in address")
+	ErrDenied       = errors.New("Google access was not granted")
+	ErrRejected     = errors.New("Google refused the sign-in")
 	ErrAccountTaken = errors.New("the Google account is connected to another user")
-	// ErrNotGranted means the product cannot be switched on because its grant does not cover it.
-	ErrNotGranted = errors.New("the Google account did not grant this product")
+	ErrNotGranted   = errors.New("the Google account did not grant this product")
 
 	redirectPattern = regexp.MustCompile(`https?://(localhost|127\.0\.0\.1)(:[0-9]+)?/\S*`)
 	subjectPattern  = regexp.MustCompile(`^[0-9]{1,40}$`)
@@ -63,19 +54,16 @@ type Config struct {
 	RevokeURL      string
 	UserInfoURL    string
 	HTTPClient     *http.Client
-	// IntakeLifetime bounds how long a sign-in link stays usable; zero means ten minutes.
 	IntakeLifetime time.Duration
 }
 
-// AccountStatus is the non-secret view of one connected account for /settings.
 type AccountStatus struct {
 	Account
 	MailGranted     bool
 	CalendarGranted bool
 	MailEnabled     bool
 	CalendarEnabled bool
-	// NeedsReconnect means Google no longer accepts the stored grant, or it is missing.
-	NeedsReconnect bool
+	NeedsReconnect  bool
 }
 
 type signIn struct {
@@ -101,7 +89,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	signIns map[string]signIn
-	// tokens and rejected are keyed by account id, which belongs to one principal only.
+	// Keyed by account id, which belongs to one principal only.
 	tokens   map[string]accessToken
 	rejected map[string]string
 	running  atomic.Bool
@@ -172,8 +160,7 @@ func (s *Service) Shutdown(context.Context) error {
 	return nil
 }
 
-// removeLegacyGrants revokes and deletes the single Gmail grant 0025 stored per principal; its
-// metadata row is removed by the migration that introduced Google accounts.
+// The metadata row is removed by the migration that introduced Google accounts.
 func (s *Service) removeLegacyGrants(ctx context.Context) {
 	entries, err := os.ReadDir(s.credentialsDir)
 	if err != nil {
@@ -197,8 +184,7 @@ func (s *Service) removeLegacyGrants(ctx context.Context) {
 	}
 }
 
-// Status lists the principal's accounts from their records and stored grants; it does not call
-// Google, so /settings stays fast. A grant Google has rejected since shows as needing a reconnect.
+// Does not call Google, so /settings stays fast.
 func (s *Service) Status(ctx context.Context, principalID string) ([]AccountStatus, error) {
 	records, err := s.accounts.ListGoogleAccounts(ctx, principalID)
 	if err != nil {
@@ -226,8 +212,6 @@ func (s *Service) Status(ctx context.Context, principalID string) ([]AccountStat
 	return statuses, nil
 }
 
-// Accounts lists the principal's accounts that the product can use now: granted, switched on, and
-// with a grant Google is not known to have rejected.
 func (s *Service) Accounts(ctx context.Context, principalID string, product Product) ([]Account, error) {
 	statuses, err := s.Status(ctx, principalID)
 	if err != nil {
@@ -256,8 +240,6 @@ func (s AccountStatus) usable(product Product) bool {
 	}
 }
 
-// BeginSignIn starts a sign-in for the principal and returns the consent link, replacing any
-// sign-in already pending for them.
 func (s *Service) BeginSignIn(principalID string) (string, error) {
 	state, err := randomString(16)
 	if err != nil {
@@ -274,8 +256,7 @@ func (s *Service) BeginSignIn(principalID string) (string, error) {
 	return s.client.AuthorizationURL(state, base64.RawURLEncoding.EncodeToString(challenge[:])), nil
 }
 
-// LooksLikeRedirect reports whether a chat message carries a loopback address with an
-// authorization code, so it is never forwarded to the model or kept in the chat.
+// Such a message must never be forwarded to the model or kept in the chat.
 func LooksLikeRedirect(text string) bool {
 	for _, candidate := range redirectPattern.FindAllString(text, -1) {
 		parsed, err := url.Parse(candidate)
@@ -290,12 +271,8 @@ func LooksLikeRedirect(text string) bool {
 	return false
 }
 
-// CompleteSignIn takes the address the browser was sent to after consent, checks it belongs to
-// this principal's pending sign-in, and stores the account's grant. The pending sign-in is used up
-// either way, so a code can be tried once.
-//
-// Google keeps one grant per account and OAuth client, so revoking any of its tokens ends it for
-// whoever else holds it. A grant is therefore revoked here only when no principal has the account.
+// The pending sign-in is used up either way, so a code can be tried once. Google keeps one grant
+// per account and OAuth client, so a grant is revoked here only when no principal has the account.
 func (s *Service) CompleteSignIn(ctx context.Context, principalID, pasted string) (AccountStatus, error) {
 	code, state, denied, ok := parseRedirect(pasted)
 	if !ok {
@@ -386,8 +363,6 @@ func (s *Service) CompleteSignIn(ctx context.Context, principalID, pasted string
 	}, nil
 }
 
-// parseRedirect finds the loopback address in a message and returns its code and state, or
-// reports that the user declined.
 func parseRedirect(text string) (code, state string, denied, ok bool) {
 	for _, candidate := range redirectPattern.FindAllString(text, -1) {
 		parsed, err := url.Parse(candidate)
@@ -406,8 +381,6 @@ func parseRedirect(text string) (code, state string, denied, ok bool) {
 	return "", "", false, false
 }
 
-// SetProduct switches a product on or off for one of the principal's accounts and reports whether
-// the account exists; a product the grant does not cover cannot be switched on.
 func (s *Service) SetProduct(ctx context.Context, principalID, accountID string, product Product, enabled bool) (bool, error) {
 	record, found, err := s.account(ctx, principalID, accountID)
 	if err != nil || !found {
@@ -435,8 +408,7 @@ func (s *Service) SetProduct(ctx context.Context, principalID, accountID string,
 	return true, nil
 }
 
-// Disconnect deletes one account's grant here and revokes it at Google; a revocation that fails is
-// logged, and the grant is gone from this system either way.
+// A failed revocation is only logged; the grant is gone from this system either way.
 func (s *Service) Disconnect(ctx context.Context, principalID, accountID string) (bool, error) {
 	if !subjectPattern.MatchString(accountID) {
 		return false, nil
@@ -489,10 +461,9 @@ func (s *Service) revoke(ctx context.Context, principalID, token string) {
 	}
 }
 
-// AccessToken returns a usable access token for one of the principal's accounts, refreshing it
-// when it is about to expire. The account must be usable for the product right now, so a
-// disconnect or a switch turned off during a turn fails closed. A refresh token Google rejects is
-// remembered until the user reconnects.
+// The account must be usable for the product right now, so a disconnect or a switch turned off
+// during a turn fails closed. A refresh token Google rejects is remembered until the user
+// reconnects.
 func (s *Service) AccessToken(ctx context.Context, principalID, accountID string, product Product, forceRefresh bool) (string, error) {
 	accounts, err := s.Accounts(ctx, principalID, product)
 	if err != nil {
@@ -544,7 +515,6 @@ func randomString(bytes int) (string, error) {
 
 const secretFileSizeLimit = 4 << 10
 
-// LoadClientSecretFile reads the OAuth client secret from a small regular file.
 func LoadClientSecretFile(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {

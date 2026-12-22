@@ -10,48 +10,37 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// TaskRun is one model run of a background task: its first run, a resumption after a restart, or
-// the request for a report once a limit is reached. All of them use the task's own session.
 type TaskRun struct {
 	PrincipalID string
-	// Turn names the task, so what its tools stage goes out with its report.
+	// Names the task, so what its tools stage goes out with its report.
 	Turn string
-	// Trace names the trace the run adds its calls to: one per start of the task, which its report
-	// run shares, so the report can be explained from everything that start did.
+	// The report run shares it, so the report can be explained from everything that start of the
+	// task did.
 	Trace     string
 	SessionID string
 	Message   string
-	// Instruction is the trusted text the run may open links from, the confirmed brief; empty means
-	// Message.
+	// The trusted text the run may open links from; empty means Message.
 	Instruction string
-	// Continued marks a run in a session that earlier runs may have filled with outside content,
-	// such as a resumed task, so the run starts as having read it.
+	// Earlier runs may have filled the session with outside content, so the run starts as having
+	// read it.
 	Continued bool
-	// CallBudget is how many broker tool calls this run may make; zero still offers the tools but
-	// refuses every call, so a report run can only write up what the session already holds.
+	// Zero still offers the tools but refuses every call, so a report run can only write up what
+	// the session already holds.
 	CallBudget int
-	// Report asks only for a write-up of what the session holds, so the runtime's own web search,
-	// which no call budget reaches, is left off as well.
+	// Also leaves off the runtime's own web search, which no call budget reaches.
 	Report bool
-	// Model and Effort are the pair the task copied when it was created.
 	Model  string
 	Effort string
-	// Sink hears the run's events, in addition to the turn's own tool call log.
-	Sink agentruntime.EventSink
+	Sink   agentruntime.EventSink
 }
 
-// TaskReply is what a task run produced: the text for the principal, and a short failure word when
-// the text explains a failure instead of reporting.
 type TaskReply struct {
 	Text      string
 	ErrorKind string
 }
 
-// RunTask runs one stretch of a background task. Like RunScheduled it uses the principal's own
-// subscription, reads memory without being able to change it, and has read tools only, but it does not take the principal's turn slot, so chat turns
-// and scheduled runs go on beside it, and its deadline is whatever ctx carries rather than the turn
-// timeout. Failures come back as the reply a chat turn would have given. An error is returned only
-// when ctx ends, and the caller then decides what the task became.
+// Takes no turn slot, so chat turns go on beside it, and its deadline is whatever ctx carries. An
+// error is returned only when ctx ends.
 func (e *Engine) RunTask(ctx context.Context, run TaskRun) (TaskReply, error) {
 	// The run's tools write for the user in the caller's language, but its failure text is stored
 	// in the task's result, which the model reads, so it stays English.
@@ -120,7 +109,6 @@ func (e *Engine) RunTask(ctx context.Context, run TaskRun) (TaskReply, error) {
 	}
 }
 
-// sinks passes each event to every sink in order and stops at the first that refuses it.
 type sinks []agentruntime.EventSink
 
 func (s sinks) Emit(ctx context.Context, event agentruntime.Event) error {

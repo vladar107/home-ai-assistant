@@ -17,9 +17,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// The kinds of event a job can be anchored to. A calendar_event or trip anchor fires once, so its
-// job is a one-time job whose instant the resolver moves; a calendar_match or place anchor repeats,
-// so its job has neither a cron expression nor an instant.
+// calendar_event and trip fire once, so their job has an instant the resolver moves; calendar_match
+// and place repeat, so their job has neither a cron expression nor an instant.
 const (
 	AnchorCalendarEvent = "calendar_event"
 	AnchorCalendarMatch = "calendar_match"
@@ -31,22 +30,16 @@ const (
 	EdgeArrive = "arrive"
 	EdgeLeave  = "leave"
 
-	// AnchorResolveInterval is how often the calendar and trip anchors of every enabled job are
-	// read again.
 	AnchorResolveInterval = 15 * time.Minute
-	// AnchorMatchHorizon is how far ahead a calendar_match anchor looks for its next event.
-	AnchorMatchHorizon = 14 * 24 * time.Hour
+	AnchorMatchHorizon    = 14 * 24 * time.Hour
 
 	anchorTick = time.Minute
-	// anchorConfirmWithin is how close to its run an occurrence is read once more, so a run never
-	// fires for an event cancelled since the last full pass.
-	anchorConfirmWithin = 30 * time.Minute
-	anchorCallTimeout   = 10 * time.Second
-	// maximumAnchorPrincipals is how many principals' anchors are read at once.
+	// An occurrence this close to its run is read once more, so a run never fires for an event
+	// cancelled since the last full pass.
+	anchorConfirmWithin     = 30 * time.Minute
+	anchorCallTimeout       = 10 * time.Second
 	maximumAnchorPrincipals = 4
-	// anchorFailureNotice is how many passes in a row must fail to read a job's anchor before its
-	// owner is told, once.
-	anchorFailureNotice = 3
+	anchorFailureNotice     = 3
 
 	minimumEventOffset = -2880
 	maximumEventOffset = 1440
@@ -62,12 +55,9 @@ const (
 	conditionUnmet    = "condition_unmet"
 )
 
-// ErrAnchorGone is what a resolver returns when the event a single-occurrence anchor names was
-// cancelled or deleted.
 var ErrAnchorGone = errors.New("the anchored event no longer exists")
 
-// Anchor is the event a job runs relative to, OffsetMinutes before (negative) or after it. Label
-// is the event's or trip's title as the resolver read it when the job was saved, for display.
+// A negative OffsetMinutes is before the event.
 type Anchor struct {
 	Kind          string `json:"kind"`
 	Account       string `json:"account,omitempty"`
@@ -82,22 +72,16 @@ type Anchor struct {
 	Label         string `json:"label,omitempty"`
 }
 
-// Repeats reports whether the anchor fires for each of many events rather than once.
 func (a Anchor) Repeats() bool { return a.Kind == AnchorCalendarMatch || a.Kind == AnchorPlace }
 
 func (a Anchor) offset() time.Duration { return time.Duration(a.OffsetMinutes) * time.Minute }
 
-// Condition is a job's condition as stored: the watch spec the watch service checks and its
-// description as the user reads it.
 type Condition struct {
 	Spec        json.RawMessage `json:"spec"`
 	Description string          `json:"description"`
 }
 
-// AnchorOccurrence is the event occurrence an anchor points at: its key, the instant of the edge
-// the anchor names, and the event's title. A zero Key means no occurrence is known. Note is a line
-// for the user about what the anchor needs, such as a live location shared for a place; it is told
-// when the job is saved.
+// A zero Key means no occurrence is known. Note is a line for the user, told when the job is saved.
 type AnchorOccurrence struct {
 	Key   string
 	At    time.Time
@@ -105,24 +89,19 @@ type AnchorOccurrence struct {
 	Note  string
 }
 
-// AnchorResolver finds the occurrence of one kind of anchor for its owner, with the owner's own
-// credentials. A single-occurrence anchor's occurrence is returned wherever it now is, and
-// ErrAnchorGone once it is cancelled; a repeating anchor's is the first whose run, its instant plus
-// the offset, is after the given instant, and a zero occurrence when there is none.
-// A repeating anchor never returns the occurrence whose key is exclude, the one it last ran for.
+// ErrAnchorGone means a single-occurrence event was cancelled. A repeating anchor returns the first
+// occurrence whose run, its instant plus the offset, is after the given instant, and never the one
+// keyed exclude, which it last ran for.
 type AnchorResolver interface {
 	ResolveAnchor(ctx context.Context, principalID string, anchor Anchor, after time.Time, exclude string) (AnchorOccurrence, error)
 }
 
-// AnchorGuard is a resolver that keeps what an anchor names from being deleted while a job naming
-// it is stored with store, and returns ErrAnchorGone without storing once it is gone, such as a
-// saved place deleted between a job's proposal and its confirmation.
+// Keeps what an anchor names from being deleted while a job naming it is stored, such as a saved
+// place deleted between a job's proposal and its confirmation.
 type AnchorGuard interface {
 	GuardAnchor(ctx context.Context, principalID string, anchor Anchor, store func() error) error
 }
 
-// guardAnchor stores the job with store under its anchor's guard, if its resolver has one. A gone
-// anchor is refused as an action error, which the tools tell the user.
 func (s *Service) guardAnchor(ctx context.Context, job Job, store func() error) error {
 	anchor := JobAnchor(job)
 	if anchor == nil {
@@ -139,20 +118,15 @@ func (s *Service) guardAnchor(ctx context.Context, job Job, store func() error) 
 	return err
 }
 
-// Conditions checks job conditions: the watch service, whose code-checked kinds and agent turn
-// a condition reuses. PrepareCondition validates a condition as the model gives it, in the fields
-// watch_propose takes, and returns its stored spec and description; light refuses a condition
-// that needs a model turn. CheckCondition checks a stored spec once at the instant.
+// light refuses a condition that needs a model turn.
 type Conditions interface {
 	PrepareCondition(ctx context.Context, principalID string, raw json.RawMessage, light bool) (json.RawMessage, string, error)
-	// ValidateCondition checks a stored condition as a new one is checked, without looking anything
-	// up, and returns it in its canonical form, as a restore stores it.
+	// Looks nothing up, and returns the canonical form a restore stores.
 	ValidateCondition(spec json.RawMessage, light bool) (json.RawMessage, error)
 	CheckCondition(ctx context.Context, principalID string, spec json.RawMessage, at time.Time) (ConditionResult, error)
 }
 
-// RegisterAnchor adds the resolver of one kind of anchor at wiring time, before the scheduler
-// starts. A kind without one cannot be proposed.
+// Call before the scheduler starts.
 func (s *Service) RegisterAnchor(kind string, resolver AnchorResolver) error {
 	switch kind {
 	case AnchorCalendarEvent, AnchorCalendarMatch, AnchorTrip, AnchorPlace:
@@ -169,14 +143,11 @@ func (s *Service) RegisterAnchor(kind string, resolver AnchorResolver) error {
 	return nil
 }
 
-// SetConditions sets what checks job conditions, at wiring time before the scheduler starts;
-// without it no condition can be proposed, and a stored one is reported as not checked.
+// Call before the scheduler starts; without it a stored condition is reported as not checked.
 func (s *Service) SetConditions(conditions Conditions) {
 	s.conditions = conditions
 }
 
-// SplitConfig separates a job's configuration into what its type's handler reads and the anchor
-// and condition the scheduler reads, each nil when the job has none.
 func SplitConfig(config json.RawMessage) (json.RawMessage, *Anchor, *Condition, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(config, &fields); err != nil {
@@ -210,7 +181,6 @@ func SplitConfig(config json.RawMessage) (json.RawMessage, *Anchor, *Condition, 
 	return handler, anchor, condition, nil
 }
 
-// JoinConfig adds an anchor and a condition to a handler's configuration; nil leaves either out.
 func JoinConfig(handler json.RawMessage, anchor *Anchor, condition *Condition) (json.RawMessage, error) {
 	if anchor == nil && condition == nil {
 		return handler, nil
@@ -236,7 +206,6 @@ func JoinConfig(handler json.RawMessage, anchor *Anchor, condition *Condition) (
 	return json.Marshal(fields)
 }
 
-// JobAnchor is the job's anchor, nil for a job that runs on a clock time.
 func JobAnchor(job Job) *Anchor {
 	_, anchor, _, err := SplitConfig(job.Config)
 	if err != nil {
@@ -245,7 +214,6 @@ func JobAnchor(job Job) *Anchor {
 	return anchor
 }
 
-// JobCondition is the job's condition, nil when it has none.
 func JobCondition(job Job) *Condition {
 	_, _, condition, err := SplitConfig(job.Config)
 	if err != nil {
@@ -254,8 +222,7 @@ func JobCondition(job Job) *Condition {
 	return condition
 }
 
-// normalizeAnchor checks an anchor as the model gives it and returns it in its canonical form,
-// without a label, which only the resolver sets.
+// The result has no label, which only the resolver sets.
 func normalizeAnchor(anchor Anchor) (Anchor, error) {
 	normalized := Anchor{Kind: strings.TrimSpace(anchor.Kind), OffsetMinutes: anchor.OffsetMinutes}
 	var err error
@@ -330,7 +297,6 @@ func normalizeAnchor(anchor Anchor) (Anchor, error) {
 	return normalized, nil
 }
 
-// checkStoredAnchor checks an anchor as stored, with the label its resolver set.
 func checkStoredAnchor(anchor Anchor) error {
 	label := anchor.Label
 	normalized, err := normalizeAnchor(anchor)
@@ -344,8 +310,6 @@ func checkStoredAnchor(anchor Anchor) error {
 	return nil
 }
 
-// Describe is the anchor as the user reads it, in English, such as "30 min before Dentist" or "1 h
-// after the end of the trip Lisbon".
 func (a Anchor) Describe() string { return a.DescribeIn(locale.English) }
 
 var (
@@ -383,8 +347,6 @@ var (
 	nextNoEvent      = locale.T("no matching event in the next 14 days", "нет подходящих событий в ближайшие 14 дней")
 )
 
-// quotedIn writes a title the user or an outside source chose: Go-quoted in English, in guillemets
-// in Russian.
 func quotedIn(language locale.Language, text string) string {
 	if language == locale.Russian {
 		return "«" + text + "»"
@@ -392,7 +354,6 @@ func quotedIn(language locale.Language, text string) string {
 	return strconv.Quote(text)
 }
 
-// labelIn writes an event's or a place's name, which English leaves bare and Russian sets off.
 func labelIn(language locale.Language, label, fallback string) string {
 	switch {
 	case label == "":
@@ -403,7 +364,6 @@ func labelIn(language locale.Language, label, fallback string) string {
 	return label
 }
 
-// DescribeIn is Describe in a language.
 func (a Anchor) DescribeIn(language locale.Language) string {
 	offset := ""
 	switch {
@@ -456,7 +416,6 @@ func (a Anchor) DescribeIn(language locale.Language) string {
 	return a.Kind
 }
 
-// relative places a name by the anchor's offset: at its start, before it, or after it.
 func (a Anchor) relative(language locale.Language, offset, name string) string {
 	switch {
 	case a.OffsetMinutes < 0:
@@ -467,7 +426,6 @@ func (a Anchor) relative(language locale.Language, offset, name string) string {
 	return anchorAtStart.FormatIn(language, name)
 }
 
-// tripEdge names the start or the end of a trip, in the case the phrase around it needs.
 func tripEdge(language locale.Language, start, at bool) string {
 	switch {
 	case start && at:
@@ -499,15 +457,10 @@ func describeOffsetIn(language locale.Language, minutes int) string {
 // from any real one, which is at most a year ahead.
 var waitingFrom = time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-// waiting reports whether the job has no next occurrence: a repeating anchor that has not found
-// its next event, or a place it waits to arrive at.
 func waiting(job Job) bool { return !job.NextRunAt.Before(waitingFrom) }
 
-// NextRunText is when the job runs next as the user reads it, in English: the time, or what it
-// waits for.
 func NextRunText(job Job, zone string) string { return NextRunTextIn(locale.English, job, zone) }
 
-// NextRunTextIn is NextRunText in a language.
 func NextRunTextIn(language locale.Language, job Job, zone string) string {
 	if !waiting(job) {
 		location, err := LoadZone(job.Zone)
@@ -529,8 +482,6 @@ func NextRunTextIn(language locale.Language, job Job, zone string) string {
 	}
 }
 
-// resolvePrepared finds when a prepared anchored job first runs, with the owner's own
-// credentials, and fills in its instant or next run, its occurrence, and the anchor's label.
 func (s *Service) resolvePrepared(ctx context.Context, prepared *Prepared) error {
 	anchor := prepared.Anchor
 	if anchor == nil {
@@ -594,8 +545,6 @@ func clipLabel(label string) string {
 	return label
 }
 
-// prepareJob is Prepare for a job that may be anchored: an anchored job also has its first
-// occurrence found.
 func (s *Service) prepareJob(ctx context.Context, principalID, name, jobType string, timing Timing, config json.RawMessage) (Prepared, error) {
 	prepared, err := s.Prepare(principalID, name, jobType, timing, config)
 	if err != nil {
@@ -607,8 +556,7 @@ func (s *Service) prepareJob(ctx context.Context, principalID, name, jobType str
 	return prepared, nil
 }
 
-// prepareCondition turns the condition the model gave into its stored form; raw "null" removes
-// the job's condition.
+// raw "null" removes the job's condition.
 func (s *Service) prepareCondition(ctx context.Context, principalID string, raw json.RawMessage, light bool) (*Condition, error) {
 	if s.conditions == nil {
 		return nil, fmt.Errorf("conditions are not available, because watches are off")
@@ -620,17 +568,15 @@ func (s *Service) prepareCondition(ctx context.Context, principalID string, raw 
 	return &Condition{Spec: spec, Description: description}, nil
 }
 
-// anchorState is what the resolver pass remembers about one job between passes.
 type anchorState struct {
 	resolvedAt time.Time
-	// confirmed is the next run last confirmed within anchorConfirmWithin of it.
-	confirmed time.Time
-	failures  int
-	noticed   bool
+	confirmed  time.Time
+	failures   int
+	noticed    bool
 }
 
-// wakeAnchors asks the resolver pass to read the job's anchor at once, such as after a run of a
-// repeating anchor, whose next occurrence the serial claim loop does not look up itself.
+// The claim loop does not look up a repeating anchor's next occurrence after a run, so the resolver
+// pass is asked to.
 func (s *Service) wakeAnchors(jobID string) {
 	s.mu.Lock()
 	s.anchorForced[jobID] = true
@@ -638,7 +584,6 @@ func (s *Service) wakeAnchors(jobID string) {
 	s.WakeAnchors()
 }
 
-// WakeAnchors asks for a resolver pass now instead of at the next minute.
 func (s *Service) WakeAnchors() {
 	select {
 	case s.anchorWake <- struct{}{}:
@@ -662,22 +607,16 @@ func (s *Service) anchorLoop(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// anchorWork is one job a pass reads, with what the pass remembers about it.
 type anchorWork struct {
 	job    Job
 	anchor Anchor
 	state  *anchorState
-	// now is the instant the pass judged the job against, which its resolution is asked from too.
-	now time.Time
+	now    time.Time
 }
 
-// resolveAnchors is one pass over the enabled anchored jobs. A job is read again every
-// AnchorResolveInterval, when it was just saved or run, and once more as its run comes within
-// anchorConfirmWithin. A job already due is the claim loop's, a snoozed reminder keeps the time it
-// was snoozed to, and a place anchor is moved by arrivals rather than read. Each principal's jobs
-// are read in a worker of their own, at most maximumAnchorPrincipals at once, so one owner's slow
-// calendar holds up only that owner's jobs; a principal whose worker is still reading is left to a
-// later pass.
+// A job already due is the claim loop's, and a snoozed reminder keeps the time it was snoozed to.
+// Each principal's jobs are read in a worker of their own, so one owner's slow calendar holds up
+// only that owner's jobs.
 func (s *Service) resolveAnchors(ctx context.Context) {
 	// The forced jobs are taken before the jobs are read, so a wake that comes in between is
 	// either in this pass's list or kept for the next.
@@ -762,8 +701,6 @@ func (s *Service) resolveAnchors(ctx context.Context) {
 	}
 }
 
-// resolvePrincipal reads one principal's due anchors in turn and asks for another pass once done,
-// when jobs were left waiting for it.
 func (s *Service) resolvePrincipal(ctx context.Context, principalID string, work []anchorWork) {
 	defer s.anchorWorkers.Done()
 	for _, item := range work {
@@ -781,7 +718,6 @@ func (s *Service) resolvePrincipal(ctx context.Context, principalID string, work
 	}
 }
 
-// keepForced puts forced jobs back for the next pass.
 func (s *Service) keepForced(forced map[string]bool) {
 	s.mu.Lock()
 	for id := range forced {
@@ -790,9 +726,6 @@ func (s *Service) keepForced(forced map[string]bool) {
 	s.mu.Unlock()
 }
 
-// resolveJob reads one job's anchor and moves the job to where its occurrence now is. A
-// single-occurrence job whose event is gone is finished with one line to its owner, and a job
-// whose anchor cannot be read keeps its time and tells its owner once after several passes.
 func (s *Service) resolveJob(ctx context.Context, job Job, anchor Anchor, state *anchorState, now time.Time) {
 	resolver, known := s.anchors[anchor.Kind]
 	if !known {
@@ -857,8 +790,6 @@ func (s *Service) resolveJob(ctx context.Context, job Job, anchor Anchor, state 
 	}
 }
 
-// anchorNotice queues one line about the job for its owner's Reminders tab and, with finish, ends
-// the job in the same transaction.
 func (s *Service) anchorNotice(ctx context.Context, job Job, text, errorKind string, finish bool) {
 	id, err := newRunID()
 	if err != nil {
@@ -897,8 +828,6 @@ func anchorFailedText(anchor Anchor) string {
 	return "I can't read " + source + " this job follows right now, such as because the calendar was switched off in /settings. It keeps the last time I found, and I'll keep trying."
 }
 
-// enabledOccurrence is where an anchored job resumes: its occurrence read now, or no next run
-// for a place it waits for and a match not yet found.
 func (s *Service) enabledOccurrence(ctx context.Context, job Job, anchor Anchor, now time.Time) (time.Time, time.Time, string, error) {
 	if anchor.Kind == AnchorPlace {
 		return job.RunAt, now.AddDate(100, 0, 0), "", nil
@@ -929,8 +858,7 @@ func (s *Service) enabledOccurrence(ctx context.Context, job Job, anchor Anchor,
 	return at, at, StoredKey(occurrence.Key), nil
 }
 
-// StoredKey keeps an occurrence key within what the store holds: a long one, such as a calendar
-// and event ID that are both long, is kept as its digest, which still tells occurrences apart.
+// A key too long for the store is kept as its digest, which still tells occurrences apart.
 func StoredKey(key string) string {
 	if len(key) <= maximumStoredKey {
 		return key
@@ -939,10 +867,7 @@ func StoredKey(key string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// PlaceEvent makes each of the principal's enabled jobs anchored to arriving at or leaving the place
-// due at the event plus its offset. A job that already waits to run for an earlier one keeps that
-// run, and a job's own next run is never moved for another principal's place. The claim loop then
-// runs it as any due job.
+// A job that already waits to run for an earlier event keeps that run.
 func (s *Service) PlaceEvent(ctx context.Context, principalID, placeID, edge string, at time.Time) error {
 	jobs, err := s.repository.ListScheduledJobs(ctx, principalID)
 	if err != nil {

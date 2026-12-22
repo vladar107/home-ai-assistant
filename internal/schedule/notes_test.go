@@ -20,9 +20,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// actingProposer stands in for the approval service at its boundary: it makes a change at once
-// through the scheduler's executor, as a clean turn does, or only records it as a card after
-// outside content.
 type actingProposer struct {
 	service   *schedule.Service
 	external  bool
@@ -124,7 +121,6 @@ func (f *notesFixture) create(id, name, jobType, cron string, config json.RawMes
 	return f.job(id)
 }
 
-// inbox creates the principal's inbox job with notes on the hourly schedule.
 func (f *notesFixture) inbox(notes string) schedule.Job {
 	f.t.Helper()
 	config, err := schedule.WithNotes(json.RawMessage(`{}`), notes)
@@ -143,8 +139,6 @@ func (f *notesFixture) job(id string) schedule.Job {
 	return job
 }
 
-// tick runs the job's due occurrence through the scheduler and waits until its next run has moved
-// past it.
 func (f *notesFixture) tick(at time.Time, jobID string) {
 	f.t.Helper()
 	due := f.job(jobID).NextRunAt

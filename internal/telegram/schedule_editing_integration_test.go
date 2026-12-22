@@ -12,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// toolCaller calls the chat turn's tools as the model would.
 func toolCaller(t *testing.T, chat runtimeCall) func(name, arguments string) agentruntime.ToolResult {
 	return func(name, arguments string) agentruntime.ToolResult {
 		t.Helper()
@@ -24,8 +23,6 @@ func toolCaller(t *testing.T, chat runtimeCall) func(name, arguments string) age
 	}
 }
 
-// A change to a job's instructions is a patch: each edit must match once, the result is held to the
-// prompt's limits, and the user confirms only the changed passages.
 func TestScheduledJobInstructionsArePatched(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -100,9 +97,6 @@ func (h *conversationHarness) nextAnswer(updateID int64) string {
 	return answer.text
 }
 
-// A proposed job can be previewed before it is confirmed: the preview runs its prompt once as a
-// scheduled run would, posts the report under the proposal, and saves nothing. One preview runs per
-// bundle at a time, a retried press starts no second one, and another user's press does nothing.
 func TestProposedJobIsPreviewedWithoutSavingAnything(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -187,7 +181,6 @@ func TestProposedJobIsPreviewedWithoutSavingAnything(t *testing.T) {
 		t.Fatalf("runs after confirm = %d, want 0", count)
 	}
 
-	// A change that leaves the instructions alone has nothing to preview.
 	h.push(textUpdate(7, 101, "rename it"))
 	chat = receive(t, h.ctx, runtime.calls)
 	if proposed := toolCaller(t, chat)("schedule_update", `{"job_id":"`+approvalID(confirm)+`","name":"Overdue tasks"}`); proposed.IsError {
@@ -201,9 +194,6 @@ func TestProposedJobIsPreviewedWithoutSavingAnything(t *testing.T) {
 	}
 }
 
-// The model withdraws part of a waiting batch: the message shows the item as withdrawn and keeps
-// its buttons for the rest, Confirm runs only what is left, and a batch withdrawn before it was
-// sent shows only what remains. A batch with nothing left loses its buttons.
 func TestModelWithdrawsPartOfABatch(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -263,7 +253,6 @@ func TestModelWithdrawsPartOfABatch(t *testing.T) {
 		t.Fatalf("withdrawn approvals = %d, want 1", count)
 	}
 
-	// Withdrawn before the batch is sent, an item never reaches the user.
 	h.push(textUpdate(4, 101, "two more"))
 	chat = receive(t, h.ctx, runtime.calls)
 	call = toolCaller(t, chat)
@@ -302,8 +291,6 @@ func TestModelWithdrawsPartOfABatch(t *testing.T) {
 	}
 }
 
-// A rejected proposal is no longer waiting, so the model learns that from the notice of the next
-// turn, and withdrawing it reports nothing left to withdraw as a result, not as a failure.
 func TestWithdrawingARejectedProposalIsNotAFailure(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -12,9 +12,8 @@ import (
 func TestSummarizeAgainstAHandComputedSeries(t *testing.T) {
 	at := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	hour := func(n int) time.Time { return at.Add(time.Duration(n) * time.Hour) }
-	// Hourly values with a three-hour gap before the last one and one far-off value: the median
-	// is 4, the deviations from it 3, 2, 1, 0, 96, 1, 2, so their median is 2 and only 100 lies
-	// more than 3 × 2 from 4.
+	// The deviations from the median 4 are 3, 2, 1, 0, 96, 1, 2, so their median is 2 and only 100
+	// lies more than 3 × 2 from 4.
 	points := []chart.Point{{hour(0), 1}, {hour(1), 2}, {hour(2), 3}, {hour(3), 4}, {hour(4), 100}, {hour(5), 5}, {hour(8), 6}}
 	summary, ok := chart.Summarize(points)
 	if !ok {

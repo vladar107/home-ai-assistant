@@ -26,15 +26,13 @@ const (
 	maximumAPIBytes = 1 << 20
 )
 
-// Provider looks flights up by number. The day is a local date, YYYY-MM-DD, and the role says
-// whether it is the day of departure, or of either departure or arrival, each local to its
-// airport. A flight the provider does not know is ErrNotFound.
+// The day is YYYY-MM-DD, local to each airport the role covers.
 type Provider interface {
 	Flights(ctx context.Context, designator, day string, role Role) ([]Leg, error)
 }
 
-// apiError is a failed lookup reduced to a class; its text is safe for the model and the log,
-// since it never carries the key, the address, or the response body.
+// Its text is safe for the model and the log: it never carries the key, the address, or the
+// response body.
 type apiError struct {
 	class string
 	text  string
@@ -43,11 +41,10 @@ type apiError struct {
 func (e *apiError) Error() string { return e.text }
 
 var (
-	// ErrUnauthorized is a key the provider refused; every later lookup is skipped until restart.
+	// Every later lookup is skipped until restart.
 	ErrUnauthorized = &apiError{"unauthorized", "The flight status provider refused the operator's key; the operator needs to check it."}
-	// ErrNotFound is a flight the provider has no record of on that day.
-	// ErrNotSubscribed is a key RapidAPI refuses for an API it is not subscribed to; like a refused
-	// key, it stops every lookup until restart.
+	// RapidAPI refuses a key for an API it is not subscribed to; like a refused key, it stops every
+	// lookup until restart.
 	ErrNotSubscribed = &apiError{"not_subscribed", "The operator's RapidAPI key is not subscribed to AeroDataBox; the operator needs to subscribe it."}
 	ErrNotFound      = &apiError{"not_found", "The flight status provider has no flight under that number on that day."}
 	errRateLimited   = &apiError{"rate_limited", "The flight status request limit has been reached; try again in a minute."}
@@ -56,7 +53,6 @@ var (
 	errMalformed     = &apiError{"unexpected_response", "The flight status provider returned an unexpected response."}
 )
 
-// aeroDataBox is the AeroDataBox flight status API on RapidAPI.
 type aeroDataBox struct {
 	http *http.Client
 	base *url.URL
@@ -82,8 +78,8 @@ func newAeroDataBox(base *url.URL, key string, metered *meteredTransport) *aeroD
 	}
 }
 
-// Flights asks for the flight status of one number on one local day, without the aircraft's
-// image, its position, or its flight plan, which would bill the request twice.
+// The aircraft's image, position, and flight plan are not requested, because they would bill the
+// request twice.
 func (a *aeroDataBox) Flights(ctx context.Context, designator, day string, role Role) ([]Leg, error) {
 	target := *a.base
 	target.Path = strings.TrimRight(a.base.Path, "/") + "/flights/number/" + url.PathEscape(designator) + "/" + url.PathEscape(day)
@@ -151,8 +147,7 @@ func statusError(status int) error {
 	}
 }
 
-// transportError keeps what the metered transport decided and drops any other underlying error,
-// whose text names the address.
+// Any other underlying error is dropped, because its text names the address.
 func transportError(err error) error {
 	var spent *spentError
 	var budget *budgetError
@@ -168,7 +163,6 @@ func transportError(err error) error {
 	return errUnavailable
 }
 
-// adbFlight is one flight of AeroDataBox's answer, with only the fields the connector reads.
 type adbFlight struct {
 	Number          string `json:"number"`
 	Status          string `json:"status"`
@@ -201,8 +195,7 @@ type adbTime struct {
 	UTC string `json:"utc"`
 }
 
-// instant reads a UTC time as AeroDataBox writes it, such as "2026-11-09 12:40Z"; false means it
-// is present but unreadable.
+// AeroDataBox writes times as "2026-11-09 12:40Z"; false means the time is present but unreadable.
 func (t *adbTime) instant() (time.Time, bool) {
 	if t == nil || t.UTC == "" {
 		return time.Time{}, true
@@ -275,7 +268,6 @@ func (m adbMovement) movement() (Movement, bool) {
 	return movement, true
 }
 
-// plainText keeps a provider's text to one short line of printable characters.
 func plainText(value string, limit int) string {
 	value = strings.Join(strings.FieldsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f || r == ' ' }), " ")
 	runes := []rune(value)

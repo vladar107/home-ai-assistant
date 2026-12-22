@@ -6,12 +6,10 @@ import (
 	"time"
 )
 
-// maximumLeadTime is how far ahead a one-time job may be set.
 const maximumLeadTime = 366 * 24 * time.Hour
 
 var localTimeLayouts = []string{"2006-01-02 15:04", "2006-01-02T15:04"}
 
-// OnceAt is the schedule of a one-time job already stored at the given instant.
 func OnceAt(at time.Time, zone string) (Schedule, error) {
 	location, err := LoadZone(zone)
 	if err != nil {
@@ -20,9 +18,8 @@ func OnceAt(at time.Time, zone string) (Schedule, error) {
 	return Schedule{Once: at.UTC(), Location: location}, nil
 }
 
-// ParseOnce reads a local wall-clock time such as 2026-10-04 08:30 in the zone. A time that the
-// spring-forward gap skips is refused rather than moved, because the user named a time that does
-// not happen; a time the autumn change repeats is the earlier of the two.
+// A time the spring change skips is refused rather than moved, because the user named a time that
+// does not happen; a time the autumn change repeats is the earlier of the two.
 func ParseOnce(value, zone string, now time.Time) (Schedule, error) {
 	location, err := LoadZone(zone)
 	if err != nil {
@@ -54,7 +51,6 @@ func ParseOnce(value, zone string, now time.Time) (Schedule, error) {
 	return Schedule{Once: at.UTC(), Location: location}, nil
 }
 
-// JobSchedule reads the stored schedule of a job, whichever kind it is.
 func JobSchedule(job Job) (Schedule, error) {
 	if job.OneTime() {
 		return OnceAt(job.RunAt, job.Zone)
@@ -62,7 +58,6 @@ func JobSchedule(job Job) (Schedule, error) {
 	return ParseSchedule(job.Cron, job.Zone)
 }
 
-// Describe is the schedule as the user reads it: the cron expression and zone, or the one time.
 func (s Schedule) Describe() string {
 	if !s.Once.IsZero() {
 		return "once, " + FormatOccurrence(s.Once, s.Location)

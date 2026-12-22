@@ -53,8 +53,6 @@ var (
 	GoogleSignInGuardReply = locale.T("That looked like a Google sign-in address, so I deleted it and did not send it to the model. To finish signing in, send the address on its own as a text message.", "Это было похоже на адрес входа в Google, поэтому сообщение удалено и модели не отправлено. Чтобы завершить вход, отправь адрес отдельным текстовым сообщением.")
 )
 
-// GoogleController is implemented by the Google connector, for the Google and Trips settings
-// sections.
 type GoogleController interface {
 	Status(context.Context, string) ([]google.AccountStatus, error)
 	BeginSignIn(string) (string, error)
@@ -83,8 +81,6 @@ func GoogleConnectedReply(ctx context.Context, status google.AccountStatus) stri
 		productState(ctx, status.MailGranted, status.MailEnabled), productState(ctx, status.CalendarGranted, status.CalendarEnabled))
 }
 
-// NewGoogleSection is the page that connects Google accounts; it also takes the sign-in address
-// pasted back and keeps any sign-in address from the model.
 func NewGoogleSection(google GoogleController, logger *slog.Logger, telemetry Telemetry) Section {
 	return googleSection{google: google, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -124,8 +120,6 @@ func (g googleSection) summary(ctx context.Context, principalID string) (setting
 	return summary, nil
 }
 
-// render lists every account under a header button showing its address, followed by a row of its
-// action buttons.
 func (g googleSection) render(ctx context.Context, principalID string) (settingsView, error) {
 	statuses, err := g.google.Status(ctx, principalID)
 	if err != nil {
@@ -203,8 +197,8 @@ func (g googleSection) act(ctx context.Context, principalID string, _ int64, act
 	}
 }
 
-// intercept consumes any message carrying a sign-in address, pending sign-in or not, so an
-// authorization code never reaches the model or stays in the chat. The text is never logged.
+// Any message carrying a sign-in address is consumed, pending sign-in or not, so an authorization
+// code never reaches the model or stays in the chat. The text is never logged.
 func (g googleSection) intercept(ctx context.Context, principalID string, text string) (interception, error) {
 	if !google.LooksLikeRedirect(text) {
 		return interception{}, nil

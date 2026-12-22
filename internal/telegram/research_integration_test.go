@@ -12,8 +12,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// Monday 7 December 2026, after the day's Research run time, in Amsterdam, so moving the clock
-// within the next day's early hours makes no run due.
+// After the day's Research run time, so moving the clock within the next day's early hours makes no
+// run due.
 const researchMorning = "2026-12-07T10:30:00+01:00"
 
 func newResearchHarness(t *testing.T, clock *testClock) (*conversationHarness, *controlledRuntime) {
@@ -33,7 +33,6 @@ func (h *conversationHarness) research() *research.Service {
 	return h.assembly.Research
 }
 
-// logResearchFind records a find of the principal's, as a run that sent it does.
 func (h *conversationHarness) logResearchFind(principalID, id string, sentAt time.Time) {
 	h.t.Helper()
 	if err := h.research().LogFind(h.ctx, principalID, research.Find{ID: id, Text: "A refund you can still claim", SentAt: sentAt}); err != nil {
@@ -41,8 +40,6 @@ func (h *conversationHarness) logResearchFind(principalID, id string, sentAt tim
 	}
 }
 
-// The switch is the job: On creates it enabled, Off pauses it and forgets the notes and the finds,
-// and On again resumes it with nothing remembered.
 func TestResearchSwitchManagesItsJobAndOffForgets(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, researchMorning)
@@ -99,8 +96,6 @@ func TestResearchSwitchManagesItsJobAndOffForgets(t *testing.T) {
 	}
 }
 
-// Check now runs nothing once a find was sent that day, says so, and queues the job again on a
-// later day that is under the cap.
 func TestResearchCheckNowObeysTheCap(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, researchMorning)
@@ -119,7 +114,6 @@ func TestResearchCheckNowObeysTheCap(t *testing.T) {
 		t.Fatalf("Check now at the cap queued %d runs", runs)
 	}
 
-	// Past midnight the day's find no longer counts, and one in the week is under the cap.
 	clock.Set(t, "2026-12-08T00:30:00+01:00")
 	if page := h.press(5, 101, settingsMessageID(1), "research:check"); !strings.Contains(page.text, localetest.English(ResearchCheckingNote)) {
 		t.Fatalf("page after Check now under the cap = %+v", page)
@@ -139,8 +133,6 @@ func TestResearchReactionClassesAreTheConversationClasses(t *testing.T) {
 	}
 }
 
-// A reaction on a Research message is kept on its find, without a reconsider turn, and removing it
-// clears it; a reaction on another job's report is still ignored.
 func TestReactionsOnResearchMessagesAreKeptOnTheirFinds(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, researchMorning)

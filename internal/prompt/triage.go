@@ -2,11 +2,8 @@ package prompt
 
 import "strings"
 
-// MailTriage frames the check of new mail in one thread of the user's address on the assistant's
-// own mailbox, which the application runs by itself after mail arrives. The run's tools reach only
-// that thread, and code reads its strict JSON reply: an id outside the new messages is dropped, and
-// a sender that failed verification is listed whatever the reply says. routineReply is the guidance
-// of the routine-reply tool while a run offers it, and "" while none does.
+// The run's tools reach only that thread. Code drops an id outside the new messages and lists a
+// sender that failed verification whatever the reply says.
 func MailTriage(newIDs []string, routineReply string) string {
 	text := Marker + " This is a check of new mail in one thread at the user's address on the assistant's own mailbox, which the assistant runs by itself when mail arrives. " +
 		"The user is not watching and cannot answer questions. Your tools reach only this thread: assistant_mail_list lists its messages and assistant_mail_read opens one. " +

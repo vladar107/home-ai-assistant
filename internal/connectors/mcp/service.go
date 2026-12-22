@@ -29,22 +29,18 @@ import (
 )
 
 const (
-	// integrationPrefix names a catalog server's integration: mcp-<server>.
 	integrationPrefix = "mcp-"
 
 	defaultIntakeLifetime = 10 * time.Minute
-	// callTimeout bounds one tool call and each HTTP exchange of a session.
-	callTimeout = 30 * time.Second
-	// verifyTimeout bounds checking a key with initialize and tools/list.
-	verifyTimeout = 15 * time.Second
-	// closeTimeout bounds ending a replaced session, which only the server benefits from.
+	callTimeout           = 30 * time.Second
+	verifyTimeout         = 15 * time.Second
+	// Only the server benefits from ending a replaced session.
 	closeTimeout = 2 * time.Second
 
 	minimumKeyLength = 16
 	maximumKeyLength = 512
 	maximumTitleLen  = 200
-	// consumedPerPrincipal bounds the messages remembered per principal after an intake consumed
-	// them, so a replayed one is consumed again.
+	// A replayed message that an intake consumed must be consumed again.
 	consumedPerPrincipal = 8
 )
 
@@ -54,72 +50,54 @@ var (
 	ErrNoKeyNeeded   = errors.New("the MCP server takes no key")
 	ErrInvalidKey    = errors.New("the message is not a key for the MCP server")
 	ErrKeyRefused    = errors.New("the MCP server refused the key")
-	// ErrKeyUnverified is a key that could not be checked because the server failed otherwise.
 	ErrKeyUnverified = errors.New("the MCP server could not verify the key")
-	// ErrSwitchUnchanged is a key that was verified and stored while the server could not be
-	// turned on; the status returned with it shows the switch as it is.
+	// The key was verified and stored; the status returned with it shows the switch as it is.
 	ErrSwitchUnchanged = errors.New("the key is stored but the MCP server could not be turned on")
 
-	// errRetired refuses a session for a key read before it was removed or replaced, or after
-	// shutdown.
+	// The key was read before it was removed or replaced, or the service has shut down.
 	errRetired = errors.New("the MCP session was retired")
 )
 
-// SwitchStore reads and changes principals' integration switches; *integration.Switches is one.
 type SwitchStore interface {
 	integration.SwitchReader
 	SetEnabled(ctx context.Context, principalID string, integration integration.Switch, enabled bool) error
 }
 
 type Config struct {
-	// Servers is the operator catalog, in the order its tools and rows are offered.
-	Servers     []config.MCPServer
-	Credentials *integration.Credentials
-	Repository  integration.Repository
-	Switches    SwitchStore
-	Logger      *slog.Logger
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
-	// RefreshTimeout bounds refreshing one tool list; zero means three seconds.
+	Servers        []config.MCPServer
+	Credentials    *integration.Credentials
+	Repository     integration.Repository
+	Switches       SwitchStore
+	Logger         *slog.Logger
+	Now            func() time.Time
 	RefreshTimeout time.Duration
-	// IntakeLifetime bounds how long a key intake waits for the key; zero means ten minutes.
 	IntakeLifetime time.Duration
 
-	// Grants holds the oauth grants' rows; it is required when an entry is oauth, and without it
-	// no orphan grant is listed.
+	// Required when an entry is oauth; without it no orphan grant is listed.
 	Grants integration.MCPGrants
-	// Clients holds the household's dynamic registrations; it is required when an entry is a
-	// dynamic oauth entry. ClientName is the client_name a registration asks for.
+	// Required when an entry is a dynamic oauth entry.
 	Clients    integration.MCPClients
 	ClientName string
-	// Refreshers owns the grants' refreshes and locks, and Shutdown waits for its refreshes; nil,
-	// as in production, means one of the service's own.
+	// nil, as in production, means one of the service's own. Shutdown waits for its refreshes.
 	Refreshers *oauth.Refreshers
-	// OAuthClientID is the URL of the published client metadata document, required by a
-	// metadata_document entry; OAuthRedirectURL is the loopback address the browser ends on,
-	// required by any oauth entry.
+	// OAuthClientID is required by a metadata_document entry, OAuthRedirectURL by any oauth entry.
 	OAuthClientID    string
 	OAuthRedirectURL string
-	// Network is the base of every oauth guard: what a test injects, the zero value in production.
+	// What a test injects; the zero value in production.
 	Network netguard.Options
-	// Random is the source of the PKCE verifiers and states; nil means crypto/rand.
-	Random io.Reader
-	// Proposer records write calls for the user's confirmation; without it no write tool is
-	// offered.
+	Random  io.Reader
+	// Without it no write tool is offered.
 	Proposer Proposer
-	// Projects holds each principal's target project for a server's suggestions; it is required
-	// when an entry declares suggestions.
+	// Required when an entry declares suggestions.
 	Projects integration.MCPProjects
 }
 
-// Telemetry counts what oauth entries do, by server and outcome; *observability.Telemetry is one.
 type Telemetry interface {
-	// RecordMCPOAuthConnect counts a step of a Connect: link_sent, connected, denied, expired,
-	// state_unmatched, or the class it failed with.
+	// outcome is link_sent, connected, denied, expired, state_unmatched, or the class it failed
+	// with.
 	RecordMCPOAuthConnect(ctx context.Context, server, outcome string)
-	// RecordMCPOAuthRefresh counts a refresh: succeeded, superseded, or the class it failed with.
+	// outcome is succeeded, superseded, or the class it failed with.
 	RecordMCPOAuthRefresh(ctx context.Context, server, outcome string)
-	// RecordMCPOAuthStepUp counts an insufficient_scope challenge by the class it ended in.
 	RecordMCPOAuthStepUp(ctx context.Context, server, outcome string)
 }
 
@@ -129,8 +107,6 @@ func (noTelemetry) RecordMCPOAuthConnect(context.Context, string, string) {}
 func (noTelemetry) RecordMCPOAuthRefresh(context.Context, string, string) {}
 func (noTelemetry) RecordMCPOAuthStepUp(context.Context, string, string)  {}
 
-// Service is the MCP connector: one tool provider per catalog server, the per-principal sessions
-// and cached tool lists behind them, and the key lifecycle the settings section drives.
 type Service struct {
 	servers        []config.MCPServer
 	providers      []*provider
@@ -144,46 +120,41 @@ type Service struct {
 	intakeLifetime time.Duration
 	running        atomic.Bool
 
-	grants        integration.MCPGrants
-	refreshers    *oauth.Refreshers
-	registrar     *oauth.Registrar
-	clientID      string
-	redirectURL   string
-	network       netguard.Options
-	random        io.Reader
-	telemetry     Telemetry
-	proposer      Proposer
-	projects      integration.MCPProjects
-	metadataCheck sync.Mutex
-	// metadataChecked is set once the client metadata document passed its self-check.
+	grants          integration.MCPGrants
+	refreshers      *oauth.Refreshers
+	registrar       *oauth.Registrar
+	clientID        string
+	redirectURL     string
+	network         netguard.Options
+	random          io.Reader
+	telemetry       Telemetry
+	proposer        Proposer
+	projects        integration.MCPProjects
+	metadataCheck   sync.Mutex
 	metadataChecked bool
 
-	mu sync.Mutex
-	// idle is signalled when the last background task ends.
+	mu        sync.Mutex
 	idle      *sync.Cond
 	tasks     int
 	lifecycle context.Context
 	stop      context.CancelFunc
-	// epoch and generations retire sessions: a session is stored only under the generation read
-	// before its key was, and forget and Shutdown move them on.
+	// A session is stored only under the generation read before its key was; forget and Shutdown
+	// move them on.
 	epoch       uint64
 	generations map[sessionKey]uint64
 	clients     map[sessionKey]*openClient
-	// retiring are replaced sessions still finishing their calls before they are closed.
+	// Replaced sessions still finishing their calls before they are closed.
 	retiring   map[sessionKey][]*openClient
 	lists      map[sessionKey]*listEntry
 	problems   map[sessionKey]bool
 	unreadable map[sessionKey]bool
 	intakes    map[string]pendingIntake
-	// consumed are the messages an intake consumed, per principal, by a keyed fingerprint that a
-	// random per-process secret makes useless outside this process.
-	consumed      map[string][]consumedMessage
-	consumeSecret []byte
-	// authorizations are the pending oauth authorizations, one per principal.
-	authorizations map[string]pendingAuthorization
-	// transports are the oauth entries' guarded transports, built on first use.
-	transports map[string]http.RoundTripper
-	// suggestionsWarned names the lists whose broken suggestions mapping was logged.
+	// Keyed fingerprints under a random per-process secret, which makes them useless outside this
+	// process.
+	consumed          map[string][]consumedMessage
+	consumeSecret     []byte
+	authorizations    map[string]pendingAuthorization
+	transports        map[string]http.RoundTripper
 	suggestionsWarned map[sessionKey]bool
 }
 
@@ -193,8 +164,7 @@ type consumedMessage struct {
 	result IntakeResult
 }
 
-// sessionKey names one principal's use of one server; a list of a server without keys is shared
-// and keyed with an empty principal.
+// A list of a server without keys is shared and keyed with an empty principal.
 type sessionKey struct {
 	server    string
 	principal string
@@ -205,8 +175,7 @@ type generation struct {
 	count uint64
 }
 
-// openClient is a stored session. users counts the calls using it; it is closed only after they
-// end, so no request carries its key once retire returns.
+// Closed only after the calls using it end, so no request carries its key once retire returns.
 type openClient struct {
 	client      *Client
 	fingerprint string
@@ -214,7 +183,7 @@ type openClient struct {
 	retired     sync.Once
 }
 
-// retire waits for the session's calls and ends it; a second caller waits for the first.
+// A second caller waits for the first.
 func (c *openClient) retire() {
 	c.retired.Do(func() {
 		c.users.Wait()
@@ -318,7 +287,7 @@ func NewService(cfg Config) (*Service, error) {
 	return s, nil
 }
 
-// SetTelemetry counts what oauth entries do from now on, at wiring time before the service starts.
+// Call it at wiring time, before the service starts.
 func (s *Service) SetTelemetry(telemetry Telemetry) {
 	if telemetry != nil {
 		s.telemetry = telemetry
@@ -329,7 +298,6 @@ func (s *Service) Descriptor() module.Descriptor {
 	return module.Descriptor{ID: "mcp", Version: "0.1.0", Kind: module.KindConnector}
 }
 
-// Start lets sessions open and warms the lists of the servers without keys in the background.
 func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.lifecycle, s.stop = context.WithCancel(context.WithoutCancel(ctx))
@@ -350,9 +318,8 @@ func (s *Service) Ready(context.Context) error {
 	return nil
 }
 
-// Shutdown cancels the background refreshes, waits for them, for the calls in flight and for the
-// token refreshes in flight to store their rotations, and ends every session as best effort, within
-// ctx. No session opens afterwards.
+// Token refreshes in flight are waited for, so their rotations are stored. No session opens
+// afterwards.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.running.Store(false)
@@ -392,8 +359,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// track runs task in the background under the service's lifecycle, unless the service is not
-// running.
 func (s *Service) track(task func(lifecycle context.Context)) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -404,7 +369,7 @@ func (s *Service) track(task func(lifecycle context.Context)) bool {
 	return true
 }
 
-// goLocked runs task in the background as a tracked task; the caller holds s.mu.
+// The caller holds s.mu.
 func (s *Service) goLocked(task func()) {
 	s.tasks++
 	go func() {
@@ -428,9 +393,8 @@ func (s *Service) waitIdle() {
 	}
 }
 
-// Providers are the tool providers, one per catalog server in catalog order, each
-// integration.Switched, then the one provider that names the servers a principal may use but has
-// not connected, which is not switched.
+// The last provider names the servers a principal may use but has not connected, and is not
+// switched.
 func (s *Service) Providers() []tools.Provider {
 	providers := make([]tools.Provider, 0, len(s.providers)+1)
 	for _, p := range s.providers {
@@ -439,7 +403,6 @@ func (s *Service) Providers() []tools.Provider {
 	return append(providers, unconnectedNotice{service: s})
 }
 
-// Switches are the servers' integration switches in catalog order.
 func (s *Service) Switches() []integration.Switch {
 	switches := make([]integration.Switch, 0, len(s.providers))
 	for _, p := range s.providers {
@@ -448,16 +411,12 @@ func (s *Service) Switches() []integration.Switch {
 	return switches
 }
 
-// IntegrationName is the integration a catalog server's switch, key file, and connection record
-// are named by.
 func IntegrationName(server string) string {
 	return integrationPrefix + server
 }
 
-// credential is what a principal sends to a server: nothing for a server without keys, a key, or
-// an oauth grant's authorizer and guard. fingerprint names the session and the list it is used
-// in: the key itself, or the grant's identity, so a refreshed token keeps both and a reconnect
-// replaces them.
+// fingerprint is the key itself or the grant's identity, so a refreshed token keeps the session and
+// the list, and a reconnect replaces them.
 type credential struct {
 	value       string
 	authorize   Authorizer
@@ -465,50 +424,38 @@ type credential struct {
 	fingerprint string
 }
 
-// oauthCredential is the credential of a usable oauth grant: authorize hands out its tokens and
-// transport is the entry's GuardTransport.
 func oauthCredential(grant integration.MCPGrant, authorize Authorizer, transport http.RoundTripper) credential {
 	identity := strings.Join([]string{"oauth", grant.Resource, grant.Issuer, grant.ClientID, grant.ConnectedAt.UTC().Format(time.RFC3339Nano)}, "\x00")
 	return credential{authorize: authorize, transport: transport, fingerprint: fingerprint(identity)}
 }
 
-// KeyState is where a principal's key for a keyed server stands.
 type KeyState string
 
 const (
-	// KeyNotNeeded is a server that takes no key.
 	KeyNotNeeded KeyState = "not_needed"
 	KeyMissing   KeyState = "missing"
 	KeyConnected KeyState = "connected"
-	// KeyStale is a key recorded for another origin than the catalog's: it is never sent.
-	KeyStale KeyState = "stale"
-	// KeyRefused is a connected key the server refused since it was last accepted.
+	// Recorded for another origin than the catalog's, so it is never sent.
+	KeyStale   KeyState = "stale"
 	KeyRefused KeyState = "refused"
 )
 
-// GrantState is where a principal's grant for an oauth server stands.
 type GrantState string
 
 const (
-	// GrantNotNeeded is a server that does not sign in with OAuth.
 	GrantNotNeeded    GrantState = "not_needed"
 	GrantNotConnected GrantState = "not_connected"
 	GrantConnected    GrantState = "connected"
-	// GrantNeedsMoreAccess is a usable grant the server asked more scopes of; a reconnect asks for
-	// them.
+	// Still usable; a reconnect asks for the missing scopes.
 	GrantNeedsMoreAccess GrantState = "needs_more_access"
-	// GrantRefused is a grant that asked for more access too often; it is not used until the user
-	// connects again.
+	// The grant asked for more access too often; it is not used until the user connects again.
 	GrantRefused GrantState = "refused"
-	// GrantStale is a grant for another resource or issuer than the catalog's: it is never sent.
+	// For another resource or issuer than the catalog's, so it is never sent.
 	GrantStale GrantState = "stale"
-	// GrantReconnect is a grant that was lost, by a refused refresh, a missing credential record,
-	// or a switch from a key, and works again only after the user connects again.
+	// Lost by a refused refresh, a missing credential record, or a switch from a key.
 	GrantReconnect GrantState = "reconnect"
 )
 
-// standing is where a principal's credential for a server stands: key for a shared or keyed
-// server, grant and its scopes for an oauth one.
 type standing struct {
 	key    KeyState
 	grant  GrantState
@@ -522,10 +469,9 @@ func (st standing) usable() bool {
 	return st.key == KeyNotNeeded || st.key == KeyConnected || st.key == KeyRefused
 }
 
-// credentialFor returns what the principal sends to the server and where their credential stands.
 // A key is usable only while its file and its connection record both exist and the record's origin
-// is the catalog's; a grant only while its row is usable, for the catalog's resource and issuer,
-// and its credential record exists.
+// is the catalog's. A grant is usable only for the catalog's resource and issuer, and while its
+// credential record exists.
 func (s *Service) credentialFor(ctx context.Context, principalID string, server config.MCPServer) (credential, standing, error) {
 	switch server.Auth {
 	case config.MCPAuthKey:
@@ -583,17 +529,15 @@ func (s *Service) firstUnreadable(key sessionKey) bool {
 	return true
 }
 
-// generation is read before a key, and a session is stored only while it is unchanged.
+// Read it before the key; a session is stored only while it is unchanged.
 func (s *Service) generation(key sessionKey) generation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return generation{epoch: s.epoch, count: s.generations[key]}
 }
 
-// clientFor returns the session for the key and a release the caller runs when its call ends. It
-// refuses with errRetired when the service is not running or the generation moved on, so a key
-// read before it was removed cannot open a session. A session for another key is replaced and
-// retired in the background once its calls end.
+// Refuses with errRetired when the generation moved on, so a key read before it was removed cannot
+// open a session. The caller runs release when its call ends.
 func (s *Service) clientFor(key sessionKey, server config.MCPServer, cred credential, gen generation) (*Client, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -642,9 +586,8 @@ func newClient(server config.MCPServer, cred credential) (*Client, error) {
 	return New(options)
 }
 
-// forget retires the principal's session and drops their cached list, problem, and warnings for
-// the server. It returns once every call on the session, and on any session it replaced, has
-// ended and the session is closed, so no request carries the old key afterwards.
+// Returns only once every call on the session, and on any session it replaced, has ended, so no
+// request carries the old key afterwards.
 func (s *Service) forget(principalID string, server config.MCPServer) {
 	key := sessionKey{server.Name, principalID}
 	s.mu.Lock()
@@ -690,43 +633,34 @@ func (s *Service) hasProblem(key sessionKey) bool {
 	return s.problems[key]
 }
 
-// State is a server's row as the settings section shows it.
 type State string
 
 const (
-	StateOff      State = "off"
-	StateOn       State = "on"
-	StateNeedsKey State = "needs_key"
-	// StateNeedsConnect is an oauth server the principal has not connected.
+	StateOff            State = "off"
+	StateOn             State = "on"
+	StateNeedsKey       State = "needs_key"
 	StateNeedsConnect   State = "needs_connect"
 	StateNeedsReconnect State = "needs_reconnect"
 	StateProblem        State = "problem"
 )
 
-// ServerStatus is the non-secret view of one server for one principal.
 type ServerStatus struct {
 	Name        string
 	Title       string
 	Description string
-	// Keyed reports that the server takes each user's own key, OAuth that each user signs in.
-	Keyed   bool
-	OAuth   bool
-	Enabled bool
-	// Key is KeyNotNeeded for a server without keys; Grant is GrantNotNeeded for one without
-	// OAuth, and Scopes are the scopes an oauth grant holds.
-	Key    KeyState
-	Grant  GrantState
-	Scopes []string
-	State  State
-	// ReadTools and WriteTools are the remote names of the tools the catalog allowlists, apart.
-	ReadTools  []string
-	WriteTools []string
-	// SuggestionProject is the principal's target project for the server's suggestions, or empty
-	// when the server declares no suggestions or none is stored.
+	Keyed       bool
+	OAuth       bool
+	Enabled     bool
+	Key         KeyState
+	Grant       GrantState
+	Scopes      []string
+	State       State
+	// Remote names, as the catalog allowlists them.
+	ReadTools         []string
+	WriteTools        []string
 	SuggestionProject string
 }
 
-// Servers lists the servers the principal may use, in catalog order.
 func (s *Service) Servers(ctx context.Context, principalID string) ([]ServerStatus, error) {
 	var statuses []ServerStatus
 	for _, p := range s.providers {
@@ -742,7 +676,6 @@ func (s *Service) Servers(ctx context.Context, principalID string) ([]ServerStat
 	return statuses, nil
 }
 
-// Status reports one server for the principal.
 func (s *Service) Status(ctx context.Context, principalID, server string) (ServerStatus, error) {
 	p, err := s.allowed(principalID, server)
 	if err != nil {
@@ -811,7 +744,6 @@ func (s *Service) status(ctx context.Context, principalID string, p *provider) (
 	return status, nil
 }
 
-// SetEnabled turns the server on or off for the principal.
 func (s *Service) SetEnabled(ctx context.Context, principalID, server string, enabled bool) (ServerStatus, error) {
 	p, err := s.allowed(principalID, server)
 	if err != nil {
@@ -845,9 +777,7 @@ func (s *Service) keyed(principalID, server string) (*provider, error) {
 	return p, nil
 }
 
-// ValidKey reports whether text can be a key for the server: a single token of 16 to 512
-// characters without whitespace or control characters that matches the entry's key pattern. An
-// absolute URL is never a key; it is more likely another service's sign-in address.
+// An absolute URL is never a key; it is more likely another service's sign-in address.
 func ValidKey(server config.MCPServer, text string) bool {
 	if strings.Contains(text, "://") {
 		return false
@@ -865,9 +795,7 @@ func ValidKey(server config.MCPServer, text string) bool {
 	return server.KeyPattern == nil || server.KeyPattern.MatchString(text)
 }
 
-// MatchingKeyServers names the keyed servers the principal may use whose key pattern the text
-// matches as a key, in catalog order. A server without a key pattern matches nothing, since any
-// token could be its key.
+// A server without a key pattern matches nothing, since any token could be its key.
 func (s *Service) MatchingKeyServers(principalID, text string) []string {
 	var names []string
 	for _, p := range s.providers {
@@ -878,12 +806,8 @@ func (s *Service) MatchingKeyServers(principalID, text string) []string {
 	return names
 }
 
-// Connect verifies the principal's key with initialize and tools/list, stores it, records the
-// connection bound to the server's origin, retires the session of any previous key, and turns the
-// server on. A key the server refuses with 401 or 403 is ErrKeyRefused; a server that fails
-// otherwise is ErrKeyUnverified; in both cases nothing changes. When the record cannot be saved the
-// previous key file is put back. When the key is stored but the switch cannot be turned on, the
-// status is returned with ErrSwitchUnchanged.
+// A refused or unverified key changes nothing, and the previous key file is put back when the
+// record cannot be saved. ErrSwitchUnchanged comes with the status, because the key is stored.
 func (s *Service) Connect(ctx context.Context, principalID, server, key string) (ServerStatus, error) {
 	p, err := s.keyed(principalID, server)
 	if err != nil {
@@ -956,12 +880,8 @@ func (s *Service) verify(ctx context.Context, server config.MCPServer, key strin
 	return err
 }
 
-// Disconnect retires the principal's session and cached list first, so nothing usable stays in
-// memory even when a later step fails, then removes the key file and the connection record, and
-// turns the server off. It waits for calls in flight on the session to end. A pending intake is
-// cancelled only when it is for this server. It reports whether there was a key or record to
-// remove. An oauth server, or a server no longer in the catalog, is disconnected as DisconnectOAuth
-// does.
+// The session and the cached list go first, so nothing usable stays in memory even when a later
+// step fails. It waits for calls in flight on the session to end.
 func (s *Service) Disconnect(ctx context.Context, principalID, server string) (bool, error) {
 	if p, known := s.byName[server]; !known || p.server.Auth == config.MCPAuthOAuth {
 		disconnected, err := s.DisconnectOAuth(ctx, principalID, server)
@@ -1003,8 +923,6 @@ func (s *Service) Disconnect(ctx context.Context, principalID, server string) (b
 	return removed || deleted, nil
 }
 
-// BeginIntake takes the principal's next message as a key for the server, replacing any intake
-// the principal had pending. It returns when the intake expires.
 func (s *Service) BeginIntake(principalID, server string) (time.Time, error) {
 	if _, err := s.keyed(principalID, server); err != nil {
 		return time.Time{}, err
@@ -1016,7 +934,6 @@ func (s *Service) BeginIntake(principalID, server string) (time.Time, error) {
 	return expires, nil
 }
 
-// PendingIntake names the server the principal's unexpired intake is for.
 func (s *Service) PendingIntake(principalID string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1027,7 +944,6 @@ func (s *Service) PendingIntake(principalID string) (string, bool) {
 	return pending.server, true
 }
 
-// CancelIntake ends the principal's intake and reports whether one was pending, expired or not.
 func (s *Service) CancelIntake(principalID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1036,46 +952,36 @@ func (s *Service) CancelIntake(principalID string) bool {
 	return found
 }
 
-// IntakeOutcome is what became of a message offered to the key intake.
 type IntakeOutcome string
 
 const (
-	// IntakeNone means the message is an ordinary one: no intake was pending, one had expired and
-	// the message is not a key for its server, or one had expired longer ago than its lifetime.
+	// The message is an ordinary one, also when an intake had expired and the message is not a key
+	// for its server, or it expired longer ago than its lifetime.
 	IntakeNone IntakeOutcome = "none"
-	// IntakeExpired means the intake had expired, less than its lifetime ago, and the message is a
-	// key for its server, pasted late; nothing was sent and the intake is ended.
+	// A key pasted late, less than the intake's lifetime after it expired; nothing was sent and the
+	// intake is ended.
 	IntakeExpired IntakeOutcome = "expired"
-	// IntakeNotKey means the message did not look like a key; the intake is ended and the message
-	// was sent nowhere.
+	// The intake is ended and the message was sent nowhere.
 	IntakeNotKey IntakeOutcome = "not_key"
-	// IntakeConnected means the key was verified and stored and the intake is ended. Status shows
-	// the server; it stays off when the switch could not be turned on.
+	// The server stays off when its switch could not be turned on.
 	IntakeConnected IntakeOutcome = "connected"
-	// IntakeRefused means the server refused the key; nothing was stored and the intake stays
-	// pending until it expires, so a key pasted again is still taken.
+	// Nothing was stored and the intake stays pending until it expires, so a key pasted again is
+	// still taken.
 	IntakeRefused IntakeOutcome = "refused"
-	// IntakeUnverified means the server failed before it could judge the key; nothing was stored
-	// and the intake stays pending until it expires.
+	// Nothing was stored and the intake stays pending until it expires.
 	IntakeUnverified IntakeOutcome = "unverified"
-	// IntakeFailed means the server accepted the key but storing it failed; OfferMessage returns
-	// the error with it and the intake stays pending until it expires.
+	// The server accepted the key but storing it failed; the intake stays pending until it expires.
 	IntakeFailed IntakeOutcome = "failed"
 )
 
-// IntakeResult is the outcome of an offered message, the server the intake was for, and, once
-// connected, the server's status.
 type IntakeResult struct {
 	Outcome IntakeOutcome
 	Server  string
 	Status  ServerStatus
 }
 
-// OfferMessage gives the principal's message to their pending intake. Any outcome other than
-// IntakeNone consumes the message: the caller deletes it from the chat and never passes it on.
-// An error comes only with IntakeFailed. A message that ended an intake is remembered for the
-// intake lifetime, so the same message offered again while no intake is pending, such as a
-// retried update, gets the same result instead of passing on as an ordinary message.
+// On any outcome other than IntakeNone the caller deletes the message from the chat and never
+// passes it on. The same message offered again, such as by a retried update, gets the same result.
 func (s *Service) OfferMessage(ctx context.Context, principalID, text string) (IntakeResult, error) {
 	mark := s.mark(principalID, text)
 	s.mu.Lock()
@@ -1134,7 +1040,7 @@ func (s *Service) OfferMessage(ctx context.Context, principalID, text string) (I
 	}
 }
 
-// mark is the message's keyed fingerprint; the text itself is never kept.
+// The text itself is never kept.
 func (s *Service) mark(principalID, text string) string {
 	mac := hmac.New(sha256.New, s.consumeSecret)
 	mac.Write([]byte(principalID))
@@ -1143,9 +1049,7 @@ func (s *Service) mark(principalID, text string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// remember keeps the result of a message that ended an intake, dropping the principal's oldest
-// beyond the bound. A result that leaves the intake pending needs no memory: the intake takes the
-// message again.
+// A result that leaves the intake pending needs no memory: the intake takes the message again.
 func (s *Service) remember(principalID, mark string, result IntakeResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1156,8 +1060,7 @@ func (s *Service) remember(principalID, mark string, result IntakeResult) {
 	s.consumed[principalID] = kept
 }
 
-// sweepConsumedLocked forgets messages consumed longer than the intake lifetime ago; the caller
-// holds s.mu.
+// The caller holds s.mu.
 func (s *Service) sweepConsumedLocked(now time.Time) {
 	for principalID, kept := range s.consumed {
 		kept = slices.DeleteFunc(kept, func(seen consumedMessage) bool { return now.Sub(seen.at) >= s.intakeLifetime })
@@ -1169,7 +1072,6 @@ func (s *Service) sweepConsumedLocked(now time.Time) {
 	}
 }
 
-// endIntake ends the intake unless another one replaced it meanwhile.
 func (s *Service) endIntake(principalID string, pending pendingIntake) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

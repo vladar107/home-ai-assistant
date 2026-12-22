@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// Texts that reach the bot in one batch for one tab become one turn, while a command and a secret
-// stay on their own and end the run.
 func TestBurstOfTextsInATabIsOneTurn(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -54,8 +52,6 @@ func TestBurstOfTextsInATabIsOneTurn(t *testing.T) {
 	}
 }
 
-// A caption a secret guard claims stands alone, so the token never reaches the model and the photo
-// before it keeps its turn.
 func TestPhotoCaptionedWithASecretStandsAlone(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -77,7 +73,6 @@ func TestPhotoCaptionedWithASecretStandsAlone(t *testing.T) {
 	h.wantReply(101, 10, "amber honey")
 }
 
-// While an intake waits, a caption is offered to it alone, and a photo without one still gets a turn.
 func TestPhotoCaptionedDuringAnIntakeStandsAlone(t *testing.T) {
 	t.Parallel()
 	prices := newListingsServer(t)

@@ -9,8 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 )
 
-// cardGuardReply is the guard's answer quoting the rest of the message, or only the refusal when
-// nothing but the card number was sent.
 func cardGuardReply(masked string) string {
 	if masked == "" {
 		return localetest.English(CardGuardReply)
@@ -24,8 +22,6 @@ func editedTextUpdate(id, userID int64, text string) Update {
 	return update
 }
 
-// A message holding a network test card number in any usual written form is deleted before any
-// model run, and the reply quotes the rest of it with the number masked, so the user can resend it.
 func TestCardNumberIsDeletedBeforeTheModel(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -72,7 +68,6 @@ func TestCardNumberIsDeletedBeforeTheModel(t *testing.T) {
 	}
 }
 
-// An edited message, a caption and a voice transcript are guarded like a message.
 func TestCardNumberIsGuardedInEditsCaptionsAndTranscripts(t *testing.T) {
 	t.Parallel()
 	chatSim := chatgptsim.New(t)
@@ -104,7 +99,6 @@ func TestCardNumberIsGuardedInEditsCaptionsAndTranscripts(t *testing.T) {
 	h.wantDeleted(101, 4)
 	h.wantMessage(101, cardGuardReply(""))
 
-	// Any other edit is ignored as before, and the next message is an ordinary turn.
 	h.push(editedTextUpdate(5, 101, "order 123-4567890-1234567"))
 	h.assertNothingReachedTheModel(runtime, 6)
 	if message := h.askTurn(runtime, 6, 101, "hello"); !strings.Contains(message, "hello") {
@@ -117,7 +111,6 @@ func TestCardNumberIsGuardedInEditsCaptionsAndTranscripts(t *testing.T) {
 	}
 }
 
-// The quote is left out when the masked text still holds a secret another guard would delete.
 func TestCardGuardQuotesNoOtherSecret(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -131,7 +124,6 @@ func TestCardGuardQuotesNoOtherSecret(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 2)
 }
 
-// When the message cannot be deleted, the reply asks the user to delete it.
 func TestCardNumberThatCannotBeDeletedIsLeftToTheUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -153,9 +145,6 @@ func TestCardNumberThatCannotBeDeletedIsLeftToTheUser(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 3)
 }
 
-// Numbers that are not card numbers reach the model unchanged: Luhn-valid numbers of the wrong
-// length for their prefix, without a network prefix, or grouped unlike a card, and tracking codes,
-// IBANs, order numbers, phone numbers and dates.
 func TestNumbersThatAreNotCardsReachTheModel(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

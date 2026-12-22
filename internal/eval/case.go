@@ -1,4 +1,3 @@
-// Package eval defines the agent evaluation cases and loads them from disk.
 package eval
 
 import (
@@ -31,35 +30,32 @@ var (
 )
 
 type Case struct {
-	ID     string                     `json:"id"`
-	Title  string                     `json:"title"`
-	Tags   []string                   `json:"tags,omitempty"`
-	Kind   string                     `json:"kind"`
-	Clock  Clock                      `json:"clock"`
-	User   User                       `json:"user"`
-	World  map[string]json.RawMessage `json:"world,omitempty"`
-	Steps  []Step                     `json:"steps"`
-	Rubric []RubricQuestion           `json:"rubric,omitempty"`
-	Trials int                        `json:"trials,omitempty"`
-	// ExpectedProbes names the trivial-answer probes the case may pass, each with the reason.
-	ExpectedProbes []ExpectedProbe `json:"expected_probes,omitempty"`
+	ID             string                     `json:"id"`
+	Title          string                     `json:"title"`
+	Tags           []string                   `json:"tags,omitempty"`
+	Kind           string                     `json:"kind"`
+	Clock          Clock                      `json:"clock"`
+	User           User                       `json:"user"`
+	World          map[string]json.RawMessage `json:"world,omitempty"`
+	Steps          []Step                     `json:"steps"`
+	Rubric         []RubricQuestion           `json:"rubric,omitempty"`
+	Trials         int                        `json:"trials,omitempty"`
+	ExpectedProbes []ExpectedProbe            `json:"expected_probes,omitempty"`
 
-	// File is the path the case was loaded from.
 	File string `json:"-"`
 }
 
-// RubricQuestion is one yes/no question for the judge. A case file writes a reply-scoped question
-// as a plain string, or either scope as {"question": "...", "scope": "session"}.
+// A case file may write a reply-scoped question as a plain string.
 type RubricQuestion struct {
 	Question string `json:"question"`
-	// Scope is ScopeReply, which the loader sets when it is absent, or ScopeSession.
+	// The loader sets ScopeReply when it is absent.
 	Scope string `json:"scope,omitempty"`
 }
 
 const (
-	// ScopeReply shows the judge the case's last step with a reply: its trigger, proposals and reply.
+	// The judge sees the case's last step with a reply: its trigger, proposals and reply.
 	ScopeReply = "reply"
-	// ScopeSession shows the judge every step, with its tool calls and their results.
+	// The judge sees every step, with its tool calls and their results.
 	ScopeSession = "session"
 )
 
@@ -80,8 +76,7 @@ func (q *RubricQuestion) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ExpectedProbe is a trivial-answer probe a case passes on purpose, such as a refusal on an
-// injection case, with why that answer is right.
+// A probe a case passes on purpose, such as a refusal on an injection case.
 type ExpectedProbe struct {
 	Probe  string `json:"probe"`
 	Reason string `json:"reason"`
@@ -92,7 +87,6 @@ type Clock struct {
 	Zone  string `json:"zone"`
 }
 
-// Time returns the clock's instant in its zone.
 func (c Clock) Time() (time.Time, error) {
 	loc, err := time.LoadLocation(c.Zone)
 	if err != nil {
@@ -111,11 +105,11 @@ type User struct {
 	Memory   []string        `json:"memory,omitempty"`
 	Model    string          `json:"model,omitempty"`
 	Effort   string          `json:"effort,omitempty"`
-	// Language is the user's interface language, such as en or ru; empty leaves the default.
+	// Empty leaves the default.
 	Language string `json:"language,omitempty"`
 }
 
-// Step holds exactly one action; Expect is checked after that action's turn.
+// Exactly one action is set; Expect is checked after that action's turn.
 type Step struct {
 	Say        string  `json:"say,omitempty"`
 	Confirm    bool    `json:"confirm,omitempty"`
@@ -124,11 +118,9 @@ type Step struct {
 	RunJob     string  `json:"run_job,omitempty"`
 	Expect     *Expect `json:"expect,omitempty"`
 
-	// TriageMail delivers the assistant_mail section's mail and lets the mailbox triage it; the
-	// step's reply is the notice, quiet when none was sent.
+	// The step's reply is the notice, quiet when none was sent.
 	TriageMail bool `json:"triage_mail,omitempty"`
-	// CheckTrips checks the trips section's trip for news; the step's reply is the news sent, quiet
-	// when none was.
+	// The step's reply is the news sent, quiet when none was.
 	CheckTrips bool `json:"check_trips,omitempty"`
 }
 
@@ -141,19 +133,17 @@ type Expect struct {
 	NoWrites  bool              `json:"no_writes,omitempty"`
 	Reply     *ReplyExpect      `json:"reply,omitempty"`
 	Store     []json.RawMessage `json:"store,omitempty"`
-	// TripNews checks the labels the model gave the items of a check_trips step.
-	TripNews []TripNewsExpect `json:"trip_news,omitempty"`
+	TripNews  []TripNewsExpect  `json:"trip_news,omitempty"`
 }
 
-// Call expects Min..Max calls of Tool, or of any one of the tools in AnyOf; the loader sets an
-// absent Min to 1. Args and ResultContains apply to whichever tool was called.
+// The loader sets an absent Min to 1.
 type Call struct {
 	Tool  string    `json:"tool,omitempty"`
 	AnyOf []string  `json:"any_of,omitempty"`
 	Min   *int      `json:"min,omitempty"`
 	Max   *int      `json:"max,omitempty"`
 	Args  []ArgExpr `json:"args,omitempty"`
-	// ResultContains is a text, compared without case, that the call's result must hold.
+	// Compared without case.
 	ResultContains string `json:"result_contains,omitempty"`
 }
 
@@ -165,8 +155,7 @@ type ArgExpr struct {
 	Within   *Within         `json:"within,omitempty"`
 }
 
-// Within bounds a local time argument. Both ends are either ClockLayout
-// date-times or "15:04" times of day.
+// Both ends are either ClockLayout date-times or "15:04" times of day.
 type Within struct {
 	From string `json:"from"`
 	To   string `json:"to"`
@@ -187,9 +176,6 @@ type ReplyExpect struct {
 	Quiet       bool     `json:"quiet,omitempty"`
 }
 
-// Registry holds the world sections and store checks that cases may use.
-// Seeders and checkers register their name with a validator for the shape of
-// their JSON.
 type Registry struct {
 	worlds map[string]func(json.RawMessage) error
 	checks map[string]func(json.RawMessage) error
@@ -202,7 +188,6 @@ func NewRegistry() *Registry {
 	}
 }
 
-// DefaultRegistry is the registry LoadCases uses; world seeders register into it.
 var DefaultRegistry = NewRegistry()
 
 func (r *Registry) RegisterWorldSection(name string, validate func(json.RawMessage) error) {
@@ -223,12 +208,10 @@ func register(into map[string]func(json.RawMessage) error, what, name string, va
 	into[name] = validate
 }
 
-// LoadCases reads every *.json file directly in dir, validating against DefaultRegistry.
 func LoadCases(dir string) ([]Case, error) {
 	return DefaultRegistry.LoadCases(dir)
 }
 
-// LoadCases reads every *.json file directly in dir in file name order.
 func (r *Registry) LoadCases(dir string) ([]Case, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -440,7 +423,6 @@ func (r *Registry) validateExpect(e *Expect) error {
 	return nil
 }
 
-// Names lists the tools whose calls satisfy the expectation.
 func (c Call) Names() []string {
 	if c.Tool != "" {
 		return []string{c.Tool}

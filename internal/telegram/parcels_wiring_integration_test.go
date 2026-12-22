@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// parcelWiring is the application's Parcels wiring over Home Assistant's simulator: Alice has a
-// carrier entry assigned that takes numbers, Bob has none of that carrier.
 type parcelWiring struct {
 	*conversationHarness
 	runtime *controlledRuntime
@@ -30,8 +28,6 @@ func newParcelWiring(t *testing.T, assignments map[string][]string) *parcelWirin
 	return newParcelWiringAt(t, assignments, nil)
 }
 
-// newParcelWiringAt is newParcelWiring on the clock, which the loop and Home Assistant's reads
-// follow; nil is the wall clock.
 func newParcelWiringAt(t *testing.T, assignments map[string][]string, clock *testClock) *parcelWiring {
 	t.Helper()
 	raw, err := os.ReadFile("../connectors/homeassistant/testdata/parcels/household.json")
@@ -82,7 +78,6 @@ func (w *parcelWiring) outcome(principalID, number string) parcel.Outcome {
 	return proposed.Outcome
 }
 
-// finish answers the turn of a user and waits until the reply is out in their chat.
 func (w *parcelWiring) finish(call runtimeCall, updateID, userID int64, reply string) {
 	w.t.Helper()
 	call.answer <- agentruntime.RunResult{Response: reply}
@@ -170,9 +165,7 @@ func TestParcelTrackAfterOutsideContentIsProposedAndADeclinedNumberIsProposedOnl
 		t.Fatalf("outcome = %s", got)
 	}
 
-	// The user asks for the declined number again in their own message; the conversation read
-	// outside content, so it is proposed again rather than refused, and nothing reaches Home
-	// Assistant before Confirm.
+	// The conversation read outside content, so the number is proposed again rather than refused.
 	second := w.startTurn(3, 101)
 	if text := w.track(second, "1234567894"); !strings.Contains(text, approval.ProposedText) {
 		t.Fatalf("result after a decline = %q, want a proposal", text)

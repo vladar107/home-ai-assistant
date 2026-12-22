@@ -1,7 +1,5 @@
-// Package web is the web connector: for a principal whose web access is on, their turns can
-// read a public page or PDF by its address and get a weather forecast for a named place. Every
-// request goes through one guarded client that refuses the home network, so no address the model
-// is given or redirected to can reach the NAS, the router, or anything else inside the house.
+// Every request goes through one guarded client that refuses the home network, so no address the
+// model is given or redirected to can reach anything inside the house.
 package web
 
 import (
@@ -28,30 +26,28 @@ const (
 )
 
 type Config struct {
-	// WeatherHome is the household's place name, used when the user names none; empty means the
-	// model asks.
+	// Used when the user names no place; empty means the model asks.
 	WeatherHome string
-	// GeocodingURL and ForecastURL override the Open-Meteo endpoints; empty means the public ones.
+	// Empty means the public Open-Meteo endpoints.
 	GeocodingURL string
 	ForecastURL  string
-	// Resolver and Dial replace name resolution and the final connection; nil means the system
-	// resolver and a plain dialer. The guard vets every resolved address before Dial sees it, so
-	// a test can route approved public addresses to a local server without widening the guard.
+	// nil means the system resolver and a plain dialer. The guard vets every resolved address
+	// before Dial sees it, so a test can route approved public addresses to a local server without
+	// widening the guard.
 	Resolver Resolver
 	Dial     DialFunc
-	// Now is the clock that bounds an hourly forecast's date; nil means time.Now.
+	// nil means time.Now.
 	Now func() time.Time
-	// Location is the household's time zone, the calendar that bounds an hourly forecast's date
-	// for coordinates, which come without a zone of their own; nil means UTC.
+	// Bounds an hourly forecast's date for coordinates, which come without a zone of their own; nil
+	// means UTC.
 	Location *time.Location
-	// Cards keeps a day card for the reply of the turn that drew it; nil leaves weather_card out.
+	// nil leaves weather_card out.
 	Cards Cards
-	// Trains reports train statuses for a day card's trains; nil leaves trains off the card. A
-	// *transit.RefusalError is told to the model; any other error fails the call.
+	// nil leaves trains off the card. A *transit.RefusalError is told to the model; any other error
+	// fails the call.
 	Trains transit.Trips
 }
 
-// Cards stages a PNG for the reply of a principal's turn, once per run.
 type Cards interface {
 	StageOnce(once *outbox.Once, principalID, turn string, png []byte) error
 }
@@ -71,7 +67,6 @@ type Service struct {
 	exposure     ExposureChecker
 	places       SavedPlaces
 
-	// geocoded keeps the geocoder's answers by language and name.
 	geocodeMu sync.Mutex
 	geocoded  map[string]geocodeEntry
 
@@ -83,36 +78,30 @@ var (
 	_ integration.Switched = (*Service)(nil)
 )
 
-// Telemetry records day-card render metrics.
 type Telemetry interface {
 	RecordDayCardRender(ctx context.Context, outcome string, duration time.Duration)
 }
 
-// ExposureChecker reports whether the principal's conversation has read content from outside the
-// household.
 type ExposureChecker interface {
 	External(ctx context.Context, principalID string) bool
 }
 
-// SetExposure sets the check that limits fetch_page to addresses the run has seen, at wiring time
-// before turns start. Without one, fetch_page opens any public address.
+// Set at wiring time, before turns start. Without a check, fetch_page opens any public address.
 func (s *Service) SetExposure(exposure ExposureChecker) {
 	s.exposure = exposure
 }
 
-// SavedPlaces finds one of the principal's saved places by name, so a forecast for it needs no
-// geocoding.
+// A forecast for a saved place needs no geocoding.
 type SavedPlaces interface {
 	FindSavedPlace(ctx context.Context, principalID, name string) (Place, bool, error)
 }
 
-// SetSavedPlaces lets weather_forecast and weather watches name the user's saved places, at wiring
-// time before turns start.
+// Call at wiring time, before turns start.
 func (s *Service) SetSavedPlaces(places SavedPlaces) {
 	s.places = places
 }
 
-// SetTelemetry sets where render metrics are recorded, at wiring time before turns start.
+// Call at wiring time, before turns start.
 func (s *Service) SetTelemetry(telemetry Telemetry) {
 	s.telemetry = telemetry
 }
@@ -199,14 +188,11 @@ func (s *Service) Shutdown(context.Context) error {
 	return nil
 }
 
-// Switch is each principal's web access switch. Web access is on by default wherever the
-// operator enabled it, since nothing here signs in anywhere.
+// On by default wherever the operator enabled it, since nothing here signs in anywhere.
 var Switch = integration.Switch{Integration: Integration, Name: "Web access", DefaultOn: true}
 
 func (s *Service) Switch() integration.Switch { return Switch }
 
-// WebSearchEnabled tells the conversation whether the principal's turns load the search extension;
-// it follows the same switch as the tools here.
 func (s *Service) WebSearchEnabled(ctx context.Context, principalID string) (bool, error) {
 	return s.switches.Enabled(ctx, principalID, Switch)
 }

@@ -19,8 +19,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// detailsProvider offers one tool of the given risk class and flag, and keeps the arguments of the
-// calls that reach it.
 type detailsProvider struct {
 	definition tools.Definition
 	mu         sync.Mutex
@@ -100,8 +98,6 @@ func TestAPersonalDetailsFlagOnTheWrongRiskClassIsRefusedAtRegistration(t *testi
 	}
 }
 
-// The gate reads every string, number and key of the arguments at any depth, and calls of a
-// flagged tool pass through unchanged.
 func TestTheGateFindsASavedDetailAnywhereInTheArguments(t *testing.T) {
 	t.Parallel()
 	store := detailsStore(t)
@@ -209,8 +205,6 @@ func TestAccountPathsAreRefusedOnAFlaggedToolOrWhenMalformed(t *testing.T) {
 	}
 }
 
-// The values at a tool's account paths are left out of the check, whole and joined, and the saved
-// email anywhere else is still refused.
 func TestTheGateLeavesOutTheAccountPaths(t *testing.T) {
 	t.Parallel()
 	store := detailsStore(t)

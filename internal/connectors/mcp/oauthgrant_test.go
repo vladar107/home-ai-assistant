@@ -20,7 +20,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
-// failingGrants fails saving a grant row on demand, as a full disk would.
 type failingGrants struct {
 	integration.MCPGrants
 	failSave atomic.Bool
@@ -33,7 +32,6 @@ func (g *failingGrants) SaveMCPGrant(ctx context.Context, grant integration.MCPG
 	return g.MCPGrants.SaveMCPGrant(ctx, grant)
 }
 
-// failingRepository fails removing a connection record on demand.
 type failingRepository struct {
 	integration.Repository
 	failDelete atomic.Bool
@@ -46,8 +44,6 @@ func (r *failingRepository) DeleteIntegrationConnection(ctx context.Context, pri
 	return r.Repository.DeleteIntegrationConnection(ctx, principalID, name)
 }
 
-// registeredEntry is the entry as the operator's registered client with secret, which the
-// authorization server knows.
 func (w *flowWorld) registeredEntry(clientID, secret string) config.MCPServer {
 	w.t.Helper()
 	secretFile := filepath.Join(w.t.TempDir(), "client-secret")
@@ -121,7 +117,6 @@ func TestOAuthReconnectRevokesTheReplacedGrantOnItsRecordedTerms(t *testing.T) {
 		w.connect("alice")
 		old, _ := w.held("alice")
 
-		// The authorization server moves to its other port under a new issuer.
 		issuer := rehost(t, w.as.OnOtherPort(w.as.Issuer()), "auth.example.org")
 		moveEndpoint := func(loopback string) string { return rehost(t, w.as.OnOtherPort(loopback), "auth.example.org") }
 		w.as.EditMetadata(func(m *oauthsim.Metadata) {

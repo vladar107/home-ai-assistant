@@ -1,5 +1,3 @@
-// Package language offers the model the tool that records the language a chat conversation is
-// written in, when the user switches to another one.
 package language
 
 import (
@@ -17,7 +15,6 @@ import (
 const (
 	toolName = "conversation_language"
 
-	// maximumTagLength is the longest tag a conversation's session keeps.
 	maximumTagLength = 35
 
 	refusedText = "language must be a BCP-47 tag such as en, ru or nl; nothing was changed."
@@ -26,7 +23,7 @@ const (
 	outsideText = "Outside content has been read in this run, so the conversation language stays as it is."
 )
 
-// tagPattern is the evaluation cases' pattern for a language tag.
+// Keep in step with the evaluation cases' pattern for a language tag.
 var tagPattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]+)*$`)
 
 var definition = tools.Definition{
@@ -42,8 +39,6 @@ var definition = tools.Definition{
 		`"required":["language"],"additionalProperties":false}`),
 }
 
-// Provider offers conversation_language on chat turns, whose conversation it sets the language of.
-// It shows the user nothing and stages nothing.
 type Provider struct {
 	conversations locale.Conversations
 }

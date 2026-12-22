@@ -24,7 +24,7 @@ const (
 
 var errDenied = errors.New("device authorization was denied")
 
-// deviceClient speaks the device-code flow the pinned Pi release uses for openai-codex.
+// Speaks the device-code flow the pinned Pi release uses for openai-codex.
 type deviceClient struct {
 	baseURL    string
 	clientID   string
@@ -96,7 +96,6 @@ func parseInterval(raw json.RawMessage, minimum time.Duration) (time.Duration, e
 	return max(time.Duration(seconds*float64(time.Second)), minimum), nil
 }
 
-// poll waits for the user to approve the device; the context carries the ceremony deadline.
 func (c *deviceClient) poll(ctx context.Context, device deviceAuthorization) (deviceCode, error) {
 	interval := device.interval
 	for {
@@ -167,7 +166,6 @@ func (c *deviceClient) exchange(ctx context.Context, code deviceCode) (oauthCred
 	return c.token(ctx, "exchange", form)
 }
 
-// refresh trades a refresh token for a new record, as Pi does when an access token expires.
 func (c *deviceClient) refresh(ctx context.Context, refreshToken string) (oauthCredential, error) {
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
@@ -236,8 +234,8 @@ func (c *deviceClient) post(ctx context.Context, path, contentType string, body 
 	return response.StatusCode, data, nil
 }
 
-// accountIDFromJWT reads the ChatGPT account claim without verifying the signature;
-// the token was just issued by the provider over TLS and only identifies the account.
+// The signature is not verified: the token was just issued by the provider over TLS and only
+// identifies the account.
 func accountIDFromJWT(token string) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {

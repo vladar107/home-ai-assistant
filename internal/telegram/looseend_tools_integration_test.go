@@ -29,7 +29,6 @@ func (h *conversationHarness) switchLooseEnds(principalID string, on bool) {
 	}
 }
 
-// looseEndRow is one of alice's loose ends as stored.
 type looseEndRow struct {
 	id, kind, title, counterpart, source, status string
 	outside, allDay                              bool
@@ -56,8 +55,6 @@ func (h *conversationHarness) looseEnds(principalID string) []looseEndRow {
 	return items
 }
 
-// looseEndProposal runs one of alice's chat turns that reads outside content and then tracks the
-// promise, and returns the proposal that follows the reply.
 func (h *conversationHarness) looseEndProposal(runtime *controlledRuntime, updateID int64, arguments string) sentMessage {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "about the forwarded letter"))
@@ -70,8 +67,6 @@ func (h *conversationHarness) looseEndProposal(runtime *controlledRuntime, updat
 	return h.nextMessage()
 }
 
-// The tools are offered only while the user has Loose ends on. A promise in a clean conversation
-// is tracked at once, as the user's own text, and Undo removes it.
 func TestLooseEndToolsFollowTheSwitchAndAPromiseIsTrackedWithUndo(t *testing.T) {
 	t.Parallel()
 	h, runtime := newLooseEndHarness(t)
@@ -117,8 +112,6 @@ func TestLooseEndToolsFollowTheSwitchAndAPromiseIsTrackedWithUndo(t *testing.T) 
 	}
 }
 
-// After outside content a track is a card: Confirm tracks the loose end as outside, and Reject
-// tracks nothing. Another user sees none of it.
 func TestLooseEndTrackedAfterOutsideContentIsConfirmedAsOutside(t *testing.T) {
 	t.Parallel()
 	h, runtime := newLooseEndHarness(t)
@@ -164,8 +157,6 @@ func TestLooseEndTrackedAfterOutsideContentIsConfirmedAsOutside(t *testing.T) {
 	}
 }
 
-// Closing done or dropped is made at once in a clean conversation, and Undo reopens. Listing reads
-// outside content, so a track later in the same turn is only proposed.
 func TestLooseEndIsClosedWithUndoAndListingExposesTheTurn(t *testing.T) {
 	t.Parallel()
 	h, runtime := newLooseEndHarness(t)

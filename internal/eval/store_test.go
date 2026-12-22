@@ -46,7 +46,6 @@ FROM eval_runs ORDER BY run_id`)
 	return runs
 }
 
-// fullRun is a hand-built run that played the whole suite.
 func fullRun(id string, started time.Time, cases map[string]string) *Result {
 	r := storedRun(id, "", strings.Repeat("0123456789abcdef", 4), started, cases)
 	r.Selection = &Selection{FullSuite: true}

@@ -85,10 +85,8 @@ var serviceCallDefinition = tools.Definition{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers Home Assistant's read tools, its action tools only while no exposed entity
-// needs confirmation, and the proposal tools while any entity carries the confirmation label; the
-// broker asks only while the principal has the home on. Home Assistant being down offers nothing
-// rather than failing the turn.
+// Action tools are offered only while no exposed entity needs confirmation. Home Assistant being
+// down offers nothing rather than failing the turn.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	snap, err := s.current(ctx)
 	if err != nil {
@@ -184,7 +182,6 @@ func decodeToolArguments(raw json.RawMessage) (map[string]any, error) {
 	return arguments, nil
 }
 
-// callTool runs one MCP tool and returns its text content.
 func (s *Service) callTool(ctx context.Context, remote string, arguments map[string]any) (string, bool, error) {
 	var result struct {
 		Content []struct {
@@ -205,9 +202,8 @@ func (s *Service) callTool(ctx context.Context, remote string, arguments map[str
 	return strings.Join(parts, "\n"), result.IsError, nil
 }
 
-// unwrapResult returns the text of Home Assistant's {"success":true,"result":"..."} envelope, or
-// the one string field of a result object such as a script's {"summary":"..."} response, and any
-// other content unchanged.
+// Home Assistant wraps a result as {"success":true,"result":"..."}, and a script may answer with an
+// object such as {"summary":"..."}.
 func unwrapResult(text string) string {
 	var envelope struct {
 		Result json.RawMessage `json:"result"`
@@ -261,8 +257,7 @@ var historyPeriods = map[string]map[string]any{
 	"all":           {},
 }
 
-// history answers from long-term statistics for an exposed sensor only, so the exposure list stays
-// the limit of what the assistant can read.
+// Exposed sensors only, so the exposure list stays the limit of what the assistant can read.
 func (s *Service) history(ctx context.Context, snap *snapshot, raw json.RawMessage) tools.Result {
 	var arguments historyArguments
 	if err := tools.DecodeArguments(raw, &arguments); err != nil {
@@ -320,8 +315,6 @@ func (s *Service) history(ctx context.Context, snap *snapshot, raw json.RawMessa
 	return tools.Result{Text: fmt.Sprintf("%s, %s:\n%s", arguments.Name, strings.ReplaceAll(arguments.Period, "_", " "), strings.Join(lines, "\n"))}
 }
 
-// resolveExposedSensor maps a sensor's live-context name to its entity ID: an exact name
-// first, then a unique containing one. Ambiguity returns the candidate names instead.
 func (s *snapshot) resolveExposedSensor(name string) (string, []string) {
 	wanted := strings.ToLower(strings.TrimSpace(name))
 	if wanted == "" {

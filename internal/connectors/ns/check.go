@@ -14,22 +14,18 @@ import (
 )
 
 const (
-	// MaximumCheckedDepartures is how many planned departures one check takes.
 	MaximumCheckedDepartures = 6
 
 	travelTypeWalk = "WALK"
-	// boardJourneys is how many departures the board fallback reads from the planned minute on.
-	boardJourneys = 10
+	boardJourneys  = 10
 )
 
-// changeTimeSteps are the extra transfer minutes NS is asked for in turn until its plan has a trip
-// leaving at the planned minute: NS drops a train whose connection a later departure also makes, or
-// that a later one with a transfer beats, and a longer change time lets it win again.
+// NS drops a train whose connection a later departure also makes, or that a later one with a
+// transfer beats; a longer change time lets it win again.
 var changeTimeSteps = []int{0, 10, 20, 30}
 
-// CheckDepartures checks each planned departure under the principal's own trains switch: the trip
-// whose first train leaves From at exactly that time, never a nearby one. A departure NS could not
-// be asked about comes back as a failed check, so the others still answer.
+// Matches the exact departure time, never a nearby one. A departure NS could not be asked about
+// comes back as a failed check, so the others still answer.
 func (s *Service) CheckDepartures(ctx context.Context, principalID string, query transit.DepartureQuery) ([]transit.Departure, error) {
 	if len(query.Times) == 0 || len(query.Times) > MaximumCheckedDepartures {
 		return nil, &transit.RefusalError{Text: fmt.Sprintf("give 1 to %d planned departures.", MaximumCheckedDepartures)}
@@ -41,8 +37,6 @@ func (s *Service) CheckDepartures(ctx context.Context, principalID string, query
 	return s.checkDepartures(ctx, principalID, from, to, via, hasVia, query.Date, query.Times), nil
 }
 
-// journeyStations finds the stations a journey's from, to, and optional via name, under the
-// principal's own trains switch; a *transit.RefusalError is told to the caller.
 func (s *Service) journeyStations(ctx context.Context, principalID, fromName, toName, viaName string) (from, to, via station, hasVia bool, err error) {
 	refused := func(err error) (station, station, station, bool, error) {
 		return station{}, station{}, station{}, false, err
@@ -75,8 +69,6 @@ func (s *Service) journeyStations(ctx context.Context, principalID, fromName, to
 	return from, to, via, hasVia, nil
 }
 
-// ResolvePlace finds the one station a name means, under the principal's own trains switch, and
-// returns its full name; role names the field in a refusal, such as "from".
 func (s *Service) ResolvePlace(ctx context.Context, principalID, role, query string) (string, error) {
 	enabled, err := s.Enabled(ctx, principalID)
 	if err != nil {
@@ -97,8 +89,6 @@ func (s *Service) ResolvePlace(ctx context.Context, principalID, role, query str
 }
 
 func (s *Service) checkDepartures(ctx context.Context, principalID string, from, to, via station, hasVia bool, day time.Time, times []transit.Clock) []transit.Departure {
-	// plans holds the responses asked so far by change time, so each departure tries the plain plan
-	// first and is noted only when it needed the extra time.
 	plans := make(map[int][]tripsResponse, len(changeTimeSteps))
 	results := make([]transit.Departure, 0, len(times))
 	for _, clock := range times {
@@ -137,8 +127,6 @@ func (s *Service) checkDepartures(ctx context.Context, principalID string, from,
 	return results
 }
 
-// matchDeparture finds a trip whose first train leaves the station at exactly planned; among
-// several, the one arriving first.
 func matchDeparture(responses []tripsResponse, from station, planned time.Time) (trip, bool) {
 	var chosen trip
 	var arrival time.Time
@@ -253,9 +241,8 @@ func sameLeg(a, b leg) bool {
 	return a.Name == b.Name && a.Origin.PlannedDateTime == b.Origin.PlannedDateTime
 }
 
-// boardFallback looks for the departure on the station's board when no planned trip leaves at
-// that minute, since NS may leave a cancelled train out of its trip plans. Only a cancelled train
-// that serves the destination counts; anything else stays not in the timetable.
+// NS may leave a cancelled train out of its trip plans, so only a cancelled train that serves the
+// destination counts here.
 func (s *Service) boardFallback(ctx context.Context, principalID string, base transit.Departure, from, to, via station, hasVia bool) transit.Departure {
 	missing := base
 	missing.Status = transit.StatusNotInTimetable

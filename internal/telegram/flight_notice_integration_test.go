@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// scheduleOnlyGateway stands in for AeroDataBox with a flight it has no live data for, which the
-// first lookup of the leg tells the trip's tab about.
 func scheduleOnlyGateway(t *testing.T) string {
 	t.Helper()
 	fixture, err := os.ReadFile("../connectors/flights/testdata/delayed.json")
@@ -31,8 +29,8 @@ func scheduleOnlyGateway(t *testing.T) string {
 	return server.URL
 }
 
-// A flight message is written by code from the provider's data, so the next chat turn is told of
-// it without counting as having read outside content.
+// A flight message is written by code from the provider's data, so it does not count as outside
+// content.
 func TestFlightMessageReachesTheNextTurnAsAHouseholdNotice(t *testing.T) {
 	t.Parallel()
 	departs := time.Date(2026, 11, 9, 13, 40, 0, 0, time.UTC)

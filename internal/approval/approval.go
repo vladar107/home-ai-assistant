@@ -1,7 +1,3 @@
-// Package approval is the core approval state machine for confirmed actions: connectors propose
-// exact actions during a turn, the bot shows the turn's proposals to the same user as one bundle
-// with Confirm and Reject buttons, and the core executes each confirmed proposal exactly once
-// through its connector.
 package approval
 
 import (
@@ -36,9 +32,8 @@ const (
 	StatusExpired   = "expired"
 	StatusExecuted  = "executed"
 	StatusFailed    = "failed"
-	// StatusDone and StatusUndone end a direct action: made without asking, then possibly undone.
-	StatusDone   = "done"
-	StatusUndone = "undone"
+	StatusDone      = "done"
+	StatusUndone    = "undone"
 
 	ModeProposed = "proposed"
 	ModeDirect   = "direct"
@@ -49,16 +44,12 @@ const (
 	ReasonTimeout        = "timeout"
 	ReasonNoExecutor     = "no_executor"
 	ReasonExecutorFailed = "executor_failed"
-	// ReasonDisabled marks an action whose integration the principal switched off before it ran.
-	ReasonDisabled = "disabled"
-	// ReasonLeftOut marks a rejected record the user left out of a Confirm that ran the others.
-	ReasonLeftOut = "left_out"
-	// ReasonWithdrawn marks a rejected record the model withdrew itself.
-	ReasonWithdrawn = "withdrawn"
-	// ReasonUndoRefused marks a done record whose Undo was refused for good; its outcome says why.
-	ReasonUndoRefused = "undo_refused"
-	// ReasonUndoing marks a done record whose Undo is running; the restart sweep turns it into
-	// ReasonUndoInterrupted, which a later press may still undo.
+	ReasonDisabled       = "disabled"
+	ReasonLeftOut        = "left_out"
+	ReasonWithdrawn      = "withdrawn"
+	ReasonUndoRefused    = "undo_refused"
+	// The restart sweep turns a leftover ReasonUndoing into ReasonUndoInterrupted, which a later
+	// press may still undo.
 	ReasonUndoing         = "undoing"
 	ReasonUndoInterrupted = "undo_interrupted"
 
@@ -70,93 +61,71 @@ const (
 	DefaultSweepInterval = 30 * time.Second
 	maximumSummaryRunes  = 3000
 	intentCheckTimeout   = 3 * time.Second
-	// IntentWarning and DirectIntentWarning are the English warnings a proposal made before plan
-	// 0194 may start with, in the language of its user at the time it was made.
+	// Stored proposals made before plan 0194 may start with these warnings.
 	IntentWarning       = "⚠️ This does not look like something you asked for. Check it carefully before confirming."
 	DirectIntentWarning = "⚠️ This does not look like something you asked for. Check it, and press Undo if it is wrong."
-	// UndoWindow is how long the owner of a direct action can undo it.
-	UndoWindow       = 24 * time.Hour
-	executionTimeout = 45 * time.Second
-	idBytes          = 8
-	// IDLength is how many characters an approval's ID has.
-	IDLength = idBytes * 2
+	UndoWindow          = 24 * time.Hour
+	executionTimeout    = 45 * time.Second
+	idBytes             = 8
+	IDLength            = idBytes * 2
 
-	// MaximumBundleItems is how many actions one confirmation holds.
 	MaximumBundleItems = 10
-	// bundleSummaryUnits is the summary budget of one bundle message; it leaves room in Telegram's
-	// 4096-unit message for the header, the expiry line, and a cut outcome line per item.
+	// Leaves room in Telegram's 4096-unit message for the header, the expiry line, and a cut
+	// outcome line per item.
 	bundleSummaryUnits = 2500
 	bundleOutcomeRunes = 120
-	// summaryLineRunes is how much of a summary's first line names the proposal in a caption or to
-	// the model.
-	summaryLineRunes = 80
+	summaryLineRunes   = 80
 
-	// ProposedText is what a write tool answers once its call is proposed for confirmation.
 	ProposedText = prompt.Proposed
 )
 
-// ErrBundleFull is returned for a proposal that no longer fits the bundle waiting for confirmation.
 var ErrBundleFull = errors.New("the batch of changes waiting for the user's confirmation is full; nothing was added. Tell the user to confirm or reject it first, then propose the rest")
 
-// ErrBundleWaiting is returned by OfferIfIdle while a bundle in the tab still waits for the user.
 var ErrBundleWaiting = errors.New("a batch of changes in this tab is still waiting for the user's confirmation; nothing was offered")
 
-// ErrSummaryTooLong is returned for a proposal whose rendering cannot fit one message. It is
-// refused instead of cut, because the confirmation must show the exact action.
+// Refused instead of cut, because the confirmation must show the exact action.
 var ErrSummaryTooLong = errors.New("the proposal is too long to show the user in full for confirmation; nothing was added. Propose a shorter one")
 
-// Refused reports whether the error is a proposal refusal or a failed direct action, whose text
-// tells the model what happened and what to do next.
 func Refused(err error) bool {
 	var failed *FailedError
 	return errors.Is(err, ErrBundleFull) || errors.Is(err, ErrSummaryTooLong) || errors.As(err, &failed)
 }
 
-// FailedError is a direct action that was tried and failed; its text is for the model.
 type FailedError struct {
 	Text string
 }
 
 func (e *FailedError) Error() string { return e.Text }
 
-// Proposal is what a connector asks the user to confirm, or acts on at once in a clean turn: the
-// exact tool call and its rendering.
 type Proposal struct {
 	Tool      string
 	Arguments json.RawMessage
 	Summary   string
-	// Title names the change in a list when its summary starts with something other than the
-	// change, such as where a card came from; without one the title is read from the summary.
+	// Set when the summary starts with something other than the change; without it the title is
+	// read from the summary.
 	Title  string
 	Intent Intent
-	// Strict lets Act act directly only while the conversation has read no third-party content at
-	// all, the household's own devices included.
+	// Unlike the default, this counts the household's own devices as third-party content.
 	Strict bool
-	// ActAfterOutside lets Act act at once after the conversation read outside content, when the
-	// intent gate judges the action requested and its executor can undo it. Without it such a
-	// conversation proposes, as plan 0051 requires.
+	// Without it, an action after outside content is proposed instead, as plan 0051 requires.
 	ActAfterOutside bool
 }
 
 type outsideOriginKey struct{}
 
-// WithOutsideOrigin marks the context of a direct action made after the conversation read outside
-// content.
 func WithOutsideOrigin(ctx context.Context) context.Context {
 	return context.WithValue(ctx, outsideOriginKey{}, true)
 }
 
-// OutsideOrigin reports whether the executor runs a direct action made after the conversation read
-// outside content, so what it stores must not become trusted instruction text.
+// What such an action stores must not become trusted instruction text.
 func OutsideOrigin(ctx context.Context) bool {
 	marked, _ := ctx.Value(outsideOriginKey{}).(bool)
 	return marked
 }
 
-// Intent is a short description of a proposed action for the intent check, which sends it to an
-// external service after redaction. It must never carry bodies, IDs, URLs or paths: only a verb,
-// the kind of target, and its human-readable name. A change that renames its target also carries
-// the new name, so a request that names only the new values still reads as requested.
+// The intent check sends this to an external service, so it must never carry bodies, IDs, URLs or
+// paths. A rename also carries the new name, so a request that names only the new values still
+// reads as requested.
 type Intent struct {
 	Verb       string
 	TargetKind string
@@ -164,28 +133,23 @@ type Intent struct {
 	NewName    string
 }
 
-// IntentChecker judges whether a proposed action looks like something the user asked for.
 type IntentChecker interface {
-	// Mismatch reports true when the action does not look requested.
 	Mismatch(ctx context.Context, principalID, tool string, intent Intent) (bool, error)
 }
 
-// IntentGate judges, before a direct action is made, whether it looks like something the user asked
-// for. With outside set it judges the user's own recent messages only, because the conversation has
-// read outside content that could have shaped the assistant's words.
+// With outside set, only the user's own messages count, because outside content could have shaped
+// the assistant's words.
 type IntentGate interface {
 	Judge(ctx context.Context, principalID, tool string, intent Intent, outside bool) (IntentVerdict, error)
 }
 
-// IntentVerdict is what the intent gate concluded. Judged is false when it could not judge, and
-// Requested then means nothing.
+// Requested means nothing when Judged is false.
 type IntentVerdict struct {
 	Judged    bool
 	Requested bool
 }
 
-// Record is the durable approval. Arguments hold the canonical form whose hash is stored. Records
-// proposed in one turn share a bundle, named by its first record's ID and ordered by position.
+// Arguments hold the canonical form whose hash is stored.
 type Record struct {
 	ID          string
 	BundleID    string
@@ -195,278 +159,180 @@ type Record struct {
 	Arguments   json.RawMessage
 	Hash        string
 	Summary     string
-	// Title is the proposal's own title, empty when the summary names the change.
-	Title  string
-	Status string
-	Reason string
-	// Outcome is the outcome line in English, which the model reads; UserOutcome is the same line in
-	// the language of the user it was made for, empty when the executor wrote none, and then the
-	// user reads Outcome.
+	Title       string
+	Status      string
+	Reason      string
+	// Outcome is English for the model; UserOutcome is empty when the executor wrote none, and then
+	// the user reads Outcome.
 	Outcome     string
 	UserOutcome string
-	// Warned reports that the intent check judged the record unrequested. Records made before plan
-	// 0194 also start their summary with the warning, in the language the user had then.
+	// Records made before plan 0194 also start their summary with the warning.
 	Warned    bool
 	ChatID    int64
 	MessageID int64
-	// ThreadID is the Telegram tab of the turn that made the record, or zero for the main view.
+	// Zero is the chat's main view.
 	ThreadID   int64
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	StartedAt  time.Time
 	FinishedAt time.Time
-	// Mode tells a proposal from a direct action.
-	Mode string
-	// RequestID is the chat request the record was made in, which a direct action always has, or an
-	// unattended action's UnattendedRequest key; a proposal made outside a chat request has none.
+	Mode       string
+	// Empty for a proposal made outside a chat request; an unattended action holds its
+	// UnattendedRequest key.
 	RequestID string
-	// Undo is the payload a done direct action's executor returned to reverse it, until UndoUntil.
 	Undo      json.RawMessage
 	UndoUntil time.Time
-	// Heading is what a bundle offered outside a chat turn is shown under; a chat turn's bundle has
-	// none.
-	Heading string
-	// Widget is the kind of Telegram widget the message showing the record is, which has no text;
-	// a text message has none.
-	Widget WidgetKind
-	// Silent is set on every record of a bundle offered silently, whose messages are sent without a
-	// notification.
-	Silent bool
+	Heading   string
+	Widget    WidgetKind
+	Silent    bool
 }
 
-// WidgetKind names the view a widget message runs, which decides the data an edit of it sends.
 type WidgetKind string
 
 const (
-	// NotWidget is a text message.
-	NotWidget WidgetKind = ""
-	// ProposalWidget shows one proposal's text with its controls.
+	NotWidget      WidgetKind = ""
 	ProposalWidget WidgetKind = "proposal"
-	// ChangesWidget lists the changes of a proposal.
-	ChangesWidget WidgetKind = "changes"
+	ChangesWidget  WidgetKind = "changes"
 )
 
-// Outcome is the content-free result line of an executed action, such as a created page URL.
 type Outcome struct {
-	// Text is the English line the model reads, in act results and Undo notices.
 	Text string
-	// UserText is the same line in the user's language, which the status line shows when it is set.
-	// It never reaches the model.
+	// UserText never reaches the model.
 	UserText string
-	// Undo is what reverses a direct action, such as a created object's ID or the values it
-	// replaced. It is kept apart from the arguments, whose hash stays canonical, and an action
-	// without it cannot be undone.
+	// Kept apart from the arguments, whose hash stays canonical; an action without it cannot be
+	// undone.
 	Undo json.RawMessage
 }
 
-// Undoer is implemented by an executor whose direct actions can be undone. Undo reverses the action
-// of a done record from the payload its execution returned in Outcome.Undo. It returns an
-// *UndoRefusal when the object changed since or is gone; any other error leaves the action
-// undoable, so the user can try again.
+// An *UndoRefusal refuses for good; any other error leaves the action undoable, so the user can try
+// again.
 type Undoer interface {
 	Undo(ctx context.Context, record Record, undo json.RawMessage) (Outcome, error)
 }
 
-// UndoRefusal refuses an Undo for good, with the reason shown to the user.
 type UndoRefusal struct {
-	Reason string
-	// UserReason is Reason in the user's language, shown to the user when it is set.
+	Reason     string
 	UserReason string
 }
 
 func (e *UndoRefusal) Error() string { return "undo refused: " + e.Reason }
 
-// Exposure tells Act whether the calling turn may act without asking: whether it answers the user's
-// own message, and whether it has read content that must not steer such an action. It reads the
-// turn from the call's context, which this package cannot do itself without an import cycle.
+// An interface, because this package cannot read the turn from the context itself without an import
+// cycle.
 type Exposure interface {
-	// UserChatRequest returns the chat request of a call whose run answers a message the user wrote;
-	// any other call reports false.
 	UserChatRequest(ctx context.Context) (string, bool)
-	// External reports whether the call's run or conversation has read text from outside the
-	// household.
 	External(ctx context.Context, principalID string) bool
-	// Exposed reports whether the call's run or conversation has read any third-party content, the
-	// household's own devices included.
+	// The household's own devices count as third-party content here.
 	Exposed(ctx context.Context, principalID string) bool
-	// Suspicious reports whether the call's run or conversation has read content the screener
-	// flagged as instructions aimed at the assistant.
 	Suspicious(ctx context.Context, principalID string) bool
 }
 
-// ChatTurns names the chat request of a call made in a chat turn, a continuation's or a
-// reconsider's included, read from the call's context as Exposure does.
 type ChatTurns interface {
 	ChatRequest(ctx context.Context) (string, bool)
 }
 
-// ActionError marks a failed execution with a short reason word and the sentence shown to the user.
 type ActionError struct {
-	Reason string
-	Text   string
-	// UserText is Text in the user's language, shown to the user when it is set.
+	Reason   string
+	Text     string
 	UserText string
 }
 
 func (e *ActionError) Error() string { return "action failed: " + e.Reason }
 
-// Executor is implemented by a connector for the tools it proposes. It runs only confirmed
-// records and must be safe against a second call for the same record never happening.
+// It is called only for confirmed records, and never a second time for the same record.
 type Executor interface {
 	ActionTools() []string
 	ExecuteApproved(context.Context, Record) (Outcome, error)
 }
 
-// Rejecter is implemented by an executor told when the user explicitly rejects one of its
-// proposals, by rejecting the bundle or by leaving the change out of a Confirm. A proposal that
-// expires or is replaced does not reach it. A failure is logged and never blocks the rejection.
+// Not called when a proposal expires or is replaced; a failure never blocks the rejection.
 type Rejecter interface {
 	Rejected(context.Context, Record) error
 }
 
-// PrivateExecutor is implemented by an executor whose outcome text may retell Notion page content
-// or NAS file contents, such as a table's property names in a rejected write. A notice carrying
-// such an outcome makes the conversation that receives it private.
+// Its outcome text may retell Notion page content or NAS file contents, so a notice carrying it
+// makes the receiving conversation private.
 type PrivateExecutor interface {
 	PrivateOutcomes() bool
 }
 
-// Previewer is implemented by an executor whose proposals can be tried once before the user
-// confirms them, without any of their effects.
+// A preview must have none of the action's effects.
 type Previewer interface {
-	// Previewable reports whether the pending record has something to preview.
 	Previewable(context.Context, Record) bool
-	// Preview runs the record's proposed action once without saving anything. An error means the
-	// preview was interrupted and nothing should be shown.
+	// An error means the preview was interrupted and nothing should be shown.
 	Preview(context.Context, Record) (Preview, error)
 }
 
-// Preview is what one previewed proposal produced, under the name the user knows it by.
 type Preview struct {
 	Name string
 	Text string
 }
 
 type Repository interface {
-	// CreateApproval stores a pending record. A record whose bundle is its own starts a new bundle
-	// after expiring every pending record of the principal with ReasonReplaced, and those are
-	// returned; any other record joins its bundle.
+	// A record whose bundle is its own first expires every pending record of the principal with
+	// ReasonReplaced; those are returned.
 	CreateApproval(context.Context, Record) ([]Record, error)
-	// CreateApprovals stores the records of one bundle as CreateApproval does, all or none.
+	// Stores all of the records or none.
 	CreateApprovals(context.Context, []Record) ([]Record, error)
 	LoadApproval(context.Context, string) (Record, bool, error)
-	// LoadBundle returns a bundle's records in position order.
 	LoadBundle(ctx context.Context, bundleID string) ([]Record, error)
-	// PendingApprovals returns the principal's pending records of one tab in position order.
 	PendingApprovals(ctx context.Context, principalID string, threadID int64) ([]Record, error)
-	// ConfirmBundle moves the pending, unexpired records of the principal's bundle to confirmed,
-	// reporting whether any moved.
 	ConfirmBundle(ctx context.Context, bundleID, principalID string, now time.Time) (bool, error)
-	// StartApproval marks a confirmed record as executing, so a restart can tell it from one that
-	// never ran.
+	// Lets a restart tell a started record from one that never ran.
 	StartApproval(ctx context.Context, id string, now time.Time) error
-	// FinishApproval moves a record to a terminal status with a reason, the English outcome and the
-	// outcome in the user's language.
 	FinishApproval(ctx context.Context, id, from, status, reason, outcome, userOutcome string) (bool, error)
-	// ConfirmChosen confirms the kept records of the principal's bundle and rejects the other
-	// pending ones with ReasonLeftOut, in one transaction, only while a kept record is still
-	// pending and unexpired. It returns the IDs of both sets, and changes nothing and returns none
-	// when no kept record waits.
+	// Runs in one transaction and changes nothing when no kept record is still pending and
+	// unexpired.
 	ConfirmChosen(ctx context.Context, bundleID, principalID string, kept []string, now time.Time) (confirmed, leftOut []string, err error)
-	// SetApprovalMessage records the chat, message and widget kind of the records without a reply
-	// row. It marks records whose message failed as not delivered yet, with a zero message ID; a sent
-	// message is recorded with SetApprovalShownMessage.
+	// A zero message ID marks the records as not delivered yet; a sent message is recorded with
+	// SetApprovalShownMessage.
 	SetApprovalMessage(ctx context.Context, ids []string, chatID, messageID int64, widget WidgetKind) error
-	// SetApprovalShownMessage records the chat, the message that shows the principal's records and
-	// the kind of widget it is, none for text, and in the same transaction records the message as a
-	// reply of the chat request in that request's conversation. A request it does not know, such as
-	// an unattended run's or none, records no reply.
+	// Also records the message as a reply of the chat request, in the same transaction; an unknown
+	// request, such as an unattended run's, records no reply.
 	SetApprovalShownMessage(ctx context.Context, principalID, requestID string, ids []string, chatID, messageID int64, widget WidgetKind) error
-	// MarkApprovalWarned marks a pending record, or a done direct one, as one the intent check
-	// judged unrequested, leaving its summary as it is.
 	MarkApprovalWarned(ctx context.Context, id string) error
-	// ExpireApprovals moves every pending record past its expiry, or every pending and confirmed
-	// record when all is set, to expired, or to failed for a confirmed record that had started,
-	// returning the changed records. With all set it also marks a done record whose Undo was running
-	// with ReasonUndoInterrupted, leaving it done.
+	// With all set, a confirmed record that had started becomes failed, not expired, and an
+	// interrupted Undo leaves its record done.
 	ExpireApprovals(ctx context.Context, now time.Time, all bool) ([]Record, error)
-	// UndeliveredApprovals returns pending records whose chat is known but whose message never
-	// reached Telegram.
 	UndeliveredApprovals(context.Context) ([]Record, error)
-	// CreateDirectApproval stores a direct record already confirmed and started, leaving every
-	// bundle alone.
 	CreateDirectApproval(context.Context, Record) error
-	// FinishDirectApproval moves a confirmed direct record to done or failed, keeping the undo
-	// payload of a done one until undoUntil.
 	FinishDirectApproval(ctx context.Context, id, status, reason, outcome, userOutcome string, undo json.RawMessage, undoUntil time.Time) (bool, error)
-	// DirectApprovals returns the direct records of a chat request in the order they were made.
 	DirectApprovals(ctx context.Context, principalID, requestID string) ([]Record, error)
-	// UnsentDirectApprovals returns the principal's done and undone direct records of one tab that
-	// no message shows yet and that are still inside their undo window, in the order they were made,
-	// leaving out unattended ones.
+	// Leaves out unattended actions.
 	UnsentDirectApprovals(ctx context.Context, principalID string, threadID int64, now time.Time) ([]Record, error)
-	// ShownDirectApprovals returns the principal's direct records that the message shows, in order.
 	ShownDirectApprovals(ctx context.Context, principalID string, chatID, messageID int64) ([]Record, error)
-	// FindDirectApproval returns the first direct record of the chat request with the same tool and
-	// arguments.
 	FindDirectApproval(ctx context.Context, principalID, tool, hash, requestID string) (Record, bool, error)
-	// ClaimUndo marks the principal's done, undoable direct record with ReasonUndoing if its undo
-	// deadline is after now, reporting whether it did, so only one press undoes it.
+	// The claim makes sure only one press undoes the record.
 	ClaimUndo(ctx context.Context, id, principalID string, now time.Time) (bool, error)
-	// CompleteUndo moves a claimed record to undone with the outcome of its Undo.
 	CompleteUndo(ctx context.Context, id, outcome, userOutcome string) error
-	// ReleaseUndo returns a claimed record to plain done with a reason and outcome. A spent one loses
-	// its undo payload, so it cannot be pressed again.
+	// A spent record loses its undo payload, so it cannot be pressed again.
 	ReleaseUndo(ctx context.Context, id, reason, outcome, userOutcome string, spent bool) error
 }
 
-// Deliverer sends and updates the proposal messages in the user's chat.
 type Deliverer interface {
-	// SendText sends a message without buttons, for the parts of a bundle before the last, without a
-	// notification when silent.
 	SendText(ctx context.Context, chatID int64, text string, silent bool) (int64, error)
-	// SendProposal sends the message with the buttons, or a widget standing for them when the
-	// buttons ask for one and it can, and reports the kind of widget it sent, none for text.
 	SendProposal(ctx context.Context, chatID int64, shown Shown, buttons Buttons) (int64, WidgetKind, error)
-	// EditText replaces what a message shows and removes its buttons.
 	EditText(ctx context.Context, chatID, messageID int64, shown Shown) error
-	// EditProposal replaces what the message with the buttons shows, keeping the given buttons.
 	EditProposal(ctx context.Context, chatID, messageID int64, shown Shown, buttons Buttons) error
-	// SendPreview posts a preview's output as a reply to the proposal message.
 	SendPreview(ctx context.Context, chatID, replyTo int64, text string) error
-	// SendDirectActions posts a turn's "Done" message with one Undo button per row.
 	SendDirectActions(ctx context.Context, chatID int64, actions DirectActions) (int64, error)
-	// EditDirectActions replaces the text and the Undo buttons of a "Done" message.
 	EditDirectActions(ctx context.Context, chatID, messageID int64, actions DirectActions) error
 }
 
-// Shown is what a proposal message shows. A text message shows Text. A widget shows Body, which is
-// Text without any status line ending it, with Status apart from it and Caption, a single line,
-// under it.
+// A text message shows only Text; a widget shows Body, Status and Caption instead.
 type Shown struct {
-	Text string
-	Body string
-	// Status is where the proposal stands: its own status line, the line its items share, or how
-	// many of them ended which way.
-	Status string
-	// Caption names what is proposed, and what became of it once anything is resolved.
-	Caption string
-	// Widget is the kind of widget the message is, as its record says.
-	Widget WidgetKind
-	// ID is the approval ID that the taps of a widget name, the one of the buttons' data.
-	ID string
-	// Changes lists the changes of a proposal of several, in the order the user sees them.
-	Changes []Change
-	// Heading is what an offered proposal is shown under; a chat turn's proposal has none.
-	Heading string
-	// Language is the language of the user the proposal is for, which a widget draws its labels in.
+	Text     string
+	Body     string
+	Status   string
+	Caption  string
+	Widget   WidgetKind
+	ID       string
+	Changes  []Change
+	Heading  string
 	Language locale.Language
-	// Silent asks for the message to be sent without a notification, as its bundle was offered.
-	Silent bool
+	Silent   bool
 }
 
-// ChangeState is the short code of where one change of a proposal stands, which a widget maps to
-// words.
 type ChangeState string
 
 const (
@@ -481,57 +347,40 @@ const (
 	ChangeFailed    ChangeState = "f"
 )
 
-// Change is one change of a proposal of several as a list shows it.
 type Change struct {
-	// Title is the first line of the summary after any intent warning, joined with the next line
-	// when it ends with a colon.
-	Title string
-	State ChangeState
-	// Warned reports that the change's summary starts with a warning, such as the screener's.
-	Warned bool
-	// Outcome is what became of a change that is no longer waiting.
+	Title   string
+	State   ChangeState
+	Warned  bool
 	Outcome string
-	// Detail is the outcome line of a done change without the word that says it is done.
-	Detail string
-	// Text is the change's whole summary.
-	Text string
+	Detail  string
+	Text    string
 }
 
-// ProposalChangedText answers a Confirm that names changes the proposal no longer has, in English;
-// ProposalChanged is the same answer in the user's language.
 const ProposalChangedText = "This proposal changed; look at it again."
 
 var ProposalChanged = locale.T("This proposal changed; look at it again.", "Это предложение изменилось; посмотри его ещё раз.")
 
-// DirectActions is a turn's "Done" message: its text and the Undo buttons of the actions that can
-// still be undone, in order.
 type DirectActions struct {
 	Text string
 	Undo []UndoButton
 }
 
-// UndoButton is one Undo button; Data is UndoCallback of its record's ID.
 type UndoButton struct {
 	Label string
 	Data  string
 }
 
-// Buttons is the callback data of a bundle's buttons; an empty Preview leaves that button out.
-// Widget asks for the buttons as the controls of a widget, which the deliverer sends as buttons
-// instead when it cannot.
+// The deliverer sends plain buttons instead when it cannot send a widget.
 type Buttons struct {
-	Confirm string
-	Reject  string
-	Preview string
-	Widget  bool
-	// Language is the language of the user the buttons are for.
+	Confirm  string
+	Reject   string
+	Preview  string
+	Widget   bool
 	Language locale.Language
-	// Kind asks for the whole proposal as one widget of that kind, with its changes in what is
-	// shown. A deliverer that cannot send it sends nothing and returns message ID 0.
+	// A deliverer that cannot send this kind sends nothing and returns message ID 0.
 	Kind WidgetKind
 }
 
-// WidgetPreference reports whether a principal chose to have proposals sent as a widget.
 type WidgetPreference interface {
 	Enabled(ctx context.Context, principalID string) (bool, error)
 }
@@ -539,7 +388,7 @@ type WidgetPreference interface {
 type Config struct {
 	Lifetime      time.Duration
 	SweepInterval time.Duration
-	// Now is the clock of proposal creation, expiry, and confirmation; nil means time.Now.
+	// Nil means time.Now.
 	Now func() time.Time
 }
 
@@ -552,34 +401,30 @@ type Service struct {
 	now           func() time.Time
 
 	mu sync.Mutex
-	// proposing serializes each principal's proposals, so parallel tool calls in one turn join the
-	// same bundle. Bundles never span principals, so one principal's slow send holds no one else up.
-	proposing map[string]*sync.Mutex
-	executors map[string]Executor
-	checker   IntentChecker
-	gate      IntentGate
-	exposure  Exposure
-	telemetry Telemetry
-	switches  integration.SwitchReader
-	widgets   WidgetPreference
-	languages locale.Preferences
-	// conversations gives a record a chat request made the language of that request's conversation,
-	// and turns names the chat request a proposal is made in.
+	// Serialized per principal, so parallel tool calls in one turn join the same bundle and one
+	// principal's slow send holds no one else up.
+	proposing     map[string]*sync.Mutex
+	executors     map[string]Executor
+	checker       IntentChecker
+	gate          IntentGate
+	exposure      Exposure
+	telemetry     Telemetry
+	switches      integration.SwitchReader
+	widgets       WidgetPreference
+	languages     locale.Preferences
 	conversations locale.Conversations
 	turns         ChatTurns
 	intents       map[string]Intent
-	// notices holds what became of resolved proposals per tab, so the outcome reaches the
-	// conversation that made them.
+	// Kept per tab, so the outcome reaches the conversation that made the proposal.
 	notices map[lane]notice
-	// continuations holds, per tab, the turn a Confirm could not queue because another turn was in
-	// flight; it runs after that turn is delivered if the outcome is still unanswered.
+	// Holds a turn that a Confirm could not queue because another was in flight; it runs after that
+	// turn is delivered if the outcome is still unanswered.
 	continuations map[lane]func(context.Context)
 	cancel        context.CancelFunc
 	done          chan struct{}
-	// runCtx is the context previews run in while the service is started.
-	runCtx context.Context
-	// previewing holds the bundles with a preview running, and pressed the answer given to each
-	// Preview press, so a press Telegram delivers again starts nothing new.
+	runCtx        context.Context
+	// pressed keeps the answer to each Preview press, so a press Telegram delivers again starts
+	// nothing new.
 	previewing map[string]bool
 	pressed    map[string]previewAnswer
 	previews   sync.WaitGroup
@@ -629,20 +474,17 @@ func NewService(cfg Config, repository Repository, deliverer Deliverer, logger *
 	}, nil
 }
 
-// Telemetry records the approval lifecycle.
 type Telemetry interface {
 	RecordApproval(ctx context.Context, principal, tool, status string, warned bool)
 }
 
-// SetTelemetry sets where the approval lifecycle is recorded, at wiring time before proposals.
 func (s *Service) SetTelemetry(telemetry Telemetry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.telemetry = telemetry
 }
 
-// recordStatus counts one lifecycle step. The intent check's verdict is read from the stored record
-// so it survives a restart.
+// The verdict is read from the stored record so it survives a restart.
 func (s *Service) recordStatus(ctx context.Context, record Record, status string) {
 	s.mu.Lock()
 	telemetry := s.telemetry
@@ -653,65 +495,52 @@ func (s *Service) recordStatus(ctx context.Context, record Record, status string
 	telemetry.RecordApproval(ctx, record.PrincipalID, record.Tool, status, record.Warned)
 }
 
-// SetIntentChecker enables the intent check on proposals delivered from now on.
 func (s *Service) SetIntentChecker(checker IntentChecker) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.checker = checker
 }
 
-// SetIntentGate enables the intent gate on direct actions made from now on.
 func (s *Service) SetIntentGate(gate IntentGate) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gate = gate
 }
 
-// SetExposure enables direct actions, which are told apart from proposals by the exposure of the
-// calling turn. Without it Act always proposes.
+// Without it Act always proposes.
 func (s *Service) SetExposure(exposure Exposure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.exposure = exposure
 }
 
-// SetSwitches sets where the principals' integration switches are read, at wiring time before
-// executors are registered.
+// Must be called before executors are registered.
 func (s *Service) SetSwitches(switches integration.SwitchReader) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.switches = switches
 }
 
-// SetWidgets sets where the principals' choice of proposal widgets is read; without it every
-// proposal is sent with buttons.
 func (s *Service) SetWidgets(widgets WidgetPreference) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.widgets = widgets
 }
 
-// SetLanguages sets where the principals' interface languages are read, at wiring time. Without it
-// every proposal is shown in the language of the context it is rendered in, English when it has none.
 func (s *Service) SetLanguages(languages locale.Preferences) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.languages = languages
 }
 
-// SetConversations sets where the language of each conversation is read, and which chat request a
-// proposal is made in, at wiring time. Without them every record but a direct action is shown in
-// its principal's interface language.
 func (s *Service) SetConversations(conversations locale.Conversations, turns ChatTurns) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conversations, s.turns = conversations, turns
 }
 
-// language is the language a record is shown in, read from the store whatever work asks, so a
-// background edit writes the language the record was made in. A record a chat request made follows
-// the conversation of that request, even once it is closed; any other follows its principal's
-// choice. A language that cannot be read leaves the context's.
+// Read from the store whatever work asks, so a background edit writes the language the record was
+// made in.
 func (s *Service) language(ctx context.Context, record Record) locale.Language {
 	s.mu.Lock()
 	languages, conversations := s.languages, s.conversations
@@ -733,8 +562,6 @@ func (s *Service) language(ctx context.Context, record Record) locale.Language {
 	return language
 }
 
-// wantsWidget reports whether the principal's proposals go out as a widget; a choice that cannot
-// be read sends them with buttons.
 func (s *Service) wantsWidget(ctx context.Context, principalID string) bool {
 	s.mu.Lock()
 	widgets := s.widgets
@@ -750,9 +577,7 @@ func (s *Service) wantsWidget(ctx context.Context, principalID string) bool {
 	return enabled
 }
 
-// RegisterExecutor binds a connector to the tools it can execute once confirmed. An executor that
-// implements integration.Switched runs only while the principal has its integration on, so it
-// needs the switches set first.
+// An executor that implements integration.Switched needs the switches set first.
 func (s *Service) RegisterExecutor(executor Executor) error {
 	if executor == nil {
 		return fmt.Errorf("register approval executor: executor is nil")
@@ -771,7 +596,6 @@ func (s *Service) RegisterExecutor(executor Executor) error {
 	return nil
 }
 
-// Start expires everything left unresolved by a previous process and begins the expiry sweep.
 func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	if s.done != nil {
@@ -841,8 +665,6 @@ func (s *Service) sweep(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// Propose records an exact action for the principal. It joins the bundle of this turn's
-// undelivered proposals, or starts a new bundle that replaces any pending one.
 func (s *Service) Propose(ctx context.Context, principalID string, proposal Proposal) (Record, error) {
 	records, err := s.ProposeAll(ctx, principalID, []Proposal{proposal})
 	if err != nil {
@@ -851,9 +673,7 @@ func (s *Service) Propose(ctx context.Context, principalID string, proposal Prop
 	return records[0], nil
 }
 
-// ProposeAll records several actions that only make sense together, like Propose, but whole or not
-// at all: a batch that does not fit the turn's bundle, or one of whose summaries is too long,
-// records none of them.
+// These actions only make sense together, so all are recorded or none.
 func (s *Service) ProposeAll(ctx context.Context, principalID string, proposals []Proposal) ([]Record, error) {
 	type prepared struct {
 		canonical json.RawMessage
@@ -929,9 +749,8 @@ func (s *Service) ProposeAll(ctx context.Context, principalID string, proposals 
 	return records, nil
 }
 
-// checkRoom refuses a batch that the bundle it would join cannot hold, before any of it is stored.
-// A proposal identical to one already pending in that bundle takes no room, as store returns the
-// pending one instead.
+// A proposal identical to a pending one takes no room, because store returns the pending one
+// instead.
 func (s *Service) checkRoom(ctx context.Context, principalID string, tools, hashes []string) error {
 	if len(tools) > MaximumBundleItems {
 		return ErrBundleFull
@@ -969,9 +788,6 @@ func (s *Service) proposalLock(principalID string) *sync.Mutex {
 	return lock
 }
 
-// store joins the record to the turn's bundle or starts a new one, returning the records it
-// replaced. An identical proposal already in the bundle is returned instead of a new record. In a
-// conversation the screener flagged, the summary ends with a line that says so.
 func (s *Service) store(ctx context.Context, principalID, tool string, canonical json.RawMessage, hash, summary, title, id string) (Record, []Record, error) {
 	if !SummaryFits(summary) {
 		return Record{}, nil, ErrSummaryTooLong
@@ -1032,9 +848,8 @@ func (s *Service) store(ctx context.Context, principalID, tool string, canonical
 	return record, replaced, nil
 }
 
-// joinable reports whether the pending records are one bundle that this turn is still building:
-// made by a chat turn, not yet sent, and young enough that a turn whose reply never went out does not pass its
-// proposals, or a deadline about to lapse, to a later turn.
+// The age limit keeps a turn whose reply never went out from passing its proposals, or a deadline
+// about to lapse, to a later turn.
 func joinable(pending []Record, now time.Time, lifetime time.Duration) bool {
 	if len(pending) == 0 {
 		return false
@@ -1048,24 +863,19 @@ func joinable(pending []Record, now time.Time, lifetime time.Duration) bool {
 	return now.Sub(first.CreatedAt) < lifetime/2 && now.Before(first.ExpiresAt)
 }
 
-// lane is one Telegram tab of a principal; thread zero is the chat's main view.
+// Thread zero is the chat's main view.
 type lane struct {
 	principalID string
 	threadID    int64
 }
 
-// AfterDelivery sends the "Done" messages of the unshown direct actions, then the undelivered
-// bundle, of the context's tab to the chat once the turn's reply is out, and then starts a
-// continuation deferred while that turn was in flight.
 func (s *Service) AfterDelivery(ctx context.Context, principalID string, chatID int64) error {
 	err := s.afterDelivery(ctx, principalID, chatID)
 	s.runDeferredContinuation(ctx, lane{principalID, thread.From(ctx)})
 	return err
 }
 
-// Staged reports whether a turn's reply will be followed by a card: a bundle of the context's tab
-// not sent yet, or a direct action of the chat request that a "Done" message shows. A failed direct
-// action is shown nowhere, so it does not count.
+// A failed direct action is shown nowhere, so it does not count.
 func (s *Service) Staged(ctx context.Context, principalID, requestID string) (bool, error) {
 	pending, err := s.repository.PendingApprovals(ctx, principalID, thread.From(ctx))
 	if err != nil {
@@ -1083,17 +893,14 @@ func (s *Service) Staged(ctx context.Context, principalID, requestID string) (bo
 	}), nil
 }
 
-// DeferContinuation keeps the turn that should continue a confirmed request until the tab's
-// in-flight turn is delivered, unless a turn takes the outcome first. A later deferral replaces an
-// earlier one, since one notice holds every outcome not yet reported.
+// A later deferral replaces an earlier one, since one notice holds every outcome not yet reported.
 func (s *Service) DeferContinuation(principalID string, threadID int64, continuation func(context.Context)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.continuations[lane{principalID, threadID}] = continuation
 }
 
-// runDeferredContinuation starts the deferred continuation; a turn that took the outcome as its
-// notice has already dropped it.
+// A turn that took the outcome as its notice has already dropped the continuation.
 func (s *Service) runDeferredContinuation(ctx context.Context, key lane) {
 	s.mu.Lock()
 	continuation, deferred := s.continuations[key]
@@ -1129,7 +936,6 @@ func (s *Service) afterDelivery(ctx context.Context, principalID string, chatID 
 	return s.send(ctx, current, chatID)
 }
 
-// checkIntents runs the intent check on every item of the bundle at once.
 func (s *Service) checkIntents(ctx context.Context, bundle []Record) {
 	var group sync.WaitGroup
 	for _, record := range bundle {
@@ -1142,9 +948,7 @@ func (s *Service) checkIntents(ctx context.Context, bundle []Record) {
 	group.Wait()
 }
 
-// checkIntent marks a proposal that does not look requested as warned, which telemetry counts; the
-// user is shown no warning. The intent is used once, so a proposal resent after a failed delivery is
-// not judged again.
+// The intent is used once, so a proposal resent after a failed delivery is not judged again.
 func (s *Service) checkIntent(ctx context.Context, record Record) {
 	s.mu.Lock()
 	checker := s.checker
@@ -1166,8 +970,6 @@ func (s *Service) checkIntent(ctx context.Context, record Record) {
 	}
 }
 
-// markWarned records that the intent check judged the record unrequested, and reports whether it
-// was stored.
 func (s *Service) markWarned(ctx context.Context, record Record) bool {
 	if err := s.repository.MarkApprovalWarned(ctx, record.ID); err != nil {
 		s.logger.WarnContext(ctx, "approval.intent_warning.unsaved", "principal_id", record.PrincipalID, "approval_id", record.ID)
@@ -1184,8 +986,6 @@ func (s *Service) dropIntents(bundle []Record) {
 	}
 }
 
-// send delivers the records of the bundle that no message shows yet, in as many messages as their
-// summaries need. Only the last message has the buttons, and each record is in exactly one message.
 func (s *Service) send(ctx context.Context, bundle []Record, chatID int64) error {
 	first := bundle[0]
 	start := slices.IndexFunc(bundle, func(record Record) bool { return record.MessageID == 0 })
@@ -1225,16 +1025,12 @@ func (s *Service) send(ctx context.Context, bundle []Record, chatID int64) error
 	return nil
 }
 
-// undeliverable remembers the chat of records whose message failed, so the sweep can retry them
-// until the proposal expires.
+// The chat is remembered so the sweep can retry until the proposal expires.
 func (s *Service) undeliverable(ctx context.Context, records []Record, chatID int64, err error) {
 	_ = s.repository.SetApprovalMessage(ctx, recordIDs(records), chatID, 0, NotWidget)
 	s.logger.WarnContext(ctx, "approval.proposal.undeliverable", "principal_id", records[0].PrincipalID, "bundle_id", records[0].BundleID, "error", err)
 }
 
-// sendChanges offers a proposal of several changes to the deliverer as one message with its changes
-// in what it shows, when the principal wants widgets, and reports whether a message was sent. A
-// deliverer that sends none leaves the proposal to go out as text.
 func (s *Service) sendChanges(ctx context.Context, bundle []Record, chatID int64) (bool, error) {
 	if !s.wantsWidget(ctx, bundle[0].PrincipalID) {
 		return false, nil
@@ -1258,10 +1054,8 @@ func (s *Service) sendChanges(ctx context.Context, bundle []Record, chatID int64
 	return true, nil
 }
 
-// recordShown records the message that shows some of the records, credited to the request of the
-// newest of them, which is the last: a direct group comes in creation order, and a bundle in
-// position order, since a record that joins a bundle takes the next position but the first
-// record's creation time.
+// The last record is the newest: a direct group comes in creation order, and a record that joins a
+// bundle takes the next position but the first record's creation time.
 func (s *Service) recordShown(ctx context.Context, records, shown []Record, chatID, messageID int64, widget WidgetKind) error {
 	newest := records[len(records)-1]
 	// A newer turn of the tab cancels the delivery, and a message already in the chat but not
@@ -1292,25 +1086,15 @@ func (s *Service) resendUndelivered(ctx context.Context) {
 	}
 }
 
-// Pressed is what a button press did.
 type Pressed struct {
-	// Shown is what the proposal message should show now.
 	Shown Shown
-	// Owned is false for a press on another principal's proposal, which is ignored.
 	Owned bool
-	// Ran reports that this press confirmed a chat turn's bundle and ran its actions, so the model
-	// has an outcome to continue from; a bundle offered outside a chat turn has no conversation to
-	// continue.
-	Ran bool
-	// Buttons is the callback data of the controls the message keeps while anything in Shown still
-	// waits; PressKept fills it.
+	// Stays false for a bundle offered outside a chat turn, which has no conversation to continue.
+	Ran     bool
 	Buttons Buttons
-	// Changed reports a Confirm that named changes the proposal no longer has, which resolved
-	// nothing; Shown is the proposal as stored.
 	Changed bool
 }
 
-// Press handles a Confirm or Reject press by the pressing principal.
 func (s *Service) Press(ctx context.Context, principalID, action, approvalID string) (Pressed, error) {
 	record, found, err := s.repository.LoadApproval(ctx, approvalID)
 	if err != nil {
@@ -1373,11 +1157,7 @@ func (s *Service) Press(ctx context.Context, principalID, action, approvalID str
 	}
 }
 
-// PressKept handles a Confirm that names which changes are kept: one flag per change as the user
-// sees them, by position. The kept changes that still wait run in order and the pending ones left
-// out end rejected with ReasonLeftOut. A Confirm that names another number of changes, or keeps
-// none that waits, resolves nothing and is reported as Changed. Either way Shown is the proposal's
-// stored state.
+// A Confirm that names another number of changes, or keeps none that waits, resolves nothing.
 func (s *Service) PressKept(ctx context.Context, principalID, approvalID string, keep []bool) (Pressed, error) {
 	record, found, err := s.repository.LoadApproval(ctx, approvalID)
 	if err != nil {
@@ -1445,9 +1225,8 @@ func (s *Service) PressKept(ctx context.Context, principalID, approvalID string,
 			bundle[index] = s.execute(ctx, bundle[index])
 		}
 	}
-	// The changes are confirmed in the store, so they ran above whatever follows; the stored state
-	// shows a withdrawal made meanwhile, and the bundle as it was left stands in when it cannot be
-	// read.
+	// The changes already ran, so the bundle as it was left stands in when the store cannot be
+	// read; the stored state also shows a withdrawal made meanwhile.
 	if current, err := s.repository.LoadBundle(ctx, record.BundleID); err == nil {
 		bundle = shown(current)
 	}
@@ -1455,8 +1234,6 @@ func (s *Service) PressKept(ctx context.Context, principalID, approvalID string,
 	return s.stored(ctx, bundle, false, !offered(bundle)), nil
 }
 
-// stored is the answer to a press that names changes: the bundle as stored, with the buttons its
-// message keeps while anything still waits.
 func (s *Service) stored(ctx context.Context, bundle []Record, changed, ran bool) Pressed {
 	pressed := Pressed{Shown: bundleShown(bundle, s.language(ctx, bundle[0])), Owned: true, Changed: changed, Ran: ran}
 	if slices.ContainsFunc(bundle, func(record Record) bool { return record.Status == StatusPending }) {
@@ -1465,10 +1242,7 @@ func (s *Service) stored(ctx context.Context, bundle []Record, changed, ran bool
 	return pressed
 }
 
-// KeepIsCurrent reports, without changing anything, whether a Confirm that names which changes are
-// kept still matches the principal's proposal: it names as many changes as the proposal shows, and
-// keeps one that still waits, or nothing waits at all and the press only shows how the proposal
-// ended.
+// Also true when nothing waits at all, because the press then only shows how the proposal ended.
 func (s *Service) KeepIsCurrent(ctx context.Context, principalID, approvalID string, keep []bool) (bool, error) {
 	record, found, err := s.repository.LoadApproval(ctx, approvalID)
 	if err != nil || !found || record.PrincipalID != principalID || record.Mode == ModeDirect {
@@ -1494,9 +1268,6 @@ func (s *Service) KeepIsCurrent(ctx context.Context, principalID, approvalID str
 	return !waiting, nil
 }
 
-// ChangeSummary returns the full summary of the change with the given number, counted from one as
-// the user sees the proposal, whatever became of it. It reports false for another principal's
-// proposal and for a number the proposal does not have.
 func (s *Service) ChangeSummary(ctx context.Context, principalID, approvalID string, number int) (string, bool, error) {
 	record, found, err := s.repository.LoadApproval(ctx, approvalID)
 	if err != nil {
@@ -1516,15 +1287,12 @@ func (s *Service) ChangeSummary(ctx context.Context, principalID, approvalID str
 	return bundle[number-1].Summary, true, nil
 }
 
-// ProposalPlace is where a proposal's actions are shown: its tab, and the message that carries them.
 type ProposalPlace struct {
 	ThreadID  int64
 	ChatID    int64
 	MessageID int64
 }
 
-// ProposalPlace returns where the principal's proposal is shown and reports whether the proposal is
-// the principal's, for a press that names neither a tab nor a message it can be trusted on.
 func (s *Service) ProposalPlace(ctx context.Context, principalID, approvalID string) (ProposalPlace, bool, error) {
 	record, found, err := s.repository.LoadApproval(ctx, approvalID)
 	if err != nil {
@@ -1545,7 +1313,6 @@ func (s *Service) ProposalPlace(ctx context.Context, principalID, approvalID str
 	return place, true, nil
 }
 
-// notifyRejected tells the executors that implement Rejecter about records the user rejected.
 func (s *Service) notifyRejected(ctx context.Context, records []Record) {
 	for _, record := range records {
 		s.mu.Lock()
@@ -1561,8 +1328,7 @@ func (s *Service) notifyRejected(ctx context.Context, records []Record) {
 	}
 }
 
-// finishPending moves the bundle's pending records to a terminal status, in place, and returns the
-// ones this call finished, which leaves out a record another path finished first.
+// Leaves out a record that another path finished first.
 func (s *Service) finishPending(ctx context.Context, bundle []Record, status, reason string) ([]Record, error) {
 	var done []Record
 	for index := range bundle {
@@ -1612,11 +1378,7 @@ func (s *Service) execute(ctx context.Context, record Record) Record {
 	return record
 }
 
-// runExecutor runs a started record's action, returning whether it succeeded, the failure reason,
-// the outcome line, the same line in the user's language when the executor wrote one, and the undo
-// payload of a success. An action whose integration the principal has switched off since it was
-// proposed is not run. The executor runs in the language the record is shown in, so the line it
-// writes for the user is in it.
+// An action whose integration was switched off since it was proposed is not run.
 func (s *Service) runExecutor(ctx context.Context, executor Executor, record Record) (bool, string, string, string, json.RawMessage) {
 	ctx = locale.With(ctx, s.language(ctx, record))
 	if switched, ok := executor.(integration.Switched); ok {
@@ -1650,7 +1412,6 @@ func (s *Service) runExecutor(ctx context.Context, executor Executor, record Rec
 	}
 }
 
-// report records records resolved without a press and edits each of their bundles' messages.
 func (s *Service) report(ctx context.Context, records []Record) {
 	s.dropIntents(records)
 	resolved := records[:0:0]
@@ -1689,7 +1450,6 @@ func (s *Service) report(ctx context.Context, records []Record) {
 	}
 }
 
-// groupBundles splits records into bundles, keeping their order.
 func groupBundles(records []Record) [][]Record {
 	var bundles [][]Record
 	index := make(map[string]int)
@@ -1705,9 +1465,8 @@ func groupBundles(records []Record) [][]Record {
 	return bundles
 }
 
-// rememberNotice keeps what became of a resolved bundle until the principal's next turn, so the
-// model answers from the outcome it never saw instead of assuming its proposals are still waiting.
-// Only the latest resolution is kept, and proposals the model itself replaced need no notice.
+// The model never saw the outcome, so without the notice it would assume its proposals are still
+// waiting.
 func (s *Service) rememberNotice(bundle []Record) {
 	if offered(bundle) {
 		return
@@ -1748,20 +1507,15 @@ type notice struct {
 	private bool
 }
 
-// PendingNotice takes the unreported proposal resolution of the principal's main view, if there is
-// one.
 func (s *Service) PendingNotice(principalID string) string {
 	text, _ := s.TakeNotice(principalID)
 	return text
 }
 
-// TakeNotice is PendingNotice that also reports whether an outcome in it may retell private
-// content.
 func (s *Service) TakeNotice(principalID string) (string, bool) {
 	return s.TakeLaneNotice(principalID, 0)
 }
 
-// TakeLaneNotice is TakeNotice for the proposals made in one tab.
 func (s *Service) TakeLaneNotice(principalID string, threadID int64) (string, bool) {
 	key := lane{principalID, threadID}
 	s.mu.Lock()
@@ -1797,7 +1551,6 @@ func noticeText(record Record) string {
 	}
 }
 
-// ParseCallback splits proposal button data into its action and approval ID.
 func ParseCallback(data string) (action, id string, ok bool) {
 	rest, found := strings.CutPrefix(data, "approval:")
 	if !found {
@@ -1814,8 +1567,6 @@ func callbackData(action, id string) string {
 	return "approval:" + action + ":" + id
 }
 
-// messageRanges splits the records from start on into the messages that carry them: runs of
-// records whose summaries fit the per-message budget, each record whole in one message.
 func messageRanges(bundle []Record, start int) [][2]int {
 	var ranges [][2]int
 	from, units := start, 0
@@ -1830,8 +1581,8 @@ func messageRanges(bundle []Record, start int) [][2]int {
 	return append(ranges, [2]int{from, len(bundle)})
 }
 
-// shown leaves out the records withdrawn before any message showed them, so a bundle is numbered
-// and rendered as the user saw it, or will see it.
+// Records withdrawn before any message showed them are left out, so the numbering matches what the
+// user saw.
 func shown(bundle []Record) []Record {
 	visible := make([]Record, 0, len(bundle))
 	for _, record := range bundle {
@@ -1842,7 +1593,6 @@ func shown(bundle []Record) []Record {
 	return visible
 }
 
-// bundleShown renders the message that carries the bundle's buttons, which is the last one.
 func bundleShown(bundle []Record, language locale.Language) Shown {
 	last := bundle[len(bundle)-1]
 	from := len(bundle) - 1
@@ -1901,8 +1651,6 @@ var (
 	}
 )
 
-// StateWords returns the word that says where a change in each state stands, in a language, which a
-// widget draws.
 func StateWords(language locale.Language) map[ChangeState]string {
 	words := make(map[ChangeState]string, len(changeWords))
 	for _, word := range changeWords {
@@ -1911,9 +1659,6 @@ func StateWords(language locale.Language) map[ChangeState]string {
 	return words
 }
 
-// messageShown renders the records from to to of a bundle: a single proposal as itself, and more as
-// a numbered list with each item's result under it, or one shared result at the end of the last
-// message when they all ended the same way.
 func messageShown(bundle []Record, from, to int, language locale.Language) Shown {
 	heading := ""
 	if from == 0 && bundle[0].Heading != "" {
@@ -1966,8 +1711,6 @@ func messageShown(bundle []Record, from, to int, language locale.Language) Shown
 	return view
 }
 
-// changesShown renders a proposal of several changes as the list a changes widget draws: the
-// numbered titles, each with what became of it, and under them where the proposal stands.
 func changesShown(bundle []Record, language locale.Language) Shown {
 	var builder strings.Builder
 	if bundle[0].Heading != "" {
@@ -2008,9 +1751,7 @@ func changesOf(bundle []Record, language locale.Language) []Change {
 	return changes
 }
 
-// changeTitle is the record's own title, or else the first line of its summary after any warning,
-// joined with the next line when the first ends with a colon, so a title that only introduces the
-// change still says what it is.
+// A first line that ends with a colon only introduces the change, so the next line is joined to it.
 func changeTitle(record Record) string {
 	if record.Title != "" {
 		return record.Title
@@ -2018,9 +1759,8 @@ func changeTitle(record Record) string {
 	return TitleOf(record.Summary)
 }
 
-// warningPrefixes are the intent warnings in every language, each followed by the blank line that
-// separates it from the summary. A proposal is read after the user may have switched language, so
-// the warning it starts with can be either.
+// The user may have switched language since the proposal was made, so its warning can be in either
+// one.
 var warningPrefixes = []string{
 	IntentWarning + "\n\n",
 	DirectIntentWarning + "\n\n",
@@ -2028,17 +1768,15 @@ var warningPrefixes = []string{
 	directIntentWarning.In(locale.Russian) + "\n\n",
 }
 
-// suspicionUnits is the longest suspicion line in UTF-16 units over the languages, which the room a
-// summary needs is checked against whatever language the line is written in.
+// The longest over the languages, so the room a summary needs does not depend on the line's
+// language.
 var suspicionUnits = max(utf16Units(suspicionLine.In(locale.English)), utf16Units(suspicionLine.In(locale.Russian)))
 
-// flagged reports whether a record's summary starts with a warning, such as the screener's for
-// flagged text or the intent warning of a record made before plan 0194, which a list marks.
+// Besides the screener's warning, records made before plan 0194 may start with the intent warning.
 func flagged(record Record) bool {
 	return strings.HasPrefix(record.Summary, "⚠️ ")
 }
 
-// withoutWarning drops the intent warning a summary starts with, in either language.
 func withoutWarning(summary string) string {
 	for _, prefix := range warningPrefixes {
 		summary = strings.TrimPrefix(summary, prefix)
@@ -2046,8 +1784,6 @@ func withoutWarning(summary string) string {
 	return summary
 }
 
-// TitleOf reads the title of a change from its summary: the first line after any leading lines that
-// start with a warning's mark, joined with the next line when it ends with a colon.
 func TitleOf(summary string) string {
 	summary = withoutWarning(summary)
 	lines := strings.Split(summary, "\n")
@@ -2074,7 +1810,6 @@ func changeState(record Record) ChangeState {
 	return ChangeRejected
 }
 
-// withStatus ends the text with the status, which a widget shows apart from the body.
 func withStatus(shown Shown) Shown {
 	shown.Text = shown.Body
 	if shown.Status != "" {
@@ -2083,9 +1818,6 @@ func withStatus(shown Shown) Shown {
 	return shown
 }
 
-// captionLine names what a bundle proposes in one line: a single proposal by the first line of its
-// summary and more by their number, under the heading of an offered bundle and marked when any of
-// their summaries starts with a warning. Once anything is resolved it adds what became of them.
 func captionLine(bundle []Record, language locale.Language) string {
 	line := ChangeCount.FormatIn(language, len(bundle))
 	if len(bundle) == 1 {
@@ -2103,8 +1835,6 @@ func captionLine(bundle []Record, language locale.Language) string {
 	return line
 }
 
-// tally says what became of a bundle's records in a few words: the one word they share, or how
-// many ended each way, in the order the bundle first shows each.
 func tally(bundle []Record, language locale.Language) string {
 	var keys []string
 	counts := make(map[string]int)
@@ -2125,8 +1855,6 @@ func tally(bundle []Record, language locale.Language) string {
 	return strings.Join(parts, ", ")
 }
 
-// statusKey is the English word for where a record stands, which says the state and is the key of
-// its word in every language.
 func statusKey(record Record) string {
 	switch record.Status {
 	case StatusPending:
@@ -2155,7 +1883,6 @@ func statusKey(record Record) string {
 	}
 }
 
-// statusWord writes a status key in a language; a status that has no word is written as stored.
 func statusWord(key string, language locale.Language) string {
 	for _, word := range changeWords {
 		if word.key == key {
@@ -2174,8 +1901,6 @@ func capitalize(text string) string {
 	return string(runes)
 }
 
-// summaryLine is the first line of a record's summary after any intent warning, cut to
-// summaryLineRunes.
 func summaryLine(record Record) string {
 	summary := record.Summary
 	if record.Warned {
@@ -2185,8 +1910,6 @@ func summaryLine(record Record) string {
 	return clip.Runes(line, summaryLineRunes)
 }
 
-// userOutcome is the outcome line the user reads: the one in their language when the executor wrote
-// it, otherwise the English one.
 func userOutcome(record Record) string {
 	if record.UserOutcome != "" {
 		return record.UserOutcome
@@ -2194,14 +1917,11 @@ func userOutcome(record Record) string {
 	return record.Outcome
 }
 
-// modelStatusLine is statusLine as the model reads it: in English, from the English outcome.
 func modelStatusLine(record Record, limit int) string {
 	record.UserOutcome = ""
 	return statusLine(record, limit, locale.English)
 }
 
-// statusLine says where a record stands, in the user's language, with its outcome cut to limit
-// runes.
 func statusLine(record Record, limit int, language locale.Language) string {
 	outcome := clip.Runes(userOutcome(record), limit)
 	switch record.Status {
@@ -2258,14 +1978,11 @@ func fmtMinutes(duration time.Duration, language locale.Language) string {
 	return minutesLeft.FormatIn(language, minutes)
 }
 
-// SummaryFits reports whether a proposal's summary fits one bundle message with the suspicion line,
-// so it can be shown whole.
 func SummaryFits(summary string) bool {
 	return utf16Units(strings.TrimSpace(summary))+suspicionUnits+2 <= bundleSummaryUnits
 }
 
-// canonicalJSON re-encodes arguments with sorted object keys and no insignificant whitespace so
-// equal actions hash equally and the stored form is exactly what will be executed.
+// Equal actions must hash equally, and the stored form is exactly what will be executed.
 func canonicalJSON(raw json.RawMessage) ([]byte, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		raw = json.RawMessage("{}")

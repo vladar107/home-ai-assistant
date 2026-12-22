@@ -14,12 +14,10 @@ import (
 const (
 	toolSendFile = "nas_send_file"
 
-	// maximumSendBytes bounds one upload. Telegram accepts 50 MB from a bot, so this is the
-	// household's limit rather than the protocol's: a file this size already takes most of a
-	// turn to leave a home uplink.
+	// The household's limit, not Telegram's 50 MB: a file this size already takes most of a turn to
+	// leave a home uplink.
 	maximumSendBytes = 20 << 20
-	// sendTimeout covers opening the file and uploading it, which the broker's default deadline
-	// is too short for.
+	// The broker's default deadline is too short to open and upload a file.
 	sendTimeout = 60 * time.Second
 
 	undeliverableText = "That file could not be delivered to the chat. Tell the user it did not arrive; do not describe its content instead."
@@ -27,9 +25,8 @@ const (
 	noSenderText      = "This assistant cannot send files."
 )
 
-// Sender delivers one file to the principal's own chat. The connector never learns which chat
-// that is: a file leaves here named by the principal it belongs to and nothing else, so no
-// argument the model chooses can send it anywhere but to the person who asked.
+// Takes a principal, never a chat, so no argument the model chooses can send a file to anyone but
+// the person who asked.
 type Sender interface {
 	SendFile(ctx context.Context, principalID string, file delivery.File) error
 }
@@ -53,9 +50,7 @@ var sendDefinitions = []tools.Definition{
 	},
 }
 
-// executeSend streams one file to the user's own chat. The bytes go from the mounted directory to
-// Telegram without passing through the model, which is what keeps sending a file independent of
-// reading it.
+// The bytes go to Telegram without passing through the model.
 func (s *Service) executeSend(ctx context.Context, principalID string, connection Session, call tools.Call) (tools.Result, error) {
 	// The tool is never contributed without a sender, so this only catches a call that reached
 	// here some other way; it must not depend on the path happening to fail.

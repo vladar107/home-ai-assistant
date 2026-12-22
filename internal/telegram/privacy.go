@@ -2,7 +2,6 @@ package telegram
 
 import "context"
 
-// The /privacy lines that belong to the core rather than to a settings section.
 const (
 	privacyAttachments = "attachments"
 	privacySchedules   = "schedules"
@@ -10,8 +9,6 @@ const (
 	privacyVoice       = "voice"
 )
 
-// privacyOrder orders the lines /privacy adds below its opening paragraph. An entry is a core line
-// above or the prefix of a section that adds lines of its own.
 var privacyOrder = []string{
 	modelSectionPrefix,
 	privacyAttachments,

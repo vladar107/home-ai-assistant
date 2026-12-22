@@ -30,34 +30,26 @@ const (
 	intentUnrequested  = "The user did not ask for this action, or asked for something different."
 )
 
-// replyRunes is how much of the end of the assistant's reply is sent; the question the user
-// answers is almost always there.
+// The question the user answers is almost always at the end of the assistant's reply.
 const replyRunes = 600
 
-// RecentMessages returns a principal's latest user messages, oldest first.
 type RecentMessages interface {
 	RecentMessages(principalID string, threadID int64) []string
 }
 
-// RecentExchange returns a principal's latest user messages and the assistant's latest chat reply,
-// oldest first.
 type RecentExchange interface {
 	RecentExchange(principalID string, threadID int64) []turnstate.Line
 }
 
-// RecentConversation returns a principal's latest messages, with and without the assistant's reply.
 type RecentConversation interface {
 	RecentMessages
 	RecentExchange
 }
 
-// ExposureLevels reports how much untrusted content a principal's turn has seen.
 type ExposureLevels interface {
 	Exposure(principalID string) turnstate.Level
 }
 
-// IntentChecker judges whether a proposed action matches what the user recently asked for, after
-// delivery as a warning and before a direct action as its gate.
 type IntentChecker struct {
 	client   *Client
 	optIn    OptIn
@@ -74,8 +66,7 @@ func NewIntentChecker(client *Client, optIn OptIn, recent RecentConversation, ex
 	return &IntentChecker{client: client, optIn: optIn, recent: recent, exposure: exposure}
 }
 
-// Mismatch reports true when the action does not look requested. Any missing input means no
-// judgment and false, so the check never blocks a proposal on its own.
+// Any missing input means no judgment and false, so the check never blocks a proposal on its own.
 func (c *IntentChecker) Mismatch(ctx context.Context, principalID, tool string, intent approval.Intent) (bool, error) {
 	enabled, err := c.optIn.JudgmentsEnabled(ctx, principalID)
 	if err != nil || !enabled {
@@ -107,10 +98,9 @@ func (c *IntentChecker) Mismatch(ctx context.Context, principalID, tool string, 
 	return warn, nil
 }
 
-// Judge decides before a direct action whether it counts as requested. In a clean turn it judges
-// the recent exchange with Mismatch's threshold. After outside content it judges only the user's own
-// messages, since outside text can shape the assistant's offer, and asks for a higher score. A
-// suspicious turn is judged unrequested; any missing input or failure leaves the action unjudged.
+// After outside content only the user's own messages are judged, since outside text can shape the
+// assistant's offer, and a higher score is asked for. Missing input or a failure leaves the action
+// unjudged.
 func (c *IntentChecker) Judge(ctx context.Context, principalID, tool string, intent approval.Intent, outside bool) (approval.IntentVerdict, error) {
 	purpose := "intent_gate_clean"
 	if outside {
@@ -157,8 +147,6 @@ func (c *IntentChecker) Judge(ctx context.Context, principalID, tool string, int
 	return approval.IntentVerdict{Judged: true, Requested: requested}, nil
 }
 
-// ask asks whether the action was requested in the redacted exchange, returning the probability and
-// whether an answer came.
 func (c *IntentChecker) ask(ctx context.Context, purpose, tool string, intent approval.Intent, exchange Redacted, question string) (float64, bool, error) {
 	action := fmt.Sprintf("%s %s %q", intent.Verb, intent.TargetKind, intent.TargetName)
 	if intent.NewName != "" && intent.NewName != intent.TargetName {
@@ -179,10 +167,9 @@ func (c *IntentChecker) ask(ctx context.Context, purpose, tool string, intent ap
 	return probability, ok, nil
 }
 
-// redactExchange renders an exchange as one `role: text` line per message, oldest first. The reply
-// is scrubbed before it is cut to its end, so the cut never splits a path or token the scrubber
-// would have matched. Line breaks within a message are flattened so that a message cannot pass
-// for a line of another role.
+// The reply is scrubbed before it is cut, so the cut never splits a path or token the scrubber
+// would have matched. Line breaks are flattened so a message cannot pass for a line of another
+// role.
 func redactExchange(exchange []turnstate.Line) Redacted {
 	lines := make([]string, 0, len(exchange))
 	for _, line := range exchange {

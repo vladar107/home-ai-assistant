@@ -16,33 +16,26 @@ import (
 const (
 	mailWatchInterval = 15 * time.Minute
 	mailWatchOverlap  = 5 * time.Minute
-	// mailWatchReach bounds how far back a search goes after a long stop; the regular check reads
-	// older mail.
+	// Bounds how far back a search goes after a long stop; the regular check reads older mail.
 	mailWatchReach = 24 * time.Hour
-	// mailWatchTurns is how many model turns arrived mail may start for one trip in mailWatchDay.
-	mailWatchTurns = 6
-	mailWatchDay   = 24 * time.Hour
-	// mailWatchBatch is how many arrived messages one turn reads.
+	// How many model turns arrived mail may start for one trip in mailWatchDay.
+	mailWatchTurns       = 6
+	mailWatchDay         = 24 * time.Hour
 	mailWatchBatch       = 5
 	mailWatchSearchLimit = 20
 	mailWatchFailures    = 2
-	// maximumMailBackOff is the longest wait between searches while no turn answers.
-	maximumMailBackOff = 2 * time.Hour
-	// mailWatchAfterStart is how long after its start a flight or train is still searched for, so a
-	// delayed one is and mail asking how it was is not. A booking has no end, so stays and rentals
-	// are searched for until the trip ends.
+	maximumMailBackOff   = 2 * time.Hour
+	// Long enough for a delayed flight or train, but not for mail asking how it was. A booking has
+	// no end, so stays and rentals are searched for until the trip ends.
 	mailWatchAfterStart = 24 * time.Hour
-	// maximumArrivedRunes bounds the text of one arrived message in the prompt.
 	maximumArrivedRunes = 6000
-	// minimumWatchedReference is the fewest letters and digits of a reference that is searched for;
-	// a shorter one matches unrelated mail.
+	// A shorter reference matches unrelated mail.
 	minimumWatchedReference = 5
-	// maximumWatchQueryRunes keeps each query inside the length SearchMail takes.
+	// Keeps each query inside the length SearchMail takes.
 	maximumWatchQueryRunes = 450
 )
 
-// mailSearch is when a trip's mail was last searched, and how many times in a row since then no
-// turn answered for what was found.
+// missed counts how many times in a row since then no turn answered for what was found.
 type mailSearch struct {
 	at     time.Time
 	missed int
@@ -52,7 +45,6 @@ func (s mailSearch) wait() time.Duration {
 	return min(mailWatchInterval<<min(s.missed, 4), maximumMailBackOff)
 }
 
-// watchDue returns the trip whose mail was searched longest ago, if the wait since is over.
 func (u *Updates) watchDue(ctx context.Context, now time.Time) (Trip, bool, error) {
 	if u.arrived == nil {
 		return Trip{}, false, nil
@@ -85,8 +77,7 @@ func (u *Updates) watchDue(ctx context.Context, now time.Time) (Trip, bool, erro
 	return best, found, nil
 }
 
-// watch searches the owner's mail for new messages that name one of the trip's bookings, without a
-// model turn, and runs a check of this trip on the ones that may hold news.
+// The search itself costs no model turn.
 func (u *Updates) watch(ctx context.Context, item Trip, now time.Time) {
 	principalID := item.PrincipalID
 	fail := func(stage string, err error) {
@@ -226,8 +217,7 @@ func (u *Updates) watch(ctx context.Context, item Trip, now time.Time) {
 	}
 }
 
-// answered records whether the trip's arrived mail, if any, got its turn, which sets the wait
-// before the next search.
+// Whether the arrived mail got its turn sets the wait before the next search.
 func (u *Updates) answered(tripID string, answered bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -242,15 +232,12 @@ func (u *Updates) answered(tripID string, answered bool) {
 	u.searched[tripID] = last
 }
 
-// fail counts one failed reading and reports whether the message is tried again.
 func (w *WatchedMail) fail() bool {
 	w.Failures++
 	w.Done = w.Failures >= mailWatchFailures
 	return !w.Done
 }
 
-// searchArrived lists the messages that arrived after the instant and name one of the trip's
-// bookings, oldest first.
 func (u *Updates) searchArrived(ctx context.Context, item Trip, after, now time.Time) ([]gmail.MailRef, error) {
 	var arrived []gmail.MailRef
 	seen := make(map[string]bool)
@@ -270,8 +257,6 @@ func (u *Updates) searchArrived(ctx context.Context, item Trip, after, now time.
 	return arrived, nil
 }
 
-// watchTerms are the phrases that name the trip's bookings in mail: each one's reference, and a
-// flight's number as mail writes it.
 func watchTerms(item Trip, now time.Time) []string {
 	var terms []string
 	add := func(term string) {
@@ -296,8 +281,6 @@ func watchTerms(item Trip, now time.Time) []string {
 	return terms
 }
 
-// watchedReference is the reference as a quoted Gmail phrase can hold it, and how many letters and
-// digits it has.
 func watchedReference(reference string) (string, int) {
 	size := 0
 	cleaned := strings.Map(func(r rune) rune {
@@ -313,9 +296,8 @@ func watchedReference(reference string) (string, int) {
 	return strings.Join(strings.Fields(cleaned), " "), size
 }
 
-// flightNumberForms are the ways mail writes a normalised flight number: with and without a space
-// after the airline's code, which is three letters or two characters, and with a number of fewer
-// than four digits padded with zeros too.
+// Mail writes a flight number with and without a space after the airline's code, and pads numbers
+// of fewer than four digits with zeros.
 func flightNumberForms(designator string) []string {
 	code := 2
 	if len(designator) > 3 && !strings.ContainsFunc(designator[:3], unicode.IsDigit) {
@@ -331,9 +313,8 @@ func flightNumberForms(designator string) []string {
 	return forms
 }
 
-// watchQueries are the Gmail searches for any of the terms after the instant, each inside the
-// length a search takes. Marketing often carries a booking's reference, so what Gmail files as
-// promotions is left out, and the regular check still sees it.
+// Marketing often carries a booking's reference, so what Gmail files as promotions is left out; the
+// regular check still sees it.
 func watchQueries(terms []string, after time.Time) []string {
 	filter := " after:" + strconv.FormatInt(after.Unix(), 10) + " -category:promotions -in:sent"
 	var queries, group []string

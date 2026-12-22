@@ -21,8 +21,7 @@ const (
 	apiVersion        = "2026-03-11"
 	requestTimeout    = 10 * time.Second
 	maximumRetryAfter = 5 * time.Second
-	// MaximumPageSize caps a page the model asks for; the connector's own reads may use up to
-	// apiPageSizeLimit, Notion's maximum.
+	// MaximumPageSize caps what the model asks for; apiPageSizeLimit is Notion's own maximum.
 	MaximumPageSize   = 25
 	apiPageSizeLimit  = 100
 	responseBodyLimit = 1 << 20
@@ -33,8 +32,7 @@ type ClientConfig struct {
 	HTTPClient *http.Client
 }
 
-// Client is the typed Notion API client. Every call carries the principal's token explicitly; the
-// client itself holds no credential.
+// Holds no credential: every call carries the principal's token explicitly.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
@@ -58,7 +56,6 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	return &Client{baseURL: parsed.String(), httpClient: httpClient}, nil
 }
 
-// Bot is the non-secret identity of a token as reported by GET /v1/users/me.
 type Bot struct {
 	ID            string
 	Name          string
@@ -67,8 +64,7 @@ type Bot struct {
 	WorkspaceName string
 }
 
-// TokenKind maps the owner reported by Notion to the connection kinds the settings show: an
-// internal connection is workspace-owned, a personal access token is owned by its creator.
+// An internal connection is workspace-owned; a personal access token is owned by its creator.
 func (b Bot) TokenKind() string {
 	if b.OwnerType == "user" {
 		return integration.TokenKindPersonal
@@ -76,8 +72,7 @@ func (b Bot) TokenKind() string {
 	return integration.TokenKindInternal
 }
 
-// RichText is a rich text run. Notion returns the flattened run in PlainText, while a write input
-// carries the text the model wrote in Text.Content.
+// Notion returns the flattened run in PlainText, while a write carries its text in Text.Content.
 type RichText struct {
 	PlainText string `json:"plain_text"`
 	Href      string `json:"href"`
@@ -86,8 +81,7 @@ type RichText struct {
 	} `json:"text"`
 }
 
-// Object is a page or a data source as Notion returns it. A page's properties are values; a
-// data source's properties are its schema.
+// A page's properties are values; a data source's properties are its schema.
 type Object struct {
 	Object         string                     `json:"object"`
 	ID             string                     `json:"id"`
@@ -115,8 +109,8 @@ type Block struct {
 	Content     json.RawMessage
 }
 
-// Database is a database container as Notion returns it. Since API version 2025-09-03 a database
-// holds the data sources that actually carry rows, so its ID cannot be queried directly.
+// Since API version 2025-09-03 a database holds the data sources that carry rows, so its ID cannot
+// be queried directly.
 type Database struct {
 	ID          string          `json:"id"`
 	Title       []RichText      `json:"title"`
@@ -217,17 +211,13 @@ func (c *Client) Page(ctx context.Context, token, pageID string) (Object, error)
 	return page, err
 }
 
-// Database retrieves a database container so its data sources can be queried. A child_database
-// block's ID is a database ID, which no query endpoint accepts.
+// A child_database block's ID is a database ID, which no query endpoint accepts.
 func (c *Client) Database(ctx context.Context, token, databaseID string) (Database, error) {
 	var database Database
 	err := c.do(ctx, token, http.MethodGet, "/v1/databases/"+url.PathEscape(databaseID), nil, &database)
 	return database, err
 }
 
-// DataSource retrieves one data source. Its properties are the schema of the rows it holds, so
-// they carry the writable structure and the options every select, status, and multi-select
-// property accepts.
 func (c *Client) DataSource(ctx context.Context, token, dataSourceID string) (Object, error) {
 	var dataSource Object
 	err := c.do(ctx, token, http.MethodGet, "/v1/data_sources/"+url.PathEscape(dataSourceID), nil, &dataSource)
@@ -270,8 +260,6 @@ func pageSize(requested int) int {
 	return requested
 }
 
-// do performs one request with the ten-second deadline and a single retry on 429 or 529 when
-// Notion's Retry-After fits within the retry allowance.
 func (c *Client) do(ctx context.Context, token, method, path string, body any, out any) error {
 	var encoded []byte
 	if body != nil {
@@ -348,8 +336,7 @@ func wait(ctx context.Context, duration time.Duration) bool {
 	}
 }
 
-// CreatePage creates one page from a Notion create-page body. A failure after the request was
-// sent is ambiguous, so callers never retry it.
+// A failure after the request was sent is ambiguous, so callers must never retry it.
 func (c *Client) CreatePage(ctx context.Context, token string, body map[string]any) (Object, error) {
 	var page Object
 	err := c.do(ctx, token, http.MethodPost, "/v1/pages", body, &page)

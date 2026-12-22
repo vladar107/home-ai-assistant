@@ -25,8 +25,6 @@ const parcelNumber = "1234567890"
 
 var parcelNow = time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)
 
-// parcelSupport is the parcel side as wiring offers it: the shared proposal check over the store,
-// with a Parcels switch a test flips.
 type parcelSupport struct {
 	parcel.Proposals
 	on bool
@@ -83,13 +81,11 @@ func newParcelFixture(t *testing.T, on bool) *parcelFixture {
 	return f
 }
 
-// scan reports a parcel notice that asks for something, with the follow-ups.
 func (f *parcelFixture) scan(actions string) schedule.Result {
 	f.t.Helper()
 	return f.notice(intake.PriorityAction, "m1", actions)
 }
 
-// notice reports one parcel notice of the priority, with the follow-ups.
 func (f *parcelFixture) notice(priority, id, actions string) schedule.Result {
 	f.t.Helper()
 	f.checker.reply = `{"messages":[{"account":"alice@example.com","message_id":"` + id + `","priority":"` + priority + `","kind":"parcel notice","title":"Parcel on its way","sender":"Example Carrier",` +
@@ -286,7 +282,6 @@ func TestInboxCheckOffersANumberOnceWhateverTheNoticesSay(t *testing.T) {
 	}
 }
 
-// flakyParcels fails its proposal checks with a database error while broken is set.
 type flakyParcels struct {
 	*parcelSupport
 	broken bool
@@ -331,8 +326,6 @@ type flagAll struct{}
 
 func (flagAll) Screen(context.Context, string, string, string) (bool, error) { return true, nil }
 
-// Mail the screener flags starts the report and each follow-up with the warning, so the card marks
-// the item warned; unflagged mail carries none.
 func TestInboxCheckWarnsFirstOnlyWhenTheScreenerFlags(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, true)

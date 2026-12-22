@@ -13,8 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/task"
 )
 
-// russianCommandsAllowed are the Latin words a Russian command reply may keep: product names,
-// commands, model names and effort levels, which are values rather than words of the interface.
 var russianCommandsAllowed = []string{
 	"Home", "Agent", "Telegram", "ChatGPT", "new", "model", "default", "settings", "status",
 	"gpt", "test", "sol", "plus", "Sol", "Test", "Terra", "Code", "terra", "codex",
@@ -54,8 +52,6 @@ func wantRussian(t *testing.T, text string, phrases ...string) {
 	}
 }
 
-// /status and /usage read in Russian: the lines, the usage windows and the reset times in the
-// Russian date style, and the last turn once one ran.
 func TestStatusAndUsageReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, runtime := newRussianCommandsHarness(t)
@@ -84,7 +80,6 @@ func TestStatusAndUsageReadInRussian(t *testing.T) {
 	wantRussian(t, h.nextMessage().text, "Использование подписки (тариф plus):", "Лимит исчерпан: нет.")
 }
 
-// /privacy, /new and /cancel answer in Russian.
 func TestPrivacyNewAndCancelReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, runtime := newRussianCommandsHarness(t)
@@ -106,8 +101,6 @@ func TestPrivacyNewAndCancelReadInRussian(t *testing.T) {
 	wantRussian(t, h.nextMessage().text, "Пока нет разговора, который можно сбросить.")
 }
 
-// /model lists the catalog, its buttons and every refusal in Russian, while callback data and the
-// values the user types stay as they are.
 func TestModelReadsInRussian(t *testing.T) {
 	t.Parallel()
 	h, _ := newRussianCommandsHarness(t)
@@ -158,8 +151,6 @@ func TestModelReadsInRussian(t *testing.T) {
 	wantRussian(t, h.nextMessage().text, "Этот разговор снова идёт на значениях по умолчанию: gpt-test, глубина рассуждений medium.")
 }
 
-// A sticker, a recording, a file past the size limit and an over-long message are refused in
-// Russian.
 func TestRefusedMessagesReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, _ := newRussianCommandsHarness(t)

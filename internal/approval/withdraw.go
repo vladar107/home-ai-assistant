@@ -9,12 +9,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// Withdraw moves the chosen pending records of the principal's waiting bundle, numbered as the user
-// sees them, or all of them, to rejected with ReasonWithdrawn, and updates the messages that show
-// them. Every number is checked before anything changes, so a bad one withdraws nothing. It
-// returns the text for the model and whether the request was refused, that is, nothing was
-// withdrawn although the model asked for something. Nothing waiting is not a refusal, because the
-// proposal is already resolved, unless the turn made direct actions that cannot be withdrawn.
+// Nothing waiting is not a refusal, because the proposal is already resolved, unless the turn made
+// direct actions that cannot be withdrawn.
 func (s *Service) Withdraw(ctx context.Context, principalID string, items []int, all bool) (string, bool, error) {
 	proposing := s.proposalLock(principalID)
 	proposing.Lock()
@@ -110,7 +106,6 @@ func (s *Service) Withdraw(ctx context.Context, principalID string, items []int,
 	return text.String(), len(withdrawn) == 0, nil
 }
 
-// directNote names the actions this turn already made without asking, which cannot be withdrawn.
 func (s *Service) directNote(ctx context.Context, principalID string) string {
 	s.mu.Lock()
 	exposure := s.exposure
@@ -139,8 +134,6 @@ func (s *Service) directNote(ctx context.Context, principalID string) string {
 		". The user can undo it with its Undo button, shown after your reply, or you can make the opposite change."
 }
 
-// showWithdrawal edits the messages that show the withdrawn records. The message with the buttons
-// keeps them while anything is still waiting, and loses them once nothing is.
 func (s *Service) showWithdrawal(ctx context.Context, bundle []Record, withdrawn []Record) {
 	last := bundle[len(bundle)-1]
 	language := s.language(ctx, last)
@@ -170,7 +163,6 @@ func (s *Service) showWithdrawal(ctx context.Context, bundle []Record, withdrawn
 	}
 }
 
-// itemLabel names a proposal for the model by its tool and the first line of its summary.
 func itemLabel(record Record) string {
 	return record.Tool + ": " + summaryLine(record)
 }

@@ -17,8 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// scriptedResearcher answers every Research turn with one reply and keeps the messages it was
-// given, and whether each turn started external; during calls whatever happens while the turn runs.
 type scriptedResearcher struct {
 	mu        sync.Mutex
 	reply     research.Reply
@@ -50,7 +48,6 @@ func (r *scriptedResearcher) startedExternal() []bool {
 	return append([]bool(nil), r.externals...)
 }
 
-// answer is a reply the model writes, as JSON.
 func answer(message, notes string) research.Reply {
 	encoded, err := json.Marshal(map[string]string{"message": message, "notes": notes})
 	if err != nil {
@@ -61,7 +58,6 @@ func answer(message, notes string) research.Reply {
 
 const runID = "0123456789abcdef"
 
-// researchSwitch is the Research job's state, on unless off is set.
 type researchSwitch struct {
 	mu  sync.Mutex
 	off bool
@@ -79,7 +75,6 @@ func (s *researchSwitch) turnOff() {
 	s.off = true
 }
 
-// schedulerSwitch reads the Research job's state from the scheduler, as the application does.
 type schedulerSwitch struct{ scheduler *schedule.Service }
 
 func (s schedulerSwitch) Enabled(ctx context.Context, principalID string) (bool, error) {
@@ -104,7 +99,6 @@ func (f *fixture) jobType(researcher research.Researcher) schedule.JobType {
 	return jobType
 }
 
-// run runs the job once for alice, with the brief as the job's notes.
 func (f *fixture) run(researcher research.Researcher, brief string) schedule.Result {
 	f.t.Helper()
 	config := json.RawMessage(`{}`)
@@ -125,7 +119,6 @@ func (f *fixture) run(researcher research.Researcher, brief string) schedule.Res
 	return result
 }
 
-// report keeps a report another job sent alice at at.
 func (f *fixture) report(id, jobType, text string, at time.Time, private, external bool) {
 	f.t.Helper()
 	if err := f.store.SaveJobReport(f.t.Context(), schedule.Report{
@@ -136,7 +129,6 @@ func (f *fixture) report(id, jobType, text string, at time.Time, private, extern
 	}
 }
 
-// recordingDeliverer keeps every scheduled message.
 type recordingDeliverer struct {
 	mu   sync.Mutex
 	sent []string
@@ -177,8 +169,6 @@ func (c *movingClock) add(d time.Duration) {
 	c.at = c.at.Add(d)
 }
 
-// A find goes out as the job's message, is kept as one of its reports, and is logged, so the next
-// run on the same day makes no turn; the turn was told the user's brief.
 func TestAFindIsDeliveredKeptAsAReportAndLogged(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -267,7 +257,6 @@ func TestAFindIsDeliveredKeptAsAReportAndLogged(t *testing.T) {
 	}
 }
 
-// A quiet reply sends nothing, logs no find, and keeps the notes it wrote.
 func TestAQuietReplySendsNothingAndKeepsTheNewNotes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -284,8 +273,6 @@ func TestAQuietReplySendsNothingAndKeepsTheNewNotes(t *testing.T) {
 	}
 }
 
-// A find already sent on the same local day, or three in the last week, keep the run quiet without
-// a turn.
 func TestTheCapMakesNoModelTurn(t *testing.T) {
 	t.Parallel()
 	for name, sentAt := range map[string][]time.Time{
@@ -318,8 +305,6 @@ func TestTheCapMakesNoModelTurn(t *testing.T) {
 	}
 }
 
-// A failed turn reports its own text, as other jobs do, and is neither a find nor a reason to
-// change the notes.
 func TestAFailedTurnIsAFailureReportAndNotAFind(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -339,8 +324,6 @@ func TestAFailedTurnIsAFailureReportAndNotAFind(t *testing.T) {
 	}
 }
 
-// A reply that is not the JSON asked for sends nothing and keeps the old notes; a code fence
-// around it is tolerated.
 func TestAMalformedReplyKeepsTheOldNotesAndSendsNothing(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{
@@ -375,8 +358,6 @@ func TestAMalformedReplyKeepsTheOldNotesAndSendsNothing(t *testing.T) {
 	}
 }
 
-// A message over the limit is refused like a malformed reply: nothing is sent, no find is logged,
-// and the old notes stay.
 func TestAMessageOverTheLimitSendsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -397,9 +378,6 @@ func TestAMessageOverTheLimitSendsNothing(t *testing.T) {
 	}
 }
 
-// A clean run that rewrites notes marked outside keeps them outside, even when the notes were
-// deleted while its turn ran, its turn starts external, and its find is outside content, since it
-// read them; a run over clean inputs starts clean.
 func TestOutsideNotesStayOutsideAndMakeTheFindOutside(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -433,8 +411,6 @@ func TestOutsideNotesStayOutsideAndMakeTheFindOutside(t *testing.T) {
 	}
 }
 
-// A clean run that rewrites notes marked private keeps them private, even when the notes were
-// deleted while its turn ran, and its find is private content, since it read them.
 func TestPrivateNotesStayPrivateAndMakeTheFindPrivate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -462,9 +438,6 @@ func TestPrivateNotesStayPrivateAndMakeTheFindPrivate(t *testing.T) {
 	}
 }
 
-// A run that read an outside or private report of another job sends a find that is outside and
-// private content, and its notes are marked outside; a run that read outside content itself does
-// the same.
 func TestOutsideReportsAndTurnsMakeTheFindOutside(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -495,8 +468,6 @@ func TestOutsideReportsAndTurnsMakeTheFindOutside(t *testing.T) {
 	}
 }
 
-// An outside earlier find reaches the turn as an excerpt, so a clean run that read it sends an
-// outside find and writes outside notes.
 func TestAnOutsideEarlierFindMakesTheFindAndNotesOutside(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -522,8 +493,6 @@ func TestAnOutsideEarlierFindMakesTheFindAndNotesOutside(t *testing.T) {
 	}
 }
 
-// A private earlier find reaches the turn as an excerpt, so a clean run that read it sends a
-// private find and writes private notes.
 func TestAPrivateEarlierFindMakesTheFindAndNotesPrivate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -545,8 +514,6 @@ func TestAPrivateEarlierFindMakesTheFindAndNotesPrivate(t *testing.T) {
 	}
 }
 
-// A run of a job that is off makes no turn; one turned off while its turn ran, which forgets the
-// notes and finds, sends nothing and keeps nothing it wrote.
 func TestARunOfAJobTurnedOffSendsAndKeepsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -579,8 +546,6 @@ func TestARunOfAJobTurnedOffSendsAndKeepsNothing(t *testing.T) {
 	}
 }
 
-// A Forget while the turn runs, with the job still on, discards what the turn wrote: it sends
-// nothing and keeps neither its notes nor its find.
 func TestAForgetDuringTheTurnKeepsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -607,9 +572,6 @@ func TestAForgetDuringTheTurnKeepsNothing(t *testing.T) {
 	}
 }
 
-// The turn reads the brief, the notes as data with their outside mark, the finds of the last 90
-// days with the user's reactions, and the other jobs' reports of the last week, newest first;
-// finds past their retention are pruned, and the job's own reports are left out.
 func TestTheMessageCarriesTheBriefNotesFindsAndReports(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -666,7 +628,6 @@ func TestTheMessageCarriesTheBriefNotesFindsAndReports(t *testing.T) {
 	}
 }
 
-// At most 30 of the other jobs' reports reach the turn, each cut to 500 characters.
 func TestTheMessageBoundsTheReports(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -691,8 +652,6 @@ func (f *fixture) dailyNote(day, note string) {
 	}
 }
 
-// The run reads the notes of the 7 days before its day, newest first, quoted as data; empty notes,
-// older days, and the notes of another user stay out, and none are read with memory off.
 func TestTheMessageCarriesTheRecentDailyNotes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -745,7 +704,6 @@ func TestTheMessageCarriesTheRecentDailyNotes(t *testing.T) {
 	}
 }
 
-// The notes are cut to a bound, oldest days first.
 func TestTheMessageBoundsTheDailyNotes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -760,14 +718,12 @@ func TestTheMessageBoundsTheDailyNotes(t *testing.T) {
 	}
 }
 
-// unreadableDailyNotes is a store whose daily notes cannot be read.
 type unreadableDailyNotes struct{ research.DailyNotes }
 
 func (unreadableDailyNotes) ListDailyNotes(context.Context, string, string, string) ([]memory.DailyNote, error) {
 	return nil, errors.New("database is locked")
 }
 
-// The notes only add context, so a run whose notes cannot be read still makes its turn.
 func TestARunWhoseDailyNotesCannotBeReadStillMakesItsTurn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

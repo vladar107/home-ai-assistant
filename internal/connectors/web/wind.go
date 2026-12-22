@@ -5,8 +5,7 @@ import (
 	"math"
 )
 
-// windUnit is how a forecast prints wind speeds; Open-Meteo always answers in km/h and the tools
-// convert, so the model never converts by hand.
+// Open-Meteo always answers in km/h and the tools convert, so the model never converts by hand.
 type windUnit string
 
 const (
@@ -16,10 +15,9 @@ const (
 	windBeaufort   windUnit = "bft"
 )
 
-// windSymbols are the English unit symbols; a card in another language has its own.
 var windSymbols = map[windUnit]string{windKilometres: "km/h", windMetres: "m/s", windKnots: "kn", windBeaufort: "Bft"}
 
-// beaufortLimits are the upper bounds, in m/s, of Beaufort forces 0 to 11; anything above is 12.
+// Upper bounds, in m/s, of Beaufort forces 0 to 11; anything above is 12.
 var beaufortLimits = []float64{0.5, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7}
 
 func parseWindUnit(value string) (windUnit, error) {
@@ -33,7 +31,6 @@ func parseWindUnit(value string) (windUnit, error) {
 	}
 }
 
-// format prints a speed given in km/h in the unit, with its English symbol.
 func (u windUnit) format(kmh float64) string {
 	return u.formatWith(kmh, windSymbols)
 }

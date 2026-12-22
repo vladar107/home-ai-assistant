@@ -12,9 +12,7 @@ import (
 
 const maximumLocationContactRunes = 200
 
-// LocationConfig turns on shared locations. The durations bound how long a shared position stays
-// usable and how soon it is deleted afterwards; Contact is how Overpass and Transitous can reach
-// the operator, sent with their requests once set.
+// Contact is sent to Overpass and Transitous so they can reach the operator.
 type LocationConfig struct {
 	Enabled       bool
 	PinTTL        time.Duration

@@ -19,44 +19,32 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// DefaultVariantsDir is where variant files live.
 const DefaultVariantsDir = "evals/variants"
 
 var variantName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Variant is a named set of overrides of the assistant's fixed text: sections of the system
-// prompt, the guidance of the connectors that offer named tools, whether tool groups are deferred,
-// and the default model and effort. It lives in evals/variants/<name>.json. Production never sees
-// one: it reaches the runtime only through the harness, on RunRequest.PromptSections and the
-// broker's guidance overrides and deferral switch.
+// Production never sees a variant: it reaches the runtime only through the harness.
 type Variant struct {
-	Name        string `json:"-"`
-	Description string `json:"description"`
-	// Sections maps a name from prompt.SectionNames to its replacement text.
-	Sections map[string]string `json:"sections,omitempty"`
-	// ToolGuidance maps the name of a tool to the text that replaces the guidance of the connector
-	// offering it, write guidance included.
+	Name         string            `json:"-"`
+	Description  string            `json:"description"`
+	Sections     map[string]string `json:"sections,omitempty"`
 	ToolGuidance map[string]string `json:"tool_guidance,omitempty"`
-	// ToolDeferral false declares every tool directly, with group guidance back in the system prompt;
-	// absent leaves deferred tool groups on.
+	// Absent leaves deferred tool groups on.
 	ToolDeferral *bool `json:"tool_deferral,omitempty"`
-	// Model and Effort replace the run's default model and effort; a case that pins its own keeps it.
+	// A case that pins its own model or effort keeps it.
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
 
-	// File is the variant's path and SHA256 the hash of its bytes.
 	File   string `json:"-"`
 	SHA256 string `json:"-"`
 }
 
-// VariantInfo is how a result names the variant it ran.
 type VariantInfo struct {
 	Name        string `json:"name"`
 	SHA256      string `json:"sha256"`
 	Description string `json:"description,omitempty"`
 }
 
-// LoadVariant reads and validates evals/variants/<name>.json under the directory.
 func LoadVariant(dir, name string) (*Variant, error) {
 	if !variantName.MatchString(name) {
 		return nil, fmt.Errorf("variant name %q: use lowercase letters, digits and dashes", name)
@@ -106,7 +94,6 @@ func (v *Variant) validate() error {
 	return nil
 }
 
-// ValidateTools checks that every tool named in tool_guidance is among the offered tool names.
 func (v *Variant) ValidateTools(offered []string) error {
 	for _, name := range slices.Sorted(maps.Keys(v.ToolGuidance)) {
 		if !slices.Contains(offered, name) {
@@ -116,7 +103,6 @@ func (v *Variant) ValidateTools(offered []string) error {
 	return nil
 }
 
-// Info is the variant as a result records it; nil for no variant.
 func (v *Variant) Info() *VariantInfo {
 	if v == nil {
 		return nil
@@ -124,7 +110,6 @@ func (v *Variant) Info() *VariantInfo {
 	return &VariantInfo{Name: v.Name, SHA256: v.SHA256, Description: v.Description}
 }
 
-// promptSections is the section set requests carry; nil when the variant replaces none.
 func (v *Variant) promptSections() *prompt.Sections {
 	if v == nil || len(v.Sections) == 0 {
 		return nil
@@ -147,8 +132,6 @@ func (v *Variant) deferral() bool {
 	return v == nil || v.ToolDeferral == nil || *v.ToolDeferral
 }
 
-// OfferedTools builds the case's world on a runtime that never calls a model and returns the names
-// of the tools the broker offers the eval principal there.
 func OfferedTools(ctx context.Context, c Case, options WorldOptions) ([]string, error) {
 	options.Runtime = noModel{}
 	options.Variant = nil
@@ -168,7 +151,6 @@ func OfferedTools(ctx context.Context, c Case, options WorldOptions) ([]string, 
 	return names, nil
 }
 
-// noModel is the runtime of a world that only lists tools.
 type noModel struct{}
 
 func (noModel) Run(context.Context, agentruntime.RunRequest, agentruntime.EventSink) (agentruntime.RunResult, error) {

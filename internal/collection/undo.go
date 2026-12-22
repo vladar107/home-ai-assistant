@@ -13,32 +13,27 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// createUndo deletes the collection a direct create made, while it is unchanged and empty.
 type createUndo struct {
 	CollectionID string    `json:"collection_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-// alterUndo puts back the fields a direct alter replaced, while the collection is as it left it.
 type alterUndo struct {
 	CollectionID string    `json:"collection_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	Before       []Field   `json:"before"`
 }
 
-// addUndo deletes the records a direct add stored, each while it is as it was stored.
 type addUndo struct {
 	Records map[string]time.Time `json:"records"`
 }
 
-// updateUndo puts back the values a direct update replaced, while the record is as it left it.
 type updateUndo struct {
 	RecordID  string                     `json:"record_id"`
 	UpdatedAt time.Time                  `json:"updated_at"`
 	Before    map[string]json.RawMessage `json:"before"`
 }
 
-// removeUndo recreates the record a direct removal deleted, under its own ID.
 type removeUndo struct {
 	Removed *Record `json:"removed"`
 }
@@ -67,7 +62,6 @@ var (
 	collectionRemovedOutcome = locale.T("Removed the collection %s.", "Коллекция %s удалена.")
 )
 
-// undoRefusal keeps the English reason for the record and the user's language for the user.
 func undoRefusal(ctx context.Context, message locale.Text, arguments ...any) *approval.UndoRefusal {
 	return &approval.UndoRefusal{Reason: message.FormatIn(locale.English, arguments...), UserReason: message.Format(ctx, arguments...)}
 }
@@ -76,7 +70,6 @@ func undoOutcome(ctx context.Context, message locale.Text, arguments ...any) app
 	return approval.Outcome{Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }
 
-// Undo reverses a direct collection action. Anything changed since, or gone, is refused.
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	unreadable := undoRefusal(ctx, unreadableRefusal)
 	switch record.Tool {

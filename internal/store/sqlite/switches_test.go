@@ -16,9 +16,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/judgment"
 )
 
-// Migration 040 moves the switches out of integration_connections, where a sentinel row meant off
-// for the integrations on by default and on for the TypeSafe opt-in; every principal keeps the
-// state they had, and the connected accounts stay where they are.
+// Before migration 040 a sentinel row meant off for the integrations on by default and on for the
+// TypeSafe opt-in.
 func TestMigrationIntegrationSwitchesKeepsEachUsersState(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -122,8 +121,6 @@ func TestMigrationIntegrationSwitchesKeepsEachUsersState(t *testing.T) {
 	}
 }
 
-// Migration 056 carries each principal's proposal widget choice over to the Widgets switch with
-// when it was made; a principal who has both keeps the widgets choice, and the old name is gone.
 func TestMigrationWidgetsSwitchCarriesEachChoiceOver(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

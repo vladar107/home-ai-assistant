@@ -14,15 +14,9 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/runtime/pi"
 )
 
-// TestRealPiAcceptsTheRuntimeArguments starts the real Pi in RPC mode with the runtime's exact
-// argument list, bridge and vendored web search extension included. The profile holds no
-// credentials, so Pi rejects the prompt before any model call. That rejection proves Pi accepted
-// every flag and loaded both extensions, because a rejected flag or a failing extension ends Pi
-// at startup instead and the turn fails differently. It needs no network, so it stays out of CI
-// behind the pismoke tag. HOME_AGENT_SMOKE_NODE names the Node binary when Pi's shebang cannot
-// find one:
-//
-//	HOME_AGENT_SMOKE_PI=$PWD/third_party/pi-runtime/node_modules/.bin/pi go test -tags pismoke -run TestRealPiAcceptsTheRuntimeArguments ./internal/runtime/pi
+// The profile has no credentials, so Pi rejecting the prompt before any model call proves it
+// accepted every flag and loaded both extensions; a bad one ends Pi at startup. HOME_AGENT_SMOKE_PI
+// names the Pi binary, and HOME_AGENT_SMOKE_NODE the Node binary when Pi's shebang cannot find one.
 func TestRealPiAcceptsTheRuntimeArguments(t *testing.T) {
 	binary := os.Getenv("HOME_AGENT_SMOKE_PI")
 	if binary == "" {

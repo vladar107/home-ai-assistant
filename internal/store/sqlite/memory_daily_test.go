@@ -147,8 +147,6 @@ func TestPruneDailyNotesRemovesOnlyDaysBeforeTheCutoff(t *testing.T) {
 	}
 }
 
-// Forget everything deletes the notes with the memory and sets the notes' floor, but the count it
-// reports is the entries and procedures /memory lists.
 func TestClearMemoryDeletesDailyNotesWithoutCountingThem(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -193,9 +191,6 @@ func TestClearMemoryDeletesDailyNotesWithoutCountingThem(t *testing.T) {
 	}
 }
 
-// Turning memory back on from off sets the notes' floor to the database's now, so nothing said
-// while it was off reaches a note; turning it on while it is on, or off, leaves the floor as it
-// was.
 func TestTurningMemoryBackOnSetsTheDailyNotesFloor(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -253,8 +248,6 @@ func dailyNotesExports(t *testing.T, keyPath string, store export.Store) *export
 	return service
 }
 
-// The daily notes section carries every note, empty ones included, to another database field by
-// field; a day that already has a note keeps it, and restoring again adds nothing.
 func TestDailyNotesExportRestoresIntoAnotherDatabase(t *testing.T) {
 	t.Parallel()
 	source, ctx := openTestStore(t)
@@ -305,8 +298,6 @@ func TestDailyNotesExportRestoresIntoAnotherDatabase(t *testing.T) {
 	}
 }
 
-// tamperedDailyNotes stands in for a source store whose notes are rows a file could carry but the
-// run would never write.
 type tamperedDailyNotes struct{ *Store }
 
 func (s tamperedDailyNotes) ExportRows(ctx context.Context, table, principalID string, omit []string) ([]export.Row, error) {

@@ -54,7 +54,6 @@ var (
 	SchedulePrivacyLine = locale.T("Reminders and jobs are kept until you delete them in /jobs; one-time jobs, 30 days after they run.", "Напоминания и задания хранятся, пока ты не удалишь их в /jobs; разовые задания хранятся 30 дней после выполнения.")
 )
 
-// ScheduleController is implemented by the scheduler; nil disables /jobs.
 type ScheduleController interface {
 	Jobs(context.Context, string) ([]schedule.Job, error)
 	SetEnabled(context.Context, string, string, bool) (bool, error)
@@ -70,10 +69,8 @@ type ScheduleController interface {
 
 var errUnknownJobAction = errors.New("unknown job action")
 
-// renderJobs lists one page of the principal's jobs, then their watches and saved routes, with one
-// row of buttons each. Buttons are numbered like the list, because Telegram shows only the button
-// text, and a page keeps the message within Telegram's limits of 100 buttons and 4,096 characters.
-// A page past the end shows the last one.
+// Buttons are numbered like the list, because Telegram shows only the button text. A page keeps the
+// message within Telegram's limits of 100 buttons and 4,096 characters.
 func renderJobs(ctx context.Context, principalID string, schedules ScheduleController, watches WatchController, routeList RouteController, page int) (string, InlineKeyboard, error) {
 	jobs, err := schedules.Jobs(ctx, principalID)
 	if err != nil {
@@ -162,7 +159,6 @@ func renderJobs(ctx context.Context, principalID string, schedules ScheduleContr
 	return strings.Join(lines, "\n"), keyboard, nil
 }
 
-// renderWatchEntry is one watch in /jobs, with pause or resume and delete.
 func renderWatchEntry(ctx context.Context, w watch.Watch, watches WatchController, number string, page int) (string, []InlineButton) {
 	toggle := InlineButton{Text: jobPauseButton.Format(ctx, number), CallbackData: jobCallback(watchPauseJobAction, w.ID, page)}
 	if !w.Enabled {
@@ -187,9 +183,8 @@ func jobsPageCallback(page int) string {
 	return jobsPrefix + ":" + jobsPageAction + ":" + strconv.Itoa(page)
 }
 
-// parseJobCallback accepts only the fixed vocabulary, so a stale or forged button does nothing
-// beyond refreshing the list. Data is jobs:<action>:<job id>[:<page>], or jobs:page:<page>; a
-// button from before paging carries no page and refreshes the first.
+// Only the fixed vocabulary is accepted, so a stale or forged button does nothing beyond refreshing
+// the list. A button from before paging carries no page and refreshes the first.
 func parseJobCallback(data string) (string, string, int, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", "", 0, false
@@ -219,8 +214,6 @@ func parseJobCallback(data string) (string, string, int, bool) {
 	return action, target, page, true
 }
 
-// actOnJob performs one button's action on the principal's own job and returns a message for the
-// user when the refreshed list alone would not say what happened.
 // The trigger names the press, so a press the poller retries runs the job once.
 func actOnJob(ctx context.Context, principalID, action, jobID, trigger string, schedules ScheduleController, watches WatchController, routeList RouteController) (string, error) {
 	var changed bool

@@ -16,8 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// memprojAllowed are the Latin-letter words the Russian texts below may hold: commands, and the
-// values the test itself supplies.
 var memprojAllowed = []string{"/memory", "memory", "close", "tasks", "/close", "/tasks", "Notion", "NAS", "id", "dentist", "Find", "a", "Mail", "Go", "through", "my", "mail", "and", "list", "what", "needs", "action", "answer", "briefly", "likes", "tea", "Plan", "train", "trip", "Look", "up", "the", "departures", "first", "Then", "platform", "Ask", "neighbours", "for", "names", "Call", "clinic", "A", "near", "home", "taking", "new", "patients", "due", "Use", "metric", "units", "Answer", "Keep", "answers", "short", "Rule", "Rule2", "Reply", "English", "Pick", "date", "morning", "Asked", "twice", "https", "example", "com"}
 
 func newMemprojHarness(t *testing.T, runtime *controlledRuntime) (*conversationHarness, *testClock) {
@@ -55,8 +53,6 @@ func memprojModelResult(t *testing.T, result agentruntime.ToolResult) {
 	}
 }
 
-// After outside content, a memory entry, a procedure, a project and a task are proposed to a Russian
-// user in Russian, confirmed with Russian outcomes, while what the model read stays English.
 func TestMemoryProcedureProjectAndTaskProposalsReadInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -108,8 +104,6 @@ func TestMemoryProcedureProjectAndTaskProposalsReadInRussian(t *testing.T) {
 	memprojRequireRussian(t, edit.text, "Сохранено.", "Процедура сохранена.", "Проект начат (id ", "Фоновая задача \"Mail\" запущена.")
 }
 
-// A direct change and its Undo read in Russian: a memory instruction is forgotten again, and a
-// started project is abandoned.
 func TestMemoryAndProjectDirectChangesAndUndoReadInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -158,8 +152,6 @@ func TestMemoryAndProjectDirectChangesAndUndoReadInRussian(t *testing.T) {
 	}
 }
 
-// Changes to what is already kept, and a project's edits, are proposed in Russian, with the status
-// and the kind of a link in words, and the stale-entry refusal after Confirm reads in Russian too.
 func TestMemoryAndProjectChangeProposalsReadInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -213,8 +205,6 @@ func TestMemoryAndProjectChangeProposalsReadInRussian(t *testing.T) {
 	memprojRequireRussian(t, h.nextEdit().text, "Запись с тех пор изменилась, ничего не удалено.", "Изменено.", "Добавлено.", "Привязано.")
 }
 
-// A weekly review's batch heading, its cards and its report read in Russian for a Russian user,
-// although the unattended run starts without a language; the review's prompt stays English.
 func TestWeeklyReviewBatchReadsInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := reviewRuntime{controlledRuntime: newControlledRuntime(), dir: t.TempDir()}

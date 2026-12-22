@@ -43,7 +43,6 @@ type request struct {
 	form   string
 }
 
-// simulator stands in for Overpass and Transitous, and records every request.
 type simulator struct {
 	mu           sync.Mutex
 	overpass     string

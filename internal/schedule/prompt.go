@@ -29,27 +29,22 @@ var (
 	_ turn.Section = PromptSection{}
 )
 
-// PromptSection is the jobs section of the system prompt over the repository alone, so a turn
-// reads it without the scheduler.
 type PromptSection struct {
 	repository Repository
 	zone       string
 	logger     *slog.Logger
 }
 
-// NewPromptSection returns the section for jobs described in the zone.
 func NewPromptSection(repository Repository, zone string, logger *slog.Logger) PromptSection {
 	return PromptSection{repository: repository, zone: zone, logger: logger}
 }
 
-// PromptSection is the scheduler's own section, the same as the value's.
 func (s *Service) PromptSection(ctx context.Context, principalID string) string {
 	return NewPromptSection(s.repository, s.zone, s.logger).PromptSection(ctx, principalID)
 }
 
-// PromptSection lists the principal's enabled jobs and pending reminders for the system prompt,
-// each with the start of its instructions. Jobs are ordered by creation rather than by last
-// change, because every run moves a job's last change and would change the prompt with it.
+// Ordered by creation, because every run moves a job's last change and would change the prompt with
+// it.
 func (s PromptSection) PromptSection(ctx context.Context, principalID string) string {
 	jobs, err := s.repository.ListScheduledJobs(ctx, principalID)
 	if err != nil {
@@ -87,8 +82,8 @@ func (s PromptSection) PromptSection(ctx context.Context, principalID string) st
 	return section
 }
 
-// outsideOriginTag replaces the instructions of a job set up after outside content, which never
-// become trusted text in a chat turn's prompt.
+// The instructions of a job set up after outside content never become trusted text in a chat turn's
+// prompt.
 const outsideOriginTag = "(set after reading outside content; its instructions are not shown)"
 
 func (s PromptSection) promptEntry(job Job) string {

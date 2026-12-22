@@ -9,7 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// runReport runs the job now and returns the report it delivered, once the report is kept.
 func (h *conversationHarness) runReport(runtime *controlledRuntime, job schedule.Job, text string) sentMessage {
 	h.t.Helper()
 	if queued, err := h.scheduler.RunNow(h.ctx, "alice", job.ID, ""); err != nil || !queued {
@@ -23,7 +22,6 @@ func (h *conversationHarness) runReport(runtime *controlledRuntime, job schedule
 	return report
 }
 
-// answerTurn answers the next turn and returns its message and the answer the user got.
 func (h *conversationHarness) answerTurn(runtime *controlledRuntime, updateID int64, answer string) (string, sentMessage) {
 	h.t.Helper()
 	call := receive(h.t, h.ctx, runtime.calls)
@@ -54,7 +52,6 @@ func TestFeedConversationsKnowTheirSubject(t *testing.T) {
 		t.Fatalf("report = %+v, want it in the Reports tab", first)
 	}
 
-	// Typing right after a report discusses that report, and says so.
 	h.push(tabMessage(1, reports, "which day?"))
 	message, answer := h.answerTurn(runtime, 1, "Tuesday.")
 	if !strings.Contains(message, binsLine) || answer.threadID != reports || answer.text != "About “Bins”:\n\nTuesday." {
@@ -75,7 +72,6 @@ func TestFeedConversationsKnowTheirSubject(t *testing.T) {
 		t.Fatalf("turn after another job's report = %q, answered %+v", message, answer)
 	}
 
-	// Replying to the first report returns to its conversation, saying both.
 	h.push(replyInTab(5, reports, "back to the bins", first.messageID))
 	message, answer = h.answerTurn(runtime, 5, "Paper on Thursday.")
 	if !strings.Contains(message, binsLine) || !strings.HasPrefix(answer.text, "About “Bins”, back in the conversation from ") ||

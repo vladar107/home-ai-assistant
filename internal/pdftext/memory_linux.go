@@ -12,9 +12,7 @@ import (
 	"syscall"
 )
 
-// limitMemory makes the kernel refuse the worker's allocations once it has mapped ceiling bytes
-// more than it holds now. RLIMIT_DATA counts the Go heap on current kernels; RLIMIT_AS covers
-// kernels where it does not, and starts above the address space the runtime has already reserved.
+// RLIMIT_DATA counts the Go heap on current kernels; RLIMIT_AS covers kernels where it does not.
 // The race detector's shadow memory would trip both, so race builds rely on the watchdog.
 func limitMemory(ceiling uint64) error {
 	status, err := os.ReadFile("/proc/self/status")

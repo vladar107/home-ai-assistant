@@ -8,7 +8,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// The task list and the privacy page of a Russian user read in Russian.
 func TestTaskListAndPrivacyReadInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

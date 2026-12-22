@@ -16,16 +16,14 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// forgottenImageText takes the place of a photo stripped from a closed conversation's history, so
-// a resumed conversation still reads as it went.
+// Stands in for a stripped photo, so a resumed conversation still reads as it went.
 const forgottenImageText = "[A photo was here; it was deleted when the conversation ended.]"
 
-// imageMarker is how every image content block Pi writes begins; a line without it needs no
-// parsing.
+// Every image content block Pi writes begins like this, so a line without it needs no parsing.
 var imageMarker = []byte(`"type":"image"`)
 
-// sessionGate is held by the turn that runs a session and by a rewrite of its files, so Pi never
-// appends to a file that is being replaced.
+// Held by the turn that runs a session and by a rewrite of its files, so Pi never appends to a file
+// that is being replaced.
 type sessionGate struct {
 	held  chan struct{}
 	users int
@@ -37,7 +35,7 @@ func sessionKey(principalID, sessionID string) string {
 	return principalID + "/" + sessionID
 }
 
-// gate returns the session's gate with one more user. The caller holds r.gatesMu.
+// The caller holds r.gatesMu.
 func (r *Runtime) gate(key string) *sessionGate {
 	gate := r.gates[key]
 	if gate == nil {
@@ -48,7 +46,7 @@ func (r *Runtime) gate(key string) *sessionGate {
 	return gate
 }
 
-// leaveGate drops a user, and the gate once nobody uses it. The caller holds r.gatesMu.
+// The caller holds r.gatesMu.
 func (r *Runtime) leaveGate(key string, gate *sessionGate) {
 	gate.users--
 	if gate.users == 0 {
@@ -56,7 +54,6 @@ func (r *Runtime) leaveGate(key string, gate *sessionGate) {
 	}
 }
 
-// lockSession waits for the session's gate and returns the function that lets it go.
 func (r *Runtime) lockSession(ctx context.Context, principalID, sessionDir, sessionID string) (func(), error) {
 	key := sessionKey(principalID, sessionID)
 	r.gatesMu.Lock()
@@ -73,8 +70,6 @@ func (r *Runtime) lockSession(ctx context.Context, principalID, sessionDir, sess
 	return func() { r.unlockSession(principalID, sessionDir, sessionID, gate) }, nil
 }
 
-// tryLockSession takes the session's gate if it is free. When it is held and askHolder is set, the
-// holder is asked to strip the session's images before it lets go.
 func (r *Runtime) tryLockSession(principalID, sessionDir, sessionID string, askHolder bool) (func(), bool) {
 	key := sessionKey(principalID, sessionID)
 	r.gatesMu.Lock()
@@ -90,8 +85,6 @@ func (r *Runtime) tryLockSession(principalID, sessionDir, sessionID string, askH
 	}
 }
 
-// unlockSession lets the gate go, first stripping the session's images when ForgetImages asked for
-// that while the gate was held.
 func (r *Runtime) unlockSession(principalID, sessionDir, sessionID string, gate *sessionGate) {
 	r.gatesMu.Lock()
 	forget := gate.forget
@@ -108,9 +101,7 @@ func (r *Runtime) unlockSession(principalID, sessionDir, sessionID string, gate 
 	r.gatesMu.Unlock()
 }
 
-// ForgetImages strips every photo from a session's history and keeps its text, so a closed
-// conversation keeps no copy of what the user sent. A session with a turn running is stripped
-// when that turn ends.
+// A session with a turn running is stripped when that turn ends.
 func (r *Runtime) ForgetImages(_ context.Context, principalID, sessionID string) error {
 	sessionDir, err := r.SessionDirectory(principalID)
 	if err != nil {
@@ -136,9 +127,8 @@ func forgetImages(sessionDir, sessionID string) error {
 	return errors.Join(errs...)
 }
 
-// forgetFileImages rewrites one session file without its image blocks. A file that has none is
-// left untouched, and a rewritten one keeps its modification time, so stripping never counts as
-// the conversation being used.
+// A rewritten file keeps its modification time, so stripping never counts as the conversation being
+// used.
 func forgetFileImages(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -208,8 +198,6 @@ func forgetFileImages(path string) error {
 	return nil
 }
 
-// stripLineImages replaces the image blocks of one JSONL entry with a text block. A line that is
-// not JSON, or has no image block, comes back as it was.
 func stripLineImages(line []byte) ([]byte, bool) {
 	if !bytes.Contains(line, imageMarker) {
 		return line, false
@@ -255,22 +243,14 @@ func stripImages(value any) (any, bool) {
 	return value, changed
 }
 
-// SessionReferences is what the store still keeps of conversations and tasks.
 type SessionReferences interface {
-	// ReferencedSessions maps the runtime session ID of every kept conversation and task to whether
-	// its conversation is closed.
+	// Maps each runtime session ID to whether its conversation is closed.
 	ReferencedSessions(ctx context.Context) (map[string]bool, error)
-	// DeleteClosedConversations deletes the conversations that closed before the cutoff.
 	DeleteClosedConversations(ctx context.Context, closedBefore time.Time) error
 }
 
-// closedConversationRetention is how long a closed conversation stays resumable and searchable.
 const closedConversationRetention = 90 * 24 * time.Hour
 
-// SessionPruner keeps the session files within their retention. A closed conversation is kept,
-// without its photos, for closedConversationRetention: its row is deleted then, and its file goes
-// with those of scheduled runs and tasks that nothing refers to and that were last written before
-// the cutoff.
 type SessionPruner struct {
 	runtime    *Runtime
 	references SessionReferences
@@ -283,8 +263,7 @@ func (r *Runtime) SessionPruner(references SessionReferences) *SessionPruner {
 	return &SessionPruner{runtime: r, references: references}
 }
 
-// PruneSessions runs one pass. Passes must not overlap, which the scheduler's single tick loop
-// guarantees.
+// Passes must not overlap, which the scheduler's single tick loop guarantees.
 func (p *SessionPruner) PruneSessions(ctx context.Context, before time.Time) error {
 	if err := p.references.DeleteClosedConversations(ctx, time.Now().Add(-closedConversationRetention)); err != nil {
 		return err
@@ -329,9 +308,8 @@ func (p *SessionPruner) PruneSessions(ctx context.Context, before time.Time) err
 	return errors.Join(errs...)
 }
 
-// stripClosed strips one file of a closed conversation. A session with a turn running may have
-// been resumed since the store was read, so it is left for the next pass, which sees the file the
-// turn wrote.
+// A session with a turn running may have been resumed since the store was read, so it is left for
+// the next pass.
 func (p *SessionPruner) stripClosed(path, sessionID string) error {
 	sessionDir := filepath.Dir(path)
 	principalID := filepath.Base(filepath.Dir(sessionDir))

@@ -18,12 +18,11 @@ import (
 )
 
 const (
-	// FormatVersion is the newest layout of the file this code reads and the one it writes.
 	FormatVersion = 1
-	// MaximumFileBytes bounds the file as sent, which is also the most a bot may download.
+	// Also the most a bot may download.
 	MaximumFileBytes = 20 << 20
-	// MaximumEntries, MaximumEntryBytes, and MaximumTotalBytes bound the file once inflated; they
-	// are checked while inflating, never from the zip headers.
+	// These bound the file once inflated and are checked while inflating, never from the zip
+	// headers.
 	MaximumEntries    = 64
 	MaximumEntryBytes = 10 << 20
 	MaximumTotalBytes = 20 << 20
@@ -32,13 +31,10 @@ const (
 	signatureTag = "home-assistant-export\x00"
 )
 
-// entryName is the only shape of a name the file may hold: flat, with no directory, so nothing in
-// it can name a path.
+// Names are flat, with no directory, so nothing in the file can name a path.
 var entryName = regexp.MustCompile(`^[a-z0-9_]{1,64}\.json$`)
 
-// Refusal is a file that is not restored at all, with the sentence that tells the user why. Text is
-// that sentence in English, for the model and the log; Message is it in both languages, for the
-// user.
+// Text is the sentence in English, for the model and the log; Message is for the user.
 type Refusal struct {
 	Reason  string
 	Text    string
@@ -61,8 +57,6 @@ var (
 	ErrNewer      = newRefusal("newer", locale.T("This export was made by a newer version of the assistant; nothing was restored.", "Этот экспорт создан более новой версией ассистента; ничего не восстановлено."))
 )
 
-// manifest is what the signature covers: who the file is for, when it was made, and each
-// section's file with its digest, version, and row counts.
 type manifest struct {
 	Format      int       `json:"format"`
 	ExportedAt  time.Time `json:"exported_at"`
@@ -79,21 +73,18 @@ type entry struct {
 	Counts  map[string]int `json:"counts"`
 }
 
-// signedManifest is manifest.json: the manifest's exact bytes and their HMAC-SHA256 under the
-// installation's export key.
+// The HMAC covers the manifest's exact bytes.
 type signedManifest struct {
 	Manifest  json.RawMessage `json:"manifest"`
 	Signature string          `json:"signature"`
 }
 
-// sectionFile is one section's file.
 type sectionFile struct {
 	Section string `json:"section"`
 	Version int    `json:"version"`
 	Tables  Tables `json:"tables"`
 }
 
-// archive is a file that was read within the limits and verified: its manifest and its sections.
 type archive struct {
 	manifest manifest
 	sections map[string]sectionFile
@@ -111,7 +102,6 @@ func digest(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// appVersion names the build that made the file, for the operator reading one.
 func appVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -128,8 +118,8 @@ func appVersion() string {
 	return "unknown"
 }
 
-// writeArchive builds the file: the signed manifest first, then each section's file. A file that
-// could not be read back within the limits is refused here, so no export is unrestorable.
+// A file that could not be read back within the limits is refused here, so no export is
+// unrestorable.
 func writeArchive(key []byte, principalID string, at time.Time, sections []sectionFile) ([]byte, error) {
 	files := make(map[string][]byte, len(sections))
 	m := manifest{Format: FormatVersion, ExportedAt: at.UTC(), AppVersion: appVersion(), PrincipalID: principalID}
@@ -195,9 +185,8 @@ func writeArchive(key []byte, principalID string, at time.Time, sections []secti
 	return buffer.Bytes(), nil
 }
 
-// readArchive reads and verifies a file for the principal. Every limit is checked while the file
-// inflates; the signature is checked before anything in the manifest is believed, and every part
-// must be one the signed manifest lists with its digest.
+// The signature is checked before anything in the manifest is believed, and every part must be one
+// the signed manifest lists with its digest.
 func readArchive(data []byte, key []byte, principalID string) (*archive, error) {
 	if len(data) > MaximumFileBytes {
 		return nil, ErrTooLarge
@@ -275,7 +264,7 @@ func readArchive(data []byte, key []byte, principalID string) (*archive, error) 
 	return a, nil
 }
 
-// inflate reads one part, refusing it as soon as it grows past limit, whatever its header says.
+// The size in the header is not trusted, so the limit is enforced while reading.
 func inflate(file *zip.File, limit int64) ([]byte, error) {
 	if file.Method != zip.Store && file.Method != zip.Deflate {
 		return nil, ErrUnreadable
@@ -296,7 +285,6 @@ func inflate(file *zip.File, limit int64) ([]byte, error) {
 	return read, nil
 }
 
-// sectionNames lists the archive's sections in a fixed order.
 func (a *archive) sectionNames() []string {
 	names := make([]string, 0, len(a.sections))
 	for name := range a.sections {

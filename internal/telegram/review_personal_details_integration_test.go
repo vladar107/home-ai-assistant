@@ -9,9 +9,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// The weekly review builds its proposals from the review model's reply rather than through a tool
-// call, so it drops a change or task that holds the user's saved details itself, and logs only
-// that it did.
+// The weekly review builds its proposals from the model's reply rather than through a tool call, so
+// it must drop these itself.
 func TestWeeklyReviewDropsChangesThatHoldTheUsersOwnDetails(t *testing.T) {
 	t.Parallel()
 	h, _ := newTaskReviewHarness(t)

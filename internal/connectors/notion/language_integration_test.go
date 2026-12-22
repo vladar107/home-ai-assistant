@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// notionLangAllowed are the Latin-letter words the Russian texts may hold: the product name, the
-// command, and the page, table, property and option names the test supplies.
 var notionLangAllowed = []string{"Notion", "Session", "https", "notion", "so", "row", "session", "Status", "In", "progress", "Done", "Tags", "home", "Week", "next", "October", "review", "Mentoring", "Not", "started", "Agenda", "First", "Second", "id"}
 
 func notionLangRequire(t *testing.T, text string, want ...string) {
@@ -40,9 +38,6 @@ func (f *fixture) notionLangExecute(name, arguments string) tools.Result {
 	return result
 }
 
-// A Russian user reads the update, create and append proposals in Russian, the confirmed write's
-// outcome and refusals, and the Undo of a direct update; the model's results and the outcome texts
-// the records keep stay English.
 func TestNotionProposalsOutcomesAndUndoReadInRussian(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

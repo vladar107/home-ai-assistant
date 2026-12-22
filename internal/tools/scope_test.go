@@ -11,8 +11,6 @@ import (
 
 type threadKey struct{}
 
-// A scoped tool set offers only the scope's tools, and each call, made on the runtime's own
-// context, carries the scope's binding; an unscoped set offers every tool, as before.
 func TestAScopeOffersOnlyItsToolsAndBindsEveryCall(t *testing.T) {
 	t.Parallel()
 	broker := testBroker(t)
@@ -71,8 +69,6 @@ func TestAScopeOffersOnlyItsToolsAndBindsEveryCall(t *testing.T) {
 	}
 }
 
-// A read-only run is offered a write tool only when its scope names it among its writes, and never
-// without a scope.
 func TestAScopeOffersAReadOnlyRunOnlyTheWritesItNames(t *testing.T) {
 	t.Parallel()
 	broker := testBroker(t)

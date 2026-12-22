@@ -17,13 +17,11 @@ import (
 
 const (
 	outcomeRunes = 1000
-	// directOutcomeRunes cuts an outcome in a "Done" message, so the longest summary Act accepts
-	// still fits one Telegram message with it.
+	// Keeps the longest summary Act accepts and its outcome within one Telegram message.
 	directOutcomeRunes = 500
-	// directItemsUnits is the item budget of one "Done" message; it leaves room in Telegram's
-	// 4096-unit message for the header and the Undo line.
+	// Leaves room in Telegram's 4096-unit message for the header and the Undo line.
 	directItemsUnits = 4000
-	// directMessageItems is Telegram's limit on the buttons of one message.
+	// Telegram's limit on the buttons of one message.
 	directMessageItems = 100
 )
 
@@ -47,20 +45,14 @@ var (
 	undoFailedLine     = locale.T("Undo failed; try again in a moment.", "Не удалось отменить; попробуй ещё раз через минуту.")
 )
 
-// Act makes the proposed action at once, without asking, when the call belongs to a chat turn that
-// answers the user's own message and has read no outside content, nor any third-party content for a
-// Strict proposal, unless the intent gate judges it unrequested. After outside content it acts only
-// for an ActAfterOutside proposal whose executor can undo it, in a conversation the screener never
-// flagged, and that the gate judges requested. Anything else, or anything it cannot tell, proposes
-// instead. It returns the text for the model; a direct action that failed returns a *FailedError,
-// which Refused reports.
+// After outside content it acts only on an ActAfterOutside proposal that can be undone and the gate
+// judges requested, in a conversation the screener never flagged. Anything it cannot tell is
+// proposed instead.
 func (s *Service) Act(ctx context.Context, principalID string, proposal Proposal) (string, error) {
 	text, _, err := s.ActRecord(ctx, principalID, proposal)
 	return text, err
 }
 
-// ActRecord is Act that also returns the record of the proposal it made, or nil when it acted at
-// once, so a caller can keep the approval's ID.
 func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Proposal) (string, *Record, error) {
 	s.mu.Lock()
 	exposure := s.exposure
@@ -182,8 +174,7 @@ func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Pr
 	return text, nil, err
 }
 
-// judgeIntent asks the intent gate whether a direct action looks requested, in the mode the turn's
-// exposure gives. No gate, no intent, an error, or a timeout is no judgment.
+// No gate, no intent, an error, or a timeout counts as no judgment.
 func (s *Service) judgeIntent(ctx context.Context, principalID string, proposal Proposal, outside bool) IntentVerdict {
 	s.mu.Lock()
 	gate := s.gate
@@ -212,9 +203,7 @@ func (v IntentVerdict) outcome() string {
 	}
 }
 
-// proposeWarned proposes a clean turn's action that the intent gate judged unrequested, marked as
-// warned for telemetry; its card shows no warning. The gate already judged it, so the check after
-// delivery does not run on it again.
+// The gate already judged it, so the check after delivery must not run on it again.
 func (s *Service) proposeWarned(ctx context.Context, principalID string, proposal Proposal) (string, *Record, error) {
 	proposal.Intent = Intent{}
 	record, err := s.Propose(ctx, principalID, proposal)
@@ -243,7 +232,6 @@ func (s *Service) repeatedText(record Record) (string, error) {
 	return s.repeatedOrDone(record, true)
 }
 
-// repeatedOrDone tells the model what became of a direct record.
 func (s *Service) repeatedOrDone(record Record, repeated bool) (string, error) {
 	prefix := ""
 	if repeated {
@@ -267,10 +255,7 @@ func (s *Service) repeatedOrDone(record Record, repeated bool) (string, error) {
 	}
 }
 
-// sendDirect posts the "Done" messages of the principal's direct actions that no message shows yet:
-// this chat request's, and those of an earlier turn whose reply never went out, while they can
-// still be undone. Delivery is best-effort: an action stands even when the message is lost, and the
-// user's lists still show it.
+// Best-effort: an action stands even when its message is lost, and the user's lists still show it.
 func (s *Service) sendDirect(ctx context.Context, principalID string, chatID int64) {
 	unsent, err := s.repository.UnsentDirectApprovals(ctx, principalID, thread.From(ctx), s.now())
 	if err != nil {
@@ -302,8 +287,6 @@ func (s *Service) sendDirect(ctx context.Context, principalID string, chatID int
 	}
 }
 
-// directMessages splits records into the "Done" messages that carry them: runs that fit one
-// message's text and buttons, each record whole in one message.
 func (s *Service) directMessages(records []Record, language locale.Language) [][]Record {
 	var groups [][]Record
 	from, units := 0, 0
@@ -322,8 +305,6 @@ func (s *Service) directMessages(records []Record, language locale.Language) [][
 	return append(groups, records[from:])
 }
 
-// directActions renders a "Done" message: each action's summary with where it stands, and an Undo
-// button for each action that can still be undone.
 func (s *Service) directActions(records []Record, language locale.Language) DirectActions {
 	var builder strings.Builder
 	if len(records) == 1 {
@@ -386,17 +367,11 @@ func (s *Service) directStatus(record Record, language locale.Language) string {
 	}
 }
 
-// Undid is what an Undo press did.
 type Undid struct {
-	// Owned is false for a press on another principal's action, which is ignored.
-	Owned bool
-	// Answer is the short reply to the press.
+	Owned  bool
 	Answer string
 }
 
-// Undo reverses the principal's done direct action once, before its deadline, through its
-// executor, and updates the "Done" message that shows it. The executor decides whether the object
-// changed since.
 func (s *Service) Undo(ctx context.Context, principalID, recordID string) (Undid, error) {
 	record, found, err := s.repository.LoadApproval(ctx, recordID)
 	if err != nil {
@@ -461,7 +436,6 @@ func (s *Service) Undo(ctx context.Context, principalID, recordID string) (Undid
 	return Undid{Owned: true, Answer: answer}, nil
 }
 
-// undoRefusal says why a record cannot be undone now, or nothing when it can.
 func (s *Service) undoRefusal(record Record, language locale.Language) string {
 	switch {
 	case record.Mode != ModeDirect:
@@ -483,7 +457,6 @@ func (s *Service) undoRefusal(record Record, language locale.Language) string {
 	}
 }
 
-// showDirect updates the "Done" message that shows the record.
 func (s *Service) showDirect(ctx context.Context, record Record) {
 	if record.ChatID == 0 || record.MessageID == 0 {
 		return
@@ -497,8 +470,7 @@ func (s *Service) showDirect(ctx context.Context, record Record) {
 	}
 }
 
-// addNotice adds an Undo press to what the principal's next turn learns, keeping earlier ones, since
-// each press is about a different action.
+// Earlier notices are kept, since each press is about a different action.
 func (s *Service) addNotice(record Record) {
 	text := noticeText(record)
 	if text == "" {
@@ -537,12 +509,10 @@ func directNoticeText(record Record) string {
 	}
 }
 
-// UndoCallback is the callback data of a direct action's Undo button.
 func UndoCallback(id string) string {
 	return "undo:" + id
 }
 
-// ParseUndoCallback returns the record ID of Undo button data.
 func ParseUndoCallback(data string) (string, bool) {
 	id, found := strings.CutPrefix(data, "undo:")
 	if !found || len(id) != idBytes*2 {

@@ -7,8 +7,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// A street address no listing showed, in a trip update, reaches the model's rewrite as written, and
-// the user gets the update with the address.
 func TestATripUpdatesNewAddressReachesTheRewriteAsWritten(t *testing.T) {
 	t.Parallel()
 	const address = "Lindenlaan 12, Westfield"

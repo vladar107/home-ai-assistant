@@ -48,8 +48,6 @@ type scanAccess struct{ mail, calendar bool }
 func (a *scanAccess) MailReadable(context.Context, string) (bool, error)     { return a.mail, nil }
 func (a *scanAccess) CalendarReadable(context.Context, string) (bool, error) { return a.calendar, nil }
 
-// scanCalendar is alice's calendar as the scan reads it; the application's adapter over the
-// Calendar connector is tested in wiring.
 type scanCalendar struct{ events []looseend.CalendarEvent }
 
 func (c *scanCalendar) CalendarEvents(_ context.Context, _ string, from, to time.Time) ([]looseend.CalendarEvent, []string, bool, error) {
@@ -66,8 +64,6 @@ func (c *scanCalendar) remove(id string) {
 	c.events = slices.DeleteFunc(c.events, func(event looseend.CalendarEvent) bool { return event.ID == id })
 }
 
-// scanModel plays the model of the scan's turn: respond opens what it likes with the real Gmail
-// tools and answers.
 type scanModel struct {
 	prompts []string
 	respond func(ctx context.Context, prompt string) string
@@ -110,7 +106,6 @@ func newScanFixture(t *testing.T) *scanFixture {
 	return f
 }
 
-// start turns alice's scan on, with its backfill.
 func (f *scanFixture) start() {
 	f.t.Helper()
 	if _, err := f.service.StartScan(f.t.Context(), "alice"); err != nil {
@@ -118,7 +113,6 @@ func (f *scanFixture) start() {
 	}
 }
 
-// begin turns alice's scan on and reads mail from now on, without a backfill.
 func (f *scanFixture) begin() {
 	f.t.Helper()
 	f.start()
@@ -127,7 +121,6 @@ func (f *scanFixture) begin() {
 	}
 }
 
-// event is an event in alice's calendar ten days ahead, changed an hour ago.
 func (f *scanFixture) event(id, description, organizer string) looseend.CalendarEvent {
 	return looseend.CalendarEvent{
 		Account: scanMailbox, CalendarID: "primary", ID: id, Start: f.now.AddDate(0, 0, 10), Description: description, Organizer: organizer,
@@ -135,7 +128,6 @@ func (f *scanFixture) event(id, description, organizer string) looseend.Calendar
 	}
 }
 
-// nextDay moves the clock a day on, to the next daily run.
 func (f *scanFixture) nextDay() { f.now = f.now.AddDate(0, 0, 1) }
 
 func (f *scanFixture) run() error { return f.scan.Scan(f.t.Context(), "alice", f.now) }
@@ -147,8 +139,6 @@ func (f *scanFixture) mustRun() {
 	}
 }
 
-// message is a read inbox message from the sender, received ago before now, whose
-// Authentication-Results show DMARC passing.
 func (f *scanFixture) message(id, thread, from, subject string, ago time.Duration) googlesim.Message {
 	return googlesim.Message{
 		ID: id, ThreadID: thread, From: from, To: scanMailbox, Subject: subject, Snippet: subject, Labels: []string{"INBOX"},
@@ -167,7 +157,6 @@ func senderAddress(from string) string {
 	return from
 }
 
-// open reads the messages in full with the Gmail tool, as the model would.
 func (f *scanFixture) open(ctx context.Context, ids ...string) {
 	f.t.Helper()
 	for _, id := range ids {
@@ -205,9 +194,6 @@ func reply(items ...string) string {
 	return `{"items":[` + strings.Join(items, ",") + `],"closes":[],"left":0}`
 }
 
-// A read booking confirmation with free cancellation, found in the first scan's backfill, is
-// tracked with its sender's registrable domain whatever the model says, its thread, and a nudge two
-// days before the deadline; a second scan that reports it again adds nothing.
 func TestScanTracksAReadBookingConfirmation(t *testing.T) {
 	f := newScanFixture(t)
 	f.start()
@@ -245,8 +231,6 @@ func TestScanTracksAReadBookingConfirmation(t *testing.T) {
 	}
 }
 
-// A confirmation and a reminder in one thread for the same deadline are one item; two bookings from
-// one sender in separate threads stay two.
 func TestScanMergesOnlyWithinAThread(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -275,7 +259,6 @@ func TestScanMergesOnlyWithinAThread(t *testing.T) {
 	}
 }
 
-// A dropped item is not tracked again, from its own message or a reminder in its thread.
 func TestScanDoesNotTrackADroppedItemAgain(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -305,7 +288,6 @@ func TestScanDoesNotTrackADroppedItemAgain(t *testing.T) {
 	}
 }
 
-// A message the inbox intake recorded belongs to it and is skipped.
 func TestScanSkipsMailTheIntakeRecorded(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -328,8 +310,6 @@ func TestScanSkipsMailTheIntakeRecorded(t *testing.T) {
 	}
 }
 
-// An item is refused when its message was not opened in full, when its due date is past or too far
-// ahead, or when its title holds a link; a phone number is stripped from a title.
 func TestScanRefusesWhatItCannotVouchFor(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -354,7 +334,6 @@ func TestScanRefusesWhatItCannotVouchFor(t *testing.T) {
 	}
 }
 
-// The per-sender and per-scan caps hold.
 func TestScanCapsHold(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -386,9 +365,6 @@ func TestScanCapsHold(t *testing.T) {
 	}
 }
 
-// A cancellation from the item's sender closes it when Gmail's DMARC check passed, and a subdomain
-// of the sender counts; one from another domain, one without dmarc=pass, or one not opened does
-// not.
 func TestScanClosesAnItemOnlyOnAVerifiedMessageFromItsSender(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -442,7 +418,6 @@ func calendarItem(id, kind, title, due string) string {
 	return fmt.Sprintf(`{"account":%q,"event_id":%q,"kind":%q,"title":%q,"due":%q}`, scanMailbox, id, kind, title, due)
 }
 
-// addEvents puts events whose descriptions state a cancellation term, or none, in alice's calendar.
 func (f *scanFixture) addEvents() {
 	f.events.events = append(f.events.events,
 		f.event("e1", "Free cancellation until 8 December.", "events@tickets.venue.example"),
@@ -453,9 +428,6 @@ func (f *scanFixture) addEvents() {
 	)
 }
 
-// A calendar item's counterpart is its organiser's registrable domain, or none when the user or a
-// Google group calendar organised the event, and only events whose description states a deadline
-// are offered; a return trip is no deadline.
 func TestScanTakesACalendarItemsCounterpartFromItsOrganiser(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -481,7 +453,6 @@ func TestScanTakesACalendarItemsCounterpartFromItsOrganiser(t *testing.T) {
 	}
 }
 
-// A calendar item whose event is gone from the calendar is closed by code, without a model turn.
 func TestScanClosesAnItemWhoseEventIsGone(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -509,8 +480,6 @@ func TestScanClosesAnItemWhoseEventIsGone(t *testing.T) {
 	}
 }
 
-// A backfill across more than a run's messages drains over several daily runs, newest first, and
-// a cap drops none of it.
 func TestScanDrainsABackfillOverSeveralRuns(t *testing.T) {
 	f := newScanFixture(t)
 	f.start()
@@ -543,8 +512,6 @@ func TestScanDrainsABackfillOverSeveralRuns(t *testing.T) {
 	}
 }
 
-// Without new mail, a pending backfill, or a calendar change, no model turn runs, and the cursor
-// still moves on; with neither mail nor calendar readable, nothing runs at all.
 func TestScanSkipsTheTurnWithNothingNew(t *testing.T) {
 	f := newScanFixture(t)
 	f.access.mail, f.access.calendar = false, false
@@ -572,8 +539,6 @@ func TestScanSkipsTheTurnWithNothingNew(t *testing.T) {
 	}
 }
 
-// A reply that is not the JSON asked for records nothing and leaves the cursor; the second in a row
-// skips the window once, and the next stall counts from the start again.
 func TestScanStallsOnAnUnreadableReplyAndSkipsTheWindowOnce(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -623,8 +588,6 @@ func TestScanStallsOnAnUnreadableReplyAndSkipsTheWindowOnce(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 
-	// A usable reply that twice in a row reads none of the new mail it leaves skips that mail too,
-	// and says so once.
 	f.nextDay()
 	f.deliver("m3", "t3", "orders@shop.example", "Your order: returns accepted until 30 December", time.Hour)
 	f.model.respond = func(context.Context, string) string { return `{"items":[],"closes":[],"left":1}` }
@@ -643,8 +606,6 @@ func TestScanStallsOnAnUnreadableReplyAndSkipsTheWindowOnce(t *testing.T) {
 	}
 }
 
-// Calendar events past one scan's share are offered by the next ones, and the digest is kept only
-// once every one was offered.
 func TestScanOffersManyCalendarEventsOverSeveralRuns(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -674,8 +635,6 @@ func TestScanOffersManyCalendarEventsOverSeveralRuns(t *testing.T) {
 	}
 }
 
-// A backfill message no scan gets through is skipped after two scans in a row, so it does not cost
-// a turn every day, and the rest of the window drains.
 func TestScanSkipsABackfillMessageItCannotGetThrough(t *testing.T) {
 	f := newScanFixture(t)
 	f.start()
@@ -702,7 +661,6 @@ func TestScanSkipsABackfillMessageItCannotGetThrough(t *testing.T) {
 	}
 }
 
-// A backfill item past the open cap counts as read, so the backfill drains.
 func TestScanPassesBackfillItemsPastTheOpenCap(t *testing.T) {
 	f := newScanFixture(t)
 	for index := range looseend.MaximumOpen {
@@ -720,8 +678,6 @@ func TestScanPassesBackfillItemsPastTheOpenCap(t *testing.T) {
 	}
 }
 
-// At a public mailbox provider the counterpart is the sender's whole address, and only that
-// address closes the item.
 type failingDetails struct{}
 
 func (failingDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
@@ -729,8 +685,7 @@ func (failingDetails) PersonalDetails(context.Context, string) (personal.Details
 }
 
 // The scan's reply has its placeholders resolved, so an item drawn from a mail can carry the user's
-// own saved phone. Such an item is never tracked while the others are, and a scan that cannot read
-// the details tracks nothing, fails, and leaves where it read alone.
+// own saved phone.
 func TestScanTracksNoItemHoldingTheUsersOwnDetails(t *testing.T) {
 	f := newScanFixture(t)
 	if err := f.store.SetPersonalDetail(t.Context(), "alice", personal.Phone, "+31 6 12345678"); err != nil {
@@ -811,7 +766,6 @@ func TestScanTakesAPublicMailboxSenderWhole(t *testing.T) {
 	}
 }
 
-// A scan that ends after the switch was turned off does not bring its state back.
 func TestScanEndingAfterTheSwitchWasTurnedOffKeepsNoState(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -835,7 +789,6 @@ func TestScanEndingAfterTheSwitchWasTurnedOffKeepsNoState(t *testing.T) {
 	}
 }
 
-// sent is a message alice sent to the recipient, ago before now.
 func (f *scanFixture) sent(id, thread, to, text string, ago time.Duration) googlesim.Message {
 	return googlesim.Message{
 		ID: id, ThreadID: thread, From: "Alice <" + scanMailbox + ">", To: to, Subject: "Re: The form", Snippet: text, Labels: []string{"SENT"},
@@ -843,11 +796,6 @@ func (f *scanFixture) sent(id, thread, to, text string, ago time.Duration) googl
 	}
 }
 
-// The messages alice sent since the last scan are offered by code with when she sent them. A
-// promise in one is tracked as a sent item, outside, in its thread, with its first recipient's
-// domain as the counterpart whatever the model says, and nudged on its due day; a promise from
-// received mail, or another kind from a sent message, is refused. A sent message read past an
-// inbox message left unread does not move the cursor past that one.
 func TestScanTracksAPromiseInSentMail(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -884,8 +832,6 @@ func TestScanTracksAPromiseInSentMail(t *testing.T) {
 	}
 }
 
-// A day with nothing new but sent mail still runs the turn, and a promise's thanks from its
-// counterpart does not close it.
 func TestScanReadsSentMailAloneAndNeverClosesAPromise(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -916,8 +862,7 @@ func TestScanReadsSentMailAloneAndNeverClosesAPromise(t *testing.T) {
 	}
 }
 
-// openOffered plays a model that opens every backfill message offered and reports a return window
-// for each, oldest first, the reverse of the order they were offered in.
+// Reports oldest first, the reverse of the order the messages were offered in.
 func (f *scanFixture) openOffered(ctx context.Context, prompt string) []string {
 	var found []string
 	for _, match := range offeredMessage.FindAllStringSubmatch(prompt, -1) {
@@ -928,8 +873,6 @@ func (f *scanFixture) openOffered(ctx context.Context, prompt string) []string {
 	return found
 }
 
-// A backfill of one sender's mail drains over several runs and drops none of it, though the model
-// reports it oldest first and the per-sender cap holds back all but two a run.
 func TestScanDrainsABackfillFromOneSenderReportedOldestFirst(t *testing.T) {
 	f := newScanFixture(t)
 	f.start()
@@ -952,8 +895,6 @@ func TestScanDrainsABackfillFromOneSenderReportedOldestFirst(t *testing.T) {
 	}
 }
 
-// A backfill message the per-scan cap holds back behind new mail was read, so it is no stall: it
-// waits for a run with room however many runs that takes.
 func TestScanKeepsABackfillMessageACapHeldBack(t *testing.T) {
 	f := newScanFixture(t)
 	f.start()
@@ -989,9 +930,6 @@ func TestScanKeepsABackfillMessageACapHeldBack(t *testing.T) {
 	}
 }
 
-// An event the model was offered and declined is not offered again while only the window slides,
-// nor is one tracked in any status; once the declined event changes it is offered again, and the
-// declined key of its old version is forgotten.
 func TestScanDoesNotOfferADeclinedOrTrackedEventAgainUntilItChanges(t *testing.T) {
 	f := newScanFixture(t)
 	f.begin()
@@ -1037,7 +975,6 @@ func TestScanDoesNotOfferADeclinedOrTrackedEventAgainUntilItChanges(t *testing.T
 	}
 }
 
-// The scan asks for each title in the user's language, so mail in another language is not copied.
 func TestScanAsksForTitlesInTheUsersLanguage(t *testing.T) {
 	t.Parallel()
 	for _, language := range []locale.Language{locale.English, locale.Russian} {

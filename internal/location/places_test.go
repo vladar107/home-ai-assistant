@@ -11,7 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 )
 
-// The place every test watches: a made-up point with the default radius of 150 m.
 const (
 	placeLatitude  = 10.0
 	placeLongitude = 20.0
@@ -39,7 +38,6 @@ func (r *recordedEvents) edges() []string {
 	return edges
 }
 
-// presenceFixture walks one principal's live share around a saved place.
 type presenceFixture struct {
 	t       *testing.T
 	store   *sqlite.Store
@@ -70,7 +68,6 @@ func (f *presenceFixture) savePlace(principalID, id, name string) {
 	}
 }
 
-// fix is a position metres north of the place with the accuracy, 30 seconds after the last one.
 func (f *presenceFixture) fix(principalID string, metres, accuracy float64) location.Fix {
 	f.clock.now = f.clock.now.Add(30 * time.Second)
 	return location.Fix{
@@ -79,7 +76,6 @@ func (f *presenceFixture) fix(principalID string, metres, accuracy float64) loca
 	}
 }
 
-// startLive begins a live share metres north of the place.
 func (f *presenceFixture) startLive(metres, accuracy float64) {
 	f.t.Helper()
 	f.message++
@@ -88,7 +84,6 @@ func (f *presenceFixture) startLive(metres, accuracy float64) {
 	}
 }
 
-// move sends edits of the live share at each distance north of the place.
 func (f *presenceFixture) move(accuracy float64, distances ...float64) {
 	f.t.Helper()
 	for _, metres := range distances {
@@ -227,7 +222,6 @@ func TestEndingOrExpiringAShareForgetsPresenceWithoutAnEvent(t *testing.T) {
 		t.Fatalf("state after the share ran out = %q", f.state())
 	}
 
-	// The next share sets the state again without an event, though the user is elsewhere now.
 	f.startLive(2000, 10)
 	if f.state() != location.PresenceOutside {
 		t.Fatalf("state of the next share = %q", f.state())
@@ -292,7 +286,6 @@ func TestAnotherPrincipalsPlacesAndPresenceStayApart(t *testing.T) {
 	f.move(10, 20, 20)
 	f.wantEdges("alice:Gym:arrive")
 
-	// Bob walks the same path, and has no place of alice's to arrive at.
 	f.message++
 	if _, err := f.service.Share(t.Context(), f.fix("bob", 1000, 10)); err != nil {
 		t.Fatal(err)
@@ -316,7 +309,6 @@ func TestAnotherPrincipalsPlacesAndPresenceStayApart(t *testing.T) {
 		t.Fatalf("bob's turn line = %q", line)
 	}
 
-	// A presence written for a place under another principal's name is never stored.
 	if err := f.store.SavePresence(t.Context(), location.Presence{PrincipalID: "bob", PlaceID: "gym-1", State: location.PresenceInside, LiveMessageID: 1, UpdatedAt: base}); err != nil {
 		t.Fatal(err)
 	}
@@ -357,8 +349,7 @@ func TestResizingAPlaceForgetsItsPresenceAndRenamingDoesNot(t *testing.T) {
 	}
 }
 
-// A live share that falls silent past LiveSilence is pruned, but its message may still move: the
-// presence it left stays, so moving away afterwards is a leaving.
+// A silent share is pruned, but its message may still move, so the presence it left stays.
 func TestASilentShareThatResumesStillLeaves(t *testing.T) {
 	t.Parallel()
 	f := newPresenceFixture(t)
@@ -377,7 +368,6 @@ func TestASilentShareThatResumesStillLeaves(t *testing.T) {
 	f.wantEdges("alice:Gym:leave")
 }
 
-// A prune that resets an ended share's presence leaves a newer share's presence alone.
 func TestResettingPresenceKeepsOtherSharesRows(t *testing.T) {
 	t.Parallel()
 	f := newPresenceFixture(t)
@@ -417,7 +407,6 @@ func TestALateArrivalMovesPresenceWithoutAnEvent(t *testing.T) {
 	f.wantEdges()
 }
 
-// Of two saved places that overlap, the turn line names the smaller.
 func TestTheTurnLineNamesTheSmallestPlaceTheUserIsIn(t *testing.T) {
 	t.Parallel()
 	f := newPresenceFixture(t)

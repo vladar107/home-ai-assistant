@@ -1,6 +1,4 @@
-// Package gmail is the Gmail connector: a principal's turns can search the mailboxes of every
-// Google account they switched Mail on for and read a message's text. Nothing here can send,
-// draft, label, or delete mail, because the read-only grant cannot.
+// Nothing here can send, draft, label, or delete mail, because the read-only grant cannot.
 package gmail
 
 import (
@@ -17,7 +15,6 @@ type Config struct {
 	HTTPClient *http.Client
 }
 
-// Grants is the Google module: it holds the credentials and decides which accounts are usable.
 type Grants interface {
 	Accounts(ctx context.Context, principalID string, product google.Product) ([]google.Account, error)
 	AccessToken(ctx context.Context, principalID, accountID string, product google.Product, forceRefresh bool) (string, error)

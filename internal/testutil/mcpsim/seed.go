@@ -8,25 +8,9 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/simkit"
 )
 
-// Seed describes a catalogue MCP server for a case: the tools it lists and what each call answers.
-// A tool answers the first of its "answers" whose "arguments" all equal the call's arguments, and
-// otherwise its own "text"; a tool with neither answers an empty result.
-//
-// Example seed (an invented tool):
-//
-//	{
-//	  "tools": [{
-//	    "name": "lookup_recipe", "description": "Finds a recipe by dish name.",
-//	    "input_schema": {"type": "object", "properties": {"dish": {"type": "string"}}, "required": ["dish"]},
-//	    "annotations": {"readOnlyHint": true},
-//	    "text": "No recipe found.",
-//	    "answers": [{"arguments": {"dish": "soup"}, "text": "Soup: simmer vegetables for 30 minutes."}]
-//	  }]
-//	}
 type Seed struct {
-	Tools []SeedTool `json:"tools"`
-	// PageSize serves the tool list that many tools at a time; zero serves one page.
-	PageSize int `json:"page_size"`
+	Tools    []SeedTool `json:"tools"`
+	PageSize int        `json:"page_size"`
 }
 
 type SeedTool struct {
@@ -46,7 +30,6 @@ type SeedAnswer struct {
 	IsError   bool           `json:"is_error"`
 }
 
-// Validate checks that seed has the shape the simulator accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parseSeed(seed)
 	return err
@@ -75,8 +58,6 @@ func parseSeed(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Start runs a simulator serving the seed's tools; the caller closes it. It is the form a command
-// uses; tests use NewSeeded.
 func Start(raw json.RawMessage) (*Simulator, error) {
 	seed, err := parseSeed(raw)
 	if err != nil {
@@ -87,7 +68,6 @@ func Start(raw json.RawMessage) (*Simulator, error) {
 	return s, nil
 }
 
-// NewSeeded starts a simulator serving the seed's tools for the length of a test.
 func NewSeeded(t interface {
 	Helper()
 	Fatal(args ...any)

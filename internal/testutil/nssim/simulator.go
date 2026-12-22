@@ -42,9 +42,7 @@ import (
 )
 
 const (
-	// APIPrefix is the path under the server's URL the connector's BaseURL takes.
-	APIPrefix = "/reisinformatie-api/api"
-	// PlacesPrefix is the path under the server's URL the connector's PlacesBaseURL takes.
+	APIPrefix    = "/reisinformatie-api/api"
 	PlacesPrefix = "/places-api"
 
 	// NS answers an arrive-by search with trips around the requested time, later arrivals included.
@@ -61,35 +59,29 @@ type Seed struct {
 }
 
 type Station struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
-	// UIC defaults to the code.
-	UIC string `json:"uic"`
-	// Country defaults to NL.
+	Code     string   `json:"code"`
+	Name     string   `json:"name"`
+	UIC      string   `json:"uic"`
 	Country  string   `json:"country"`
 	Synonyms []string `json:"synonyms"`
 }
 
-// Trip is one planned trip between two station codes, as the NS trip object.
 type Trip struct {
 	From string          `json:"from"`
 	To   string          `json:"to"`
 	Trip json.RawMessage `json:"trip"`
 }
 
-// Departure is one row of a station's departure board, as the NS departure object.
 type Departure struct {
 	Station   string          `json:"station"`
 	Departure json.RawMessage `json:"departure"`
 }
 
-// OVFiets is one rental point at a station, as the NS places location object.
 type OVFiets struct {
 	Station  string          `json:"station"`
 	Location json.RawMessage `json:"location"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -137,13 +129,11 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	seed Seed
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -158,7 +148,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)
@@ -169,10 +158,8 @@ func New(t testing.TB, raw json.RawMessage) *Server {
 	return s
 }
 
-// BaseURL is the address for the connector's BaseURL.
 func (s *Server) BaseURL() string { return s.URL() + APIPrefix }
 
-// PlacesBaseURL is the address for the connector's PlacesBaseURL.
 func (s *Server) PlacesBaseURL() string { return s.URL() + PlacesPrefix }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {

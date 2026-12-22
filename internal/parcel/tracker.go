@@ -19,79 +19,61 @@ import (
 )
 
 const (
-	// DefaultSourceInterval is how often Home Assistant is read.
 	DefaultSourceInterval = 10 * time.Minute
-	// DefaultMailDayInterval is how often mail is read from 07:00 to 22:00 while the principal has
-	// a parcel on its way.
-	DefaultMailDayInterval = 30 * time.Minute
-	// DefaultMailIdleInterval is how often mail is read otherwise, at night too.
+	// Applies from 07:00 to 22:00 while the principal has a parcel on its way.
+	DefaultMailDayInterval  = 30 * time.Minute
 	DefaultMailIdleInterval = 3 * time.Hour
-	// DefaultTick is how often the loop looks at what is due.
-	DefaultTick = time.Minute
+	DefaultTick             = time.Minute
 
 	loopPruneInterval = time.Hour
 	loopModuleVersion = "0.1.0"
 	dayStartHour      = 7
 	dayEndHour        = 22
-	// sendTimeout bounds a send that follows the record of it; a shutdown does not cut it short.
+	// Bounds a send that follows the record of it; a shutdown does not cut it short.
 	sendTimeout = 30 * time.Second
 )
 
-// MailRunner reads a principal's shipping mail and stores the parcels it finds; MailSource is one.
-// It must not be run twice at once for one principal, which the loop sees to.
+// Must not be run twice at once for one principal, which the loop sees to.
 type MailRunner interface {
 	Run(ctx context.Context, principalID string, now time.Time) (MailResult, error)
 }
 
-// Untracker removes a number a principal added from Home Assistant.
 type Untracker interface {
 	Untrack(ctx context.Context, principalID, carrier, number string) error
 }
 
-// Enabler says whether the principal has Parcels on.
 type Enabler interface {
 	Enabled(ctx context.Context, principalID string) (bool, error)
 }
 
-// SwitchEnabler reads the Parcels switch from the integration switches.
 type SwitchEnabler struct{ Reader integration.SwitchReader }
 
-// Enabled reports whether the principal has Parcels on.
 func (e SwitchEnabler) Enabled(ctx context.Context, principalID string) (bool, error) {
 	return e.Reader.Enabled(ctx, principalID, Switch)
 }
 
-// LoopConfig is what the loop is built from.
 type LoopConfig struct {
 	Repository Repository
-	// Sources is the Home Assistant side; nil without a token, and Parcels works on mail alone.
+	// Nil without a token; Parcels then works on mail alone.
 	Sources Sources
-	// Mail is nil when Google is not configured.
+	// Nil when Google is not configured.
 	Mail MailRunner
-	// Untracker is nil when Home Assistant cannot be written to.
-	Untracker Untracker
-	Cards     Cards
-	Enabled   Enabler
-	// Principals returns the allowlisted principals.
+	// Nil when Home Assistant cannot be written to.
+	Untracker  Untracker
+	Cards      Cards
+	Enabled    Enabler
 	Principals func() []string
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
-	// Location is where the day and night are counted.
-	Location *time.Location
-	// Languages gives each principal's language for what the mail job writes; nil writes English.
-	Languages locale.Preferences
-	Logger    *slog.Logger
-	// The intervals default to the package's.
+	Now        func() time.Time
+	Location   *time.Location
+	// Nil writes English.
+	Languages                                               locale.Preferences
+	Logger                                                  *slog.Logger
 	Tick, SourceInterval, MailDayInterval, MailIdleInterval time.Duration
 }
 
-// Loop keeps every principal's parcels and cards current: it reads Home Assistant and mail on a
-// schedule, edits a card when its parcel changes, and sends a notice when it matters. Home Assistant
-// is read once per principal and tick, since ParcelSource answers from a 30 second cache and the
-// readings differ by principal.
-//
-// A notice is recorded before it is sent, so a restart never repeats one and a failed send is lost,
-// which beats a repeat.
+// Home Assistant is read once per principal and tick, since ParcelSource answers from a 30 second
+// cache. A notice is recorded before it is sent, so a restart never repeats one and a failed send
+// is lost, which beats a repeat.
 type Loop struct {
 	cfg LoopConfig
 
@@ -102,7 +84,7 @@ type Loop struct {
 	pruned  time.Time
 
 	workers sync.WaitGroup
-	// spawn starts a worker of Cycle; a test can hold the workers back to run them in its own order.
+	// A test can hold the workers back to run them in its own order.
 	spawn func(func())
 
 	runMu  sync.Mutex
@@ -110,8 +92,7 @@ type Loop struct {
 	done   chan struct{}
 }
 
-// principalState is what the loop remembers of one principal between passes. What a restart must not
-// redo is in the store (Tracking and the recorded notices), not here.
+// What a restart must not redo is in the store (Tracking and the recorded notices), not here.
 type principalState struct {
 	// ops serialises the baseline, the Home Assistant read, and the switch handling.
 	ops sync.Mutex
@@ -121,17 +102,14 @@ type principalState struct {
 	cards sync.Mutex
 
 	// meta guards the fields below.
-	meta sync.Mutex
-	// ready is set once the principal has Parcels on and a finished baseline.
+	meta     sync.Mutex
 	ready    bool
 	open     bool
 	lastRead time.Time
 	lastMail time.Time
-	// dirty holds the cards that failed to follow their parcel, with the mode to edit them to.
-	dirty map[string]CardMode
+	dirty    map[string]CardMode
 }
 
-// NewLoop builds the loop.
 func NewLoop(cfg LoopConfig) (*Loop, error) {
 	switch {
 	case cfg.Repository == nil:
@@ -173,8 +151,8 @@ func NewLoop(cfg LoopConfig) (*Loop, error) {
 	}, nil
 }
 
-// isNil reports whether an interface holds nothing or a nil pointer, so a source that is not
-// configured is treated as absent however it was passed.
+// Also catches a nil pointer in an interface, so a source that is not configured is treated as
+// absent however it was passed.
 func isNil(value any) bool {
 	if value == nil {
 		return true
@@ -237,7 +215,6 @@ func (l *Loop) Shutdown(ctx context.Context) error {
 	}
 }
 
-// Run cycles until ctx ends, and returns once the work it started has ended.
 func (l *Loop) Run(ctx context.Context) {
 	defer l.Wait()
 	ticker := time.NewTicker(l.cfg.Tick)
@@ -253,11 +230,9 @@ func (l *Loop) Run(ctx context.Context) {
 	}
 }
 
-// Wait waits for the work Cycle started.
 func (l *Loop) Wait() { l.workers.Wait() }
 
-// Switched tells the loop that the principal turned Parcels on or off. It queues a pass for the
-// loop's own goroutine and returns at once; the pass reads the switch itself.
+// Only queues a pass for the loop's own goroutine; the pass reads the switch itself.
 func (l *Loop) Switched(_ context.Context, principalID string, _ bool) error {
 	l.queue(principalID)
 	return nil
@@ -273,12 +248,9 @@ func (l *Loop) queue(principalID string) {
 	}
 }
 
-// Poke asks for a read of the principal's sources on the loop's own goroutine and returns at once.
 func (l *Loop) Poke(principalID string) { l.queue(principalID) }
 
-// Release drops the Home Assistant parcel of a number that was removed from Home Assistant again,
-// when Home Assistant is the only source that lists it: its card shows Stopped and the parcel is
-// deleted without a tombstone, so the number can be added afresh.
+// The parcel is deleted without a tombstone, so the number can be added afresh.
 func (l *Loop) Release(ctx context.Context, principalID, carrier, number string) error {
 	st := l.state(principalID)
 	st.cards.Lock()
@@ -301,8 +273,7 @@ func (l *Loop) Release(ctx context.Context, principalID, carrier, number string)
 	return nil
 }
 
-// Baseline makes the principal's next pass a silent baseline, as after a restore. The need is
-// stored first, so a restart before the pass still runs it.
+// The need is stored first, so a restart before the pass still runs it.
 func (l *Loop) Baseline(ctx context.Context, principalID string) error {
 	tracking, err := l.cfg.Repository.LoadTracking(ctx, principalID)
 	if err != nil {
@@ -347,9 +318,6 @@ func (l *Loop) night(now time.Time) bool {
 	return hour < dayStartHour || hour >= dayEndHour
 }
 
-// Cycle starts what is due: for each principal a pass over its switch, baseline, and Home Assistant
-// read, and the mail run, each on its own goroutine, and once an hour the retention. The loop runs
-// it on every tick; Wait waits for what it started.
 func (l *Loop) Cycle(ctx context.Context) {
 	now := l.cfg.Now()
 	l.prune(ctx, now)
@@ -388,8 +356,6 @@ func (l *Loop) Cycle(ctx context.Context) {
 	}
 }
 
-// mailDue applies the cadence: every day interval from 07:00 to 22:00 while a parcel is not yet
-// delivered, and every idle interval otherwise.
 func (l *Loop) mailDue(now time.Time, since time.Duration, open bool) bool {
 	if open && !l.night(now) {
 		return since >= l.cfg.MailDayInterval
@@ -422,8 +388,7 @@ func (l *Loop) prune(ctx context.Context, now time.Time) {
 	}
 }
 
-// fingerprint identifies the sources assigned to the principal, so a change in them runs the
-// baseline again.
+// A change in the assigned sources must run the baseline again.
 func (l *Loop) fingerprint(principalID string) string {
 	if l.cfg.Sources == nil {
 		return ""
@@ -437,8 +402,6 @@ func (l *Loop) fingerprint(principalID string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// step settles a principal's state against what is stored and the switch: it marks the cards off
-// when Parcels is off, runs the baseline when one is owed, and otherwise reads Home Assistant.
 func (l *Loop) step(ctx context.Context, principalID string, st *principalState, readDue bool) {
 	if !st.ops.TryLock() {
 		return
@@ -488,10 +451,8 @@ func (l *Loop) step(ctx context.Context, principalID string, st *principalState,
 	l.refreshOpen(ctx, principalID, st)
 }
 
-// dropIdle deletes the principal's parcels no source has updated for IdleLifetime, so a parcel a
-// source dropped before delivery stops counting as on its way, and edits their cards to say they
-// are no longer followed. It leaves no tombstone, so news of one follows it again with a new card;
-// a card whose edit fails keeps its last state.
+// A parcel a source dropped before delivery must stop counting as on its way. No tombstone is left,
+// so news of one follows it again with a new card.
 func (l *Loop) dropIdle(ctx context.Context, principalID string, st *principalState) {
 	st.cards.Lock()
 	defer st.cards.Unlock()
@@ -529,7 +490,7 @@ func (l *Loop) fail(ctx context.Context, principalID, stage string, err error) {
 	}
 }
 
-// errorKind names an error's class without its text, which can carry a parcel's title or number.
+// Names only the error's class, since its text can carry a parcel's title or number.
 func errorKind(err error) string {
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -548,10 +509,7 @@ func errorKind(err error) string {
 	}
 }
 
-// read lists the principal's parcels from Home Assistant and follows what changed, quietly when
-// the baseline is still owed it: no notice for what it finds. The cards are repaired whether or not
-// Home Assistant answers. It reports whether every assigned source has now been read well, which
-// settles a baseline still owed.
+// The cards are repaired whether or not Home Assistant answers.
 func (l *Loop) read(ctx context.Context, principalID string, st *principalState, quiet bool) (bool, error) {
 	var reading Reading
 	var readErr error
@@ -585,7 +543,7 @@ func (l *Loop) read(ctx context.Context, principalID string, st *principalState,
 	return !reading.Unread, nil
 }
 
-// stillOn reads the switch again, since a read or a mail run can outlast turning Parcels off.
+// Read again, since a read or a mail run can outlast turning Parcels off.
 func (l *Loop) stillOn(ctx context.Context, principalID string) bool {
 	enabled, err := l.cfg.Enabled.Enabled(ctx, principalID)
 	if err != nil {
@@ -595,8 +553,6 @@ func (l *Loop) stillOn(ctx context.Context, principalID string) bool {
 	return enabled
 }
 
-// store upserts a Home Assistant reading unless it is tombstoned or stopped, and returns the parcel
-// with the one it replaced.
 func (l *Loop) store(ctx context.Context, principalID string, item Parcel, before map[string]Parcel, now time.Time) (stored, previous Parcel, isNew, ok bool) {
 	item.PrincipalID = principalID
 	item.Source = SourceHomeAssistant
@@ -639,7 +595,6 @@ func (l *Loop) index(ctx context.Context, principalID string) (map[string]Parcel
 	return index, nil
 }
 
-// cardChanged reports whether anything a card shows differs, or the parcel moved to another card.
 func cardChanged(before, after Parcel) bool {
 	return before.Status != after.Status || !before.WindowFrom.Equal(after.WindowFrom) || !before.WindowTo.Equal(after.WindowTo) ||
 		!before.DeliveredAt.Equal(after.DeliveredAt) || before.PickupPoint != after.PickupPoint || before.Title != after.Title ||
@@ -647,9 +602,8 @@ func cardChanged(before, after Parcel) bool {
 		before.CardMessage != after.CardMessage
 }
 
-// follow brings the parcel's card up to date and sends the notice a transition owes. The caller holds
-// st.cards. A parcel first seen already delivered gets neither a card nor a notice. Quiet records the
-// notice without sending it, as the baseline does.
+// The caller holds st.cards. A parcel first seen already delivered gets neither a card nor a
+// notice.
 func (l *Loop) follow(ctx context.Context, st *principalState, stored, previous Parcel, isNew bool, now time.Time, quiet bool) {
 	switch {
 	case stored.CardMessage == 0:
@@ -699,8 +653,7 @@ func (st *principalState) markDirty(id string, mode CardMode) {
 	st.meta.Unlock()
 }
 
-// sendCard sends the parcel's card and stores where it is. A card that cannot be sent is sent by
-// the next repair.
+// A card that cannot be sent is sent by the next repair.
 func (l *Loop) sendCard(ctx context.Context, _ *principalState, found Parcel) Parcel {
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
 	defer cancel()
@@ -717,9 +670,7 @@ func (l *Loop) sendCard(ctx context.Context, _ *principalState, found Parcel) Pa
 	return found
 }
 
-// editCard shows the parcel on its card. A card that is gone is sent again for a parcel still on
-// its way and forgotten for one that is not; a card that failed to follow is edited again by the
-// next repair.
+// A card that failed to follow is edited again by the next repair.
 func (l *Loop) editCard(ctx context.Context, st *principalState, found Parcel) Parcel {
 	err := l.cfg.Cards.EditCard(ctx, found, CardCurrent)
 	switch {
@@ -739,8 +690,7 @@ func (l *Loop) editCard(ctx context.Context, st *principalState, found Parcel) P
 	return found
 }
 
-// repair sends the card of each parcel on its way that has none, and edits again the cards that
-// failed to follow their parcel. The caller holds st.cards.
+// The caller holds st.cards.
 func (l *Loop) repair(ctx context.Context, st *principalState, principalID string) {
 	dirty := st.takeDirty()
 	parcels, err := l.cfg.Repository.ListParcels(ctx, principalID)
@@ -771,8 +721,7 @@ func (l *Loop) repair(ctx context.Context, st *principalState, principalID strin
 	}
 }
 
-// runMail runs the principal's mail job and follows the parcels it stored. The caller holds
-// st.mailRun.
+// The caller holds st.mailRun.
 func (l *Loop) runMail(ctx context.Context, principalID string, st *principalState) {
 	if !l.stillOn(ctx, principalID) {
 		return
@@ -833,8 +782,7 @@ func (l *Loop) runMail(ctx context.Context, principalID string, st *principalSta
 	l.refreshOpen(ctx, principalID, st)
 }
 
-// inLanguage puts the context in the principal's language, which the cards of proposals the mail
-// job offers are written in.
+// The cards of proposals the mail job offers are written in the context's language.
 func (l *Loop) inLanguage(ctx context.Context, principalID string) context.Context {
 	withLanguage, err := locale.ForPrincipal(ctx, l.cfg.Languages, principalID)
 	if err != nil {
@@ -848,13 +796,9 @@ func (l *Loop) logMail(ctx context.Context, principalID string, result MailResul
 		"unreadable", result.Unreadable, "failed", result.Failed, "capped", result.Capped)
 }
 
-// baseline is the silent first read: no notice for what it finds, the stored cards edited back to
-// current, a card for each parcel on its way that has none, and one summary line. The statuses
-// found are recorded as noticed, so nothing sent later repeats them. It is owed until it finishes,
-// when it is stored with the fingerprint of the sources it read, so a restart does not rerun it and
-// a change of sources does. When Home Assistant cannot be read, or a source assigned to the
-// principal has never read well, the baseline finishes on what it has and leaves Home Assistant
-// owed, so its reads stay silent until every source has read well. The caller holds st.ops.
+// The caller holds st.ops. The statuses found are recorded as noticed so nothing sent later repeats
+// them, and until every assigned source has read well Home Assistant stays owed and its reads stay
+// silent.
 func (l *Loop) baseline(ctx context.Context, principalID string, st *principalState, fingerprint string) {
 	now := l.cfg.Now()
 	owed := false
@@ -926,8 +870,6 @@ func (l *Loop) baseline(ctx context.Context, principalID string, st *principalSt
 	l.cfg.Logger.InfoContext(ctx, "parcels.baseline.done", "principal_id", principalID, "open", open, "parcels", len(parcels))
 }
 
-// markOff edits the cards of the parcels still on their way to say tracking is off, and reports
-// whether every one is done.
 func (l *Loop) markOff(ctx context.Context, principalID string, st *principalState) bool {
 	st.cards.Lock()
 	defer st.cards.Unlock()
@@ -949,9 +891,8 @@ func (l *Loop) markOff(ctx context.Context, principalID string, st *principalSta
 	return done
 }
 
-// Stop stops tracking one of the principal's parcels: it is tombstoned, a number the user added is
-// removed from Home Assistant without failing the stop when that cannot be done, and its card shows
-// Stopped, which is tried again by the next pass if it fails.
+// Failing to remove the number from Home Assistant does not fail the stop, and a failed card edit
+// is tried again by the next pass.
 func (l *Loop) Stop(ctx context.Context, principalID, parcelID string) (Parcel, bool, error) {
 	st := l.state(principalID)
 	st.cards.Lock()

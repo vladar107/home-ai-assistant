@@ -66,9 +66,8 @@ var (
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the tools in chat turns, once the principal has a conversation besides the
-// current one. A run nobody watches is told it cannot see the chat, and should not pull the chat's
-// history in beside what it reads from outside.
+// A run nobody watches is told it cannot see the chat, and should not pull the chat's history in
+// beside what it reads from outside.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	if _, chat := outbox.ChatRequest(tools.TurnFrom(ctx)); !chat {
 		return tools.Contribution{}, nil
@@ -308,8 +307,6 @@ func queryWords(query string) []string {
 	return words
 }
 
-// matchSnippet reports whether the text contains every word and returns a one-line excerpt around
-// the first of them.
 func matchSnippet(text string, words []string) (string, bool) {
 	lowered := strings.ToLower(text)
 	for _, word := range words {

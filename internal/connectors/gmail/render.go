@@ -23,8 +23,7 @@ const (
 )
 
 var (
-	// shownLabels are the system labels worth telling the model about; user labels arrive as
-	// opaque ids and are left out.
+	// User labels arrive as opaque ids and are left out.
 	shownLabels = map[string]bool{
 		"UNREAD": true, "IMPORTANT": true, "STARRED": true, "INBOX": true, "SENT": true, "DRAFT": true, "SPAM": true,
 		"CATEGORY_PERSONAL": true, "CATEGORY_SOCIAL": true, "CATEGORY_PROMOTIONS": true, "CATEGORY_UPDATES": true, "CATEGORY_FORUMS": true,
@@ -79,8 +78,6 @@ func writeHeaders(builder *strings.Builder, message Message) {
 	}
 }
 
-// RenderMessage prints a message read in full: its headers, its attachments by name, and a window
-// of its text from the offset, with where to continue when it was cut.
 func RenderMessage(message Message, offset int) string {
 	var builder strings.Builder
 	writeHeaders(&builder, message)
@@ -114,9 +111,8 @@ func RenderMessage(message Message, offset int) string {
 	return builder.String()
 }
 
-// messageText reads the message's first body, skipping attachments. Of a body's alternatives it
-// reads the HTML reduced to the text a mail client shows, and the plain text only when the HTML
-// has none: senders write the two separately, and when they disagree the user sees the HTML.
+// The HTML wins over the plain text: senders write the two separately, and when they disagree the
+// user sees the HTML.
 func messageText(part Part) string {
 	if part.Filename != "" {
 		return ""
@@ -165,9 +161,8 @@ func firstBody(part Part, mimeType string) string {
 	return ""
 }
 
-// decodeBody decodes a part's data from the charset its Content-Type declares. A missing or
-// unknown charset is read as UTF-8, and so are UTF-8 and US-ASCII, because the browser label
-// table maps US-ASCII to windows-1252 and senders label UTF-8 bodies US-ASCII.
+// US-ASCII is read as UTF-8, because the browser label table maps it to windows-1252 and senders
+// label UTF-8 bodies US-ASCII.
 func decodeBody(data, contentType string) (string, error) {
 	decoded, err := base64.URLEncoding.DecodeString(data)
 	if err != nil {
@@ -231,7 +226,7 @@ func formatSize(size int64) string {
 	}
 }
 
-// wholeRunes drops a rune cut in half at the end of a window, so the next window starts on it.
+// A rune cut in half is dropped, so the next window starts on it.
 func wholeRunes(text string) string {
 	for cut := 0; cut < utf8.UTFMax && len(text) > 0; cut++ {
 		if last, size := utf8.DecodeLastRuneInString(text); last != utf8.RuneError || size > 1 {

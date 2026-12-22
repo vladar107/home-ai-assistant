@@ -19,7 +19,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// stubEvaluator answers every check with the observation currently set.
 type stubEvaluator struct {
 	mu          sync.Mutex
 	observation watch.Observation
@@ -37,7 +36,6 @@ func (s *stubEvaluator) Evaluate(context.Context, string, watch.Watch, watch.Occ
 	return s.observation, nil
 }
 
-// trainWatch is a weekday departure whose window contains mondayMorning.
 func trainWatch() watch.Spec {
 	return watch.Spec{
 		Kind:         watch.KindDeparture,
@@ -70,8 +68,6 @@ func (h *conversationHarness) watchState(id string) (bool, string) {
 	return enabled, muted.String
 }
 
-// An alert reaches its owner with Mute today and Pause buttons; another user's press changes
-// nothing, a press mutes or pauses the owner's watch, and a repeated press is harmless.
 func TestWatchAlertButtonsMuteAndPause(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, mondayMorning)
@@ -120,7 +116,6 @@ func TestWatchAlertButtonsMuteAndPause(t *testing.T) {
 	}
 }
 
-// A departure alert, the "leave now" case, sounds; its "back to normal" arrives without sound.
 func TestADepartureAlertSoundsAndItsEndIsSilent(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, mondayMorning)
@@ -143,7 +138,6 @@ func TestADepartureAlertSoundsAndItsEndIsSilent(t *testing.T) {
 	}
 }
 
-// runTool runs one tool in a chat turn of the given user and answers the turn.
 func (h *conversationHarness) runTool(runtime *controlledRuntime, updateID, userID int64, name, arguments string) agentruntime.ToolResult {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, "about my watches"))
@@ -158,8 +152,6 @@ func (h *conversationHarness) runTool(runtime *controlledRuntime, updateID, user
 	return result
 }
 
-// A watch is proposed in conversation with a summary built from the parsed watch, created once on
-// Confirm, listed and managed in /jobs, and never visible or changeable for another user.
 func TestWatchIsProposedConfirmedAndManagedByItsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -303,9 +295,6 @@ func agentWatch() watch.Spec {
 	}
 }
 
-// An agent watch's check is a turn of the owner's own subscription, in a fresh session with read
-// tools only. Its alert reaches the owner with the usual buttons, and the next chat turn is told
-// about it as outside content. Another user never sees the watch.
 func TestAgentWatchChecksInAReadOnlyTurnAndAlertsAsOutsideContent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -317,7 +306,6 @@ func TestAgentWatchChecksInAReadOnlyTurnAndAlertsAsOutsideContent(t *testing.T) 
 	const id = "00000000000000c1"
 	h.createWatch("alice", id, agentWatch())
 
-	// The watch loop checks the watch at once and, woken by the check's end, sends its alert.
 	if err := h.watches.Start(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -368,9 +356,6 @@ func TestAgentWatchChecksInAReadOnlyTurnAndAlertsAsOutsideContent(t *testing.T) 
 	}
 }
 
-// A check for news about a trip is a turn of the owner's own subscription. Its message lands in the
-// trip's tab, and the next chat turn there is told about it as outside content; a turn in the main
-// view or in another tab is told nothing and stays clean.
 func TestTripUpdateReachesTheTripsTabAndTheNextTurnAsOutsideContent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

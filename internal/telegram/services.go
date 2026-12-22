@@ -21,25 +21,19 @@ const (
 	mcpForgetAction     = "forget"
 	mcpUnprojectAction  = "unproject"
 
-	// serviceDescriptionUnits bounds a description, and an oauth row's explanation, on the page.
 	serviceDescriptionUnits = 160
-	// servicesPageReserveUnits is what a Services page keeps for its breadcrumbs, its first line,
-	// and a note, in the longest language; serviceLineUnits bounds a service's state line, a title of
-	// 48 characters of two units each and the longest state.
+	// Sized for the longest language; a service's state line is a title of 48 characters of two
+	// units each and the longest state.
 	servicesPageReserveUnits = 600
 	serviceLineUnits         = 128
 )
 
-// serviceDetailUnits is what one service's description, its sign-in explanation, and its Reads,
-// Changes, and Suggestions lines take at most, with their line breaks, on a page of count
-// services: an equal share of Telegram's message limit, so a full catalog of twelve services with
-// the longest titles fits. A share always holds a whole description.
+// An equal share of Telegram's message limit, so a full catalog of twelve services with the longest
+// titles fits.
 func serviceDetailUnits(count int) int {
 	return (messageLimit-servicesPageReserveUnits)/max(count, 1) - serviceLineUnits - 2
 }
 
-// withinUnits clips each line to what the lines before it left of units, counting its line break,
-// and leaves out the lines nothing is left for.
 func withinUnits(units int, lines []string) []string {
 	var kept []string
 	for _, line := range lines {
@@ -116,7 +110,6 @@ var (
 	servicesProjectClearNote = locale.T("My suggestions for %s have no project now. Ask me to pick one when you want them again.", "У моих предложений для %s больше нет проекта. Попроси меня выбрать проект, когда они снова понадобятся.")
 )
 
-// ServicesController is the MCP connector as the Services page sees it.
 type ServicesController interface {
 	Servers(ctx context.Context, principalID string) ([]mcp.ServerStatus, error)
 	Status(ctx context.Context, principalID, server string) (mcp.ServerStatus, error)
@@ -137,9 +130,6 @@ type ServicesController interface {
 
 var _ ServicesController = (*mcp.Service)(nil)
 
-// NewServicesSection is the page with a row per catalog server the principal may use: it turns
-// servers on and off, connects and disconnects keys, and takes the message after Connect as the
-// key. allowed reports whether a principal may use any server; the page is absent for the others.
 func NewServicesSection(services ServicesController, allowed func(principalID string) bool, location *time.Location, logger *slog.Logger, telemetry Telemetry) Section {
 	if location == nil {
 		location = time.UTC
@@ -225,8 +215,6 @@ func (s servicesSection) summary(ctx context.Context, principalID string) (setti
 	return summary, nil
 }
 
-// render shows each server's title, state, and description, with one row of its buttons, each
-// naming the server so the rows read on their own.
 func (s servicesSection) render(ctx context.Context, principalID string) (settingsView, error) {
 	statuses, err := s.services.Servers(ctx, principalID)
 	if err != nil {
@@ -355,8 +343,6 @@ func (s servicesSection) act(ctx context.Context, principalID string, _ int64, a
 	}
 }
 
-// serviceActionError treats a press for a server the principal may not use, or one that takes no
-// key, as a stale or forged button.
 func serviceActionError(err error) error {
 	if errors.Is(err, mcp.ErrUnknownServer) || errors.Is(err, mcp.ErrNotAllowed) || errors.Is(err, mcp.ErrNoKeyNeeded) {
 		return errUnknownSettingsAction
@@ -364,10 +350,8 @@ func serviceActionError(err error) error {
 	return err
 }
 
-// intercept completes a sign-in with a pasted redirect address, and otherwise offers every message
-// to the principal's pending key intake. A message carrying the redirect address, or shaped like
-// one of the principal's keys, is kept out of the model whether or not anything is pending.
-// Whatever is consumed is deleted and goes nowhere else; the text is never logged.
+// A message carrying the redirect address, or shaped like one of the principal's keys, is kept out
+// of the model whether or not anything is pending. The text is never logged.
 func (s servicesSection) intercept(ctx context.Context, principalID string, text string) (interception, error) {
 	switch kind, address := s.classifyPaste(text); kind {
 	case signInAddress:
@@ -405,7 +389,6 @@ func (s servicesSection) intercept(ctx context.Context, principalID string, text
 	return consumed, nil
 }
 
-// titleOf names a server by its title, or by its name when the principal can no longer see it.
 func (s servicesSection) titleOf(ctx context.Context, principalID, server string) string {
 	status, err := s.services.Status(ctx, principalID, server)
 	if err != nil || status.Title == "" {
@@ -414,7 +397,6 @@ func (s servicesSection) titleOf(ctx context.Context, principalID, server string
 	return status.Title
 }
 
-// guard recognises the sign-in redirect address anywhere in text, and a key as keyGuard does.
 func (s servicesSection) guard(ctx context.Context, principalID, text string) interception {
 	if kind, _ := s.classifyPaste(text); kind != notSignInPaste {
 		return signInGuard(ctx)
@@ -422,8 +404,7 @@ func (s servicesSection) guard(ctx context.Context, principalID, text string) in
 	return s.keyGuard(ctx, principalID, text)
 }
 
-// keyGuard recognises a key by the key pattern of a server the principal may use; a server without
-// one has keys of no recognisable shape.
+// A server without a key pattern has keys of no recognisable shape.
 func (s servicesSection) keyGuard(ctx context.Context, principalID, text string) interception {
 	if len(s.services.MatchingKeyServers(principalID, text)) == 0 {
 		return interception{}
@@ -436,7 +417,6 @@ func (s servicesSection) awaiting(principalID string) bool {
 	return pending
 }
 
-// claims reports whether text matches the key pattern of the server the intake waits for.
 func (s servicesSection) claims(principalID, text string) bool {
 	server, pending := s.services.PendingIntake(principalID)
 	return pending && slices.Contains(s.services.MatchingKeyServers(principalID, text), server)

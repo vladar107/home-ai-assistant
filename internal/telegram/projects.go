@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	// listedClosedProjects is how many of the latest done or abandoned projects /projects shows.
 	listedClosedProjects = 10
 	// projectLineUnits keeps the list within Telegram's 4096 UTF-16 units: 20 open and 10 closed
 	// projects of this many units each leave room to spare.
@@ -38,13 +37,10 @@ var (
 	}
 )
 
-// ProjectController is implemented by the project service; nil leaves /projects out.
 type ProjectController interface {
 	Projects(ctx context.Context, principalID string) ([]project.Project, error)
 }
 
-// renderProjects lists the principal's open projects with their status, open items, and next due
-// date, and then the latest done or abandoned ones. Each project's tab carries its own summary.
 func renderProjects(ctx context.Context, principalID string, controller ProjectController) (string, InlineKeyboard, error) {
 	projects, err := controller.Projects(ctx, principalID)
 	if err != nil {

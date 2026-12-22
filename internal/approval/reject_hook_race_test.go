@@ -9,7 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 )
 
-// expiringRepository has another path expire a record just before the service finishes it.
 type expiringRepository struct {
 	approval.Repository
 	before func(id string)
@@ -22,8 +21,6 @@ func (r expiringRepository) FinishApproval(ctx context.Context, id, from, status
 	return r.Repository.FinishApproval(ctx, id, from, status, reason, outcome, userOutcome)
 }
 
-// A record that a concurrent replace or expiry finished before the reject reached the store is not
-// rejected by the user, so the hook is not told.
 func TestRejectHookSkipsARecordFinishedElsewhereFirst(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -62,8 +59,6 @@ func TestRejectHookSkipsARecordFinishedElsewhereFirst(t *testing.T) {
 	}
 }
 
-// A change the user leaves out of a Confirm is rejected explicitly and tells the executor, with its
-// final status; the kept change does not.
 func TestRejectHookFiresForAChangeLeftOutOfAConfirm(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

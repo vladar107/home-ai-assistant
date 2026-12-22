@@ -19,7 +19,6 @@ const (
 	trainWatch = "d3d3d3d3d3d3d3d3"
 )
 
-// feedEnv drives the store the way a feed tab's deliveries and the user's messages in it would.
 type feedEnv struct {
 	t      *testing.T
 	ctx    context.Context
@@ -39,7 +38,7 @@ func newFeedEnv(t *testing.T) *feedEnv {
 	return env
 }
 
-// later makes what comes next happen in a later millisecond, which is what the store orders by.
+// The store orders by millisecond.
 func (e *feedEnv) later() { time.Sleep(3 * time.Millisecond) }
 
 func (e *feedEnv) report(principalID, jobID, name string, messageID, threadID int64) {
@@ -65,7 +64,7 @@ func (e *feedEnv) alert(principalID, watchID, label string, messageID, threadID 
 	e.later()
 }
 
-// send enqueues a message and runs its turn to delivery, so the next message is not busy.
+// The turn runs to delivery, so the next message is not busy.
 func (e *feedEnv) send(principalID string, threadID, replyTo int64) conversation.EnqueueResult {
 	e.t.Helper()
 	result := e.enqueue(principalID, threadID, replyTo)
@@ -75,7 +74,6 @@ func (e *feedEnv) send(principalID string, threadID, replyTo int64) conversation
 	return result
 }
 
-// enqueue queues a message whose turn is still to be answered.
 func (e *feedEnv) enqueue(principalID string, threadID, replyTo int64) conversation.EnqueueResult {
 	e.t.Helper()
 	e.update++
@@ -93,7 +91,6 @@ func (e *feedEnv) enqueue(principalID string, threadID, replyTo int64) conversat
 	return result
 }
 
-// answer runs the request's turn and delivers its answer.
 func (e *feedEnv) answer(requestID string) {
 	e.t.Helper()
 	for _, step := range []func() (bool, error){
@@ -120,7 +117,6 @@ func (e *feedEnv) subject(sessionID string) string {
 	return subject
 }
 
-// wantSession checks which conversation a message joined, what it is about, and the line naming it.
 func (e *feedEnv) wantSession(result conversation.EnqueueResult, subject, label string) string {
 	e.t.Helper()
 	if !result.Created || result.Elsewhere {
@@ -145,14 +141,12 @@ func TestFeedTabRepliesKeepEachJobInItsOwnConversation(t *testing.T) {
 		t.Fatalf("a reply to another job's report = %+v, want a new conversation leaving %s", plantsResult, bins)
 	}
 
-	// A later report of the first job returns to its conversation.
 	env.report("alice", binsJob, "Bins", 102, reportsTab)
 	back := env.send("alice", reportsTab, 102)
 	if env.wantSession(back, conversation.JobSubject(binsJob), "Bins") != bins || back.SwitchedFrom != plants || back.Request.ResumedFrom.IsZero() {
 		t.Fatalf("a reply to the first job's later report = %+v, want %s resumed", back, bins)
 	}
 
-	// A reply to one of the bot's answers returns to that answer's conversation.
 	if err := env.store.RecordConversationReply(env.ctx, "alice", plants, plantsResult.Request.ID, 9001); err != nil {
 		t.Fatal(err)
 	}
@@ -163,11 +157,9 @@ func TestFeedTabRepliesKeepEachJobInItsOwnConversation(t *testing.T) {
 		t.Fatal("a message with no newer report left the current conversation")
 	}
 
-	// An alert's watch gets its own conversation too.
 	env.alert("alice", trainWatch, "Morning train", 301, reportsTab)
 	env.wantSession(env.send("alice", reportsTab, 301), conversation.WatchSubject(trainWatch), "Morning train")
 
-	// Another principal's message IDs resolve nothing.
 	if subject := env.subject(env.send("bob", reportsTab, 101).Request.SessionID); subject != "" {
 		t.Fatalf("bob's reply to alice's report joined a conversation about %q", subject)
 	}
@@ -192,7 +184,6 @@ func TestFeedTabMessagesWithoutAReplyFollowTheLatestReport(t *testing.T) {
 		t.Fatalf("a new subject's conversation left %q, want %s", plants.SwitchedFrom, bins)
 	}
 
-	// After /new, the next message stays in the new conversation.
 	env.report("alice", binsJob, "Bins", 102, reportsTab)
 	if _, reset, err := env.store.ResetConversation(env.ctx, conversation.Lane{PrincipalID: "alice", ThreadID: reportsTab}); err != nil || !reset {
 		t.Fatalf("reset = %v %v", reset, err)
@@ -200,7 +191,6 @@ func TestFeedTabMessagesWithoutAReplyFollowTheLatestReport(t *testing.T) {
 	env.later()
 	fresh := env.wantSession(env.send("alice", reportsTab, 0), "", "")
 
-	// A reply to the tab's root, or to a message nothing knows, is no reply.
 	env.report("alice", plantsJob, "Plants", 202, reportsTab)
 	env.wantSession(env.send("alice", reportsTab, reportsTab), conversation.JobSubject(plantsJob), "Plants")
 	env.report("alice", binsJob, "Bins", 103, reportsTab)
@@ -210,8 +200,7 @@ func TestFeedTabMessagesWithoutAReplyFollowTheLatestReport(t *testing.T) {
 	}
 }
 
-// A report that lands while a turn is still running is older than that turn's answer, so the
-// follow-up to the answer stays in its conversation.
+// A report that lands while a turn is still running is older than that turn's answer.
 func TestFeedTabFollowUpToAnAnswerStaysInItsConversation(t *testing.T) {
 	t.Parallel()
 	env := newFeedEnv(t)
@@ -225,7 +214,6 @@ func TestFeedTabFollowUpToAnAnswerStaysInItsConversation(t *testing.T) {
 	}
 }
 
-// /new in a feed tab that holds no conversation still counts as its last exchange.
 func TestNewInAnEmptyFeedTabIsItsLastExchange(t *testing.T) {
 	t.Parallel()
 	env := newFeedEnv(t)
@@ -274,12 +262,10 @@ func TestFeedTabReplyToAConversationOpenElsewhereIsRefused(t *testing.T) {
 		t.Fatalf("the refused reply queued a turn: %d requests", count)
 	}
 
-	// Without a reply, the tab keeps its own conversation instead of getting stuck.
 	env.report("alice", binsJob, "Bins", 102, reportsTab)
 	env.wantSession(env.send("alice", reportsTab, 0), "", "")
 }
 
-// Alert messages are found only by their owner and pruned by count and by age.
 func TestWatchAlertMessagesAreKeptPerPrincipal(t *testing.T) {
 	t.Parallel()
 	env := newFeedEnv(t)

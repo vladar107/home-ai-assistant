@@ -161,8 +161,6 @@ func New(ctx context.Context, cfg config.ObservabilityConfig, logger *slog.Logge
 	return telemetry, nil
 }
 
-// NewWithReader builds enabled telemetry whose metrics flow to reader and whose traces are not
-// exported unless options add a span processor.
 func NewWithReader(reader sdkmetric.Reader, options ...sdktrace.TracerProviderOption) (*Telemetry, error) {
 	return newEnabledTelemetry(
 		sdktrace.NewTracerProvider(options...),
@@ -668,8 +666,6 @@ func (t *Telemetry) RecordModelCall(ctx context.Context, principal, provider, mo
 	))
 }
 
-// StartModelCall opens a model call span under the turn; the first function adds a Pi retry event
-// and the second ends the call with its outcome.
 func (t *Telemetry) StartModelCall(ctx context.Context, principal string) (context.Context, func(string), func(string)) {
 	ctx, span := t.tracer.Start(ctx, "home_agent.model.call", trace.WithAttributes(principalAttr(principal)))
 	retried := func(category string) {
@@ -688,8 +684,7 @@ func (t *Telemetry) StartModelCall(ctx context.Context, principal string) (conte
 	}
 }
 
-// StartToolCall opens a tool call span under the turn; the returned function ends it with the
-// call's outcome. The tool must already be a bound name or "unknown".
+// The tool must already be a bound name or "unknown".
 func (t *Telemetry) StartToolCall(ctx context.Context, principal, tool string) (context.Context, func(string)) {
 	ctx, span := t.tracer.Start(ctx, "home_agent.tool.call", trace.WithAttributes(
 		principalAttr(principal),
@@ -707,13 +702,8 @@ func (t *Telemetry) StartToolCall(ctx context.Context, principal, tool string) (
 	}
 }
 
-// ZeroRareOutcomes creates each principal's rare failure series, its series for each reaction the
-// bot may set, and its series for each class of a user's reaction, each reconsider outcome, each
-// reply conversion outcome, each lesson mechanism and outcome, each weekly review outcome, each
-// tab outcome, and each script of a language mismatch, at zero, so increase() sees their first
-// occurrence. The label tuples must match the ones StartConversationTurn, StartModelCall,
-// RecordReaction, RecordReplyFeedback, RecordReconsider, RecordReactionConversion,
-// RecordMemoryLesson, RecordMemoryReview, RecordTab, and RecordLanguageMismatch record.
+// Created at zero so increase() sees their first occurrence. The label tuples must match the ones
+// the recording methods use.
 func (t *Telemetry) ZeroRareOutcomes(ctx context.Context, principals, turnErrorKinds, reactions, feedbackClasses []string) {
 	for _, principal := range principals {
 		for _, errorKind := range turnErrorKinds {
@@ -766,23 +756,18 @@ func (t *Telemetry) ZeroRareOutcomes(ctx context.Context, principals, turnErrorK
 	}
 }
 
-// TabOutcomes are the fixed outcomes RecordTab counts.
 func TabOutcomes() []string {
 	return []string{"tab_gone", "tab_gone_suspect", "tab_closed", "tab_replaced"}
 }
 
-// RecordTab counts a tab taken for gone, one kept as suspect, one the user closed, or one a
-// delivery replaced.
 func (t *Telemetry) RecordTab(ctx context.Context, principal, outcome string) {
 	t.telegramTabs.Add(ctx, 1, metric.WithAttributes(principalAttr(principal), labelAttr("home_agent.outcome", outcome, "unknown")))
 }
 
-// RecordModelStall counts a turn whose model went silent: retried_ok, retried_failed, or not_retried.
 func (t *Telemetry) RecordModelStall(ctx context.Context, principal, outcome string) {
 	t.modelStalls.Add(ctx, 1, metric.WithAttributes(principalAttr(principal), labelAttr("home_agent.outcome", outcome, "unknown")))
 }
 
-// RecordModelProcesses changes the count of model runtime processes of a kind in a state.
 func (t *Telemetry) RecordModelProcesses(ctx context.Context, kind, state string, delta int64) {
 	t.modelProcesses.Add(ctx, delta, metric.WithAttributes(labelAttr("home_agent.kind", kind, "unknown"), labelAttr("home_agent.state", state, "unknown")))
 }
@@ -847,8 +832,6 @@ func (t *Telemetry) RecordToolCallsPerTurn(ctx context.Context, principal, safet
 	t.toolCallsPerTurn.Record(ctx, int64(calls), metric.WithAttributes(principalAttr(principal), safetyChecksAttr(safetyChecks)))
 }
 
-// RecordToolBytesOffered records one part (definitions or guidance) of a chat turn's offered tools
-// for one source: an integration name or "builtin".
 func (t *Telemetry) RecordToolBytesOffered(ctx context.Context, principal, part, source string, bytes int) {
 	t.toolOfferedBytes.Record(ctx, int64(bytes), metric.WithAttributes(
 		principalAttr(principal),
@@ -857,7 +840,6 @@ func (t *Telemetry) RecordToolBytesOffered(ctx context.Context, principal, part,
 	))
 }
 
-// RecordToolGroupLoad counts one load_tools call by the group it named, or "unknown".
 func (t *Telemetry) RecordToolGroupLoad(ctx context.Context, principal, group string) {
 	t.toolGroupLoads.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -923,8 +905,6 @@ func (t *Telemetry) RecordConversationSearch(ctx context.Context, principal, out
 	))
 }
 
-// RecordLanguageMismatch counts a chat reply written plainly in another script than its
-// conversation's language, by the reply's script: "latin" or "cyrillic".
 func (t *Telemetry) RecordLanguageMismatch(ctx context.Context, principal, script string) {
 	t.conversationLanguageMismatch.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -932,7 +912,6 @@ func (t *Telemetry) RecordLanguageMismatch(ctx context.Context, principal, scrip
 	))
 }
 
-// RecordTurnIndicatorFailure counts a failed typing or draft call; the method is "typing" or "draft".
 func (t *Telemetry) RecordTurnIndicatorFailure(ctx context.Context, principal, method string) {
 	t.turnIndicatorFailures.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -940,7 +919,6 @@ func (t *Telemetry) RecordTurnIndicatorFailure(ctx context.Context, principal, m
 	))
 }
 
-// RecordReaction counts a reaction the bot set on a user's message.
 func (t *Telemetry) RecordReaction(ctx context.Context, principal, emoji string) {
 	t.reactionsSent.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -948,7 +926,6 @@ func (t *Telemetry) RecordReaction(ctx context.Context, principal, emoji string)
 	))
 }
 
-// RecordReactionConversion counts an emoji-only reply turned into a reaction: "reacted" or "dropped".
 func (t *Telemetry) RecordReactionConversion(ctx context.Context, principal, outcome string) {
 	t.reactionConversions.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -956,7 +933,6 @@ func (t *Telemetry) RecordReactionConversion(ctx context.Context, principal, out
 	))
 }
 
-// RecordReplyFeedback counts a user's reaction to one of the bot's replies by class.
 func (t *Telemetry) RecordReplyFeedback(ctx context.Context, principal, class string) {
 	t.reactionsReceived.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -964,7 +940,6 @@ func (t *Telemetry) RecordReplyFeedback(ctx context.Context, principal, class st
 	))
 }
 
-// RecordReconsider counts a negative reaction's reconsider turn: "started" or "busy".
 func (t *Telemetry) RecordReconsider(ctx context.Context, principal, outcome string) {
 	t.reactionReconsiders.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -979,7 +954,6 @@ func (t *Telemetry) RecordScheduleRun(ctx context.Context, principal, outcome st
 	))
 }
 
-// RecordScheduleTravelPaused counts an occurrence that moved forward unrun because its job pauses while traveling.
 func (t *Telemetry) RecordScheduleTravelPaused(ctx context.Context, principal string) {
 	t.scheduleTravelPaused.Add(ctx, 1, metric.WithAttributes(principalAttr(principal)))
 }
@@ -992,9 +966,6 @@ func (t *Telemetry) RecordMemoryWrite(ctx context.Context, principal, kind, outc
 	))
 }
 
-// RecordMemoryLesson counts a lesson, "proposed" or "written", by the mechanism it came from:
-// "feedback" for the turn a 👎 started, "procedure" for a chat turn's procedure, and "review" for the
-// weekly review.
 func (t *Telemetry) RecordMemoryLesson(ctx context.Context, principal, mechanism, outcome string) {
 	t.memoryLessons.Add(ctx, 1, metric.WithAttributes(
 		principalAttr(principal),
@@ -1003,7 +974,6 @@ func (t *Telemetry) RecordMemoryLesson(ctx context.Context, principal, mechanism
 	))
 }
 
-// RecordMemoryReview counts a weekly review by outcome and adds the proposals it sent.
 func (t *Telemetry) RecordMemoryReview(ctx context.Context, principal, outcome string, changes int) {
 	t.memoryReviews.Add(ctx, 1, metric.WithAttributes(principalAttr(principal), labelAttr("home_agent.outcome", outcome, "unknown")))
 	if changes > 0 {
@@ -1011,7 +981,6 @@ func (t *Telemetry) RecordMemoryReview(ctx context.Context, principal, outcome s
 	}
 }
 
-// RecordProcedureRead counts a procedure the model read with procedure_read.
 func (t *Telemetry) RecordProcedureRead(ctx context.Context, principal string) {
 	t.memoryProcedureReads.Add(ctx, 1, metric.WithAttributes(principalAttr(principal)))
 }

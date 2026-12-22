@@ -9,9 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
-// A conversation starts in its user's interface language, English without a choice. A tag of
-// English or Russian sets both values, any other tag only the tag, and a request finds the language
-// of its conversation even once /new closed it.
 func TestConversationLanguageStartsFromTheChoiceAndKeepsTheLastFixedOne(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -80,8 +77,6 @@ func TestConversationLanguageStartsFromTheChoiceAndKeepsTheLastFixedOne(t *testi
 	}
 }
 
-// A conversation started before migration 073 holds no language, so its fixed texts read the
-// interface language, and setting a tag on it works.
 func TestMigrationConversationLanguageLeavesEarlierConversationsEmpty(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

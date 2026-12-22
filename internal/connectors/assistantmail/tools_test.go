@@ -24,7 +24,6 @@ func (h *harness) execute(principal, name string, arguments any) tools.Result {
 	return result
 }
 
-// fullReads counts the reads of the whole message, which only assistant_mail_read makes.
 func (h *harness) fullReads(gmailID string) int {
 	count := 0
 	for _, request := range h.sim.Requests() {
@@ -79,7 +78,6 @@ func TestListAndReadShowOnlyTheCallersOwnMail(t *testing.T) {
 	})
 	bobs := h.deliver("assistant+b1@example.com", googlesim.Message{Subject: "Bob's order", PlainText: "Private to Bob.", Received: received})
 	h.poll()
-	// A message the assistant sent for alice, to a shop.
 	sent := h.deliver(mailbox, googlesim.Message{From: "Assistant <assistant@example.com>", To: "Shop <orders@shop.example.org>",
 		Subject: "Re: Your order", Received: received.Add(time.Minute)})
 	h.poll()
@@ -114,7 +112,6 @@ func TestListAndReadShowOnlyTheCallersOwnMail(t *testing.T) {
 		t.Fatalf("read = %q", read.Text)
 	}
 
-	// Another principal's id finds nothing, and Gmail is not asked for it.
 	for _, id := range []string{bobs, "msg-unknown", "../" + bobs} {
 		result := h.execute("alice", "assistant_mail_read", map[string]any{"id": id})
 		if !result.IsError || !strings.Contains(result.Text, "No message with that id") || strings.Contains(result.Text, "Private to Bob") {
@@ -193,7 +190,6 @@ func TestASentMessageNotRecordedAtSendIsRecoveredFromItsReplyTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Another message the mailbox sent, with no tag of the household's in its Reply-To.
 	untagged := h.deliver(mailbox, googlesim.Message{From: "Assistant <assistant@example.com>", ReplyTo: "assistant+zz@example.com", Labels: []string{"SENT"}})
 	h.poll()
 

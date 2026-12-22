@@ -12,7 +12,6 @@ import (
 
 const rejectTool = "reject_write"
 
-// rejectExecutor keeps the records it was told were rejected.
 type rejectExecutor struct {
 	mu       sync.Mutex
 	rejected []approval.Record
@@ -61,8 +60,6 @@ func rejectProposal(summary string) approval.Proposal {
 	return proposal
 }
 
-// An explicit reject tells the executor, even when its hook fails; a proposal that is replaced by a
-// newer one, or expires, does not.
 func TestRejectHookFiresOnExplicitRejectOnly(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

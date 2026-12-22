@@ -12,8 +12,6 @@ import (
 
 const learnedPrefix = "Learned from your 👎 on "
 
-// thumbsDown answers a chat turn, marks the reply 👎 with the given update, and returns the
-// reconsider turn it starts.
 func (h *conversationHarness) thumbsDown(runtime *controlledRuntime, askID, reactID int64) runtimeCall {
 	h.t.Helper()
 	h.push(textUpdate(askID, 101, "how far is the walk to the station"))
@@ -38,8 +36,6 @@ func callTool(t *testing.T, call runtimeCall, toolCall agentruntime.ToolCall) ag
 	return result
 }
 
-// A 👎 starts a turn that may propose one instruction; the card names the 👎, Confirm keeps it as
-// learned, and /memory marks it.
 func TestThumbsDownProposesOneLearnedInstruction(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -86,7 +82,6 @@ func TestThumbsDownProposesOneLearnedInstruction(t *testing.T) {
 	}
 }
 
-// With learning from 👎 off, the reconsider turn is not asked for a lesson and cannot propose one.
 func TestLearningOffLeavesTheReconsiderTurnWithoutALesson(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -119,8 +114,6 @@ func TestLearningOffLeavesTheReconsiderTurnWithoutALesson(t *testing.T) {
 	}
 }
 
-// An instruction kept in an ordinary chat turn, even one after a reconsider, is not a lesson: it is
-// written at once, as the model's own.
 func TestInstructionInAChatTurnIsNotALesson(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

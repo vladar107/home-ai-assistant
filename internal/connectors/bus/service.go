@@ -1,6 +1,3 @@
-// Package bus is the bus information connector: for a principal whose buses switch is on, their
-// turns can read live departures and direct trips from OVapi, plan trips at any time through
-// Transitous, and see the operators' disruption notices, with no account at any of them.
 package bus
 
 import (
@@ -32,17 +29,14 @@ const (
 )
 
 type Config struct {
-	// HomeStop is a timing point code of the household's home stop; the tools default to all
-	// platforms of the stop it belongs to.
+	// A timing point code; the tools default to all platforms of the stop it belongs to.
 	HomeStop string
-	// Contact is how Transitous can reach the operator, sent in the User-Agent once it is set.
-	Contact string
-	// OVapiURL, GTFSURL, and TransitousURL override the public services; empty means those.
+	// Sent to Transitous in the User-Agent.
+	Contact       string
 	OVapiURL      string
 	GTFSURL       string
 	TransitousURL string
-	// Now is the clock for default times, the directory's age, and the caches; nil means time.Now.
-	Now func() time.Time
+	Now           func() time.Time
 }
 
 type Service struct {
@@ -169,8 +163,7 @@ func (s *Service) Shutdown(context.Context) error {
 	return nil
 }
 
-// Switch is each principal's buses switch. Buses are on by default wherever the operator
-// enabled them, since none of the services needs a credential.
+// On by default because none of the services needs a credential.
 var Switch = integration.Switch{Integration: Integration, Name: "Bus information", DefaultOn: true}
 
 func (s *Service) Switch() integration.Switch { return Switch }

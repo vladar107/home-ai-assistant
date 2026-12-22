@@ -323,7 +323,6 @@ func newTrackerHarnessIn(t *testing.T, start time.Time, withMail bool, zone *tim
 	return h
 }
 
-// newLoop builds a loop over the same store and fakes, as after a restart.
 func (h *trackerHarness) newLoop() *parcel.Loop {
 	h.t.Helper()
 	cfg := parcel.LoopConfig{
@@ -352,7 +351,6 @@ func (h *trackerHarness) cycle() {
 	h.loop.Wait()
 }
 
-// walk sets the clock to each slot from start to end and cycles.
 func (h *trackerHarness) walk(from, to time.Time, step time.Duration) {
 	h.t.Helper()
 	for at := from; !at.After(to); at = at.Add(step) {
@@ -478,8 +476,8 @@ func TestMailRunsNeverOverlapForOnePrincipal(t *testing.T) {
 	}
 }
 
-// A slot whose mail run finds the previous one not started yet starts none: the run is claimed when
-// the slot comes, not when its worker gets to run, which could be after the previous run ended.
+// The run is claimed when the slot comes, not when its worker gets to run, which could be after the
+// previous run ended.
 func TestASlotThatFindsTheMailRunTakenStartsNoOther(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 10, 9, 0, 0, 0, trackerZone)
@@ -571,7 +569,6 @@ func TestEachTransitionSendsOneNoticeAndARestartDoesNotRepeatIt(t *testing.T) {
 	h.cards.reset()
 	h.restart(h.newLoop())
 	step(40, listed(numberA, parcel.StatusDelivered), listed(numberB, parcel.StatusAtPickupPoint), listed(numberC, parcel.StatusProblem))
-	// A problem that comes back is not told twice.
 	step(50, listed(numberA, parcel.StatusDelivered), listed(numberB, parcel.StatusAtPickupPoint), listed(numberC, parcel.StatusInTransit))
 	step(60, listed(numberA, parcel.StatusDelivered), listed(numberB, parcel.StatusAtPickupPoint), listed(numberC, parcel.StatusProblem))
 	if notices := h.cards.list("notice"); len(notices) != 0 {

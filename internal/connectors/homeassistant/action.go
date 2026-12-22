@@ -38,8 +38,8 @@ type actionArguments struct {
 	Arguments map[string]any `json:"arguments"`
 }
 
-// proposeAction records an immediate action for confirmation because the conversation has read
-// outside content; nothing reaches the device.
+// Used once the conversation has read outside content; nothing reaches the device before the user
+// confirms.
 func (s *Service) proposeAction(ctx context.Context, principalID, name string, tool mappedTool, arguments map[string]any) tools.Result {
 	if s.proposer == nil {
 		return tools.Result{Text: "This conversation has read outside content, so the action needs the user's confirmation, which is unavailable. Do not retry; tell the user the action was not taken.", IsError: true}
@@ -71,8 +71,6 @@ func (s *Service) proposeAction(ctx context.Context, principalID, name string, t
 	return tools.Result{Text: approval.ProposedText}
 }
 
-// executeApprovedAction re-checks a fresh snapshot, that actions are still allowed, and
-// that the tool is still a write tool before running it with the stored arguments.
 func (s *Service) executeApprovedAction(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	var stored actionArguments
 	if err := json.Unmarshal(record.Arguments, &stored); err != nil || stored.Tool == "" {
@@ -108,9 +106,8 @@ func (s *Service) executeApprovedAction(ctx context.Context, record approval.Rec
 	return approval.Outcome{Text: text}, nil
 }
 
-// renderArguments shows the arguments as the user will confirm them, one field per line in key
-// order; the reply renderer escapes markup, so nothing is HTML-escaped here. Whitespace in keys and
-// strings collapses so model-written text cannot add lines to the summary.
+// The reply renderer escapes markup, so nothing is HTML-escaped here. Whitespace collapses so
+// model-written text cannot add lines to the summary.
 func renderArguments(ctx context.Context, arguments map[string]any) (string, error) {
 	if len(arguments) == 0 {
 		return argumentsNone.Format(ctx), nil
@@ -132,8 +129,6 @@ func renderArguments(ctx context.Context, arguments map[string]any) (string, err
 	return strings.Join(lines, "\n"), nil
 }
 
-// renderValue shows a scalar plainly, a list of scalars comma-separated, quoting a string that
-// holds a comma, and anything else as compact JSON.
 func renderValue(value any) (string, error) {
 	switch typed := value.(type) {
 	case string:

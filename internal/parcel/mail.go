@@ -22,18 +22,13 @@ import (
 )
 
 const (
-	// MailBatchLimit is how many messages one run reads.
-	MailBatchLimit = 10
-	// MailDailyLimit is how many messages a principal's runs read in a day.
-	MailDailyLimit = 40
-	// MailFirstLookBack is how far back the first run reads.
-	MailFirstLookBack = 3 * 24 * time.Hour
-	// MailProposalLifetime is how long a card of proposals from mail stays confirmable.
+	MailBatchLimit       = 10
+	MailDailyLimit       = 40
+	MailFirstLookBack    = 3 * 24 * time.Hour
 	MailProposalLifetime = 24 * time.Hour
 
-	mailOverlap     = 5 * time.Minute
-	mailSearchLimit = 30
-	// maximumSearchWalks bounds how many searches walk back through a flood of matches.
+	mailOverlap            = 5 * time.Minute
+	mailSearchLimit        = 30
 	maximumSearchWalks     = 5
 	maximumItemsPerMessage = 3
 	mailDay                = 24 * time.Hour
@@ -50,7 +45,6 @@ const (
 )
 
 var (
-	// mailWords are the delivery words, in English and Dutch, a subject is searched for.
 	mailWords = []string{"delivery", "shipped", "parcel", "package", "tracking", "bezorging", "pakket", "zending", "verzonden", "onderweg"}
 
 	orderPattern = regexp.MustCompile(`^[A-Za-z0-9._/#-]{1,64}$`)
@@ -58,88 +52,69 @@ var (
 	mailHeading = locale.T("Parcels from your mail", "Посылки из твоей почты")
 )
 
-// Mailboxes is the user's mail as code reads it; the Gmail service implements it.
 type Mailboxes interface {
 	SearchMail(ctx context.Context, principalID, query string, limit int) ([]gmail.MailRef, error)
 	ReadMail(ctx context.Context, principalID string, ref gmail.MailRef) (gmail.Mail, error)
 }
 
-// MailCheck says whether the principal's mail can be read now.
 type MailCheck interface {
 	MailReadable(ctx context.Context, principalID string) (bool, error)
 }
 
-// Extractor runs the toolless extraction turn on the principal's own subscription.
 type Extractor interface {
 	RunExtract(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
-// Offerer shows proposals as one card, sent without a notification, unless a bundle already waits in
-// the view; it is the approval service.
 type Offerer interface {
 	OfferSilentlyIfIdle(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []approval.Proposal) ([]approval.Record, error)
 }
 
-// Destination resolves the chat and tab the principal's parcel proposals are shown in.
 type Destination interface {
 	ParcelView(ctx context.Context, principalID string) (chatID, threadID int64, found bool, err error)
 }
 
-// Accounts says which carriers a principal follows through a carrier account in Home Assistant,
-// which lists every parcel addressed to the account.
 type Accounts interface {
-	// AccountCarriers maps each carrier the principal has a live account source for to whether
-	// every parcel that source lists carries its tracking number.
+	// The value is whether every parcel the account source lists carries its tracking number.
 	AccountCarriers(principalID string) map[string]bool
 }
 
-// MailSource finds parcels in a principal's shipping mail.
 type MailSource struct {
 	Repository Repository
 	Mailboxes  Mailboxes
 	Mail       MailCheck
 	Extractor  Extractor
 	Carriers   Carriers
-	// Proposals, Offers, and Destination are optional together: without them the job only follows
-	// parcels and proposes nothing.
+	// Optional together: without them the job only follows parcels and proposes nothing.
 	Proposals   Proposals
 	Offers      Offerer
 	Destination Destination
-	// Accounts is nil without Home Assistant. A carrier's mail is left alone where an account
-	// already lists its parcels and the mail's parcel could not be matched to one of them.
+	// Nil without Home Assistant.
 	Accounts Accounts
 	Location *time.Location
 	Logger   *slog.Logger
 }
 
-// Upserted is a parcel a run stored and whether it is new.
 type Upserted struct {
 	Parcel Parcel
 	New    bool
 }
 
-// MailResult is what one run did.
 type MailResult struct {
-	// Unreadable is set when the principal's mail cannot be read, so nothing was done.
 	Unreadable bool
-	// Capped is set when the day's limit left no message to read.
-	Capped bool
-	// Failed is set when the extraction could not be read; the messages are tried again.
-	Failed   bool
-	Read     int
-	Parcels  []Upserted
-	Proposed int
-	// Waiting is set when a bundle already waits in the view, so the proposals wait for a later run.
+	Capped     bool
+	Failed     bool
+	Read       int
+	Parcels    []Upserted
+	Proposed   int
+	// A bundle already waits in the view, so the proposals wait for a later run.
 	Waiting bool
-	// Truncated is set when more mail matched than the search walked back through, so older mail
-	// may have been passed over.
+	// More mail matched than the search walked back through, so older mail may have been passed
+	// over.
 	Truncated bool
 }
 
-// Queries are the Gmail searches for shipping mail after the epoch second: one for mail from a known
-// carrier's domain and one for a delivery word in the subject, which also catches a shop's mail; a
-// shop's other mail, such as adverts, is left alone. Each stays inside the length Gmail's search
-// takes.
+// A shop's mail is caught only by a delivery word in the subject, so its other mail, such as
+// adverts, is left alone. Each query stays inside the length Gmail's search takes.
 func (m *MailSource) Queries(afterEpoch int64) []string { return m.queries(afterEpoch, 0) }
 
 func (m *MailSource) queries(after, before int64) []string {
@@ -166,9 +141,8 @@ func (m *MailSource) queries(after, before int64) []string {
 	return queries
 }
 
-// processedEntry is a message a run read, kept in the cursor's list as key|received|at, with a
-// leading ! for an attempt whose extraction could not be read. The list stands in for a table of
-// read messages, and its times are what the day's limit counts.
+// Kept in the cursor's list as key|received|at, with a leading ! for an attempt whose extraction
+// could not be read. The times are what the day's limit counts.
 type processedEntry struct {
 	Key      string
 	Received int64
@@ -200,9 +174,8 @@ func parseEntry(value string) (processedEntry, bool) {
 
 func messageKey(ref gmail.MailRef) string { return ref.Account + "/" + ref.ID }
 
-// Run reads the principal's new shipping mail, stores the parcels it finds, and offers the numbers
-// Home Assistant can track. The cursor moves only after the extraction was read. It reads and then
-// writes the principal's cursor, so the caller must not run it twice at once for one principal.
+// Reads and then writes the principal's cursor, so the caller must not run it twice at once for one
+// principal.
 func (m *MailSource) Run(ctx context.Context, principalID string, now time.Time) (MailResult, error) {
 	var result MailResult
 	readable, err := m.Mail.MailReadable(ctx, principalID)
@@ -241,9 +214,8 @@ func (m *MailSource) Run(ctx context.Context, principalID string, now time.Time)
 	return result, nil
 }
 
-// search lists the shipping mail after the epoch second, oldest first. A search that returns its
-// whole limit may have more behind it, so it is repeated over the window before its oldest message,
-// until one comes back short or the walks run out, which sets truncated.
+// A search that returns its whole limit may have more behind it, so it is repeated over the window
+// before its oldest message.
 func (m *MailSource) search(ctx context.Context, principalID string, after int64) ([]gmail.MailRef, bool, error) {
 	found := map[string]gmail.MailRef{}
 	truncated := false
@@ -277,15 +249,13 @@ func (m *MailSource) search(ctx context.Context, principalID string, after int64
 	return all, truncated, nil
 }
 
-// queryBefore narrows a query to the messages received before the epoch second.
 func (m *MailSource) queryBefore(query string, before int64) string {
 	query, _, _ = strings.Cut(query, " before:")
 	return query + " before:" + strconv.FormatInt(before, 10)
 }
 
-// nextBatch searches for new messages and keeps the oldest ones the run and the day still have room
-// for. A message whose extraction failed twice is skipped, and one that failed once is tried alone,
-// so a message that breaks the extraction costs only itself.
+// A message whose extraction failed once is tried alone, and one that failed twice is skipped, so a
+// message that breaks the extraction costs only itself.
 func (m *MailSource) nextBatch(ctx context.Context, principalID string, cursor MailCursor, entries []processedEntry, now time.Time, result *MailResult) ([]gmail.MailRef, error) {
 	used := 0
 	for _, entry := range entries {
@@ -419,8 +389,8 @@ func refsOf(messages []gmail.Mail) []gmail.MailRef {
 	return refs
 }
 
-// saveCursor keeps the entries that can still matter: those of the last day, which the day's limit
-// counts, and those a search after the cursor can return again, newest last and bounded.
+// Keeps the last day's entries, which the day's limit counts, and those a search after the cursor
+// can return again.
 func (m *MailSource) saveCursor(ctx context.Context, principalID string, cursor MailCursor, entries []processedEntry, now time.Time) error {
 	horizon := now.Add(-mailDay).Unix()
 	reach := cursor.AfterEpoch - int64(mailOverlap/time.Second)
@@ -441,8 +411,8 @@ func (m *MailSource) saveCursor(ctx context.Context, principalID string, cursor 
 	return m.Repository.SaveMailCursor(ctx, principalID, cursor, now)
 }
 
-// ExtractionPrompt asks for strict JSON about a batch of messages, which it frames as untrusted
-// data: each is quoted line by line, so nothing in one passes for the instructions or for another.
+// The messages are untrusted: each is quoted line by line, so nothing in one passes for the
+// instructions or for another.
 func ExtractionPrompt(messages []gmail.Mail, carriers Carriers) string {
 	var builder strings.Builder
 	builder.WriteString(prompt.Marker + " This is the assistant's own check of the user's shipping mail, which nobody is watching and which has no tools. " +
@@ -484,13 +454,10 @@ func quote(text string) string {
 	return builder.String()
 }
 
-// decodeMailReply reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeMailReply(text string) (mailReply, bool) {
 	return modelreply.Decode[mailReply](text, maximumReplyBytes)
 }
 
-// store validates what the model said of each message, which is outside text, and stores the parcels
-// that remain, leaving out any that is tombstoned.
 func (m *MailSource) store(ctx context.Context, principalID string, messages []gmail.Mail, items []mailItem, now time.Time, result *MailResult) error {
 	byID := map[string]gmail.Mail{}
 	for index, message := range messages {
@@ -538,18 +505,14 @@ func (m *MailSource) store(ctx context.Context, principalID string, messages []g
 	return nil
 }
 
-// coveredByAccount reports whether the user's account with the parcel's carrier in Home Assistant
-// already lists it and the mail's parcel could not be told to be the same one: it has no number,
-// or the account lists parcels without theirs. Merging is by number, so either would be a second
-// card for one parcel. An account with another carrier never holds mail back, even one whose
-// numbers can look the same.
+// Merging is by number, so mail about a parcel without one, or for an account that lists parcels
+// without theirs, would make a second card for one parcel.
 func (m *MailSource) coveredByAccount(accounts map[string]bool, candidate Parcel) bool {
 	numbered, live := accounts[candidate.Carrier]
 	return live && (candidate.Number == "" || !numbered)
 }
 
-// candidate builds the parcel one message announces, or false when it names neither a valid number
-// nor an order reference. The link is never read from the mail.
+// The link is never read from the mail.
 func (m *MailSource) candidate(item mailItem, message gmail.Mail, now time.Time) (Parcel, bool) {
 	number := ""
 	if normalised, ok := NormalizeNumber(item.Number); ok {
@@ -586,14 +549,11 @@ func (m *MailSource) candidate(item mailItem, message gmail.Mail, now time.Time)
 	return parcel, parcel.Validate() == nil
 }
 
-// squash is the text in upper case without the spaces and hyphens a number may be written with.
 func squash(text string) string {
 	return strings.NewReplacer(" ", "", "-", "", "\n", "", "\t", "").Replace(strings.ToUpper(text))
 }
 
-// resolveCarrier names the parcel's carrier: the one whose own mail it is, then the one the number's
-// pattern points to when it points to one, then the one the model names. A shop's mail does not
-// decide it when the number names the carrier that has the parcel.
+// A shop's mail does not decide the carrier when the number names the one that has the parcel.
 func (m *MailSource) resolveCarrier(from, named, number string) string {
 	bySender, fromKnown := m.Carriers.BySender(from)
 	if fromKnown && bySender.LinkTemplate != "" {
@@ -621,7 +581,6 @@ func (m *MailSource) resolveCarrier(from, named, number string) string {
 	return "other"
 }
 
-// SenderDomain is the domain of a sender's address, as a carrier's domains are matched.
 func SenderDomain(address string) string {
 	domain := strings.ToLower(strings.TrimSpace(address))
 	if at := strings.LastIndex(domain, "@"); at >= 0 {
@@ -630,8 +589,8 @@ func SenderDomain(address string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(domain, ">"), ".")
 }
 
-// senderName is the sender's domain, as the known domain that covers it when there is one, so a
-// shop's different addresses name the same sender.
+// Uses the known domain that covers the sender, so a shop's different addresses name the same
+// sender.
 func (m *MailSource) senderName(from string) string {
 	domain := SenderDomain(from)
 	for _, known := range m.Carriers.Domains() {
@@ -642,8 +601,6 @@ func (m *MailSource) senderName(from string) string {
 	return clip.Runes(domain, maximumSenderRunes)
 }
 
-// window reads the expected day or the window the model gave, in the household's zone; both ends or
-// none.
 func (m *MailSource) window(item mailItem) (time.Time, time.Time) {
 	location := m.Location
 	if location == nil {
@@ -660,9 +617,6 @@ func (m *MailSource) window(item mailItem) (time.Time, time.Time) {
 	return time.Time{}, time.Time{}
 }
 
-// propose offers, on one card, the numbers of the principal's open mail parcels that Home Assistant
-// can track and that are not already tracked, tombstoned, waiting, or declined. A number that finds
-// the view busy is offered by a later run.
 func (m *MailSource) propose(ctx context.Context, principalID string, result *MailResult) error {
 	if m.Offers == nil || m.Destination == nil {
 		return nil

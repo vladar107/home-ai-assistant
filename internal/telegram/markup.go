@@ -18,14 +18,9 @@ var (
 	attributeEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
 )
 
-// renderMarkup converts the Markdown subset the model and the assistant write — fenced code,
-// inline code, bold, ||spoilers||, HTTP links, and "> " quotes — into the HTML subset Telegram
-// parses. Every byte is escaped first, so arbitrary model, user, and integration content can never
-// open a tag of its own, and a marker without its closing counterpart stays literal instead of
-// becoming an entity Telegram refuses to parse. Underscores and single asterisks are deliberately
-// not emphasis, so identifiers such as notion_update_page reach the chat unchanged. Replies are
-// split before they are rendered, so every chunk is rendered on its own and always closes the tags
-// it opens.
+// Every byte is escaped first, so arbitrary content can never open a tag of its own. Underscores
+// and single asterisks are deliberately not emphasis, so identifiers such as notion_update_page
+// reach the chat unchanged.
 func renderMarkup(text string) string {
 	return renderBlocks(strings.ReplaceAll(text, "\r\n", "\n"), true)
 }
@@ -67,7 +62,6 @@ func renderBlocks(text string, quotes bool) string {
 	return rendered.String()
 }
 
-// nextQuoteLine reports the offset of the first line after the start of text that opens a quote.
 func nextQuoteLine(text string) int {
 	for index := 0; ; {
 		newline := strings.IndexByte(text[index:], '\n')
@@ -81,10 +75,8 @@ func nextQuoteLine(text string) int {
 	}
 }
 
-// renderQuote renders the run of quoted lines at the start of text as one expandable blockquote
-// and reports its width, which stops before the newline ending the run so that newline stays a
-// line break outside the quote. Once a run has started, a bare ">" line continues it as a blank
-// quoted line.
+// The width stops before the newline ending the run, so that newline stays a line break outside the
+// quote.
 func renderQuote(text string) (string, int, bool) {
 	if !strings.HasPrefix(text, quoteMarker) {
 		return "", 0, false
@@ -116,9 +108,7 @@ func renderQuote(text string) (string, int, bool) {
 	return "<blockquote expandable>" + renderBlocks(content, false) + "</blockquote>", width, true
 }
 
-// renderCode renders the code span opening at the start of text and reports its width. A run of
-// backticks with no closing run of the same length is not a code span, and the width then covers
-// the opening run alone.
+// Without a closing run of the same length, the width covers the opening run alone.
 func renderCode(text string) (string, int, bool) {
 	marker := len(text) - len(strings.TrimLeft(text, "`"))
 	closing := strings.Index(text[marker:], text[:marker])
@@ -133,8 +123,7 @@ func renderCode(text string) (string, int, bool) {
 	return "<code>" + textEscaper.Replace(content) + "</code>", width, true
 }
 
-// fencedContent drops the info string a fence carries on its opening line, so a language tag is
-// not shown as the first line of the code.
+// The info string is dropped so a language tag is not shown as the first line of the code.
 func fencedContent(content string) string {
 	if newline := strings.IndexByte(content, '\n'); newline >= 0 && !strings.ContainsAny(content[:newline], " \t") {
 		content = content[newline+1:]
@@ -142,8 +131,7 @@ func fencedContent(content string) string {
 	return strings.TrimSuffix(content, "\n")
 }
 
-// renderInline renders bold, spoilers, and links in text that is known to hold no code span, escaping
-// everything else.
+// The text must hold no code span.
 func renderInline(text string) string {
 	var rendered strings.Builder
 	for index := 0; index < len(text); {
@@ -187,9 +175,8 @@ func renderBold(text string) (string, int, bool) {
 	return "<b>" + renderInline(content) + "</b>", 2*len(boldMarker) + closing, true
 }
 
-// renderSpoiler renders ||text|| as a Telegram spoiler. The text must not start or end with
-// whitespace, so a stray pair of pipes in prose such as "a || b || c" stays literal, and must stay on
-// one line, so stray pipes in a reply cannot hide whole paragraphs.
+// Whitespace at either end is refused so stray pipes in prose such as "a || b || c" stay literal,
+// and a line break so they cannot hide whole paragraphs.
 func renderSpoiler(text string) (string, int, bool) {
 	if !strings.HasPrefix(text, spoilerMarker) {
 		return "", 0, false
@@ -207,8 +194,6 @@ func renderSpoiler(text string) (string, int, bool) {
 	return "<tg-spoiler>" + renderInline(content) + "</tg-spoiler>", 2*len(spoilerMarker) + closing, true
 }
 
-// renderLink renders [text](url) as an anchor. A target that is not an HTTP or HTTPS URL is not a
-// link, and the markers are then escaped as the literal characters the author wrote.
 func renderLink(text string) (string, int, bool) {
 	if !strings.HasPrefix(text, "[") {
 		return "", 0, false

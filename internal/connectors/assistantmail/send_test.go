@@ -26,8 +26,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// proposals stands in for the approval service: it keeps each proposal as the record a
-// confirmation would execute.
 type proposals struct {
 	mu      sync.Mutex
 	records []approval.Record
@@ -89,7 +87,6 @@ func newSendHarness(t *testing.T, configure ...func(*assistantmail.Config)) *sen
 	return &sendHarness{harness: h, proposals: made, outside: outside}
 }
 
-// propose calls the send tool and returns the record it proposed.
 func (h *sendHarness) propose(principal string, arguments map[string]any) approval.Record {
 	h.t.Helper()
 	result := h.execute(principal, "assistant_mail_send", arguments)
@@ -99,7 +96,6 @@ func (h *sendHarness) propose(principal string, arguments map[string]any) approv
 	return h.proposals.last(h.t)
 }
 
-// confirm executes the record as a confirmation does.
 func (h *sendHarness) confirm(record approval.Record) (approval.Outcome, error) {
 	return h.service.ExecuteApproved(h.ctx, record)
 }
@@ -123,7 +119,6 @@ func actionReason(t *testing.T, err error) (string, string) {
 	return failed.Reason, failed.Text
 }
 
-// sentMessage reads the raw message the simulator received back as headers and a decoded body.
 func sentMessage(t *testing.T, raw []byte) (mail.Header, string) {
 	t.Helper()
 	if bytes.Contains(bytes.ReplaceAll(raw, []byte("\r\n"), nil), []byte("\n")) {
@@ -208,9 +203,6 @@ func TestSendIsOfferedOnlyWithConfirmationsAndNeverInAReadOnlySet(t *testing.T) 
 	}
 }
 
-// The assistant's name and gender reach mail to outsiders but never a chat: the chat model sees
-// neither, code signs what it proposes, and only triage, which runs outside every chat, writes
-// in the configured forms.
 func TestTheAssistantsIdentityStaysInMailAndOutOfChats(t *testing.T) {
 	t.Parallel()
 	nova := func(cfg *assistantmail.Config) {
@@ -327,7 +319,6 @@ func TestSendRefusesUnsafeOrForeignInput(t *testing.T) {
 		t.Fatalf("%d refused sends were proposed", count)
 	}
 
-	// The same checks run again before a confirmed send, whatever the record holds.
 	for _, arguments := range []string{
 		`{"to":["assistant+a1@example.com"],"subject":"Hi","language":"en","body":"Hello."}`,
 		`{"to":["orders@shop.example.org"],"subject":"Hi\nBcc: spy@example.net","language":"en","body":"Hello."}`,
@@ -400,7 +391,6 @@ func TestAConfirmedSendIsExactlyTheProposedMessage(t *testing.T) {
 		t.Fatalf("body =\n%q\nwant\n%q", sentBody, want)
 	}
 
-	// The sent message is the principal's, and its recipients are known from now on.
 	route, found, err := h.store.Route(h.ctx, "alice", sent[0].ID)
 	if err != nil || !found || route.Direction != assistantmail.DirectionOut || route.ThreadID != sent[0].ThreadID {
 		t.Fatalf("route = %+v %v %v", route, found, err)
@@ -427,8 +417,6 @@ func TestTheDailyLimitIsPerPrincipalAndCountsUnknownOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Gmail fails in a way that leaves the outcome unknown: reported as possibly sent, not tried
-	// again, and counted.
 	h.sim.FailSends(http.StatusServiceUnavailable)
 	unknown := propose("alice")
 	before := h.sendRequests()
@@ -452,7 +440,6 @@ func TestTheDailyLimitIsPerPrincipalAndCountsUnknownOutcomes(t *testing.T) {
 		t.Fatalf("sent %d messages", len(sent))
 	}
 
-	// A refusal by Gmail says nothing was sent.
 	h.sim.FailSends(http.StatusBadRequest)
 	_, err = h.confirm(propose("bob"))
 	if reason, text := actionReason(t, err); reason != "refused" || !strings.Contains(text, "nothing was sent") {
@@ -557,7 +544,6 @@ const (
 	savedAddress = "Examplestraat 12B\n1234 AB Westfield"
 )
 
-// saveDetails saves alice's own email, phone and address.
 func (h *sendHarness) saveDetails() {
 	h.t.Helper()
 	for kind, value := range map[personal.Kind]string{personal.Email: savedEmail, personal.Phone: savedPhone, personal.Address: savedAddress} {
@@ -567,8 +553,6 @@ func (h *sendHarness) saveDetails() {
 	}
 }
 
-// The card names the kinds of the user's own saved details a message shares and every recipient
-// but the user's own address; a message without them, or only to that address, has no such line.
 func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 	t.Parallel()
 	h := newSendHarness(t)
@@ -618,7 +602,6 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 		t.Fatalf("bob's card names details he never saved:\n%s", bobs.Summary)
 	}
 
-	// The line is in the user's language, for one recipient and for several.
 	for _, test := range []struct {
 		cc   []string
 		want string
@@ -642,7 +625,6 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 		}
 	}
 
-	// A confirmed card sends the real values it showed.
 	body := "Call me on +31698765432 or write to alice.home@example.com.\n\nExamplestraat 12B\n1234 AB Westfield"
 	record := h.propose("alice", map[string]any{"to": restaurant, "subject": "Booking", "language": "en", "body": body})
 	if !strings.Contains(record.Summary, "⚠️ Shares your email, phone number and address with restaurant@example.com.") {
@@ -663,15 +645,12 @@ func TestTheCardNamesTheUsersOwnDetailsAMailShares(t *testing.T) {
 	}
 }
 
-// failingDetails is a details store that cannot be read.
 type failingDetails struct{}
 
 func (failingDetails) PersonalDetails(context.Context, string) (personal.Details, error) {
 	return personal.Details{}, errors.New("database is locked")
 }
 
-// A send whose message cannot be checked for the user's details is not proposed, so no card
-// without the share line is shown.
 func TestASendIsNotProposedWhenTheDetailsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	h := newSendHarness(t, func(cfg *assistantmail.Config) { cfg.Details = failingDetails{} })
@@ -686,7 +665,6 @@ func TestASendIsNotProposedWhenTheDetailsCannotBeRead(t *testing.T) {
 		t.Fatalf("logs =\n%s", logs)
 	}
 
-	// Proposing sends needs the details store.
 	cfg := h.cfg
 	cfg.Details = nil
 	if _, err := assistantmail.NewService(cfg); err == nil || !strings.Contains(err.Error(), "personal details") {

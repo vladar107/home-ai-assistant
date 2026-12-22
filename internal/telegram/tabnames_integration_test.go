@@ -12,7 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// implicitTab is the service message of a tab Alice opened without naming it.
 func implicitTab(updateID, threadID int64) Update {
 	return Update{UpdateID: updateID, Message: &Message{
 		MessageID: requestMessageID(updateID), MessageThreadID: threadID, From: &User{ID: 101, FirstName: "Test"},
@@ -20,7 +19,6 @@ func implicitTab(updateID, threadID int64) Update {
 	}}
 }
 
-// userRenamedTab is the service message of Alice renaming a tab.
 func userRenamedTab(updateID, threadID int64, name string) Update {
 	return Update{UpdateID: updateID, Message: &Message{
 		MessageID: requestMessageID(updateID), MessageThreadID: threadID, From: &User{ID: 101, FirstName: "Test"},
@@ -28,8 +26,6 @@ func userRenamedTab(updateID, threadID int64, name string) Update {
 	}}
 }
 
-// namingCall takes the next model call, which must be the one naming a tab after the exchange
-// that asked text, and answers it.
 func (h *conversationHarness) namingCall(runtime *controlledRuntime, text, answer string) agentruntime.RunRequest {
 	h.t.Helper()
 	call := receive(h.t, h.ctx, runtime.calls)
@@ -79,8 +75,7 @@ func TestABotNamedTabIsNamedOncePerConversationWithAnIcon(t *testing.T) {
 		t.Fatalf("named tab in the registry = %+v", tab)
 	}
 
-	// The same conversation names the tab once, also after a restart, which forgets what the
-	// service remembered.
+	// Clearing the names stands for a restart, which forgets what the service remembered.
 	h.turnInTab(runtime, 3, 40, "and in a heat wave")
 	h.tabSet.namedTabs.Clear()
 	h.turnInTab(runtime, 4, 40, "and in the rain")
@@ -91,7 +86,6 @@ func TestABotNamedTabIsNamedOncePerConversationWithAnIcon(t *testing.T) {
 		t.Fatalf("/sessions = %q, want the tab's new name", list.text)
 	}
 
-	// A new conversation in the tab may name it again.
 	h.push(tabMessage(7, 40, "/new"))
 	h.wantReply(101, 7, localetest.English(NewSessionReply))
 	h.turnInTab(runtime, 8, 40, "which seeds to order")
@@ -112,7 +106,6 @@ func TestABotNamedTabIsNamedOncePerConversationWithAnIcon(t *testing.T) {
 		t.Fatalf("naming not logged:\n%s", logs)
 	}
 
-	// Without a connected subscription nothing is asked.
 	if _, err := h.engine.NameTab(h.ctx, "bob", "a question", "an answer", nil); err == nil {
 		t.Fatal("a tab was named without a model connection")
 	}
@@ -131,7 +124,6 @@ func TestUserFixedAndMainViewTabsAreNeverRenamed(t *testing.T) {
 	if _, err := h.store.AddTab(h.ctx, "alice", 41, "Conversation from 1 October", thread.NamedByBot); err != nil {
 		t.Fatal(err)
 	}
-	// A tab opened without a name that the user then named keeps the user's name.
 	h.push(implicitTab(1, 43), userRenamedTab(2, 43, "Vegetables"))
 	h.waitOffset(3)
 
@@ -148,7 +140,6 @@ func TestUserFixedAndMainViewTabsAreNeverRenamed(t *testing.T) {
 	call.answer <- agentruntime.RunResult{Response: "answer to about the old tab"}
 	h.nextMessage()
 	h.waitState(7, "delivered")
-	// Only the tab the bot made is named.
 	h.turnInTab(runtime, 8, 41, "about the book club")
 	h.namingCall(runtime, "about the book club", `{"name":"Book club","icon":"📚"}`)
 	if edit := receive(t, h.ctx, h.tabs.topicEdits); edit.threadID != 41 || edit.name != "Book club" {
@@ -197,7 +188,6 @@ func TestATabNameOutsideTheRulesIsNotUsed(t *testing.T) {
 		h.namingCall(runtime, text, answer)
 	}
 
-	// A fenced answer and an emoji without its variation selector are still taken.
 	h.turnInTab(runtime, 5, 65, "last")
 	h.namingCall(runtime, "last", "```json\n{\"name\":\"Alarm clock\",\"icon\":\"⏰\"}\n```")
 	if edit := receive(t, h.ctx, h.tabs.topicEdits); edit.threadID != 65 || edit.name != "Alarm clock" || edit.iconID != "5000000000000000002" {
@@ -205,7 +195,6 @@ func TestATabNameOutsideTheRulesIsNotUsed(t *testing.T) {
 	}
 	h.waitTabName(65, "Alarm clock")
 
-	// A rejected name is not asked for again in the same conversation.
 	h.turnInTab(runtime, 6, 62, "another question")
 	h.turnInTab(runtime, 7, 0, "groceries")
 	for _, threadID := range []int64{62, 63, 64} {
@@ -258,7 +247,6 @@ func TestAnEarlierConversationsNameDoesNotReplaceALaterOne(t *testing.T) {
 		t.Fatalf("model call = %q, want the first conversation's naming", stale.request.Message)
 	}
 
-	// While the first conversation's name is still being chosen, a new one names the tab.
 	h.push(tabMessage(3, 40, "/new"))
 	h.wantReply(101, 3, localetest.English(NewSessionReply))
 	h.turnInTab(runtime, 4, 40, "which seeds to order")
@@ -335,7 +323,6 @@ func (h *conversationHarness) waitLog(line string) {
 	}
 }
 
-// waitTabName waits until the registry holds the tab under name, which it records after the edit.
 func (h *conversationHarness) waitTabName(threadID int64, name string) {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)

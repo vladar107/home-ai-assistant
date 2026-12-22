@@ -18,8 +18,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
-// markedBytes are the randomness a test injects into Begin, so it knows the verifier and the
-// state drawn from it and can search errors for them.
+// Known randomness, so a test can search errors for the verifier and the state drawn from it.
 var markedBytes = bytes.Repeat([]byte(oauthsim.Marker), 4)
 
 func markedRandom() io.Reader { return bytes.NewReader(markedBytes) }
@@ -29,8 +28,6 @@ var (
 	markedState    = base64.RawURLEncoding.EncodeToString(markedBytes[32:64])
 )
 
-// assertClean fails when an error's text carries an address, anything the simulator issued or
-// said, the marked verifier or state, or one of secrets.
 func assertClean(t *testing.T, err error, secrets ...string) {
 	t.Helper()
 	if err == nil {
@@ -44,7 +41,6 @@ func assertClean(t *testing.T, err error, secrets ...string) {
 	}
 }
 
-// flow is a discovered world with the guard and client a Connect would use.
 type flow struct {
 	*world
 	found  oauth.Discovery
@@ -52,7 +48,6 @@ type flow struct {
 	client oauth.ClientAuth
 }
 
-// newFlow discovers a world after setup has configured it; setup may be nil.
 func newFlow(t *testing.T, setup func(*world)) *flow {
 	t.Helper()
 	w := newWorld(t, "")
@@ -71,7 +66,6 @@ func newFlow(t *testing.T, setup func(*world)) *flow {
 	return &flow{world: w, found: found, guard: guard, client: oauth.PublicClient(oauthsim.ClientID)}
 }
 
-// begin starts an authorization for the scopes RequestScopes picks, drawing from random.
 func (f *flow) begin(random io.Reader) *oauth.Pending {
 	f.t.Helper()
 	scopes, err := oauth.RequestScopes(f.found, f.settings.Scopes)
@@ -92,8 +86,7 @@ func (f *flow) begin(random io.Reader) *oauth.Pending {
 	return pending
 }
 
-// browse plays the user's browser on the consent link and returns the address it ends on. The
-// simulator knows itself only by its loopback address, so the link is opened there, and an iss
+// The simulator knows itself only by its loopback address, so the link is opened there, and an iss
 // naming that address is put back under the world's name for the issuer.
 func (f *flow) browse(pending *oauth.Pending) string {
 	f.t.Helper()
@@ -117,7 +110,6 @@ func (f *flow) browse(pending *oauth.Pending) string {
 	return landed.String()
 }
 
-// complete parses and verifies a pasted address and exchanges its code.
 func (f *flow) complete(pending *oauth.Pending, address string) (oauth.Tokens, error) {
 	f.t.Helper()
 	paste, err := oauth.ParsePaste(address, oauthsim.RedirectURL)

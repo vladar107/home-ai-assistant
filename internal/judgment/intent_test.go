@@ -15,8 +15,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
-// gateFixture answers every judgment with one probability, or fails it, and keeps the recent
-// exchange each request sent.
 type gateFixture struct {
 	decisionFixture
 	mu        sync.Mutex
@@ -79,9 +77,7 @@ func judge(t *testing.T, f *gateFixture, optedIn, outside bool, prepare func(*tu
 	return verdict
 }
 
-// After outside content the gate sends only the user's own messages, so an offer the assistant made
-// cannot count as the request, and it asks for at least 0.6; a clean turn sends the exchange and
-// asks for 0.3, or 0.5 once the turn read household third-party content, as the warning does.
+// After outside content an offer the assistant made must not count as the user's request.
 func TestIntentGateJudgesOnlyTheUsersMessagesAfterOutsideContent(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -130,8 +126,6 @@ func TestIntentGateJudgesOnlyTheUsersMessagesAfterOutsideContent(t *testing.T) {
 	}
 }
 
-// A suspicious turn is judged unrequested without asking; a principal who did not opt in, a turn
-// without messages, and a failed request leave the action unjudged.
 func TestIntentGateOutcomesAreRecorded(t *testing.T) {
 	t.Parallel()
 	suspicious := newGateFixture(t, http.StatusOK, "0.9")

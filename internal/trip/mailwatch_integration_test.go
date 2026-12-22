@@ -19,8 +19,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// watchNight is 00:30 at home and at the trips' destination, more than eight hours after the
-// fixture's first check, when no regular check runs before 08:00.
+// 00:30 at home and at the destination, more than eight hours after the fixture's first check, when
+// no regular check runs before 08:00.
 var watchNight = time.Date(2026, 10, 15, 23, 30, 0, 0, time.UTC)
 
 var (
@@ -28,8 +28,6 @@ var (
 	afterFilter  = regexp.MustCompile(` after:(\d+)`)
 )
 
-// watchedMailbox is updateAccess with a search: it returns the messages received since the query's
-// after: that hold one of its quoted phrases, oldest first. A query holding failing fails.
 type watchedMailbox struct {
 	*updateAccess
 	searchMu sync.Mutex
@@ -70,7 +68,6 @@ func (m *watchedMailbox) searches() []string {
 	return slices.Clone(m.queries)
 }
 
-// deliver puts the message in the mailbox under the ID, received at the instant.
 func (m *watchedMailbox) deliver(id string, received time.Time, mail gmail.Mail) {
 	mail.MailRef = gmail.MailRef{Account: aliceMailbox, ID: id, Received: received}
 	m.searchMu.Lock()
@@ -96,12 +93,10 @@ func searchedAfter(query string) time.Time {
 	return time.Unix(seconds, 0)
 }
 
-// airlineMail is a provider's message naming the booking, whose text tells it from others.
 func airlineMail(reference, text string) gmail.Mail {
 	return gmail.Mail{From: "Example Air <desk@example.test>", Subject: "Your booking " + reference, Text: text}
 }
 
-// arrivedReader answers every turn on arrived mail with the same reply.
 type arrivedReader struct {
 	mu       sync.Mutex
 	reply    string
@@ -129,7 +124,6 @@ func (r *arrivedReader) turns() []string {
 	return slices.Clone(r.messages)
 }
 
-// soundSender records each delivered message's trip and urgency beside its text.
 type soundSender struct {
 	*recordingSender
 	soundMu sync.Mutex
@@ -182,7 +176,6 @@ type watchFixture struct {
 	scans   *scanRequests
 }
 
-// newWatchFixture is newUpdateFixture with the watch for booking mail on.
 func newWatchFixture(t *testing.T) *watchFixture {
 	t.Helper()
 	u := newUpdateFixture(t)
@@ -192,7 +185,6 @@ func newWatchFixture(t *testing.T) *watchFixture {
 	return w
 }
 
-// restart replaces the check and the loop with new ones on the same store, as a new process has.
 func (w *watchFixture) restart() {
 	w.t.Helper()
 	home, err := time.LoadLocation(zone)
@@ -209,7 +201,6 @@ func (w *watchFixture) restart() {
 	}
 }
 
-// addChecked adds the trip and runs its first regular check, then moves the clock to watchNight.
 func (w *watchFixture) addChecked(d trip.Draft) trip.Trip {
 	w.t.Helper()
 	planned := w.add(d)
@@ -222,7 +213,6 @@ func (w *watchFixture) addChecked(d trip.Draft) trip.Trip {
 	return planned
 }
 
-// ago is an instant before the clock's.
 func (w *watchFixture) ago(by time.Duration) time.Time { return w.clock.Now().Add(-by) }
 
 func (w *watchFixture) sendFails(fail bool) {
@@ -240,7 +230,6 @@ func (w *watchFixture) wantTurns(want int, when string) []string {
 	return got
 }
 
-// arrivedNews is an item of a reply on arrived mail, which has no account.
 func arrivedNews(reference string, booking any, kind, text string) map[string]any {
 	return map[string]any{"source": "mail", "origin": "Example Air", "reference": reference, "booking": booking, "kind": kind, "text": text}
 }
@@ -321,7 +310,7 @@ func TestMailIsSearchedEveryFifteenMinutesAfterAnOwedCheck(t *testing.T) {
 	w.clock.Set(watchNight)
 	step(0, 1, 3)
 	step(15*time.Minute, 1, 4)
-	w.clock.Set(time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)) // 09:00, when both are due
+	w.clock.Set(time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)) // 09:00, when both are due.
 	step(0, 2, 4)
 	step(0, 2, 5)
 	w.wantTurns(0, "without mail")
@@ -398,7 +387,6 @@ func TestATurnReadsFiveMessagesAndTheNextSearchTheSixth(t *testing.T) {
 	w.wantTurns(2, "nothing left")
 }
 
-// Every answered turn counts, whether or not its mail was sent as news, across a restart too.
 func TestATripGetsSixTurnsOnArrivedMailInADay(t *testing.T) {
 	t.Parallel()
 	for name, reply := range map[string]string{
@@ -436,9 +424,6 @@ func TestATripGetsSixTurnsOnArrivedMailInADay(t *testing.T) {
 	}
 }
 
-// While no turn answers, or its news cannot be sent, the mail waits for a search after 30 minutes,
-// an hour, and then every two hours, however often that is, and none of it counts towards the six
-// turns of a day.
 func TestAnOutageKeepsTheMailAndBacksOff(t *testing.T) {
 	t.Parallel()
 	reply := updatesJSON(t, []map[string]any{arrivedNews("m1", 1, "changed", "The flight now leaves at 18:40.")})
@@ -577,7 +562,7 @@ func TestTheMailHorizonSurvivesARestart(t *testing.T) {
 		t.Fatalf("turn = %s", turn)
 	}
 
-	w.later(48 * time.Hour) // 03:30 at home again
+	w.later(48 * time.Hour) // 03:30 at home again.
 	w.mailbox.deliver("two-days", w.ago(30*time.Hour), airlineMail("ABC123", "Too old."))
 	w.mailbox.deliver("last-day", w.ago(23*time.Hour), airlineMail("ABC123", "Within a day."))
 	w.restart()
@@ -677,8 +662,7 @@ func TestATripIsNotWatchedWithoutTermsMailOrTheScan(t *testing.T) {
 	}
 }
 
-// Gmail's search takes at most 500 characters here, so many long references need several searches,
-// and the horizon waits for all of them.
+// Gmail's search takes at most 500 characters here, so many long references need several searches.
 func TestManyReferencesAreSplitIntoSearches(t *testing.T) {
 	t.Parallel()
 	w := newWatchFixture(t)
@@ -744,8 +728,6 @@ func TestAReferenceCannotAddToTheMailSearch(t *testing.T) {
 	}
 }
 
-// Only a provider's mail that cancels a booking sounds, and only one that changes or cancels a
-// flight asks for a scan, whichever check found it.
 func TestWhatTripMailSoundsAndAsksForAScan(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

@@ -1,5 +1,3 @@
-// Package reaction offers the model the tool that reacts to the user's message with an emoji, so an
-// acknowledgement can be answered without a reply.
 package reaction
 
 import (
@@ -29,19 +27,14 @@ const (
 		prompt.NothingToAdd + ", copied verbatim and never translated; otherwise reply as usual."
 )
 
-// Outcomes of an emoji-only reply turned into a reaction.
 const (
-	// ConversionReacted is a reply whose emoji became the reaction.
 	ConversionReacted = "reacted"
-	// ConversionDropped is a reply left unsent because the turn had already reacted.
 	ConversionDropped = "dropped"
 )
 
-// emojis is the curated subset of Telegram's bot reactions, spelled as the Bot API lists them: the
-// heart is U+2764 without a variation selector.
+// Spelled as the Bot API lists them: the heart is U+2764 without a variation selector.
 var emojis = []string{"👍", "👌", "❤", "🔥", "🎉", "🤝", "🫡", "🤔", "😁", "🙏"}
 
-// Emojis returns the reactions the tool may set, for creating their telemetry series.
 func Emojis() []string {
 	return slices.Clone(emojis)
 }
@@ -62,25 +55,19 @@ var definition = func() tools.Definition {
 	}
 }()
 
-// Origins finds the chat and Telegram message of the principal's conversation request.
 type Origins interface {
 	TaskOrigin(ctx context.Context, principalID, requestID string) (int64, int64, bool, error)
 }
 
-// Reactor sets the bot's reaction on a Telegram message.
 type Reactor interface {
 	SetMessageReaction(ctx context.Context, chatID, messageID int64, emoji string) error
 }
 
-// Telemetry counts the reactions the bot sets.
 type Telemetry interface {
 	RecordReaction(ctx context.Context, principal, emoji string)
-	// RecordReactionConversion counts an emoji-only reply turned into a reaction, by outcome.
 	RecordReactionConversion(ctx context.Context, principal, outcome string)
 }
 
-// Provider offers react on chat turns that answer a message the user wrote, and turns such a
-// turn's emoji-only reply into a reaction.
 type Provider struct {
 	origins   Origins
 	reactor   Reactor
@@ -137,8 +124,6 @@ func (p *Provider) Execute(ctx context.Context, principalID string, call tools.C
 	return tools.Result{Text: resultText}, nil
 }
 
-// ReplyAsReaction reports whether a chat turn's emoji-only reply may go unsent: the turn has
-// already reacted, or the reply's first emoji is now the reaction on the user's message.
 func (p *Provider) ReplyAsReaction(ctx context.Context, principalID, emoji string) (bool, error) {
 	run := tools.RunFrom(ctx)
 	if run == nil || !run.UserMessage() {
@@ -160,7 +145,6 @@ func (p *Provider) ReplyAsReaction(ctx context.Context, principalID, emoji strin
 	return true, nil
 }
 
-// set reacts to the message the call's chat turn answers, and reports false when there is none.
 func (p *Provider) set(ctx context.Context, principalID, emoji string) (bool, error) {
 	requestID, chat := outbox.ChatRequest(tools.TurnFrom(ctx))
 	if !chat {
@@ -180,8 +164,7 @@ func (p *Provider) set(ctx context.Context, principalID, emoji string) (bool, er
 	return true, nil
 }
 
-// normalize spells an emoji the way the curated set does: Telegram's reactions take neither
-// variation selectors nor skin tones.
+// Telegram's reactions take neither variation selectors nor skin tones.
 func normalize(emoji string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '︎' || r == '️' || (r >= 0x1F3FB && r <= 0x1F3FF) {

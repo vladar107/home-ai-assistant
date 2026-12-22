@@ -736,8 +736,6 @@ func TestServerPingIsAnswered(t *testing.T) {
 	}
 }
 
-// streamServer answers the handshake itself and every other request with the event stream the
-// test builds for that request's ID; it counts the replies the client posts back.
 func streamServer(t *testing.T, stream func(id string) string) (*httptest.Server, func() int) {
 	t.Helper()
 	var mu sync.Mutex

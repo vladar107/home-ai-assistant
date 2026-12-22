@@ -19,18 +19,14 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// userTab and otherUserTab are tabs Alice opened and named herself; tabMessage names them "Trip
-// notes".
+// tabMessage names these tabs "Trip notes".
 const (
 	userTab      = 50
 	otherUserTab = 51
 
-	// tabUsedText is how a trip_add result says the trip took the tab it was added in.
 	tabUsedText = "It uses this tab: its summary is pinned here"
 )
 
-// newTripTakeHarness is newTripTabHarness with a tool that reads outside content, after which trip
-// changes are only proposed.
 func newTripTakeHarness(t *testing.T) *tripTabHarness {
 	t.Helper()
 	runtime := newControlledRuntime()
@@ -44,7 +40,6 @@ func newTripTakeHarness(t *testing.T) *tripTabHarness {
 	return &tripTabHarness{conversationHarness: h, runtime: runtime, clock: clock, trips: h.trips, notifier: h.tripNotifier}
 }
 
-// tripTurn sends Alice's message in the tab, zero for the main view, and returns the turn.
 func (h *tripTabHarness) tripTurn(updateID, threadID int64, text string) runtimeCall {
 	h.t.Helper()
 	update := textUpdate(updateID, 101, text)
@@ -55,8 +50,6 @@ func (h *tripTabHarness) tripTurn(updateID, threadID int64, text string) runtime
 	return receive(h.t, h.ctx, h.runtime.calls)
 }
 
-// endTripTurn answers the turn and takes its reply and, for a turn that acted, the "Done" message
-// after it, both in the tab.
 func (h *tripTabHarness) endTripTurn(call runtimeCall, updateID, threadID int64, acted bool) {
 	h.t.Helper()
 	call.answer <- agentruntime.RunResult{Response: "ok"}
@@ -71,8 +64,6 @@ func (h *tripTabHarness) endTripTurn(call runtimeCall, updateID, threadID int64,
 	}
 }
 
-// moveTrip runs Alice's turn in the tab that says it is the trip's, and returns the tool's result
-// and the trip's summary, which must be sent and pinned there.
 func (h *tripTabHarness) moveTrip(updateID, threadID int64, tripID string) (agentruntime.ToolResult, sentMessage) {
 	h.t.Helper()
 	call := h.tripTurn(updateID, threadID, "this is the tab for my trip")
@@ -85,7 +76,6 @@ func (h *tripTabHarness) moveTrip(updateID, threadID int64, tripID string) (agen
 	return result, summary
 }
 
-// refusedIn runs Alice's turn in the tab with the tool call, which must be refused with the text.
 func (h *tripTabHarness) refusedIn(updateID, threadID int64, tool, arguments, want string) {
 	h.t.Helper()
 	call := h.tripTurn(updateID, threadID, "use this tab for my trip")
@@ -136,9 +126,6 @@ func tripAddArguments(title string) string {
 	return `{"title":"` + title + `","destination":"Example City","starts_at":"2026-10-01 09:00","ends_at":"2026-10-03","timezone":"Europe/Lisbon"}`
 }
 
-// Saying in a tab of the user's own that it is the trip's moves the trip there: its summary is
-// pinned there, the summary in the tab it left says it moved, the tab keeps its name, and the
-// trip's conversation, reminders, notices, and news continue there.
 func TestSayingItInAUserTabMovesTheTripThere(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -222,8 +209,6 @@ func TestSayingItInAUserTabMovesTheTripThere(t *testing.T) {
 	}
 }
 
-// A taken tab keeps the name and icon the user gave it when the trip's title changes and after a
-// restart, and a rename the user makes is kept.
 func TestATakenTabKeepsTheUsersNameAndIcon(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -270,9 +255,6 @@ func TestATakenTabKeepsTheUsersNameAndIcon(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// The main view, a feed's tab, an open trip's tab, a project's tab, and a watch's tab cannot be a
-// trip's, and a suggested or ended trip does not move; each is refused with the reason and changes
-// nothing.
 func TestATripRefusesTabsItCannotUse(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -347,7 +329,6 @@ func TestATripRefusesTabsItCannotUse(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-// With tabs off, the trip tools refuse to use a tab.
 func TestTripsWithTabsOffRefuseToUseATab(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, false)
@@ -356,9 +337,6 @@ func TestTripsWithTabsOffRefuseToUseATab(t *testing.T) {
 	h.refusedIn(2, 0, "trip_add", strings.TrimSuffix(tripAddArguments("Second trip"), "}")+`,"use_this_tab":true}`, trip.TabsOffRefusal)
 }
 
-// The tab of a trip that has ended can be taken. The bot made it for that trip, so it takes the new
-// trip's name and keeps the trip icon, and the ended trip's summary there says the tab passed on.
-// The ended trip is left without a tab, so its messages go to the reminders tab.
 func TestATabOfAnEndedTripCanBeTaken(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -401,9 +379,6 @@ func TestATabOfAnEndedTripCanBeTaken(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// A trip added in a tab the user named takes it and no tab is made; one added in a tab the client
-// opened for a message, or in the main view, gets a tab of its own. Confirmed after outside
-// content, an add in a tab the user named takes it too, and its card says so.
 func TestATripAddedInATabTheUserNamedTakesIt(t *testing.T) {
 	t.Parallel()
 	h := newTripTakeHarness(t)
@@ -482,8 +457,6 @@ func TestATripAddedInATabTheUserNamedTakesIt(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// A trip can move on and back again, and moving it to the tab it has changes nothing: it always has
-// one tab.
 func TestMovingATripAgainAndBackLeavesItOneTab(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -517,7 +490,6 @@ func TestMovingATripAgainAndBackLeavesItOneTab(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-// A taken tab the user deleted is replaced on the trip's next message, as any gone trip tab is.
 func TestADeletedTakenTabIsReplaced(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -546,9 +518,6 @@ func TestADeletedTakenTabIsReplaced(t *testing.T) {
 	}
 }
 
-// A trip_add asking for the tab takes a tab the client opened for a message too, and a trip that
-// has already ended is given no tab: asked for, it is refused, and otherwise its card does not say
-// it takes the tab.
 func TestATripAddedWithTheFlagTakesATabTheClientOpened(t *testing.T) {
 	t.Parallel()
 	h := newTripTakeHarness(t)
@@ -585,8 +554,6 @@ func TestATripAddedWithTheFlagTakesATabTheClientOpened(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// A trip added after outside content in a tab the user named takes it only if it still can when
-// confirmed; otherwise it gets a tab of its own and the outcome says why.
 func TestAConfirmedAddWhoseTabWasTakenMeanwhileSaysSo(t *testing.T) {
 	t.Parallel()
 	h := newTripTakeHarness(t)
@@ -631,8 +598,6 @@ func TestAConfirmedAddWhoseTabWasTakenMeanwhileSaysSo(t *testing.T) {
 	}
 }
 
-// A change with a move moves the trip first, so the change's summary lands in the taken tab, also
-// for a trip whose tab is gone, for which no tab is made.
 func TestAChangeWithAMoveLandsInTheTakenTab(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -677,8 +642,6 @@ func TestAChangeWithAMoveLandsInTheTakenTab(t *testing.T) {
 	h.expectNoTopicEdit()
 }
 
-// After outside content a move is only proposed, its card says so, and a tab that another trip
-// took before the Confirm is refused with nothing changed.
 func TestAProposedMoveIsCheckedAgainOnConfirm(t *testing.T) {
 	t.Parallel()
 	h := newTripTakeHarness(t)
@@ -725,8 +688,6 @@ func TestAProposedMoveIsCheckedAgainOnConfirm(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// /new in a taken tab starts another conversation about the trip, and /close removes the tab, which
-// the trip then gets again as a tab of its own.
 func TestNewAndCloseInATakenTab(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -776,8 +737,6 @@ func TestNewAndCloseInATakenTab(t *testing.T) {
 	}
 }
 
-// A summary Telegram did not take when the trip moved is sent and pinned with the trip's next
-// message.
 func TestASummaryLostInTheMoveComesWithTheNextMessage(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -811,8 +770,6 @@ func TestASummaryLostInTheMoveComesWithTheNextMessage(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// Taking the tab of a trip that is over holds that trip's lock as well as the moving trip's, so
-// nothing of the trip that is over is written to the tab meanwhile.
 func TestTakingAnEndedTripsTabHoldsBothTrips(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)

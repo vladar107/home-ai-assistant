@@ -16,35 +16,26 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 )
 
-// parcelReadTTL is how long one household-wide read, successful or not, serves every principal's
-// Read, so a tick that refreshes each user's cards reads Home Assistant once.
+// One household-wide read, successful or not, serves every principal, so a tick that refreshes each
+// user's cards reads Home Assistant once.
 const parcelReadTTL = 30 * time.Second
 
-// Failures of Track, which the caller turns into a parcel followed by mail or a prompt for the
-// postcode.
 var (
-	// ErrFollowedByMail means no integration can follow the number for this user: its carrier has
-	// no number-tracking integration, the carrier is ambiguous, or the user has no assigned entry
-	// that can take it.
-	ErrFollowedByMail = parcel.ErrFollowedByMail
-	// ErrPostcodeMissing means the carrier's integration needs the user's postcode and they have none.
+	ErrFollowedByMail  = parcel.ErrFollowedByMail
 	ErrPostcodeMissing = parcel.ErrPostcodeMissing
-	// ErrInvalidNumber means the number is not a tracking number.
-	ErrInvalidNumber = parcel.ErrInvalidNumber
+	ErrInvalidNumber   = parcel.ErrInvalidNumber
 )
 
 type parcelShape int
 
 const (
-	// accountShape is one sensor per account whose attributes list enroute and delivered packages.
+	// One sensor per account whose attributes list enroute and delivered packages.
 	accountShape parcelShape = iota + 1
-	// normalisedShape is the family of carrier integrations that publish a parcels list on several
-	// summary sensors.
+	// A family of carrier integrations that publish a parcels list on several summary sensors.
 	normalisedShape
 )
 
-// parcelDomains is the closed list of Home Assistant integrations whose sensors are read, with the
-// carrier each one's parcels belong to.
+// A closed list: only these integrations' sensors are read.
 var parcelDomains = map[string]struct {
 	shape   parcelShape
 	carrier string
@@ -55,8 +46,7 @@ var parcelDomains = map[string]struct {
 	"gls":    {normalisedShape, "gls"},
 }
 
-// numberTracking maps the domains whose services take a number to the field that picks the entry:
-// the config entry for one, the postcode for the other.
+// The value is the service field that picks the entry.
 var numberTracking = map[string]string{"dhl": "config_entry_id", "gls": "postal_code"}
 
 const (
@@ -64,8 +54,7 @@ const (
 	serviceUntrack = "untrack_parcel"
 )
 
-// sensorSuffixes are the unique ID endings of the summary sensors, with whether each is read. A
-// unique ID matches its longest suffix, so an outgoing sensor is never taken for an incoming one.
+// A unique ID matches its longest suffix, so an outgoing sensor is never taken for an incoming one.
 var sensorSuffixes = []struct {
 	suffix string
 	read   bool
@@ -105,10 +94,6 @@ type refreshFlight struct {
 	err  error
 }
 
-// ParcelSource reads the parcels of the household's carrier integrations in Home Assistant and
-// adds numbers to them. It is the Home Assistant side of Parcels: one household-wide read of the
-// config entries assigned to someone, split by the principal each is assigned to, plus the numbers
-// a principal added.
 type ParcelSource struct {
 	client   *client
 	repo     parcel.Repository
@@ -122,14 +107,14 @@ type ParcelSource struct {
 	entries map[string]*entrySnapshot
 	zone    *time.Location
 	readAt  time.Time
-	// read reports that a refresh was tried, and loaded that one reached Home Assistant.
+	// read means a refresh was tried, loaded that one reached Home Assistant.
 	read    bool
 	loaded  bool
 	lastErr error
 	flight  *refreshFlight
 
 	watchMu sync.Mutex
-	// names maps a lowercased friendly name to the parcel entity that carries it.
+	// Keyed by lowercased friendly name.
 	names   map[string]string
 	exposed map[string]bool
 	warned  map[string]bool
@@ -137,11 +122,8 @@ type ParcelSource struct {
 
 var _ parcel.Sources = (*ParcelSource)(nil)
 
-// NewParcelSource returns the parcel source over the connector's Home Assistant connection.
-// assignments maps a principal to the config entry IDs that are theirs; an entry assigned to two
-// principals is refused. Only assigned entries are ever read. The connector tells the source what
-// the live context lists, to warn when a parcel entity is exposed to Assist; call it before the
-// service handles turns.
+// Only assigned entries are ever read, and an entry assigned to two principals is refused. Call it
+// before the service handles turns.
 func (s *Service) NewParcelSource(assignments map[string][]string, repo parcel.Repository) (*ParcelSource, error) {
 	if repo == nil {
 		return nil, errors.New("the parcel source needs a parcel repository")
@@ -171,10 +153,8 @@ func (p *ParcelSource) Assigned(principalID string) []string {
 	return slices.Clone(p.assigned[principalID])
 }
 
-// refresh runs one read at a time: callers that arrive during one wait for its result, and a read
-// within the TTL, failed ones included, is not repeated. The read runs on its own goroutine and
-// outlives a caller that gives up, so a caller that is cancelled, as at shutdown, returns at once;
-// the read touches only Home Assistant and the source's memory, never the store.
+// The read outlives a caller that gives up, so a cancelled caller returns at once; it touches only
+// Home Assistant and the source's memory, never the store.
 func (p *ParcelSource) refresh(ctx context.Context) error {
 	p.mu.Lock()
 	if p.read && p.now().Sub(p.readAt) < parcelReadTTL {
@@ -308,8 +288,8 @@ func (p *ParcelSource) runRefresh(ctx context.Context) error {
 	return nil
 }
 
-// loadZone reads Home Assistant's own time zone, which timestamps without an offset are in; a
-// failed read keeps the zone already known.
+// Timestamps without an offset are in Home Assistant's own time zone; a failed read keeps the zone
+// already known.
 func (p *ParcelSource) loadZone(ctx context.Context) *time.Location {
 	p.mu.Lock()
 	zone := p.zone
@@ -342,9 +322,7 @@ type configEntry struct {
 	State   string `json:"state"`
 }
 
-// discover finds the config entries of the listed domains and the parcel sensors of the assigned
-// ones over the WebSocket API, on one connection. It also returns the names of every entity of a
-// listed domain's entries, for the exposure check.
+// The names cover every entity of a listed domain's entries, for the exposure check.
 func (p *ParcelSource) discover(ctx context.Context) (map[string]discoveredEntry, []parcelSensor, map[string]string, error) {
 	domains := make([]string, 0, len(parcelDomains))
 	for domain := range parcelDomains {
@@ -395,7 +373,6 @@ func (p *ParcelSource) discover(ctx context.Context) (map[string]discoveredEntry
 	return entries, sensors, names, nil
 }
 
-// readable reports whether a sensor with the unique ID holds incoming parcels of the domain.
 func readable(domain, uniqueID string) bool {
 	switch parcelDomains[domain].shape {
 	case accountShape:
@@ -412,8 +389,7 @@ func readable(domain, uniqueID string) bool {
 	return false
 }
 
-// accountPackage is the part of an account sensor's package the source reads; the status message
-// and the link are outside text and are never decoded.
+// The status message and the link are outside text and are never decoded.
 type accountPackage struct {
 	Key              string `json:"key"`
 	Name             string `json:"name"`
@@ -427,8 +403,8 @@ type accountPackage struct {
 	ExpectedTo       string `json:"expected_to"`
 }
 
-// normalisedParcel is the part of a normalised parcel the source reads. Its raw and history
-// attributes carry addresses and other people's names, so they are not fields here.
+// The raw and history attributes carry addresses and other people's names, so they are not fields
+// here.
 type normalisedParcel struct {
 	Barcode     string `json:"barcode"`
 	Sender      string `json:"sender"`
@@ -449,9 +425,7 @@ type parcelState struct {
 	} `json:"attributes"`
 }
 
-// readEntry reads the entry's sensors and returns its parcels, the friendly names of its entities,
-// and how many items it dropped as unusable. Any failed sensor fails the entry, so a partial read
-// never replaces the last parcels.
+// Any failed sensor fails the entry, so a partial read never replaces the last parcels.
 func (p *ParcelSource) readEntry(ctx context.Context, entryID, domain string, sensors []parcelSensor, zone *time.Location) ([]parcel.Parcel, map[string]string, int, error) {
 	spec := parcelDomains[domain]
 	names := map[string]string{}
@@ -500,11 +474,9 @@ func (p *ParcelSource) readEntry(ctx context.Context, entryID, domain string, se
 	return parcels, names, dropped, nil
 }
 
-// fromAccount maps an account integration's package. Only its delivered flag is a structured
-// status: the status message is the carrier's free text, so a package that is not delivered is in
-// transit. The shipment key is the barcode, the country, and the postcode joined by hyphens, so its
-// first part is the tracking number, which links the parcel and matches it to its mail, when it
-// has the shape of one of the carrier's numbers or of an international postal item's.
+// The status message is the carrier's free text, so only the delivered flag counts. The shipment
+// key is the barcode, the country, and the postcode joined by hyphens, so its first part can be the
+// tracking number.
 func (p *ParcelSource) fromAccount(carrier, entryID string, item accountPackage, delivered bool, zone *time.Location) parcel.Parcel {
 	result := parcel.Parcel{
 		Carrier: carrier, Title: parcel.PlainText(item.Name, 200), Source: parcel.SourceHomeAssistant,
@@ -551,8 +523,8 @@ func (p *ParcelSource) fromNormalised(carrier, entryID string, item normalisedPa
 	return result
 }
 
-// mapStatus reads a normalised integration's status; the family's "returning" is a parcel going
-// back to its sender, which the user needs to hear about as a problem.
+// "returning" is a parcel going back to its sender, which the user needs to hear about as a
+// problem.
 func mapStatus(value string) parcel.Status {
 	if strings.EqualFold(strings.TrimSpace(value), "returning") {
 		return parcel.StatusProblem
@@ -560,8 +532,7 @@ func mapStatus(value string) parcel.Status {
 	return parcel.ParseStatus(value)
 }
 
-// sourceKey is a parcel's SourceKey: "<config entry ID>:<package key or barcode>". Entry IDs hold
-// no colon, so the first colon splits the two.
+// Entry IDs hold no colon, so the first colon splits the two.
 func sourceKey(entryID, key string) string {
 	if key = strings.TrimSpace(key); key == "" {
 		return ""
@@ -574,7 +545,7 @@ var (
 	naiveLayouts  = []string{"2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05", "2006-01-02"}
 )
 
-// parseMoment reads a timestamp; one without an offset is in Home Assistant's time zone.
+// A timestamp without an offset is in Home Assistant's time zone.
 func parseMoment(value string, zone *time.Location) time.Time {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -593,9 +564,7 @@ func parseMoment(value string, zone *time.Location) time.Time {
 	return time.Time{}
 }
 
-// List returns the principal's assigned sources with their state, from the last read: it never
-// reaches Home Assistant, since the settings page renders it on the update loop. Before the first
-// read every source is unknown.
+// Never reaches Home Assistant, since the settings page renders it on the update loop.
 func (p *ParcelSource) List(_ context.Context, principalID string) ([]parcel.SourceInfo, error) {
 	assigned := p.assigned[principalID]
 	if len(assigned) == 0 {
@@ -627,10 +596,8 @@ func (p *ParcelSource) hasLoaded() bool {
 	return p.loaded
 }
 
-// Read returns the principal's parcels: those of the entries assigned to them, whose numbers
-// nobody else added, and those of any assigned entry whose number they added. A principal with no
-// assigned entry has none, since a number is only ever added to the adder's own entry, so their
-// reading never waits on Home Assistant or fails with it.
+// A number is only ever added to the adder's own entry, so a principal with no assigned entry has
+// no parcels, and their reading never waits on Home Assistant or fails with it.
 func (p *ParcelSource) Read(ctx context.Context, principalID string) (parcel.Reading, error) {
 	assigned := p.assigned[principalID]
 	if len(assigned) == 0 {
@@ -705,13 +672,11 @@ func (p *ParcelSource) Read(ctx context.Context, principalID string) (parcel.Rea
 	return reading, nil
 }
 
-// accountLiveness is how long after its last good read an account source still counts as listing
-// every parcel of its carrier, so a short outage does not let mail duplicate its parcels while a
-// broken integration leaves them to mail.
+// A short outage must not let mail duplicate an account's parcels, while a broken integration
+// leaves them to mail.
 const accountLiveness = 24 * time.Hour
 
-// AccountCarriers maps the carrier of each account-shape entry assigned to the principal that read
-// within accountLiveness to whether every parcel it lists has its tracking number.
+// The value is whether every parcel the entry lists has its tracking number.
 func (p *ParcelSource) AccountCarriers(principalID string) map[string]bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -730,8 +695,7 @@ func (p *ParcelSource) AccountCarriers(principalID string) map[string]bool {
 	return carriers
 }
 
-// checkExposure logs one warning for each parcel entity whose name the live context lists, since
-// Assist would then show every user's parcels to everyone.
+// Assist would show an exposed parcel entity, and so every user's parcels, to everyone.
 func (p *ParcelSource) checkExposure(ctx context.Context) {
 	p.watchMu.Lock()
 	var found []string
@@ -748,7 +712,6 @@ func (p *ParcelSource) checkExposure(ctx context.Context) {
 	}
 }
 
-// noteExposed records the names the live context lists and warns about parcel entities among them.
 func (p *ParcelSource) noteExposed(ctx context.Context, exposed []exposedEntity) {
 	names := map[string]bool{}
 	for _, entity := range exposed {
@@ -767,7 +730,7 @@ var (
 	// from abroad, which the carrier's own patterns do not cover.
 	postalItemPattern = regexp.MustCompile(`^[A-Z]{2}[0-9]{9}[A-Z]{2}$`)
 	postcodePattern   = regexp.MustCompile(`^[A-Z0-9]{3,12}$`)
-	// titlePostcode reads the postcode a GLS hub is titled with, "GLS (<postcode>)".
+	// A GLS hub is titled "GLS (<postcode>)".
 	titlePostcode = regexp.MustCompile(`\(([^()]+)\)\s*$`)
 )
 
@@ -775,8 +738,7 @@ func normalisePostcode(value string) string {
 	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(value))
 }
 
-// callTrackingService is the only place the source writes to Home Assistant: the add and remove
-// services of the number-tracking domains.
+// The only place the source writes to Home Assistant.
 func (p *ParcelSource) callTrackingService(ctx context.Context, domain, service string, body map[string]any) error {
 	if _, tracks := numberTracking[domain]; !tracks || (service != serviceTrack && service != serviceUntrack) {
 		return errBadRequest
@@ -784,8 +746,6 @@ func (p *ParcelSource) callTrackingService(ctx context.Context, domain, service 
 	return p.client.postJSON(ctx, "/api/services/"+domain+"/"+service, body, nil)
 }
 
-// resolveCarrier names the carrier whose integration tracks the number. Without a carrier the
-// number must point at exactly one.
 func (p *ParcelSource) resolveCarrier(number, carrier string) (string, error) {
 	carrier = strings.ToLower(strings.TrimSpace(carrier))
 	if carrier == "" {
@@ -810,9 +770,6 @@ func (p *ParcelSource) hasEntry(principalID, domain string) bool {
 	})
 }
 
-// trackingEntry picks the entry of the domain the number is added to: the user's assigned dhl
-// entry, or the assigned gls hub whose postcode is the user's. It returns the postcode to send,
-// and whether the entry already lists the number.
 func (p *ParcelSource) trackingEntry(ctx context.Context, principalID, domain, number string) (string, string, bool, error) {
 	if err := p.refresh(ctx); err != nil && !p.hasLoaded() {
 		return "", "", false, err
@@ -848,10 +805,7 @@ func (p *ParcelSource) trackingEntry(ctx context.Context, principalID, domain, n
 	return "", "", false, ErrFollowedByMail
 }
 
-// Track adds the number to the user's own entry of the carrier's integration, with the postcode
-// from their settings where the integration takes one, and records it as theirs. It reports false,
-// with nothing written or recorded, when the entry already lists the number. The record of the
-// proposal's outcome is the caller's.
+// Returns false, with nothing written or recorded, when the entry already lists the number.
 func (p *ParcelSource) Track(ctx context.Context, principalID, number, carrier string) (parcel.AddedNumber, bool, error) {
 	normalised, ok := parcel.NormalizeNumber(number)
 	if !ok {
@@ -891,8 +845,8 @@ func (p *ParcelSource) Track(ctx context.Context, principalID, number, carrier s
 	return added, true, nil
 }
 
-// untrackBody is the remove service's data. The gls service has no selector and removes the number
-// from whichever hub tracks it; the dhl one acts on one entry.
+// The gls service has no selector and removes the number from whichever hub tracks it; the dhl one
+// acts on one entry.
 func untrackBody(domain, number, entryID string) map[string]any {
 	body := map[string]any{"tracking_code": number}
 	if numberTracking[domain] == "config_entry_id" {
@@ -901,10 +855,9 @@ func untrackBody(domain, number, entryID string) map[string]any {
 	return body
 }
 
-// Untrack removes a number the principal added from Home Assistant and deletes the record. When
-// the removal would also take the number from someone else's parcels, it deletes only the record:
-// another user added the same number, or, for gls, whose remove service acts on every hub, another
-// entry lists it.
+// Only the record is deleted when the removal would take the number from someone else's parcels:
+// another user added it, or another gls entry lists it, since the gls remove service acts on every
+// hub.
 func (p *ParcelSource) Untrack(ctx context.Context, principalID, carrier, number string) error {
 	normalised, ok := parcel.NormalizeNumber(number)
 	if !ok {

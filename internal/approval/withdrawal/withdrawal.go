@@ -1,5 +1,4 @@
-// Package withdrawal offers the model the tool that withdraws its own pending proposals. It is
-// apart from the approval package, which the tool broker's tests reach through judgment.
+// Apart from the approval package, which the tool broker's tests reach through judgment.
 package withdrawal
 
 import (
@@ -27,15 +26,11 @@ var definition = tools.Definition{
 		`"additionalProperties":false}`),
 }
 
-// Withdrawer is the approval service as the tool sees it.
 type Withdrawer interface {
-	// Withdraw withdraws the numbered pending items of the principal's waiting bundle, or all of
-	// them, returning the text for the model and whether the request was refused.
 	Withdraw(ctx context.Context, principalID string, items []int, all bool) (string, bool, error)
 }
 
-// Provider offers proposal_withdraw. It is a write tool, so unattended runs, which cannot propose,
-// do not get it.
+// A write tool, so unattended runs, which cannot propose, do not get it.
 type Provider struct {
 	Withdrawer Withdrawer
 }

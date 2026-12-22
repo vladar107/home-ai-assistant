@@ -96,28 +96,23 @@ var (
 	MemoryReviewingNote     = locale.T("Reviewing the past week now; anything worth learning arrives as cards.", "Подвожу итоги недели; всё, чему стоит научиться, придёт карточками.")
 )
 
-// MemoryController is implemented by the memory service; nil leaves /memory out. Its /settings
-// switch and /privacy line are NewMemorySection's.
 type MemoryController interface {
 	Entries(context.Context, string) ([]memory.Entry, error)
 	Remove(context.Context, string, string) (bool, error)
 	Clear(context.Context, string) (int, error)
-	// HasDailyNotes reports whether the principal holds a daily note, which Clear deletes too.
 	HasDailyNotes(context.Context, string) (bool, error)
 	Enabled(context.Context, string) (bool, error)
 	SetEnabled(context.Context, string, bool) error
-	// LearnsFromFeedback is false while memory is off.
+	// False while memory is off.
 	LearnsFromFeedback(context.Context, string) (bool, error)
 	SetLearnFromFeedback(context.Context, string, bool) error
 	Procedures(context.Context, string) ([]memory.Procedure, error)
 	RemoveProcedure(context.Context, string, string) (bool, error)
-	// LearnsProcedures is false while memory is off.
+	// False while memory is off.
 	LearnsProcedures(context.Context, string) (bool, error)
 	SetLearnProcedures(context.Context, string, bool) error
 }
 
-// NewMemorySection is the page that turns the principal's memory, learning from 👎, learning
-// procedures, and the weekly review on and off.
 func NewMemorySection(memory MemoryController, schedules ScheduleController, logger *slog.Logger, telemetry Telemetry) Section {
 	return memorySection{memory: memory, schedules: schedules, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -248,7 +243,6 @@ func (m memorySection) act(ctx context.Context, principalID string, _ int64, act
 	}
 }
 
-// dailyNoting reports whether the principal's daily notes job exists and is enabled.
 func (m memorySection) dailyNoting(ctx context.Context, principalID string) (bool, error) {
 	jobs, err := m.schedules.Jobs(ctx, principalID)
 	if err != nil {
@@ -263,10 +257,8 @@ func (m memorySection) dailyNoting(ctx context.Context, principalID string) (boo
 	return false, nil
 }
 
-// actOnDaily creates the principal's daily notes job, or deletes it and keeps the notes already
-// written. Turning it on runs nothing at once. A job paused in /jobs is created again rather than
-// resumed, because the run covers nothing said before the job's creation and the user did not agree
-// to notes of the days it was paused.
+// A job paused in /jobs is created again rather than resumed, because the run covers nothing said
+// before the job's creation and the user did not agree to notes of the days it was paused.
 func (m memorySection) actOnDaily(ctx context.Context, principalID, action string) (settingsOutcome, error) {
 	id := schedule.DailyNotesJobID(principalID)
 	logger := m.telemetry.ContextLogger(ctx, m.logger)
@@ -313,7 +305,6 @@ func (m memorySection) actOnDaily(ctx context.Context, principalID, action strin
 	return settingsOutcome{}, nil
 }
 
-// reviewing reports whether the principal's weekly review job exists and is enabled.
 func (m memorySection) reviewing(ctx context.Context, principalID string) (bool, error) {
 	jobs, err := m.schedules.Jobs(ctx, principalID)
 	if err != nil {
@@ -328,8 +319,6 @@ func (m memorySection) reviewing(ctx context.Context, principalID string) (bool,
 	return false, nil
 }
 
-// actOnReview creates or resumes the principal's weekly review job, deletes it, or queues one run of
-// it. Turning it on runs nothing at once; Review now does.
 func (m memorySection) actOnReview(ctx context.Context, principalID, action string) (settingsOutcome, error) {
 	id := schedule.ReviewJobID(principalID)
 	logger := m.telemetry.ContextLogger(ctx, m.logger)
@@ -398,8 +387,6 @@ func (m memorySection) actOnReview(ctx context.Context, principalID, action stri
 	}
 }
 
-// memoryItem is one numbered line of /memory: an entry, or a procedure by its title. remove is the
-// callback action that deletes it.
 type memoryItem struct {
 	id      string
 	heading string
@@ -408,7 +395,6 @@ type memoryItem struct {
 	remove  string
 }
 
-// memoryItems are the principal's entries, instructions first, and then their procedures.
 func memoryItems(ctx context.Context, principalID string, controller MemoryController) ([]memoryItem, error) {
 	entries, err := controller.Entries(ctx, principalID)
 	if err != nil {
@@ -429,8 +415,6 @@ func memoryItems(ctx context.Context, principalID string, controller MemoryContr
 	return items, nil
 }
 
-// renderMemory lists one page of the principal's entries, instructions first, and then their
-// procedures, with Delete buttons numbered like the list. A page past the end shows the last one.
 func renderMemory(ctx context.Context, principalID string, controller MemoryController, page int) (string, InlineKeyboard, error) {
 	entries, err := memoryItems(ctx, principalID, controller)
 	if err != nil {
@@ -532,8 +516,7 @@ type memoryPress struct {
 	page   int
 }
 
-// memoryCallback is mem:<action>:<page> for every action but a delete, which is
-// mem:del:<entry id>:<page>, or mem:pdel:<procedure id>:<page> for a procedure.
+// The form is mem:<action>:<page>, mem:del:<entry id>:<page>, or mem:pdel:<procedure id>:<page>.
 func memoryCallback(action, id string, page int) string {
 	if id == "" {
 		return memoryCallbackPrefix + ":" + action + ":" + strconv.Itoa(page)
@@ -541,8 +524,8 @@ func memoryCallback(action, id string, page int) string {
 	return memoryCallbackPrefix + ":" + action + ":" + id + ":" + strconv.Itoa(page)
 }
 
-// parseMemoryCallback accepts only the fixed vocabulary, so a stale or forged button does nothing
-// beyond refreshing the list.
+// Only the fixed vocabulary is accepted, so a stale or forged button does nothing beyond refreshing
+// the list.
 func parseMemoryCallback(data string) (memoryPress, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return memoryPress{}, false
@@ -573,8 +556,8 @@ func parseMemoryCallback(data string) (memoryPress, bool) {
 	return press, true
 }
 
-// processMemoryPress acts on the principal's own entries and refreshes the /memory message from
-// current state, so a button on an outdated list cannot touch anything but the principal's entry.
+// The message is refreshed from current state, so a button on an outdated list cannot touch
+// anything but the principal's own entry.
 func (s *Service) processMemoryPress(ctx context.Context, callback *CallbackQuery, principalID string, press memoryPress) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "memory." + press.action}
 	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID

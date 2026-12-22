@@ -31,9 +31,8 @@ const (
 	DefaultModelBudget      = 150
 	DefaultProgressInterval = time.Minute
 
-	// maximumOpen is one running task and three queued behind it.
-	maximumOpen = 4
-	// maximumAttempts is how often a task's run may start; a task interrupted that often fails.
+	// One running task and three queued behind it.
+	maximumOpen       = 4
 	maximumAttempts   = 2
 	maximumTitleRunes = 80
 	maximumBriefRunes = 4000
@@ -48,7 +47,7 @@ const (
 	noticeTimeout = 2 * time.Second
 	saveTimeout   = 5 * time.Second
 
-	// webSearchTool is the runtime's own search, which the broker's budget does not count.
+	// The runtime's own search, which the broker's budget does not count.
 	webSearchTool = "web_search"
 )
 
@@ -62,49 +61,35 @@ var (
 	errModelBudget = errors.New("background task reached its model call budget")
 )
 
-// Runner is the turn engine as a background task sees it: one run of the task's own
-// session beside the chat.
 type Runner interface {
 	RunTask(ctx context.Context, run turn.TaskRun) (turn.TaskReply, error)
 }
 
 type Config struct {
-	// Runner runs a task's model turns; it is required.
 	Runner Runner
-	// Timeout caps a task's wall time from its first start; restarts do not extend it.
-	Timeout time.Duration
-	// Grace is how long a task that reached a limit has to write what it has.
-	Grace time.Duration
-	// ToolBudget caps a task's broker tool calls and ModelBudget its model calls.
-	ToolBudget  int
-	ModelBudget int
-	// ProgressInterval is how often the status message is updated while a task runs.
+	// Counted from the task's first start; restarts do not extend it.
+	Timeout          time.Duration
+	Grace            time.Duration
+	ToolBudget       int
+	ModelBudget      int
 	ProgressInterval time.Duration
-	// Cards and Photos send the card a task staged with its report; nil leaves reports text only.
+	// Nil leaves reports text only.
 	Cards  conversation.Cards
 	Photos conversation.PhotoDeliverer
-	// TaskModel is the default a task copies when it is created, and ChatModel what it falls back
-	// to when the principal's subscription cannot run it. Without a TaskModel tasks run on the
-	// runtime's default.
+	// Without a TaskModel tasks run on the runtime's default.
 	TaskModel agentruntime.ModelEffort
 	ChatModel agentruntime.ModelEffort
-	// Models and Usage tell whether the subscription offers the task model; both are optional and
-	// neither is consulted over the network.
+	// Both are optional, and neither is consulted over the network.
 	Models modelcatalog.Reader
 	Usage  modelcatalog.CachedUsage
-	// Proposer records task proposals; without it a task started after outside content was read
-	// is refused.
+	// Without it a task started after outside content was read is refused.
 	Proposer Proposer
-	// Exposure makes task_start wait for confirmation once the conversation has read outside
-	// content; without it tasks always start at once.
-	Exposure ExposureChecker
-	// Telemetry measures task runs; nil measures nothing.
+	// Without it tasks always start at once, even after outside content was read.
+	Exposure  ExposureChecker
 	Telemetry Telemetry
-	// Languages gives each task's status messages and report the principal's interface language;
-	// nil uses the repository when it keeps languages, and otherwise English.
+	// Nil uses the repository when it keeps languages, and otherwise English.
 	Languages locale.Preferences
-	// Traces links a delivered report to the trace of the start that wrote it; nil links nothing.
-	Traces turn.MessageRecorder
+	Traces    turn.MessageRecorder
 }
 
 type Service struct {
@@ -189,8 +174,6 @@ func NewService(cfg Config, repository Repository, chats Chats, messenger Messen
 	return service, nil
 }
 
-// Start fails what was interrupted too often, then resumes every principal's open work: reports
-// still to deliver, interrupted runs, and queued tasks.
 func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	if s.ctx != nil {
@@ -217,8 +200,7 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// Shutdown stops every run. A running task stays running in the store and resumes on the next
-// start.
+// A running task stays running in the store, so it resumes on the next start.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	cancel := s.cancel
@@ -245,8 +227,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 }
 
-// Create queues a task for the principal, started from the given conversation request, and posts
-// its status message as a reply to that request's message.
 func (s *Service) Create(ctx context.Context, principalID, requestID, title, brief string) (Task, error) {
 	title, brief, err := validateBrief(title, brief)
 	if err != nil {
@@ -293,10 +273,7 @@ func (s *Service) Create(ctx context.Context, principalID, requestID, title, bri
 	return task, nil
 }
 
-// EffectiveModel is the pair a task created now for the principal would copy, and why it is the
-// chat default when it is: FallbackCatalog when the principal's readable catalog lacks the task
-// model or its effort, FallbackUsage when the cached usage read marks the model unavailable. An
-// unreadable catalog and a missing usage read are no reason to fall back.
+// An unreadable catalog and a missing usage read are no reason to fall back.
 func (s *Service) EffectiveModel(ctx context.Context, principalID string) (agentruntime.ModelEffort, string) {
 	pair, fallback, err := modelcatalog.Effective(ctx, s.config.Models, s.config.Usage, principalID, s.config.TaskModel, s.config.ChatModel)
 	if err != nil {
@@ -305,8 +282,8 @@ func (s *Service) EffectiveModel(ctx context.Context, principalID string) (agent
 	return pair, fallback
 }
 
-// settleModel gives a task from before the pair was stored the one it runs on: the chat default
-// when it had already started, the task default with the usual check when it is yet to start.
+// A task from before the pair was stored has none: one that had already started keeps the chat
+// default.
 func (s *Service) settleModel(ctx context.Context, task Task) (Task, error) {
 	if task.Model != "" || s.config.TaskModel.Model == "" {
 		return task, nil
@@ -325,7 +302,6 @@ func (s *Service) settleModel(ctx context.Context, task Task) (Task, error) {
 	return task, nil
 }
 
-// validateBrief trims and checks a task's title and brief.
 func validateBrief(title, brief string) (string, string, error) {
 	title, brief = strings.TrimSpace(title), strings.TrimSpace(brief)
 	if title == "" || !utf8.ValidString(title) || utf8.RuneCountInString(title) > maximumTitleRunes || strings.IndexFunc(title, unicode.IsControl) >= 0 {
@@ -337,7 +313,6 @@ func validateBrief(title, brief string) (string, string, error) {
 	return title, brief, nil
 }
 
-// Cancel ends one of the principal's open tasks at once, without a report.
 func (s *Service) Cancel(ctx context.Context, principalID, taskID string) (Task, bool, error) {
 	task, cancelled, err := s.repository.CancelTask(ctx, principalID, taskID, time.Now())
 	if err != nil || !cancelled {
@@ -355,7 +330,6 @@ func (s *Service) Cancel(ctx context.Context, principalID, taskID string) (Task,
 	return task, true, nil
 }
 
-// Tasks lists the principal's open tasks and those finished in the last week, newest last.
 func (s *Service) Tasks(ctx context.Context, principalID string) ([]Task, error) {
 	tasks, err := s.repository.ListTasks(ctx, principalID, time.Now().Add(-listWindow))
 	if err != nil {
@@ -367,13 +341,11 @@ func (s *Service) Tasks(ctx context.Context, principalID string) ([]Task, error)
 	return tasks, nil
 }
 
-// Task returns one of the principal's own tasks.
 func (s *Service) Task(ctx context.Context, principalID, taskID string) (Task, bool, error) {
 	return s.repository.LoadTask(ctx, principalID, taskID)
 }
 
-// PendingNotice tells the principal's next chat turn which task reports reached them since the
-// last turn, so "what did you find?" has something to refer to.
+// Gives "what did you find?" in the next chat turn something to refer to.
 func (s *Service) PendingNotice(principalID string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), noticeTimeout)
 	defer cancel()
@@ -399,15 +371,13 @@ func (s *Service) PendingNotice(principalID string) string {
 	return strings.Join(notices, "\n\n")
 }
 
-// TakeNotice is PendingNotice that also reports whether the notices may retell private content.
-// Every task notice counts as private, as task_result does, because a task's runs do not record
-// whether they read Notion page content or NAS file contents.
+// Every task notice counts as private, because a task's runs do not record whether they read Notion
+// page content or NAS file contents.
 func (s *Service) TakeNotice(principalID string) (string, bool) {
 	text := s.PendingNotice(principalID)
 	return text, text != ""
 }
 
-// Now is the clock task lists are rendered against.
 func (s *Service) Now() time.Time { return time.Now() }
 
 func (s *Service) notify(principalID string) {
@@ -430,7 +400,6 @@ func (s *Service) notify(principalID string) {
 	}
 }
 
-// runWorker does one principal's task work in order, one task at a time.
 func (s *Service) runWorker(ctx context.Context, principalID string, wake <-chan struct{}) {
 	defer s.wg.Done()
 	for {
@@ -463,8 +432,6 @@ func (s *Service) runWorker(ctx context.Context, principalID string, wake <-chan
 	}
 }
 
-// withLanguage reads the principal's interface language when a piece of work starts, so a change
-// made meanwhile reaches the next one.
 func (s *Service) withLanguage(ctx context.Context, principalID string) context.Context {
 	withLanguage, err := locale.ForPrincipal(ctx, s.languages, principalID)
 	if err != nil {
@@ -488,8 +455,7 @@ func (s *Service) retry(ctx context.Context, principalID, taskID, stage string, 
 	}
 }
 
-// execute runs one open task until it finishes, is cancelled, or the service stops. An error means
-// nothing changed and the work should be tried again later.
+// An error means nothing changed and the work should be tried again later.
 func (s *Service) execute(ctx context.Context, task Task) error {
 	if _, found, err := s.chats.ResolveActiveChat(ctx, task.PrincipalID); err != nil {
 		return err
@@ -565,9 +531,7 @@ func (s *Service) execute(ctx context.Context, task Task) error {
 	return nil
 }
 
-// run does the task's model work: its first run or the resumption of an interrupted one, then, if
-// a limit ended it, one short run that asks for what it has. It reports false when the task was
-// cancelled or the service stopped, which leaves the task as it is.
+// False means the task was cancelled or the service stopped, which leaves the task as it is.
 func (s *Service) run(ctx context.Context, task Task, sink *progressSink) (Outcome, bool) {
 	callBudget := max(s.config.ToolBudget-(task.Progress.ToolCalls-task.Progress.WebSearches), 0)
 	limit := "time limit"
@@ -621,13 +585,10 @@ func (s *Service) run(ctx context.Context, task Task, sink *progressSink) (Outco
 	}
 }
 
-// firstMessage tells the sub-agent what it is, so it works through the brief and reports instead
-// of asking questions or offering changes it cannot make.
 func (s *Service) firstMessage(task Task) string {
 	return prompt.BackgroundTask(task.Title, s.config.ToolBudget, Duration(s.config.Timeout), task.Brief)
 }
 
-// watch updates the status message and the stored progress once per interval until stopped.
 func (s *Service) watch(ctx context.Context, task Task, sink *progressSink) func() {
 	stop := make(chan struct{})
 	stopped := make(chan struct{})
@@ -672,9 +633,8 @@ func (s *Service) editStatus(ctx context.Context, task Task) {
 	}
 }
 
-// deliver sends a finished task's report as a reply to the message that asked for it, in its tab. A
-// transient failure returns an error and is retried; a permanent one, or an owner without a chat,
-// ends it.
+// A transient failure returns an error and is retried; a permanent one, or an owner without a chat,
+// ends the delivery.
 func (s *Service) deliver(ctx context.Context, task Task) error {
 	ctx = thread.With(ctx, task.ThreadID)
 	if _, found, err := s.chats.ResolveActiveChat(ctx, task.PrincipalID); err != nil {
@@ -739,7 +699,6 @@ func (s *Service) removeCard(task Task) {
 	}
 }
 
-// progressSink counts what a task's runs use and stops a run that exceeds the model call budget.
 type progressSink struct {
 	mu          sync.Mutex
 	progress    Progress
@@ -771,8 +730,7 @@ func (p *progressSink) Emit(_ context.Context, event agentruntime.Event) error {
 	return nil
 }
 
-// begin starts counting one run, with what stops it once it exceeds the model call budget; nil
-// lets a run go past it, as the report run must.
+// A nil stop lets a run go past the budget, as the report run must.
 func (p *progressSink) begin(stop func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -780,8 +738,7 @@ func (p *progressSink) begin(stop func()) {
 	p.stop = stop
 }
 
-// end stops bounding the run and reports whether it asked for more broker calls than its budget,
-// which means its report was written once further lookups were refused.
+// True means the report was written once further lookups were refused.
 func (p *progressSink) end(budget int) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -807,7 +764,6 @@ func (noTelemetry) StartTask(ctx context.Context, _ string) (context.Context, fu
 	return ctx, func(string, int, int, int64, int64) {}
 }
 
-// firstLines is the start of a report, enough for the chat to know what it said.
 func firstLines(text string) string {
 	var kept []string
 	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
@@ -823,7 +779,7 @@ func firstLines(text string) string {
 	return clip.Runes(joined, maximumNoticeRune)
 }
 
-// inputError is a request the model can correct, returned to it as the tool's result.
+// The text goes back to the model as the tool's result.
 type inputError string
 
 func (e inputError) Error() string { return string(e) }

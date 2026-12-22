@@ -30,8 +30,6 @@ func carrierParcel(carrierID, number string) parcel.Parcel {
 	return found
 }
 
-// Every parcel message goes out without a notification, by day too: the baseline's card and
-// summary, a card for a parcel found later, and a status notice.
 func TestEveryParcelMessageIsSilentByDay(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, "2026-11-10T12:00:00+01:00")
@@ -72,8 +70,6 @@ func TestEveryParcelMessageIsSilentByDay(t *testing.T) {
 	}
 }
 
-// A card's link takes the user's postcode for the carriers whose page can, read when the card is
-// drawn; the stored link and the logs never hold it.
 func TestAParcelCardsLinkCarriesThePostcode(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)
@@ -117,8 +113,6 @@ func TestAParcelCardsLinkCarriesThePostcode(t *testing.T) {
 	}
 }
 
-// Without a postcode of the carrier's country, or when the settings cannot be read, the card keeps
-// the plain link; an order page and a link a source supplied are never rewritten.
 func TestAParcelCardKeepsItsLinkWithoutAUsablePostcode(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)
@@ -164,8 +158,6 @@ func TestAParcelCardKeepsItsLinkWithoutAUsablePostcode(t *testing.T) {
 	}
 }
 
-// A shop named like a domain is drawn with one-dot leaders, so Telegram does not link it, on the
-// text card, the widget, and the notice; the stored text keeps its dots.
 func TestADomainShapedNameIsDrawnUnlinkable(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)
@@ -201,7 +193,7 @@ func TestADomainShapedNameIsDrawnUnlinkable(t *testing.T) {
 	}
 }
 
-// Mail the carrier sends itself records its domain as the sender, which the card does not show.
+// Mail the carrier sends itself records its domain as the sender.
 func TestTheCarriersOwnDomainFromMailIsNotDrawnAsTheSender(t *testing.T) {
 	t.Parallel()
 	r := newParcelRig(t, false)
@@ -221,8 +213,6 @@ func TestTheCarriersOwnDomainFromMailIsNotDrawnAsTheSender(t *testing.T) {
 	}
 }
 
-// A carrier integration's sender that is the carrier's own domain is kept as read but not drawn; a
-// shop's domain is drawn unlinkable.
 func TestTheCarriersOwnDomainFromAnIntegrationIsNotDrawnAsTheSender(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, "2026-11-10T12:00:00+01:00")

@@ -1,7 +1,4 @@
-// Package events lets the user's own systems, such as a backup script or a home automation, message
-// them. Each user keeps up to ten event sources, each with its own bearer token; an event a source
-// posts to POST /api/events reaches only that source's owner, forwarded as it is or assessed by one
-// model turn on the owner's own subscription. Event text is outside content wherever it goes next.
+// Event text is outside content wherever it goes next.
 package events
 
 import (
@@ -39,8 +36,7 @@ const (
 	OutcomeDropped    = "dropped"
 	OutcomeDuplicate  = "duplicate"
 
-	// What an event's assessment decided, kept on the event so a retried delivery never assesses
-	// it again.
+	// Kept on the event so a retried delivery never assesses it again.
 	AssessmentNotify = "notify"
 	AssessmentQuiet  = "quiet"
 	AssessmentFailed = "failed"
@@ -50,22 +46,19 @@ const (
 	MaximumTitleRunes  = 200
 	MaximumTextRunes   = 4000
 	MaximumDedupeRunes = 100
-	// HourlyLimit is how many events one source may post in an hour, duplicates included.
-	HourlyLimit = 60
-	// Retention is how long events are kept, for the rate limit, the dedupe, and conversation.
-	Retention = 30 * 24 * time.Hour
-	// TokenMessageLifetime is how long the message that shows a token stays in the chat.
+	// Duplicates count toward the limit.
+	HourlyLimit          = 60
+	Retention            = 30 * 24 * time.Hour
 	TokenMessageLifetime = 10 * time.Minute
 
 	tokenPrefix = "hae_"
 	tokenBytes  = 32
 
 	dedupeWindow = time.Hour
-	// pendingLifetime is how long an event waits for a delivery that keeps failing before it is
-	// dropped; it would be stale news after that.
+	// An event older than this would be stale news.
 	pendingLifetime = time.Hour
-	// defaultAssessTimeout bounds an assessment well inside a turn's limit: a slow one forwards
-	// the event instead of holding its owner's later events back.
+	// Well inside a turn's limit: a slow assessment forwards the event instead of holding its
+	// owner's later events back.
 	defaultAssessTimeout = 90 * time.Second
 	pruneInterval        = time.Hour
 	defaultTick          = time.Minute
@@ -75,7 +68,6 @@ const (
 	maximumMessage       = 1000
 )
 
-// tokenLength is the length of a token: the prefix and 32 bytes in unpadded base64url.
 var tokenLength = len(tokenPrefix) + base64.RawURLEncoding.EncodedLen(tokenBytes)
 
 var (
@@ -84,8 +76,7 @@ var (
 	ErrNoChat      = errors.New("the user has no active chat")
 )
 
-// Source is one of a user's systems that may post events. TokenHash is the SHA-256 of its token in
-// hex; the token itself is never kept.
+// Only the token's SHA-256 is kept, never the token itself.
 type Source struct {
 	ID          string
 	PrincipalID string
@@ -98,19 +89,16 @@ type Source struct {
 	RotatedAt   time.Time
 }
 
-// Event is one event a source posted, with its source's name, mode, and switch as they are now.
 type Event struct {
-	ID          string
-	PrincipalID string
-	SourceID    string
-	ReceivedAt  time.Time
-	Title       string
-	Text        string
-	Severity    string
-	DedupeKey   string
-	Outcome     string
-	// Assessment is what the event's assessment decided, or "" before it ran, and
-	// AssessedMessage the message it worded.
+	ID              string
+	PrincipalID     string
+	SourceID        string
+	ReceivedAt      time.Time
+	Title           string
+	Text            string
+	Severity        string
+	DedupeKey       string
+	Outcome         string
 	Assessment      string
 	AssessedMessage string
 
@@ -119,7 +107,6 @@ type Event struct {
 	SourceEnabled bool
 }
 
-// Input is the body of a posted event, validated.
 type Input struct {
 	Title     string
 	Text      string
@@ -127,19 +114,16 @@ type Input struct {
 	DedupeKey string
 }
 
-// Admission is what became of a posted event.
 type Admission int
 
 const (
-	// Admitted events are recorded and wait for delivery.
 	Admitted Admission = iota
-	// Duplicated events are recorded, and so counted, but are not delivered again.
+	// Recorded, and so counted toward the hourly limit, but not delivered again.
 	Duplicated
-	// Limited events are over the source's hourly limit and recorded nowhere.
+	// Over the source's hourly limit, and recorded nowhere.
 	Limited
 )
 
-// TokenMessage is a message that showed a token, and when it is to be deleted.
 type TokenMessage struct {
 	PrincipalID string
 	ChatID      int64
@@ -147,8 +131,7 @@ type TokenMessage struct {
 	DeleteAt    time.Time
 }
 
-// Message is what reaches the chat: the source and severity, which the sender renders itself, and
-// the title and text, which it shows as they are, never as formatting.
+// The title and text must be shown as they are, never as formatting.
 type Message struct {
 	Source   string
 	Severity string
@@ -160,23 +143,16 @@ type Repository interface {
 	EventSources(ctx context.Context, principalID string) ([]Source, error)
 	EventSource(ctx context.Context, principalID, id string) (Source, bool, error)
 	EventSourceByTokenHash(ctx context.Context, hash string) (Source, bool, error)
-	// AddEventSource adds the source unless the principal already keeps limit of them.
+	// False means the principal already keeps limit sources.
 	AddEventSource(ctx context.Context, source Source, limit int) (bool, error)
 	RotateEventSourceToken(ctx context.Context, principalID, id, hash string, at time.Time) (bool, error)
 	SetEventSourceEnabled(ctx context.Context, principalID, id string, enabled bool) (bool, error)
 	SetEventSourceMode(ctx context.Context, principalID, id, mode string) (bool, error)
 	RemoveEventSource(ctx context.Context, principalID, id string) (bool, error)
-	// RecordInboundEvent records the event unless its source posted limit events since the instant;
-	// one whose dedupe key the source posted since then is recorded as a duplicate. It also marks
-	// the source used.
 	RecordInboundEvent(ctx context.Context, event Event, since time.Time, limit int) (Admission, error)
-	// PendingInboundEvents lists the events that wait for delivery, oldest first.
 	PendingInboundEvents(ctx context.Context) ([]Event, error)
 	FinishInboundEvent(ctx context.Context, principalID, id, outcome string) (bool, error)
-	// SaveInboundAssessment keeps a pending event's assessment.
 	SaveInboundAssessment(ctx context.Context, principalID, id, assessment, message string) (bool, error)
-	// RecentInboundEvents lists up to limit of the principal's events received since the instant,
-	// newest first, of the named source alone when source is not empty.
 	RecentInboundEvents(ctx context.Context, principalID, source string, since time.Time, limit int) ([]Event, error)
 	PruneInboundEvents(ctx context.Context, before time.Time) error
 	AddEventTokenMessage(ctx context.Context, message TokenMessage) error
@@ -184,49 +160,35 @@ type Repository interface {
 	RemoveEventTokenMessage(ctx context.Context, message TokenMessage) error
 }
 
-// Chats resolves the private chat of a principal who is still allowlisted and enabled.
+// Only a principal who is still allowlisted and enabled has a chat here.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// Sender is the chat as events see it.
 type Sender interface {
 	SendEvent(ctx context.Context, chatID int64, message Message) (int64, error)
-	// SendToken shows a source's token in a message of its own and returns its ID.
 	SendToken(ctx context.Context, chatID int64, source, token string) (int64, error)
 	DeleteMessage(ctx context.Context, chatID, messageID int64) error
 }
 
-// Assessor runs the turn that decides whether an event is worth telling its owner about.
 type Assessor interface {
 	RunAssess(ctx context.Context, principalID, message string) (turn.ScheduledReply, error)
 }
 
-// Telemetry counts events by mode and outcome; no source name is ever a label.
+// No source name may ever be a label.
 type Telemetry interface {
 	RecordInboundEvent(ctx context.Context, principal, mode, outcome string)
 }
 
 type Config struct {
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
-	// Location is the household's time zone, the zone event times are shown in; nil means UTC.
-	Location *time.Location
-	// Tick is how often due token messages are deleted and failed deliveries retried; zero means
-	// a minute.
-	Tick time.Duration
-	// BodyTimeout bounds reading a posted event's body; zero means ten seconds.
-	BodyTimeout time.Duration
-	// AssessTimeout bounds an assessment turn, after which the event is forwarded; zero means 90
-	// seconds.
+	Now           func() time.Time
+	Location      *time.Location
+	Tick          time.Duration
+	BodyTimeout   time.Duration
 	AssessTimeout time.Duration
-	// Feeds are the tabs events are delivered to while the bot has tabs on; nil delivers every
-	// event to the main view.
-	Feeds thread.Feeds
-	// Telemetry counts events; nil counts nothing.
-	Telemetry Telemetry
-	// Traces links a delivered event to the trace of its assessment; nil links nothing.
-	Traces turn.MessageRecorder
+	Feeds         thread.Feeds
+	Telemetry     Telemetry
+	Traces        turn.MessageRecorder
 }
 
 type Service struct {
@@ -245,11 +207,9 @@ type Service struct {
 	assessTimeout time.Duration
 
 	// admit serialises admissions, so the hourly limit holds under concurrent posts.
-	admit sync.Mutex
-	// cycle serialises cycles' housekeeping.
-	cycle  sync.Mutex
-	pruned time.Time
-	// workers are the deliveries running, one per principal at most.
+	admit   sync.Mutex
+	cycle   sync.Mutex
+	pruned  time.Time
 	workers sync.WaitGroup
 
 	mu      sync.Mutex
@@ -257,12 +217,12 @@ type Service struct {
 	done    chan struct{}
 	wake    chan struct{}
 	notices map[string][]string
-	// delivering names the principals whose events a worker is delivering, and again those a
-	// cycle found more events for meanwhile.
+	// again names the principals a cycle found more events for while their worker was still
+	// delivering.
 	delivering map[string]bool
 	again      map[string]bool
-	// decisions keeps each pending event's assessment in memory too, so a retry in this process
-	// never assesses it again even when storing the decision failed.
+	// Kept in memory too, so a retry in this process never assesses an event again even when
+	// storing the decision failed.
 	decisions map[string]decision
 }
 
@@ -308,12 +268,10 @@ func NewService(cfg Config, repository Repository, chats Chats, sender Sender, a
 	}, nil
 }
 
-// Sources lists the principal's sources, oldest first.
 func (s *Service) Sources(ctx context.Context, principalID string) ([]Source, error) {
 	return s.repository.EventSources(ctx, principalID)
 }
 
-// NormalizeName makes a source name one trimmed line, or reports why it cannot be one.
 func NormalizeName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaximumNameRunes {
@@ -322,8 +280,7 @@ func NormalizeName(name string) (string, error) {
 	return name, nil
 }
 
-// Create adds a source in forward mode and shows its token once, in a message deleted after
-// TokenMessageLifetime. A source whose token could not be shown is removed again.
+// The token is shown only once, so a source whose token could not be shown is removed again.
 func (s *Service) Create(ctx context.Context, principalID, name string) (Source, error) {
 	name, err := NormalizeName(name)
 	if err != nil {
@@ -357,8 +314,6 @@ func (s *Service) Create(ctx context.Context, principalID, name string) (Source,
 	return source, nil
 }
 
-// Rotate gives the source a new token and shows it once; the old token stops working at once.
-// False means the principal has no such source.
 func (s *Service) Rotate(ctx context.Context, principalID, id string) (bool, error) {
 	source, found, err := s.repository.EventSource(ctx, principalID, id)
 	if err != nil || !found {
@@ -379,8 +334,8 @@ func (s *Service) Rotate(ctx context.Context, principalID, id string) (bool, err
 	return true, nil
 }
 
-// showToken sends the token to the principal's chat and records the message for deletion. A
-// message whose deletion cannot be recorded is deleted at once.
+// A message whose deletion cannot be recorded is deleted at once, so the token does not stay in the
+// chat.
 func (s *Service) showToken(ctx context.Context, principalID, name, token string) error {
 	chatID, found, err := s.chats.ResolveActiveChat(ctx, principalID)
 	if err != nil {
@@ -416,7 +371,6 @@ func (s *Service) SetMode(ctx context.Context, principalID, id, mode string) (bo
 	return s.repository.SetEventSourceMode(ctx, principalID, id, mode)
 }
 
-// Delete removes the source and its events; its token stops working at once.
 func (s *Service) Delete(ctx context.Context, principalID, id string) (bool, error) {
 	removed, err := s.repository.RemoveEventSource(ctx, principalID, id)
 	if removed {
@@ -425,9 +379,8 @@ func (s *Service) Delete(ctx context.Context, principalID, id string) (bool, err
 	return removed, err
 }
 
-// Authenticate finds the source a bearer token belongs to. A token that names no source, or whose
-// owner is no longer allowlisted or enabled, finds nothing. Sources are looked up by the token's
-// SHA-256, so no comparison ever touches a stored token.
+// Sources are looked up by the token's SHA-256, so no comparison ever touches a stored token. The
+// owner must still be allowlisted and enabled.
 func (s *Service) Authenticate(ctx context.Context, token string) (Source, bool, error) {
 	if len(token) != tokenLength || !strings.HasPrefix(token, tokenPrefix) {
 		return Source{}, false, nil
@@ -443,7 +396,6 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Source, bool,
 	return source, true, nil
 }
 
-// Accept records an event the source posted and wakes its delivery.
 func (s *Service) Accept(ctx context.Context, source Source, input Input) (Event, Admission, error) {
 	id, err := newID()
 	if err != nil {
@@ -471,8 +423,8 @@ func (s *Service) Accept(ctx context.Context, source Source, input Input) (Event
 	return event, admission, nil
 }
 
-// Start begins the delivery loop. Its first cycle deletes the token messages that fell due while
-// the service was down and delivers the events a previous process left pending.
+// The first cycle also deletes the token messages that fell due while the service was down and
+// delivers the events a previous process left pending.
 func (s *Service) Start(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -502,7 +454,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 }
 
-// Wake asks for a cycle now instead of at the next tick.
 func (s *Service) Wake() {
 	select {
 	case s.wake <- struct{}{}:
@@ -526,9 +477,8 @@ func (s *Service) loop(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// Cycle deletes the token messages that are due, prunes old events, and hands each principal's
-// pending events to a delivery of their own, so one user's slow assessment never holds another's
-// events back.
+// Each principal's events get a delivery of their own, so one user's slow assessment never holds
+// another's events back.
 func (s *Service) Cycle(ctx context.Context) {
 	s.cycle.Lock()
 	defer s.cycle.Unlock()
@@ -559,8 +509,7 @@ func (s *Service) Cycle(ctx context.Context) {
 	}
 }
 
-// startDelivery delivers the principal's events in the background, unless a delivery of theirs is
-// already running; that one then asks for another cycle when it ends.
+// A delivery already running asks for another cycle when it ends, so the new events are not lost.
 func (s *Service) startDelivery(ctx context.Context, principalID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -589,8 +538,8 @@ func (s *Service) startDelivery(ctx context.Context, principalID string) {
 	}()
 }
 
-// pendingFor reads the principal's pending events once the delivery slot is held. The cycle's own
-// list can be stale by then: a delivery that just ended may have sent some of them already.
+// Read again once the delivery slot is held: a delivery that just ended may have sent some of the
+// cycle's list already.
 func (s *Service) pendingFor(ctx context.Context, principalID string) []Event {
 	pending, err := s.repository.PendingInboundEvents(ctx)
 	if err != nil {
@@ -608,8 +557,8 @@ func (s *Service) pendingFor(ctx context.Context, principalID string) []Event {
 	return own
 }
 
-// deleteTokenMessages deletes the due token messages. One Telegram will never delete, because it is
-// gone or too old, is forgotten; a transient failure leaves it for the next cycle.
+// A message Telegram will never delete, because it is gone or too old, is forgotten; a transient
+// failure leaves it for the next cycle.
 func (s *Service) deleteTokenMessages(ctx context.Context) {
 	due, err := s.repository.DueEventTokenMessages(ctx, s.now())
 	if err != nil {
@@ -635,8 +584,7 @@ func (s *Service) deleteTokenMessages(ctx context.Context) {
 	}
 }
 
-// deliver sends one pending event to its owner's Events feed, as it is or as its assessment
-// words it. A transient failure leaves it pending for the next cycle, until it is too old to send.
+// A transient failure leaves the event pending for the next cycle, until it is too old to send.
 func (s *Service) deliver(ctx context.Context, event Event) {
 	switch {
 	case s.now().Sub(event.ReceivedAt) > pendingLifetime:
@@ -656,8 +604,8 @@ func (s *Service) deliver(ctx context.Context, event Event) {
 		return
 	}
 	message := Message{Source: event.SourceName, Severity: event.Severity, Title: event.Title, Text: event.Text}
-	// assessed is true when an assessment decided on the event, which only then is linked to its
-	// trace: one forwarded after a failed assessment was not decided on by the model.
+	// An event forwarded after a failed assessment was not decided on by the model, so it is not
+	// linked to the trace.
 	assessed := false
 	if event.SourceMode == ModeAssess {
 		decision := s.decide(ctx, event)
@@ -694,9 +642,7 @@ func (s *Service) deliver(ctx context.Context, event Event) {
 	}
 }
 
-// inFeed returns a context whose sends go to the Events tab. A tab that cannot be had leaves the
-// event in the main view, the resolver logs why, and the next event tries again. The tab is found
-// when the event is sent. A critical event sounds; any other arrives without sound.
+// A tab that cannot be had leaves the event in the main view, and the next event tries again.
 func (s *Service) inFeed(ctx context.Context, event Event, chatID int64) context.Context {
 	if event.Severity == SeverityCritical {
 		ctx = notify.With(ctx, notify.Urgent)
@@ -740,8 +686,7 @@ func (s *Service) logRetry(ctx context.Context, event Event, stage string, err e
 	}
 }
 
-// remember keeps the delivered message for its owner's next conversation turn. Its text came from
-// outside the conversation, so the turn takes it as outside content.
+// The text came from outside the conversation, so the turn takes it as outside content.
 func (s *Service) remember(event Event, message Message) {
 	body := strings.TrimSpace(message.Title + "\n" + message.Text)
 	text := fmt.Sprintf("The user's event source %q just sent them this message (event id %s):\n%s",
@@ -755,7 +700,6 @@ func (s *Service) remember(event Event, message Message) {
 	s.notices[event.PrincipalID] = notices
 }
 
-// PendingNotice returns and forgets the events delivered since the principal's last turn.
 func (s *Service) PendingNotice(principalID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -771,7 +715,6 @@ func isPermanent(err error) bool {
 	return errors.As(err, &permanent) && permanent.Permanent()
 }
 
-// mintToken returns a new token and the hash that is kept of it.
 func mintToken() (string, string, error) {
 	var value [tokenBytes]byte
 	if _, err := rand.Read(value[:]); err != nil {
@@ -786,8 +729,7 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// LooksLikeToken reports whether text carries an event token, so a pasted one never reaches the
-// model.
+// A pasted event token must never reach the model.
 func LooksLikeToken(text string) bool {
 	for index := strings.Index(text, tokenPrefix); index >= 0; {
 		candidate := text[index:]

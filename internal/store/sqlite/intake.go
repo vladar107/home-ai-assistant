@@ -99,8 +99,8 @@ func (s *Store) PendingIntakeRecords(ctx context.Context, principalID string) ([
 		 WHERE principal_id = ? AND json_array_length(pending_actions) > 0 ORDER BY created_at, rowid`, principalID)
 }
 
-// SetIntakePendingActions leaves updated_at alone: it times the record's own fields, which a
-// confirmed change to the record checks.
+// Leaves updated_at alone: it times the record's own fields, which a confirmed change to the record
+// checks.
 func (s *Store) SetIntakePendingActions(ctx context.Context, principalID, id string, actions []intake.Action) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set intake actions: SQLite store is not open")
@@ -124,7 +124,6 @@ func (s *Store) LoadIntakeRecordBySource(ctx context.Context, principalID, sourc
 		principalID, source, sourceRef))
 }
 
-// IntakeMailRecorded reports whether the inbox intake recorded the message of the account.
 func (s *Store) IntakeMailRecorded(ctx context.Context, principalID, account, messageID string) (bool, error) {
 	_, found, err := s.LoadIntakeRecordBySource(ctx, principalID, intake.SourceMail, account+"/"+messageID)
 	return found, err
@@ -153,8 +152,8 @@ func (s *Store) UpdateIntakeRecord(ctx context.Context, record intake.Record, ex
 	return updated == 1, nil
 }
 
-// ListIntakeRecords narrows by kind in SQL, letting through every kind outside ASCII, whose case
-// SQLite's lower() does not fold, and then compares with full case folding.
+// SQLite's lower() does not fold case outside ASCII, so SQL lets every such kind through and full
+// case folding is applied after.
 func (s *Store) ListIntakeRecords(ctx context.Context, principalID, kind string, limit int) ([]intake.Record, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list intake records: SQLite store is not open")

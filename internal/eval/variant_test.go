@@ -184,7 +184,6 @@ func TestLoadVariantDecodesToolDeferral(t *testing.T) {
 	}
 }
 
-// groupedProvider offers one deferred tool in a group.
 type groupedProvider struct{}
 
 func (groupedProvider) Contribute(context.Context, string) (tools.Contribution, error) {

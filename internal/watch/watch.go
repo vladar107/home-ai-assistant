@@ -1,10 +1,3 @@
-// Package watch checks a user's trains, buses, routes, stations, home devices, the rain forecast,
-// and anything else the assistant can look at during a daily window and tells them only when
-// something changes. An
-// evaluator registered per kind turns one check into a normalized state, the service compares it
-// with the last state stored for that day's window, and a change into a triggering state becomes a
-// durable alert. Every kind but agent checks in code, without a model; an agent watch runs one
-// read-only model turn per check on its owner's own subscription.
 package watch
 
 import (
@@ -31,65 +24,47 @@ const (
 	KindHome        = "home"
 	KindAgent       = "agent"
 	KindWeather     = "weather"
-	// KindPlace alerts on arriving at or leaving a saved place, on the user's live location
-	// updates rather than on the check loop.
+	// Alerts on the user's live location updates rather than on the check loop.
 	KindPlace = "place"
 
 	ModeTrain = "train"
 	ModeBus   = "bus"
 
-	// Departure triggers.
 	TriggerCancelled       = "cancelled"
 	TriggerPartlyCancelled = "partly_cancelled"
 	TriggerDelay           = "delay"
 	TriggerPlatform        = "platform"
-	// Route triggers: a leg failing any departure trigger, or the arrival target no longer met.
-	TriggerLeg     = "leg"
-	TriggerArrival = "arrival"
-	// Disruption triggers.
-	TriggerNew     = "new"
-	TriggerChanged = "changed"
-	// Home triggers: the watched condition starting to hold, and ending after an alert.
-	TriggerEnter = "enter"
-	TriggerClear = "clear"
-	// Agent trigger: the reported value changing while the condition keeps holding.
-	TriggerChange = "change"
-	// Place triggers: arriving at the place and leaving it.
-	TriggerArrive = "arrive"
-	TriggerLeave  = "leave"
+	TriggerLeg             = "leg"
+	TriggerArrival         = "arrival"
+	TriggerNew             = "new"
+	TriggerChanged         = "changed"
+	TriggerEnter           = "enter"
+	TriggerClear           = "clear"
+	TriggerChange          = "change"
+	TriggerArrive          = "arrive"
+	TriggerLeave           = "leave"
 
 	MaximumWatchesPerPrincipal = 20
-	// MaximumAgentWatchesPerPrincipal is how many of a principal's watches may be agent watches,
-	// each of which costs a model turn per check.
+	// Each agent watch costs a model turn per check.
 	MaximumAgentWatchesPerPrincipal = 5
-	// MaximumMessages caps what one window of one transit watch may send, alerts and notices
-	// together; a home or agent watch may send MaximumHomeMessages.
-	MaximumMessages     = 5
-	MaximumHomeMessages = 10
-	// FailureNoticeAfter is how many checks in a row must fail before the owner is told, once.
-	FailureNoticeAfter = 3
+	MaximumMessages                 = 5
+	MaximumHomeMessages             = 10
+	FailureNoticeAfter              = 3
 
 	DefaultLead         = 90 * time.Minute
 	DefaultDelayMinutes = 5
 	CheckInterval       = 5 * time.Minute
 	FinalCheckInterval  = 2 * time.Minute
-	// FinalStretch is the end of the window where checks run at FinalCheckInterval.
-	FinalStretch = 30 * time.Minute
-	// HomeCheckInterval is how often a home watch is checked, all through its window.
-	HomeCheckInterval = time.Minute
-	// HomeAlertLifetime is how long a home alert stays deliverable after it is queued, since its
-	// window may end at midnight.
+	FinalStretch        = 30 * time.Minute
+	HomeCheckInterval   = time.Minute
+	// The window of a home watch may end at midnight, so its alerts get a lifetime of their own.
 	HomeAlertLifetime = 30 * time.Minute
-	// AgentPollInterval is how often the service asks an agent watch's evaluator whether a check is
-	// due or done; the watch's own interval_minutes sets how often a check actually runs.
-	AgentPollInterval = time.Minute
-	// DefaultAgentIntervalMinutes is how often an agent watch checks when the user names no pace.
+	// Only how often the evaluator is asked; the watch's own interval_minutes sets how often a
+	// check actually runs.
+	AgentPollInterval           = time.Minute
 	DefaultAgentIntervalMinutes = 60
-	// WeatherCheckInterval is how often a weather watch is checked, which is also how long one
-	// forecast is reused.
+	// Also how long one forecast is reused.
 	WeatherCheckInterval = 10 * time.Minute
-	// DefaultWithinMinutes and DefaultThresholdMM are how far ahead a weather watch looks and the
-	// precipitation in one 15-minute slot that counts, when the user names neither.
 	DefaultWithinMinutes = 60
 	DefaultThresholdMM   = 0.2
 
@@ -124,15 +99,11 @@ const (
 	defaultCheckDeadline = 30 * time.Second
 )
 
-// ErrTooManyWatches reports that the principal already holds MaximumWatchesPerPrincipal watches.
 var ErrTooManyWatches = errors.New("the principal already has the maximum number of watches")
 
-// ErrSkip is returned by an evaluator that has nothing to check right now, such as when the owner
-// has switched the integration off. The service then skips the check: it counts no failure and
-// changes no state.
+// The service then skips the check: it counts no failure and changes no state.
 var ErrSkip = errors.New("the check is skipped")
 
-// kindTriggers lists each kind's triggers in the order they are shown.
 var kindTriggers = map[string][]string{
 	KindDeparture:   {TriggerCancelled, TriggerPartlyCancelled, TriggerDelay, TriggerPlatform},
 	KindRoute:       {TriggerLeg, TriggerArrival},
@@ -159,40 +130,29 @@ var (
 	triggerLeave           = locale.T("leaving", "уход")
 )
 
-// Target is what a watch looks at. A departure watch is a train (From, To, optional Via) or a bus
-// (Stop, Line); a disruption watch has Stations; a route watch names a saved route; a home watch
-// has the Entity ID of a Home Assistant entity and, as resolved, its friendly Name; an agent watch
-// has only a short Name the model gives it; a weather watch has a place's Name with its Latitude and
-// Longitude as found, or Current for wherever the user's shared location is at each check; a place
-// watch has the saved place's Name and, as resolved, its ID in Place.
 type Target struct {
-	Mode     string   `json:"mode,omitempty"`
-	From     string   `json:"from,omitempty"`
-	To       string   `json:"to,omitempty"`
-	Via      string   `json:"via,omitempty"`
-	Stop     string   `json:"stop,omitempty"`
-	Line     string   `json:"line,omitempty"`
-	Stations []string `json:"stations,omitempty"`
-	Route    string   `json:"route,omitempty"`
-	Entity   string   `json:"entity,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	// Latitude and Longitude are a weather watch's named place as found when it was saved.
+	Mode      string   `json:"mode,omitempty"`
+	From      string   `json:"from,omitempty"`
+	To        string   `json:"to,omitempty"`
+	Via       string   `json:"via,omitempty"`
+	Stop      string   `json:"stop,omitempty"`
+	Line      string   `json:"line,omitempty"`
+	Stations  []string `json:"stations,omitempty"`
+	Route     string   `json:"route,omitempty"`
+	Entity    string   `json:"entity,omitempty"`
+	Name      string   `json:"name,omitempty"`
 	Latitude  *float64 `json:"latitude,omitempty"`
 	Longitude *float64 `json:"longitude,omitempty"`
 	Current   bool     `json:"current,omitempty"`
 	Place     string   `json:"place,omitempty"`
 }
 
-// Weather is what a weather watch counts as rain coming: ThresholdMM or more precipitation in one
-// 15-minute slot of the next WithinMinutes.
 type Weather struct {
 	WithinMinutes int     `json:"within_minutes"`
 	ThresholdMM   float64 `json:"threshold_mm"`
 }
 
-// Condition is what a home watch waits for: the entity being in one of State, or its numeric value
-// being Above or Below a threshold. Exactly one of the three is set. ForMinutes, when not zero, is
-// how long it must have held before it counts.
+// Exactly one of State, Above, and Below is set.
 type Condition struct {
 	State      []string `json:"state,omitempty"`
 	Above      *float64 `json:"above,omitempty"`
@@ -209,10 +169,8 @@ var (
 	conditionFor   = locale.T(" for %d min", " в течение %d мин")
 )
 
-// Describe is the condition as the user reads it, such as "open for 10 min" or "above -15".
 func (c Condition) Describe() string { return c.DescribeIn(locale.English) }
 
-// DescribeIn is Describe in a language; the states are the device's own values.
 func (c Condition) DescribeIn(language locale.Language) string {
 	var text string
 	switch {
@@ -229,9 +187,6 @@ func (c Condition) DescribeIn(language locale.Language) string {
 	return text
 }
 
-// Check is what an agent watch asks a model turn to find out: the Instruction says what to look at
-// and how, and the Condition when the user wants to hear about it. A check runs every
-// IntervalMinutes, and the watch is deleted after Until, a local date, when one is set.
 type Check struct {
 	Instruction     string `json:"instruction"`
 	Condition       string `json:"condition"`
@@ -241,11 +196,8 @@ type Check struct {
 
 func (c Check) interval() time.Duration { return time.Duration(c.IntervalMinutes) * time.Minute }
 
-// Spec is a watch as the user confirms it. Start and End bound its daily window as local HH:MM
-// times; for a departure or a route End is the planned departure, and a home or agent watch may end
-// at "24:00", the end of the day. A watch runs on Days, or once on Date and then expires. Language,
-// such as Russian, is what its messages are rewritten into before they are sent; empty means the
-// English text as is.
+// For a departure or a route End is the planned departure, and a home or agent watch may end at
+// "24:00". An empty Language sends the English text as is.
 type Spec struct {
 	Kind         string     `json:"kind"`
 	Target       Target     `json:"target"`
@@ -262,94 +214,66 @@ type Spec struct {
 	Language     string     `json:"language,omitempty"`
 }
 
-// Watch is one principal's stored watch. MutedOn is the local date "Mute today" silenced.
+// MutedOn is the local date that "Mute today" silenced.
 type Watch struct {
 	ID          string
 	PrincipalID string
 	Spec
-	Enabled bool
-	MutedOn string
-	// TravelPause keeps the watch from being checked or alerting while its owner is on a trip.
+	Enabled     bool
+	MutedOn     string
 	TravelPause bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
-	// SummaryMessageID is the message pinned in an agent watch's tab that sums the watch up, zero
-	// when there is none. It means something only in the chat it was sent to, so an Undo's record
-	// of a watch leaves it out.
+	// Means something only in the chat it was sent to, so an Undo's record of a watch leaves it
+	// out.
 	SummaryMessageID int64 `json:"-"`
-	// OutsideAt is when the watch was set up or changed at once after its conversation read
-	// outside content; zero when it never was. Its checks then start external, with no trusted
-	// instruction.
+	// Set when the watch was set up or changed after its conversation read outside content; its
+	// checks then start external, with no trusted instruction.
 	OutsideAt time.Time
 }
 
-// Occurrence is one day's window of a watch, as an evaluator receives it.
 type Occurrence struct {
-	// Date is the window's local date, YYYY-MM-DD.
 	Date  string
 	Start time.Time
-	// End closes the window; for a departure or a route it is the planned departure.
-	End time.Time
-	// Cache answers identical upstream queries once within one check cycle.
+	// For a departure or a route it is the planned departure.
+	End   time.Time
 	Cache *Cache
-	// Previous is the State of the window's last successful check, empty before the first. A home
-	// watch whose window directly follows the previous day's, from 00:00 after a 24:00 end, starts
-	// from that day's last State; any other window starts empty.
+	// A home watch whose window directly follows the previous day's starts from that day's last
+	// State; any other window starts empty.
 	Previous string
-	// Since is when the watched condition started holding, as the previous check reported it; zero
-	// when it was not holding. It is carried across midnight like Previous.
+	// Carried across midnight like Previous.
 	Since time.Time
-	// Checked is when the watch was last checked, successfully or not; zero before its first check.
 	// An agent watch's window starts from the previous window's Previous, Since, and Checked
 	// whatever the gap, since what it watches changes over days rather than within one.
 	Checked time.Time
 }
 
-// Evaluator checks the watches of one kind. It must be safe to call from one goroutine at a time
-// and should route its upstream queries through Cached with the occurrence's cache.
+// Route upstream queries through Cached with the occurrence's cache.
 type Evaluator interface {
 	Evaluate(ctx context.Context, principalID string, watch Watch, occurrence Occurrence) (Observation, error)
 }
 
-// Resolver is an evaluator that checks a watch's target for its owner before the watch is
-// proposed, such as that the owner's integration is on and its names mean one station or stop. It
-// returns the spec with the names as the service knows them.
 type Resolver interface {
 	Resolve(ctx context.Context, principalID string, spec Spec) (Spec, error)
 }
 
-// Observation is what one check saw. The service compares State with the previous check's State
-// and alerts only when it changes to one where Triggered is set; it sends "back to normal" when it
-// later changes to one where it is not, if an alert went out before.
 type Observation struct {
-	// State is the normalized result, such as "cancelled" or "delay>=5|platform=7b". Identical
-	// upstream data must give an identical State, and what should not alert on its own, such as a
-	// delay growing by a minute, must be normalized away. It must not be empty.
-	State string
-	// Triggered reports whether State matches one of the watch's triggers.
+	// Identical upstream data must give an identical State, and what should not alert on its own,
+	// such as a delay growing by a minute, must be normalized away. It must not be empty.
+	State     string
 	Triggered bool
-	// Headline is the alert's first line, such as "The 07:42 to Zwolle is cancelled."; for a state
-	// that is not triggered it may say what is normal again.
-	Headline string
-	// Details are further lines of the alert, such as the reason or an alternative.
-	Details []string
-	// Links are the lines an agent watch's alert carries between the headline and the details, one
-	// for the page of each thing found.
-	Links []string
-	// Silent stores a changed State without any message, for a change the watch's triggers leave
-	// out, such as one of several disruptions ending, while what was alerted on still holds.
+	Headline  string
+	Details   []string
+	Links     []string
+	// For a change the watch's triggers leave out, such as one of several disruptions ending, while
+	// what was alerted on still holds.
 	Silent bool
-	// Since is when the watched condition started holding, zero when it does not hold. The service
-	// stores it with every successful check and hands it back as Occurrence.Since.
-	Since time.Time
-	// Private is set when the check read content that must stay private, such as Notion pages, so
-	// a turn that is told about the alert becomes private too.
+	Since  time.Time
+	// A turn that is told about the alert becomes private too.
 	Private bool
-	// Trace names the trace of the check turn that made the observation, empty for a check in code.
-	Trace string
+	Trace   string
 }
 
-// UpstreamError marks a check that failed because an outside service did, for metrics.
 type UpstreamError struct {
 	Service string
 	Err     error
@@ -358,24 +282,20 @@ type UpstreamError struct {
 func (e *UpstreamError) Error() string { return e.Service + ": " + e.Err.Error() }
 func (e *UpstreamError) Unwrap() error { return e.Err }
 
-// State is what the service remembers about one window of one watch between checks.
 type State struct {
-	WatchID     string
-	PrincipalID string
-	Occurrence  string
-	Key         string
-	// Alerted is set while the last alert sent has not been followed by "back to normal".
+	WatchID        string
+	PrincipalID    string
+	Occurrence     string
+	Key            string
 	Alerted        bool
 	Messages       int
 	Failures       int
 	FailureNoticed bool
-	// Since is Observation.Since of the last successful check.
-	Since     time.Time
-	CheckedAt time.Time
+	Since          time.Time
+	CheckedAt      time.Time
 }
 
-// Alert is one message a watch owes its owner. Kind, Enabled, MutedOn, TravelPause, and Language are
-// read from the watch with it.
+// Kind, Enabled, MutedOn, TravelPause, and Language are read from the watch along with the alert.
 type Alert struct {
 	ID          string
 	WatchID     string
@@ -390,21 +310,13 @@ type Alert struct {
 	MutedOn     string
 	TravelPause bool
 	Language    string
-	// Private is Observation.Private of the check that queued the alert.
-	Private bool
-	// Label is the watch's Label when the alert is read for delivery.
-	Label string
-	// Rules is the watch's definition as Describe gives it when the alert is read for delivery.
-	Rules string
-	// Trace is Observation.Trace of the check that queued the alert.
-	Trace string
-	// Outside is true when the watch carries the outside-origin mark when the alert is read for
-	// delivery.
-	Outside bool
+	Private     bool
+	Label       string
+	Rules       string
+	Trace       string
+	Outside     bool
 }
 
-// AlertMessage is a delivered alert as it reached its owner: the Telegram message it was sent as,
-// the tab it landed in, and its watch and text as they were then.
 type AlertMessage struct {
 	PrincipalID string
 	MessageID   int64
@@ -412,51 +324,41 @@ type AlertMessage struct {
 	WatchID     string
 	WatchLabel  string
 	Text        string
-	// Private is true when the text may retell private content the check read, and External when
-	// a model wrote it from what it read outside the household.
+	// Private means the text may retell private content; External that a model wrote it from what
+	// it read outside the household.
 	Private  bool
 	External bool
 	SentAt   time.Time
 }
 
 type Repository interface {
-	// CreateWatch stores a new watch unless the principal already holds limit watches, which
-	// returns ErrTooManyWatches. A watch whose ID exists is left alone and reported as not created.
+	// A watch whose ID exists is left alone and reported as not created.
 	CreateWatch(ctx context.Context, watch Watch, limit int) (bool, error)
 	ListWatches(ctx context.Context, principalID string) ([]Watch, error)
 	LoadWatch(ctx context.Context, principalID, watchID string) (Watch, bool, error)
-	// AllWatches returns every principal's watches, for the check loop.
 	AllWatches(ctx context.Context) ([]Watch, error)
-	// UpdateWatch replaces a watch's definition and travel flag and forgets its window states,
-	// keeping its owner, pause, and mute. A watch changed since expectedUpdatedAt is left alone and reported as not updated.
+	// Forgets the window states but keeps the pause and mute. A watch changed since
+	// expectedUpdatedAt is left alone and reported as not updated.
 	UpdateWatch(ctx context.Context, watch Watch, expectedUpdatedAt time.Time) (bool, error)
 	SetWatchEnabled(ctx context.Context, principalID, watchID string, enabled bool, now time.Time) (bool, error)
 	MuteWatch(ctx context.Context, principalID, watchID, date string) (bool, error)
 	SetWatchTravelPause(ctx context.Context, principalID, watchID string, on bool) (bool, error)
-	// SetWatchSummary records the message pinned in the watch's tab; zero forgets it.
+	// Zero forgets the message.
 	SetWatchSummary(ctx context.Context, principalID, watchID string, messageID int64) error
 	DeleteWatch(ctx context.Context, principalID, watchID string) (bool, error)
-	// DeleteUnchangedWatch deletes the watch only while it was last changed at updatedAt.
 	DeleteUnchangedWatch(ctx context.Context, principalID, watchID string, updatedAt time.Time) (bool, error)
 	LoadWatchState(ctx context.Context, watchID, occurrence string) (State, bool, error)
-	// LastWatchAlertSequence returns the highest sequence queued for a window, 0 if none, so a
-	// window whose state was reset by an edit continues numbering after the alerts it already sent.
+	// Lets a window whose state was reset by an edit continue numbering after the alerts it already
+	// sent.
 	LastWatchAlertSequence(ctx context.Context, watchID, occurrence string) (int, error)
-	// LatestWatchStateBefore returns the watch's newest window state for a date before occurrence.
 	LatestWatchStateBefore(ctx context.Context, watchID, occurrence string) (State, bool, error)
-	// SaveWatchCheck stores a window's state after a check and, when alert is set, queues it in the
-	// same transaction. An alert already queued under the same sequence is not queued again.
+	// An alert already queued under the same sequence is not queued again.
 	SaveWatchCheck(ctx context.Context, state State, alert *Alert, now time.Time) error
-	// ReadyWatchAlerts returns the alerts still to be sent, oldest first, with their watch's fields.
 	ReadyWatchAlerts(ctx context.Context) ([]Alert, error)
-	// FinishWatchAlert moves a ready alert to delivered, dropped, or failed, forgetting its text.
+	// Forgets the alert's text.
 	FinishWatchAlert(ctx context.Context, alertID, status, reason string, now time.Time) (bool, error)
-	// PruneWatchHistory removes window states and finished alerts last changed before the instant.
 	PruneWatchHistory(ctx context.Context, before time.Time) error
-	// SaveWatchAlertMessage keeps a delivered alert's message, then drops the principal's oldest
-	// beyond keep; the job report pruning removes old ones.
 	SaveWatchAlertMessage(ctx context.Context, message AlertMessage, keep int) error
-	// WatchAlertByMessage returns the principal's alert that was sent as the given message.
 	WatchAlertByMessage(ctx context.Context, principalID string, messageID int64) (AlertMessage, bool, error)
 }
 
@@ -473,10 +375,8 @@ var (
 	yourLocation     = locale.T("your location", "твоя геопозиция")
 )
 
-// Label names a watch the way the user reads it in alerts and lists.
 func (s Spec) Label() string { return s.LabelIn(locale.English) }
 
-// LabelIn is Label in a language; names, stations and lines are the user's or the operator's own.
 func (s Spec) LabelIn(language locale.Language) string {
 	target := s.Target
 	switch s.Kind {
@@ -519,7 +419,6 @@ func (s Spec) LabelIn(language locale.Language) string {
 	}
 }
 
-// placeName is where a weather watch looks.
 func (s Spec) placeName() string { return s.placeNameIn(locale.English) }
 
 func (s Spec) placeNameIn(language locale.Language) string {
@@ -535,10 +434,8 @@ var (
 	allDayWindow  = locale.T("all day", "весь день")
 )
 
-// DescribeDays is when a watch runs, such as "Mon–Fri" or "once, Mon 5 Oct".
 func (s Spec) DescribeDays() string { return s.DescribeDaysIn(locale.English) }
 
-// DescribeDaysIn is DescribeDays in a language.
 func (s Spec) DescribeDaysIn(language locale.Language) string {
 	days := s.describeDays(language)
 	if s.Check != nil && s.Check.Until != "" {
@@ -562,10 +459,8 @@ func (s Spec) describeDays(language locale.Language) string {
 	return weekday.DescribeFor(locale.With(context.Background(), language), s.Days)
 }
 
-// DescribeTriggers lists what the watch alerts on.
 func (s Spec) DescribeTriggers() string { return s.DescribeTriggersIn(locale.English) }
 
-// DescribeTriggersIn is DescribeTriggers in a language.
 func (s Spec) DescribeTriggersIn(language locale.Language) string {
 	described := make([]string, 0, len(s.Triggers))
 	for _, trigger := range s.Triggers {
@@ -603,10 +498,8 @@ func (s Spec) DescribeTriggersIn(language locale.Language) string {
 	return strings.Join(described, ", ")
 }
 
-// DescribeWindow is the daily window, such as "07:00–09:30", or "all day" for a whole-day one.
 func (s Spec) DescribeWindow() string { return s.DescribeWindowIn(locale.English) }
 
-// DescribeWindowIn is DescribeWindow in a language.
 func (s Spec) DescribeWindowIn(language locale.Language) string {
 	if s.Start == startOfDay && s.End == endOfDay {
 		return allDayWindow.In(language)
@@ -645,11 +538,8 @@ func (s Spec) checkEveryIn(language locale.Language) string {
 	return checkedTransit.FormatIn(language, int(CheckInterval.Minutes()), int(FinalCheckInterval.Minutes()), int(FinalStretch.Minutes()))
 }
 
-// Describe is the watch's definition as the user confirms it.
 func (s Spec) Describe() string { return s.DescribeIn(locale.English) }
 
-// DescribeIn is Describe in a language. The instruction, condition text and message language are
-// the user's own words.
 func (s Spec) DescribeIn(language locale.Language) string {
 	var lines []string
 	if s.Kind == KindAgent && s.Check != nil {
@@ -669,7 +559,6 @@ func (s Spec) DescribeIn(language locale.Language) string {
 	return strings.Join(lines, "\n")
 }
 
-// OccurrenceAt returns the window of the local day that contains now, if the watch runs that day.
 func (s Spec) OccurrenceAt(now time.Time) (Occurrence, bool) {
 	location, err := localtime.LoadZone(s.Zone)
 	if err != nil {
@@ -695,8 +584,6 @@ func (s Spec) OccurrenceAt(now time.Time) (Occurrence, bool) {
 	return Occurrence{Date: date, Start: start, End: end}, true
 }
 
-// Expired reports whether a one-off watch's window, or the last day of an agent watch with an
-// end date, has ended.
 func (s Spec) Expired(now time.Time) bool {
 	last := s.Date
 	if s.Check != nil && s.Check.Until != "" {
@@ -719,23 +606,16 @@ func (s Spec) Expired(now time.Time) bool {
 
 var weatherThreshold = locale.T("%s mm or more in 15 minutes within the next %d minutes", "от %s мм за 15 минут в ближайшие %d мин")
 
-// Describe is how much rain within how long counts, such as "0.2 mm or more in 15 minutes within
-// the next 60 minutes".
 func (w Weather) Describe() string { return w.DescribeIn(locale.English) }
 
-// DescribeIn is Describe in a language.
 func (w Weather) DescribeIn(language locale.Language) string {
 	return weatherThreshold.FormatIn(language, strconv.FormatFloat(w.ThresholdMM, 'f', -1, 64), w.WithinMinutes)
 }
 
-// allDay reports whether a kind is watched through whole days by default rather than around a
-// departure or within a short fixed window.
 func allDay(kind string) bool {
 	return kind == KindHome || kind == KindAgent || kind == KindWeather || kind == KindPlace
 }
 
-// normalize validates a spec and puts it in its canonical form: defaults filled in, triggers and
-// days in their fixed order, and names trimmed. now rejects a one-off window already over.
 func normalize(spec Spec, now time.Time) (Spec, error) {
 	spec, err := normalizeWhat(spec)
 	if err != nil {
@@ -744,8 +624,7 @@ func normalize(spec Spec, now time.Time) (Spec, error) {
 	return normalizeWhen(spec, now)
 }
 
-// normalizeWhat validates what a spec watches and when it alerts, without its days and window, as
-// a job's condition, which is checked at one instant, has neither.
+// Leaves out days and window, because a job's condition is checked at one instant and has neither.
 func normalizeWhat(spec Spec) (Spec, error) {
 	allowed, known := kindTriggers[spec.Kind]
 	if !known {
@@ -802,7 +681,6 @@ func normalizeWhat(spec Spec) (Spec, error) {
 	return spec, nil
 }
 
-// normalizeWhen validates a spec's days and window.
 func normalizeWhen(spec Spec, now time.Time) (Spec, error) {
 	location, err := localtime.LoadZone(spec.Zone)
 	if err != nil {
@@ -949,7 +827,6 @@ func normalizeTarget(kind string, target Target) (Target, error) {
 	return normalized, err
 }
 
-// normalizeWeather fills in a weather watch's defaults and refuses Weather on any other kind.
 func normalizeWeather(kind string, weather *Weather) (*Weather, error) {
 	if kind != KindWeather {
 		if weather != nil {
@@ -975,7 +852,6 @@ func normalizeWeather(kind string, weather *Weather) (*Weather, error) {
 	return &normalized, nil
 }
 
-// normalizeCondition checks a home watch's condition and refuses one on any other kind.
 func normalizeCondition(kind string, condition *Condition) (*Condition, error) {
 	if kind != KindHome {
 		if condition != nil {
@@ -1031,7 +907,6 @@ func normalizeCondition(kind string, condition *Condition) (*Condition, error) {
 	return &normalized, nil
 }
 
-// normalizeCheck checks an agent watch's check and refuses one on any other kind.
 func normalizeCheck(kind string, check *Check) (*Check, error) {
 	if kind != KindAgent {
 		if check != nil {
@@ -1060,8 +935,6 @@ func normalizeCheck(kind string, check *Check) (*Check, error) {
 	return &normalized, nil
 }
 
-// cleanText accepts between 1 and limit characters, keeping line breaks but no other control
-// characters.
 func cleanText(value, name string, limit int) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1074,7 +947,6 @@ func cleanText(value, name string, limit int) (string, error) {
 	return value, nil
 }
 
-// cleanName accepts a single line of at most maximumNameRunes characters.
 func cleanName(value, name string, required bool) (string, error) {
 	value = strings.Join(strings.Fields(value), " ")
 	if value == "" {
@@ -1089,8 +961,7 @@ func cleanName(value, name string, required bool) (string, error) {
 	return value, nil
 }
 
-// normalizeLanguage keeps a language name such as Russian, capitalized; English means none, since
-// the messages are written in it.
+// English means none, since the messages are written in it.
 func normalizeLanguage(value string) (string, error) {
 	value = strings.Join(strings.Fields(value), " ")
 	if value == "" || strings.EqualFold(value, "english") || strings.EqualFold(value, "en") {
@@ -1115,8 +986,6 @@ func uniqueStrings(values []string) []string {
 	return unique
 }
 
-// clockOn is the local HH:MM time on the day of the given instant, in that instant's zone; 24:00
-// is midnight at the end of that day.
 func clockOn(day time.Time, clock string) (time.Time, error) {
 	if clock == endOfDay {
 		return time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, day.Location()), nil
@@ -1128,7 +997,6 @@ func clockOn(day time.Time, clock string) (time.Time, error) {
 	return time.Date(day.Year(), day.Month(), day.Day(), parsed.Hour(), parsed.Minute(), 0, 0, day.Location()), nil
 }
 
-// clockOffset is an HH:MM time as the time since midnight; endOfDay allows 24:00.
 func clockOffset(clock string, endOfDayAllowed bool) (time.Duration, error) {
 	clock = strings.TrimSpace(clock)
 	if endOfDayAllowed && clock == endOfDay {

@@ -1,7 +1,4 @@
-// Package collection keeps each user's typed lists, such as things lent out or gift ideas: a
-// collection has a schema of typed fields, and its records hold values checked against it. The
-// model changes them through tools, filtering, sorting, and totals are done in code, and the user
-// sees and deletes them with /collections. Only collection names and record counts reach the turn.
+// Only collection names and record counts reach the turn.
 package collection
 
 import (
@@ -32,7 +29,7 @@ const (
 	MaximumFields                  = 20
 	MaximumRecords                 = 2000
 	MaximumOptions                 = 20
-	// MaximumQueryRecords is how many records one query lists; its totals cover every match.
+	// Limits only the listed records; totals cover every match.
 	MaximumQueryRecords = 50
 
 	maximumNameRunes        = 60
@@ -40,7 +37,7 @@ const (
 	maximumFieldNameRunes   = 40
 	maximumOptionRunes      = 60
 	maximumTextRunes        = 500
-	// maximumMagnitude bounds numbers and amounts, so sums in cents stay exact in an int64.
+	// Keeps sums in cents exact in an int64.
 	maximumMagnitude = 1e12
 
 	dateLayout     = "2006-01-02"
@@ -50,20 +47,14 @@ const (
 var types = []string{TypeText, TypeNumber, TypeMoney, TypeDate, TypeDateTime, TypeBool, TypeChoice, TypePerson}
 
 var (
-	// ErrTooManyCollections reports that the principal already holds MaximumCollectionsPerPrincipal.
 	ErrTooManyCollections = errors.New("the principal already has the maximum number of collections")
-	// ErrNameTaken reports that another of the principal's collections has the name.
-	ErrNameTaken = errors.New("the principal already has a collection with that name")
-	// ErrTooManyRecords reports that a collection would hold more than MaximumRecords.
-	ErrTooManyRecords = errors.New("the collection already has the maximum number of records")
-	// ErrCollectionGone reports that the collection a record belongs to no longer exists.
-	ErrCollectionGone = errors.New("the collection no longer exists")
-	// ErrFieldInUse reports that a record holds a value in a field a change would drop.
-	ErrFieldInUse = errors.New("a record holds a value in a field the change would drop")
+	ErrNameTaken          = errors.New("the principal already has a collection with that name")
+	ErrTooManyRecords     = errors.New("the collection already has the maximum number of records")
+	ErrCollectionGone     = errors.New("the collection no longer exists")
+	ErrFieldInUse         = errors.New("a record holds a value in a field the change would drop")
 )
 
-// Field is one typed field of a collection. Key is what record values are stored under, so a
-// rename leaves the records alone; it is never shown to the model.
+// Record values are stored under Key, so a rename leaves the records alone.
 type Field struct {
 	Key      string   `json:"key"`
 	Name     string   `json:"name"`
@@ -72,23 +63,20 @@ type Field struct {
 	Options  []string `json:"options,omitempty"`
 }
 
-// Collection is one principal's stored collection. Records is how many records it holds, as
-// listed.
 type Collection struct {
 	ID          string
 	PrincipalID string
 	Name        string
 	Description string
 	Fields      []Field
-	// NextKey is the number the key of the next field added takes. It only grows, so a field
-	// added after a removal never takes over a key whose values were dropped.
+	// Only grows, so a field added after a removal never takes over a key whose values were
+	// dropped.
 	NextKey   int
 	Records   int
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
-// Record is one record of a collection; Values maps field keys to their canonical JSON values.
 type Record struct {
 	ID           string
 	PrincipalID  string
@@ -98,7 +86,6 @@ type Record struct {
 	UpdatedAt    time.Time
 }
 
-// field returns the collection's field called name, ignoring case.
 func (c Collection) field(name string) (Field, bool) {
 	wanted := cleanLine(name)
 	for _, field := range c.Fields {
@@ -121,7 +108,6 @@ func (c Collection) unknownField(name string) error {
 	return fmt.Errorf("the collection %s has no field called %q; its fields are %s", c.Name, cleanLine(name), c.fieldNames())
 }
 
-// Describe is the field as the model and the cards read it, such as "lent on: date, required".
 func (f Field) Describe() string {
 	text := f.Name + ": " + f.Type
 	if f.Type == TypeChoice {
@@ -161,7 +147,6 @@ func normalizeDescription(value string) (string, error) {
 	return plainText(value, maximumDescriptionRunes, "a description")
 }
 
-// normalizeField checks a new or changed field; its key is the caller's.
 func normalizeField(field Field) (Field, error) {
 	name, err := plainText(field.Name, maximumFieldNameRunes, "a field name")
 	if err != nil {
@@ -200,7 +185,6 @@ func normalizeField(field Field) (Field, error) {
 	return result, nil
 }
 
-// keyNumber is the number of a field key such as f3, or 0.
 func keyNumber(key string) int {
 	number, err := strconv.Atoi(strings.TrimPrefix(key, "f"))
 	if err != nil || !strings.HasPrefix(key, "f") || number < 1 {
@@ -211,9 +195,6 @@ func keyNumber(key string) int {
 
 func fieldKey(number int) string { return "f" + strconv.Itoa(number) }
 
-// normalizeFields checks a whole schema: 1 to MaximumFields fields with distinct names and keys,
-// giving each field without a key the next one from next. It returns the schema and the next key
-// number after it, which is never below next.
 func normalizeFields(fields []Field, next int) ([]Field, int, error) {
 	if len(fields) == 0 || len(fields) > MaximumFields {
 		return nil, 0, fmt.Errorf("a collection has 1 to %d fields", MaximumFields)
@@ -247,20 +228,14 @@ func normalizeFields(fields []Field, next int) ([]Field, int, error) {
 	return result, next, nil
 }
 
-// Value is a decoded record value; which part is set depends on the field's type.
 type Value struct {
-	// Text is a text, person, choice, or date value.
-	Text string
-	// Number is a number, or a money amount.
+	Text     string
 	Number   float64
 	Currency string
 	Bool     bool
-	// Time is a datetime value.
-	Time time.Time
+	Time     time.Time
 }
 
-// normalizeValue checks a value the model gave against its field and returns its canonical JSON,
-// or nil for null or an empty text, which leaves the field empty.
 func normalizeValue(field Field, raw json.RawMessage, location *time.Location) (json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -338,7 +313,6 @@ func stringWant(field Field) string {
 	}
 }
 
-// money is a money value as stored; Amount is rounded to cents.
 type money struct {
 	Amount   float64 `json:"amount"`
 	Currency string  `json:"currency"`
@@ -346,7 +320,6 @@ type money struct {
 
 func (m money) cents() int64 { return int64(math.Round(m.Amount * 100)) }
 
-// parseMoney reads {"amount","currency"}; without needCurrency a bare number is an amount alone.
 func parseMoney(raw json.RawMessage, needCurrency bool) (money, bool) {
 	var number float64
 	if !needCurrency && json.Unmarshal(raw, &number) == nil {
@@ -380,7 +353,6 @@ func parseDateTime(text string, location *time.Location) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// decodeValue reads a stored value; false means the record holds none for the field.
 func decodeValue(field Field, raw json.RawMessage) (Value, bool) {
 	if len(raw) == 0 {
 		return Value{}, false
@@ -407,7 +379,6 @@ func decodeValue(field Field, raw json.RawMessage) (Value, bool) {
 	return value, err == nil
 }
 
-// display is a value as lists show it.
 func display(field Field, value Value, location *time.Location) string {
 	switch field.Type {
 	case TypeNumber:
@@ -432,7 +403,6 @@ func formatMoney(amount float64, currency string) string {
 	return strings.TrimSpace(strconv.FormatFloat(amount, 'f', 2, 64) + " " + currency)
 }
 
-// describeValues is a record's values in field order, such as "item: drill; lent to: Sam".
 func describeValues(c Collection, values map[string]json.RawMessage, location *time.Location) string {
 	parts := make([]string, 0, len(c.Fields))
 	for _, field := range c.Fields {
@@ -446,8 +416,6 @@ func describeValues(c Collection, values map[string]json.RawMessage, location *t
 	return strings.Join(parts, "; ")
 }
 
-// checkValues checks stored values against the collection's current fields: every key must be a
-// field's, every value its type's, and every required field set.
 func checkValues(c Collection, values map[string]json.RawMessage, location *time.Location) error {
 	for key, raw := range values {
 		index := slices.IndexFunc(c.Fields, func(field Field) bool { return field.Key == key })
@@ -470,8 +438,6 @@ func checkValues(c Collection, values map[string]json.RawMessage, location *time
 	return nil
 }
 
-// applyValues sets the given values, by field name, over current, and returns the result checked.
-// A null or empty value clears its field.
 func applyValues(c Collection, current map[string]json.RawMessage, given map[string]json.RawMessage, location *time.Location) (map[string]json.RawMessage, error) {
 	result := make(map[string]json.RawMessage, len(current)+len(given))
 	for key, value := range current {

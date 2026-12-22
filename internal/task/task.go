@@ -1,7 +1,3 @@
-// Package task runs background tasks: a chat turn hands a long request to a sub-agent, which runs
-// as its own Pi process beside the chat, outside the principal's turn slot, and reports back as a
-// reply to the message that asked for it. Each task is a durable row with its own Pi session, so
-// it resumes after a restart.
 package task
 
 import (
@@ -23,15 +19,12 @@ const (
 	StatusCancelled = "cancelled"
 )
 
-// ErrTooManyTasks means the principal already has a running task and a full queue.
 var ErrTooManyTasks = errors.New("too many open background tasks")
 
-// Task is one background task as stored.
 type Task struct {
-	ID          string
-	PrincipalID string
-	ChatID      int64
-	// ThreadID is the Telegram tab the task was asked for in; its report goes back there.
+	ID               string
+	PrincipalID      string
+	ChatID           int64
 	ThreadID         int64
 	RequestMessageID int64
 	Title            string
@@ -42,34 +35,25 @@ type Task struct {
 	ErrorKind        string
 	Result           string
 	StatusMessageID  int64
-	// Attempts counts the times the task's run was started; more than one means it resumed after
-	// a restart.
-	Attempts    int
-	Progress    Progress
-	Deadline    time.Time
-	CreatedAt   time.Time
-	StartedAt   time.Time
-	FinishedAt  time.Time
-	DeliveredAt time.Time
-	// DeliveredChunks is how many of the report's chunks an earlier delivery attempt already sent.
-	DeliveredChunks int
-	// Model and Effort are the pair the task runs on, copied when it was created; empty on a task
-	// from before they were stored, until its first run settles them.
-	Model  string
-	Effort string
-	// ModelFallback says why the task runs on the chat default instead of the task default; empty
-	// when it did not fall back.
+	Attempts         int
+	Progress         Progress
+	Deadline         time.Time
+	CreatedAt        time.Time
+	StartedAt        time.Time
+	FinishedAt       time.Time
+	DeliveredAt      time.Time
+	DeliveredChunks  int
+	// Empty on a task from before they were stored, until its first run settles them.
+	Model         string
+	Effort        string
 	ModelFallback string
 }
 
-// Open reports whether the task has yet to finish.
 func (t Task) Open() bool { return t.Status == StatusQueued || t.Status == StatusRunning }
 
-// Progress is what a task's runs used so far. ToolCalls counts every lookup, web searches
-// included.
 type Progress struct {
-	// ToolCalls counts every lookup, web searches included; the broker's budget covers only the
-	// calls that are not web searches, which run inside the runtime.
+	// Web searches are included, but they run inside the runtime, so the broker's budget does not
+	// cover them.
 	ToolCalls    int
 	WebSearches  int
 	ModelCalls   int
@@ -77,7 +61,6 @@ type Progress struct {
 	OutputTokens int64
 }
 
-// Outcome is how a task's run ended.
 type Outcome struct {
 	Status    string
 	Partial   bool
@@ -87,59 +70,43 @@ type Outcome struct {
 }
 
 type Repository interface {
-	// CreateTask stores a queued task unless the principal already has maximumOpen open tasks,
-	// in which case it returns ErrTooManyTasks.
-	// It returns how many of the principal's tasks were already open.
+	// The count is of the principal's tasks that were already open.
 	CreateTask(ctx context.Context, task Task, maximumOpen int) (int, error)
-	// TaskOrigin returns the chat and Telegram message of the principal's conversation request.
+	// Returns the chat ID, then the Telegram message ID.
 	TaskOrigin(ctx context.Context, principalID, requestID string) (int64, int64, bool, error)
 	SetTaskStatusMessage(ctx context.Context, taskID string, messageID int64) error
-	// NextTask returns the principal's next piece of work: a finished task still to deliver, then
-	// a running one to resume, then the oldest queued one.
+	// The order is a finished task still to deliver, then a running one to resume, then the oldest
+	// queued one.
 	NextTask(ctx context.Context, principalID string) (Task, bool, error)
-	// StartTask moves a queued task to running, or counts another attempt of a running one, and
-	// returns it. A task that is no longer open is not started.
 	StartTask(ctx context.Context, taskID string, deadline, now time.Time) (Task, bool, error)
 	SaveTaskProgress(ctx context.Context, taskID string, progress Progress, now time.Time) error
-	// FinishTask ends a running task; a task cancelled meanwhile is left as it is.
+	// A task cancelled meanwhile is left as it is.
 	FinishTask(ctx context.Context, taskID string, outcome Outcome, now time.Time) (bool, error)
-	// CancelTask ends one of the principal's open tasks without a report.
 	CancelTask(ctx context.Context, principalID, taskID string, now time.Time) (Task, bool, error)
 	MarkTaskDelivered(ctx context.Context, taskID string, now time.Time) error
-	// SaveTaskDeliveryProgress records how many of an undelivered report's chunks are in the chat.
 	SaveTaskDeliveryProgress(ctx context.Context, taskID string, chunks int, now time.Time) error
-	// RecoverTasks fails each task a previous process left running after it had already been
-	// started maximumAttempts times, and returns the principals with work left.
 	RecoverTasks(ctx context.Context, maximumAttempts int, failure string, now time.Time) ([]string, error)
-	// ListTasks returns the principal's open tasks and those finished since the given time.
 	ListTasks(ctx context.Context, principalID string, since time.Time) ([]Task, error)
 	LoadTask(ctx context.Context, principalID, taskID string) (Task, bool, error)
-	// TakeTaskNotices returns the principal's tasks delivered since the given time that no chat
-	// turn has been told about yet, and marks them told.
 	TakeTaskNotices(ctx context.Context, principalID string, since time.Time) ([]Task, error)
 	PruneTasks(ctx context.Context, before time.Time) error
-	// SetTaskModel stores the pair of a task that has none yet; a task that has one is left as it is.
 	SetTaskModel(ctx context.Context, taskID, model, effort, fallback string) error
 }
 
-// Why a task runs on the chat default instead of the task default.
 const (
 	FallbackCatalog = modelcatalog.FallbackCatalog
 	FallbackUsage   = modelcatalog.FallbackUsage
 )
 
-// Chats resolves the principal's own private chat; a principal without one gets no task run.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// Messenger keeps a task's one status message, with a Cancel button while the task is open.
 type Messenger interface {
 	SendStatus(ctx context.Context, chatID, replyTo int64, text, taskID string) (int64, error)
 	EditStatus(ctx context.Context, chatID, messageID int64, text, taskID string, open bool) error
 }
 
-// Telemetry records one span and one set of measurements per run of a task.
 type Telemetry interface {
 	StartTask(ctx context.Context, principal string) (context.Context, func(outcome string, modelCalls, toolCalls int, promptTokens, outputTokens int64))
 }
@@ -168,7 +135,6 @@ var (
 	partialNote        = locale.T("Partial report: the task reached its limit before it finished.", "Частичный отчёт: задача достигла лимита, не закончив работу.")
 )
 
-// StatusText is the status message of a task at the given moment, in the context's language.
 func StatusText(ctx context.Context, task Task, now time.Time) string {
 	switch task.Status {
 	case StatusQueued:
@@ -188,14 +154,10 @@ func StatusText(ctx context.Context, task Task, now time.Time) string {
 	}
 }
 
-// StartingText is the status message of a task that starts at once.
 func StartingText(ctx context.Context, title string) string { return startingStatus.Format(ctx, title) }
 
-// Summary is one task's line in a list, in English: its state, how long it has run, and its
-// lookups. SummaryFor writes it in the context's language.
 func Summary(task Task, now time.Time) string { return SummaryFor(context.Background(), task, now) }
 
-// SummaryFor is Summary in the context's language.
 func SummaryFor(ctx context.Context, task Task, now time.Time) string {
 	switch task.Status {
 	case StatusQueued:
@@ -214,7 +176,6 @@ func SummaryFor(ctx context.Context, task Task, now time.Time) string {
 	}
 }
 
-// ElapsedFor is Elapsed in the context's language.
 func ElapsedFor(ctx context.Context, from, to time.Time) string {
 	if from.IsZero() {
 		return DurationFor(ctx, 0)
@@ -222,11 +183,9 @@ func ElapsedFor(ctx context.Context, from, to time.Time) string {
 	return DurationFor(ctx, to.Sub(from))
 }
 
-// Duration renders a duration in whole minutes, as a status message updated once a minute can. It
-// is English, for what the model reads; DurationFor writes it in the context's language.
+// English, for what the model reads; DurationFor follows the context's language.
 func Duration(duration time.Duration) string { return DurationFor(context.Background(), duration) }
 
-// DurationFor is Duration in the context's language.
 func DurationFor(ctx context.Context, duration time.Duration) string {
 	minutes := int(duration / time.Minute)
 	switch {
@@ -243,9 +202,8 @@ func DurationFor(ctx context.Context, duration time.Duration) string {
 
 func lookups(ctx context.Context, count int) string { return lookupCount.Format(ctx, count) }
 
-// ReportText is what the report message says: the title, whether the report is partial, and the
-// result. The results the service and the turn engine write for a failed task are stored in
-// English for the model and shown in the context's language.
+// The results of failed tasks are stored in English for the model and shown in the context's
+// language.
 func ReportText(ctx context.Context, task Task) string {
 	heading := reportHeading.Format(ctx, task.Title)
 	if task.Partial {

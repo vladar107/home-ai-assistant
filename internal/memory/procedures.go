@@ -58,9 +58,7 @@ var (
 	}
 )
 
-// Procedure is how a request that needed several steps was done, kept for similar later requests.
-// The prompt lists its title; the model reads its steps with procedure_read. ReadAt is zero until
-// it is first read.
+// ReadAt is zero until the procedure is first read.
 type Procedure struct {
 	ID          string
 	PrincipalID string
@@ -82,18 +80,16 @@ type procedureSaveArguments struct {
 	Steps string `json:"steps"`
 }
 
-// proposedProcedureRemoval is what a procedure_remove record stores: the procedure, the title the
-// user saw, and when it last changed, so a confirmation does not forget one that changed since.
+// Holds the title the user saw and when the procedure last changed, so a confirmation does not
+// forget one that changed since.
 type proposedProcedureRemoval struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	Updated time.Time `json:"updated"`
 }
 
-// proposedProcedure is what a procedure_save record stores; ID is "" for a new procedure. Updated
-// is when the replaced procedure last changed, so a confirmation does not overwrite a procedure
-// that changed since the card was shown. Review marks one the weekly review proposed, which the
-// application sets, never the model.
+// Updated keeps a confirmation from overwriting a procedure that changed since the card was shown.
+// The application sets Review, never the model.
 type proposedProcedure struct {
 	ID      string    `json:"id,omitempty"`
 	Title   string    `json:"title"`
@@ -110,8 +106,6 @@ func (s *Service) RemoveProcedure(ctx context.Context, principalID, id string) (
 	return s.repository.RemoveProcedure(ctx, principalID, id)
 }
 
-// LearnsProcedures reports whether a chat turn may propose a procedure: the user has memory on and
-// has not turned learning procedures off.
 func (s *Service) LearnsProcedures(ctx context.Context, principalID string) (bool, error) {
 	enabled, err := s.repository.MemoryEnabled(ctx, principalID)
 	if err != nil || !enabled {
@@ -138,8 +132,6 @@ func renderProcedureTitles(procedures []Procedure) string {
 	return strings.Join(lines, "\n")
 }
 
-// contributeProcedures adds procedure_read while the principal keeps a procedure, and
-// procedure_save while they learn procedures, to a memory contribution.
 func (s *Service) contributeProcedures(ctx context.Context, principalID string, contribution tools.Contribution) (tools.Contribution, error) {
 	procedures, err := s.repository.ListProcedures(ctx, principalID)
 	if err != nil {
@@ -239,8 +231,6 @@ func (s *Service) saveProcedure(ctx context.Context, principalID string, call to
 	return result, err
 }
 
-// normalizeSteps keeps the steps' lines, since steps read best one to a line, and makes each line
-// plain: its spacing collapsed and empty lines dropped.
 func normalizeSteps(steps string) string {
 	var lines []string
 	for line := range strings.SplitSeq(steps, "\n") {
@@ -265,7 +255,6 @@ func validProcedure(title, steps string) string {
 	return ""
 }
 
-// checkProcedure judges a save against the principal's procedures and returns the one it replaces.
 func checkProcedure(procedures []Procedure, saved proposedProcedure) (Procedure, rejection) {
 	var replaced Procedure
 	if saved.ID != "" {
@@ -290,8 +279,7 @@ func checkProcedure(procedures []Procedure, saved proposedProcedure) (Procedure,
 	return replaced, rejection{}
 }
 
-// executeProcedure writes a confirmed procedure, checking again the procedures it was judged
-// against, which can change between the proposal and the press.
+// Checked again, because the procedures can change between the proposal and the press.
 func (s *Service) executeProcedure(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	var confirmed proposedProcedure
 	if err := json.Unmarshal(record.Arguments, &confirmed); err != nil || validProcedure(confirmed.Title, confirmed.Steps) != "" {
@@ -346,7 +334,6 @@ func (s *Service) executeProcedure(ctx context.Context, record approval.Record) 
 	return approval.Outcome{Text: procedureKept.In(locale.English), UserText: procedureKept.Format(ctx)}, nil
 }
 
-// executeProcedureRemoval forgets a confirmed procedure while it still has the title the user saw.
 func (s *Service) executeProcedureRemoval(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	var confirmed proposedProcedureRemoval
 	if err := json.Unmarshal(record.Arguments, &confirmed); err != nil || confirmed.ID == "" {

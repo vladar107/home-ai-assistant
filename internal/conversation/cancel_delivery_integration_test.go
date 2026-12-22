@@ -11,7 +11,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// stallingDeliverer holds its first reply until the delivery is cancelled, and passes on the rest.
 type stallingDeliverer struct {
 	stalled chan struct{}
 	replies chan string

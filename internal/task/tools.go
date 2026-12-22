@@ -44,13 +44,10 @@ var (
 	startInvalidOutput = locale.T("The title or the brief is not valid. Nothing was started.", "Название или задание не подходят, ничего не запущено.")
 )
 
-// Proposer is the core approval service as the task service sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 }
 
-// ExposureChecker reports whether the calling conversation has read content from outside the
-// household, after which a task waits for the user's confirmation.
 type ExposureChecker interface {
 	External(ctx context.Context, principalID string) bool
 }
@@ -68,8 +65,8 @@ var (
 	resultSchema = json.RawMessage(`{"type":"object","properties":{"task_id":{"type":"string","description":"The task's id; leave it out to list the user's recent tasks."}},"additionalProperties":false}`)
 )
 
-// Contribute offers the task tools to every principal: task_start in chat turns only, since it is
-// a write tool and background runs are read-only, and task_result everywhere.
+// task_start is offered in chat turns only, since it is a write tool and background runs are
+// read-only.
 func (s *Service) Contribute(context.Context, string) (tools.Contribution, error) {
 	return tools.Contribution{
 		Guidance:      resultGuidance,
@@ -165,8 +162,8 @@ func (s *Service) ActionTools() []string {
 	return []string{toolStart}
 }
 
-// ExecuteApproved starts the confirmed task from the chat request it answered; the request's
-// origin is resolved under the record's principal, so a record cannot reach another user's chat.
+// The request's origin is resolved under the record's principal, so a record cannot reach another
+// user's chat.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	if record.Tool != toolStart {
 		return approval.Outcome{}, &approval.ActionError{Reason: "unavailable", Text: startUnavailable.In(locale.English), UserText: startUnavailable.Format(ctx)}

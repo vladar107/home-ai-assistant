@@ -40,7 +40,7 @@ var (
 type place struct {
 	name     string
 	lat, lon float64
-	// group is the directory stop the place was resolved to, if it was one.
+	// Nil unless the place was resolved to a directory stop.
 	group *stopGroup
 }
 
@@ -125,8 +125,6 @@ type geocodeArea struct {
 	AdminLevel float64 `json:"adminLevel"`
 }
 
-// inTown tells whether the match lies in a town the query names: one of its municipality or
-// locality areas, or for a stop the town its own name starts with, equals one of the parts.
 func (m geocodeMatch) inTown(parts []string) bool {
 	for _, area := range m.Areas {
 		if area.AdminLevel >= townLevelLow && area.AdminLevel <= townLevelHigh && slices.Contains(parts, transit.Normalize(area.Name)) {
@@ -141,8 +139,7 @@ func (m geocodeMatch) place() place {
 	return place{name: clip.Runes(strings.TrimSpace(m.Name), maximumStopRunes), lat: m.Lat, lon: m.Lon}
 }
 
-// streetNamed tells whether the words before the match's house number in one of the parts start
-// its street, as "some" starts "somestraat", and whether they are the whole street.
+// A query may shorten the street, as "some" does "somestraat".
 func (m geocodeMatch) streetNamed(parts []string) (named, full bool) {
 	number := strings.ToLower(strings.TrimSpace(m.HouseNumber))
 	street := transit.Normalize(m.Street)
@@ -164,8 +161,6 @@ func (m geocodeMatch) streetNamed(parts []string) (named, full bool) {
 	return named, false
 }
 
-// numberedAddress finds a Dutch address in a town the query names whose street and house number
-// a part gives, preferring the first whose street the part names in full.
 func numberedAddress(matches []geocodeMatch, parts []string) (geocodeMatch, bool) {
 	var first geocodeMatch
 	found := false
@@ -184,9 +179,7 @@ func numberedAddress(matches []geocodeMatch, parts []string) (geocodeMatch, bool
 	return first, found
 }
 
-// queryParts splits a query such as "Street 15, 1234 AB Town" into its normalized comma-separated
-// parts without a leading postcode, leaving out parts that are only one; ok is false for a query
-// with fewer than two non-empty comma-separated fields, such as one with only a trailing comma.
+// A query with only a trailing comma does not count as comma-separated.
 func queryParts(text string) (parts []string, ok bool) {
 	fields := 0
 	for field := range strings.SplitSeq(text, ",") {
@@ -204,9 +197,8 @@ func queryParts(text string) (parts []string, ok bool) {
 	return parts, true
 }
 
-// geocoderQuery rewrites a query such as "Street 15 Town, Netherlands", whose town is glued to the
-// street before the home country, as "Street 15, Town": the town rule needs the town as its own
-// part, and the geocoder ranks the right street first in that form. Any other query is unchanged.
+// The town rule needs the town as its own part, and the geocoder ranks the right street first in
+// that form.
 func geocoderQuery(text string) string {
 	fields := strings.Split(text, ",")
 	if len(fields) < 2 || !slices.Contains(homeCountryNames, transit.Normalize(fields[len(fields)-1])) {
@@ -230,7 +222,6 @@ func geocoderQuery(text string) string {
 	return strings.Join(parts, ", ")
 }
 
-// plan asks Transitous for itineraries between two places, cached briefly by request.
 func (s *Service) plan(ctx context.Context, from, to place, at time.Time, arriveBy bool, limit int) (planResponse, error) {
 	query := url.Values{
 		"fromPlace":      {from.coordinates()},
@@ -253,8 +244,7 @@ func (s *Service) plan(ctx context.Context, from, to place, at time.Time, arrive
 	return response, nil
 }
 
-// stopTimes asks Transitous for the next departures at a stop, which it reads for all platforms
-// of the stop the given one belongs to.
+// Transitous answers for all platforms of the stop the given one belongs to.
 func (s *Service) stopTimes(ctx context.Context, group *stopGroup, at time.Time, limit int) (stopTimesResponse, error) {
 	query := url.Values{
 		"stopId": {openOVPrefix + group.stopIDs[0]},
@@ -273,9 +263,7 @@ func (s *Service) stopTimes(ctx context.Context, group *stopGroup, at time.Time,
 	return response, nil
 }
 
-// geocode finds a place the stop directory does not know, such as a railway station or an address,
-// preferring a Dutch stop. A query with comma-separated parts takes only a match in a town one of
-// them names, and first a Dutch address whose street and house number one of them gives.
+// A query with comma-separated parts must not resolve to a place outside the towns it names.
 func (s *Service) geocode(ctx context.Context, text string) (place, bool, error) {
 	text = geocoderQuery(text)
 	fields := strings.Split(text, ",")

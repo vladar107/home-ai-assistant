@@ -14,14 +14,12 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// MaximumNotesRunes bounds a job's notes to what a rewrite of a job's instructions may hold, so
-// the whole notes always fit one confirmation.
+// The same limit as a rewrite of a job's instructions, so the whole notes always fit one
+// confirmation.
 const MaximumNotesRunes = 2000
 
-// notesField is the key of a job's notes in its stored configuration.
 const notesField = "notes"
 
-// Notes reads a job's notes from its stored configuration, "" when it has none.
 func Notes(config json.RawMessage) string {
 	var decoded struct {
 		Notes string `json:"notes"`
@@ -32,8 +30,6 @@ func Notes(config json.RawMessage) string {
 	return decoded.Notes
 }
 
-// WithNotes sets a job's notes in its stored configuration, keeping its other fields; empty notes
-// remove the field. Notes that cannot be stored return an error the model can act on.
 func WithNotes(config json.RawMessage, notes string) (json.RawMessage, error) {
 	notes = strings.TrimSpace(notes)
 	if err := CheckNotes(notes); err != nil {
@@ -57,7 +53,6 @@ func WithNotes(config json.RawMessage, notes string) (json.RawMessage, error) {
 	return json.Marshal(fields)
 }
 
-// CheckNotes reports whether notes may be stored: valid UTF-8 of at most MaximumNotesRunes.
 func CheckNotes(notes string) error {
 	if !utf8.ValidString(notes) {
 		return fmt.Errorf("the notes must be valid UTF-8")
@@ -68,8 +63,6 @@ func CheckNotes(notes string) error {
 	return nil
 }
 
-// ValidateNotesConfig accepts a handler configuration that holds nothing but, optionally, notes
-// CheckNotes allows, for the Validate of a job type with EditableNotes and no other settings.
 func ValidateNotesConfig(config json.RawMessage) error {
 	decoder := json.NewDecoder(bytes.NewReader(config))
 	decoder.DisallowUnknownFields()
@@ -82,8 +75,7 @@ func ValidateNotesConfig(config json.RawMessage) error {
 	return CheckNotes(decoded.Notes)
 }
 
-// notesLabel heads the notes of a job with EditableNotes wherever the model reads them, so they
-// are edited as the user's preferences and not taken for the whole instruction.
+// Labelled as notes, so the model does not take them for the whole instruction.
 func notesLabel(job Job) string {
 	if job.ID == InboxJobID(job.PrincipalID) {
 		return inboxNotesLabel
@@ -91,7 +83,6 @@ func notesLabel(job Job) string {
 	return "Notes (the user's preferences; how this job works is built in)"
 }
 
-// shownNotes is a job's notes as the model reads them, saying so when there are none.
 func shownNotes(job Job) string {
 	if notes := Notes(job.Config); notes != "" {
 		return notes
@@ -99,8 +90,8 @@ func shownNotes(job Job) string {
 	return "(none yet)"
 }
 
-// toolUpdateNotes is the approval action of a notes edit made with schedule_update; the model is
-// never offered it as a tool.
+// The approval action of a notes edit made with schedule_update; the model is never offered it as a
+// tool.
 const toolUpdateNotes = "schedule_update_notes"
 
 var (
@@ -110,24 +101,18 @@ var (
 	notesInvalid        = locale.T("Those notes can no longer be saved (%s); nothing was changed.", "Эти заметки больше нельзя сохранить (%s); ничего не изменено.")
 )
 
-// notesArguments are the only schedule_update arguments a job with EditableNotes takes; any
-// other is refused by name, because only its notes can change.
 var notesArguments = []string{"job_id", "prompt", "prompt_edits"}
 
-// longNotesText answers new notes too long to show the user in full for confirmation.
 const longNotesText = "The new notes are too long to show the user in full for confirmation; nothing was changed. Keep them shorter, or change only the passages that need it with prompt_edits."
 
-// confirmedNotes is a job's notes as they will be after the change, with Was, the notes as they
-// were proposed over. Every run moves a job's last change, so a press is refused only when the
-// notes themselves changed since, and an hourly job's card stays good across its runs.
+// Every run moves a job's last change, so a press is refused only when the notes themselves changed
+// since, and an hourly job's card stays good across its runs.
 type confirmedNotes struct {
 	JobID string `json:"job_id"`
 	Was   string `json:"was"`
 	Notes string `json:"notes"`
 }
 
-// proposeNotesUpdate changes the notes of a job whose type has EditableNotes, from prompt, the
-// complete new notes, or prompt_edits applied to the current ones.
 func (s *Service) proposeNotesUpdate(ctx context.Context, principalID string, call tools.Call, job Job, arguments updateArguments) (tools.Result, error) {
 	var raw map[string]json.RawMessage
 	_ = json.Unmarshal(call.Arguments, &raw)
@@ -183,8 +168,6 @@ func (s *Service) proposeNotesUpdate(ctx context.Context, principalID string, ca
 	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdateNotes, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "notes of the scheduled job", TargetName: job.Name}, ActAfterOutside: true}, tooLong)
 }
 
-// notesConfig is the job's stored configuration with the given notes, checked as its type checks
-// a new job's.
 func (s *Service) notesConfig(job Job, notes string) (json.RawMessage, error) {
 	registered, known := s.types[job.Type]
 	if !known || !registered.EditableNotes {
@@ -204,7 +187,6 @@ func (s *Service) notesConfig(job Job, notes string) (json.RawMessage, error) {
 	return config, nil
 }
 
-// executeNotesUpdate stores confirmed notes, keeping the job's schedule and next run.
 func (s *Service) executeNotesUpdate(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	var confirmed confirmedNotes
 	if err := json.Unmarshal(record.Arguments, &confirmed); err != nil {

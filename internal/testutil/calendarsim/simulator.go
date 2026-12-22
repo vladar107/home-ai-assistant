@@ -1,7 +1,3 @@
-// Package calendarsim is a loopback simulator of the read-only Google Calendar API the Calendar
-// connector uses: calendar lists and events per account, with a test-supplied function mapping each
-// bearer token to an account. It fails the test when an events request omits the parameters the
-// connector must send, and records every request without tokens.
 package calendarsim
 
 import (
@@ -25,33 +21,31 @@ type Calendar struct {
 	Summary         string
 	SummaryOverride string
 	Primary         bool
-	// Hidden is a calendar the user unticked in Google Calendar: listed, but not selected.
+	// The user unticked the calendar in Google Calendar: it is listed, but not selected.
 	Hidden     bool
 	AccessRole string
-	// Forbidden is a calendar still listed whose events Google refuses with 403, as a shared
-	// calendar whose owner withdrew the share is.
+	// Google still lists a shared calendar whose owner withdrew the share, but refuses its events
+	// with 403.
 	Forbidden bool
-	// PageSize caps the events on a page below what the request asks for, so a calendar can
-	// answer with a short page that still carries a next-page token.
+	// Caps a page below what the request asks for, since a short page can still carry a next-page
+	// token.
 	PageSize int
-	// EmptyLeadingPages is how many pages at the start of a listing come back without events but
-	// with a next-page token, as Google may answer.
+	// Google may answer pages without events that still carry a next-page token.
 	EmptyLeadingPages int
-	// ListsCancelled makes lists include cancelled events, as Google does for some queries.
+	// Google includes cancelled events for some queries.
 	ListsCancelled bool
 }
 
 type Attendee struct {
 	Email       string
 	DisplayName string
-	// Response is Google's responseStatus: accepted, declined, tentative, or needsAction.
+	// Google's responseStatus: accepted, declined, tentative, or needsAction.
 	Response string
 	Self     bool
 	Optional bool
 }
 
-// Event is one already-expanded occurrence. A timed event is formatted in Start's own zone; an
-// all-day event uses the dates of Start and End, with End exclusive as Google reports it.
+// End is exclusive for an all-day event, as Google reports it.
 type Event struct {
 	ID               string
 	Summary          string
@@ -67,16 +61,13 @@ type Event struct {
 	HangoutLink      string
 	ConferenceURL    string
 	Cancelled        bool
-	// Updated is when the event last changed; zero leaves it out.
-	Updated time.Time
+	Updated          time.Time
 }
 
 type Request struct {
-	Method string
-	// Path is the decoded path below the API prefix.
-	Path  string
-	Query url.Values
-	// Account is the account the bearer token belonged to, empty when the token was unknown.
+	Method  string
+	Path    string
+	Query   url.Values
 	Account string
 	Status  int
 }
@@ -131,8 +122,6 @@ func (s *Simulator) AddEvents(account, calendarID string, events ...Event) {
 	s.t.Fatalf("calendarsim: %s has no calendar %q", account, calendarID)
 }
 
-// ReplaceEvent puts the event in the place of the one with its ID, as an event moved or cancelled
-// in Google Calendar is.
 func (s *Simulator) ReplaceEvent(account, calendarID string, event Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,8 +139,6 @@ func (s *Simulator) ReplaceEvent(account, calendarID string, event Event) {
 	s.t.Fatalf("calendarsim: %s has no event %q in %q", account, event.ID, calendarID)
 }
 
-// ExpireToken makes the next request carrying the token fail with 401, as an access token that
-// ran out an instant ago does; a later request with the same token succeeds again.
 func (s *Simulator) ExpireToken(accessToken string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

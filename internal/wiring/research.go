@@ -12,8 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// researchService is the Research service that the daily job, the settings section, and reactions
-// share, built once, in the household's zone.
 func (a *Assembly) researchService() (*research.Service, error) {
 	if a.Research != nil {
 		return a.Research, nil
@@ -26,8 +24,6 @@ func (a *Assembly) researchService() (*research.Service, error) {
 	return service, nil
 }
 
-// buildResearch registers the daily Research job, whose turn runs on the Research model; tests may
-// replace the turn through the inputs.
 func (a *Assembly) buildResearch(scheduler *schedule.Service) error {
 	service, err := a.researchService()
 	if err != nil {
@@ -44,7 +40,6 @@ func (a *Assembly) buildResearch(scheduler *schedule.Service) error {
 	return scheduler.Register(job)
 }
 
-// researchSwitch reads whether the principal's Research job is on from the scheduler.
 type researchSwitch struct {
 	jobs interface {
 		Jobs(ctx context.Context, principalID string) ([]schedule.Job, error)
@@ -65,13 +60,12 @@ func (r researchSwitch) Enabled(ctx context.Context, principalID string) (bool, 
 	return false, nil
 }
 
-// researchEngine is the turn engine as the Research run sees it.
 type researchEngine interface {
 	RunResearch(ctx context.Context, principalID, message string, model agentruntime.ModelEffort, external bool) (turn.ScheduledReply, error)
 }
 
-// researchTurns runs the Research turn on the Research model, or on the chat default when the
-// principal's subscription does not offer it, as a job's own model falls back.
+// Falls back to the chat default when the principal's subscription does not offer the Research
+// model.
 type researchTurns struct {
 	engine         researchEngine
 	models         modelcatalog.Reader

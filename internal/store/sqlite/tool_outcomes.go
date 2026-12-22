@@ -8,8 +8,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 )
 
-// RecordToolOutcome counts one call of the principal's tool that ended with the outcome, on the
-// call's UTC day.
 func (s *Store) RecordToolOutcome(ctx context.Context, principalID, tool, outcome string, at time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("record tool outcome: SQLite store is not open")
@@ -28,8 +26,6 @@ func (s *Store) RecordToolOutcome(ctx context.Context, principalID, tool, outcom
 	return nil
 }
 
-// ToolOutcomes sums the principal's tool outcomes over the UTC days from since's on, by tool and
-// outcome.
 func (s *Store) ToolOutcomes(ctx context.Context, principalID string, since time.Time) ([]memory.ToolOutcome, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list tool outcomes: SQLite store is not open")
@@ -59,7 +55,6 @@ func (s *Store) ToolOutcomes(ctx context.Context, principalID string, since time
 	return outcomes, nil
 }
 
-// PruneToolOutcomes removes every principal's counts of UTC days before before's.
 func (s *Store) PruneToolOutcomes(ctx context.Context, before time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("prune tool outcomes: SQLite store is not open")

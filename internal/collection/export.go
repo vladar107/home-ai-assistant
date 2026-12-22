@@ -14,10 +14,8 @@ const (
 	recordsTable     = "collection_records"
 )
 
-// Exporter is the collections section of a user's export: each collection with its fields, field
-// keys, and next key, and every record. Records are records of their own, so a record missing
-// from a collection that is already here is restored into it, checked against its fields as they
-// are now.
+// A record missing from a collection that is already here is restored into it, checked against its
+// fields as they are now.
 func (s *Service) Exporter() export.Exporter { return exporter{service: s} }
 
 type exporter struct{ service *Service }
@@ -168,7 +166,6 @@ func (e exporter) planRecords(ctx context.Context, plan *export.Planning, rows [
 	return nil
 }
 
-// collectionOf reads a stored collection's name, description, fields, and next key.
 func collectionOf(row export.Row) (Collection, bool) {
 	next, ok := row.Int("next_key")
 	_, createdOK := row.Time("created_at")
@@ -180,8 +177,6 @@ func collectionOf(row export.Row) (Collection, bool) {
 	return collection, true
 }
 
-// checkCollection checks a stored collection as creating it would and returns it in the form
-// creating it stores, refusing one whose field keys or next key are not those it was saved with.
 func checkCollection(collection Collection) (Collection, string) {
 	name, err := normalizeName(collection.Name)
 	if err != nil {
@@ -207,7 +202,6 @@ func checkCollection(collection Collection) (Collection, string) {
 	return collection, ""
 }
 
-// normalizedValues are a record's values in the canonical form creating it stores.
 func normalizedValues(c Collection, values map[string]json.RawMessage, location *time.Location) (string, error) {
 	if err := checkValues(c, values, location); err != nil {
 		return "", err

@@ -17,8 +17,8 @@ func venueUpdate(id, userID int64, at time.Time, title, address string) Update {
 	return update
 }
 
-// A forwarded pin or venue is someone else's position: it is refused, so its words never reach the
-// location line.
+// A forwarded pin or venue is someone else's position, so its words must never reach the location
+// line.
 func TestForwardedLocationIsRefusedAndNotKept(t *testing.T) {
 	t.Parallel()
 	h, runtime, clock := locationHarness(t, nil)
@@ -44,7 +44,6 @@ func TestForwardedLocationIsRefusedAndNotKept(t *testing.T) {
 	}
 }
 
-// Text the user's own venue carries is quoted as data in the location line.
 func TestOwnVenueTextIsQuotedInTheTurnLine(t *testing.T) {
 	t.Parallel()
 	h, runtime, clock := locationHarness(t, nil)
@@ -76,8 +75,7 @@ func mapHarness(t *testing.T) (*conversationHarness, *controlledRuntime, *testCl
 	return h, runtime, clock
 }
 
-// Map search results are crowd-edited text, so a write after them in the same turn waits for
-// Confirm and the conversation stays marked.
+// Map search results are crowd-edited text, so they count as outside content.
 func TestMapSearchResultsAreOutsideContent(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := mapHarness(t)
@@ -98,7 +96,7 @@ func TestMapSearchResultsAreOutsideContent(t *testing.T) {
 	}
 }
 
-// A point-of-interest name is crowd-edited map text, so it never names the user's position.
+// A point-of-interest name is crowd-edited map text, so it must never name the user's position.
 func TestPointOfInterestNamesStayOutOfTheLocationLine(t *testing.T) {
 	t.Parallel()
 	h, runtime, clock := mapHarness(t)

@@ -26,8 +26,8 @@ func findEmails(text string) []span {
 	return spans
 }
 
-// Digit runs that look like a phone number but are not one. A date with a two-digit year is
-// excluded only when it stands alone, so dotted numbers such as 06.12.34.56.78 are still found.
+// A date with a two-digit year is excluded only when it stands alone, so dotted numbers such as
+// 06.12.34.56.78 are still found.
 var (
 	tokenPattern  = regexp.MustCompile(`⟦[^⟦⟧]*⟧`)
 	ibanPattern   = regexp.MustCompile(`(?i)\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b`)
@@ -110,8 +110,6 @@ func findPhones(text string) []span {
 	return spans
 }
 
-// WithoutPhones removes from text the phone numbers Hide would replace, leaving identifiers such as
-// an order number in place.
 func WithoutPhones(text string) string {
 	var kept strings.Builder
 	last := 0
@@ -123,8 +121,7 @@ func WithoutPhones(text string) string {
 	return kept.String()
 }
 
-// phoneStart reports whether a phone number can start at i. joined is true right after a phone
-// number and a slash, as in 0612345678/0687654321.
+// joined is true right after a phone number and a slash, as in 0612345678/0687654321.
 func phoneStart(text string, i int, joined bool) bool {
 	switch c := text[i]; {
 	case c == '+' || c == '0':
@@ -143,11 +140,8 @@ func phoneStart(text string, i int, joined bool) bool {
 	return !isAlnum(before) && !strings.ContainsRune("-_/#@%&=+", before)
 }
 
-// phoneAt reads a number from start: an optional leading +, digit groups joined by single spaces,
-// dashes, dots or one slash, and at most one bracketed group. Every group boundary with 9 to 15
-// digits that the following text allows is a candidate, and the first with 10 or more digits wins
-// over a 9-digit one, so a run does not swallow a number written after the phone number. It
-// returns the candidate's end, or, when there is none, where the run ends.
+// The first candidate with 10 or more digits wins over a 9-digit one, so a run does not swallow a
+// number written after the phone number.
 func phoneAt(text string, start, limit int) (int, bool) {
 	const (
 		begin = iota
@@ -229,8 +223,8 @@ func numberEnds(text string, end int) bool {
 	return true
 }
 
-// otherNumber reports whether a phone-shaped number is a decimal, a coordinate such as
-// +52.3702163, or a range of zero-padded numbers such as 000123-000456.
+// Covers a decimal, a coordinate such as +52.3702163, and a range of zero-padded numbers such as
+// 000123-000456.
 func otherNumber(number string) bool {
 	if strings.HasPrefix(number, "0.") {
 		return true
@@ -246,8 +240,7 @@ func allDigits(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
 }
 
-// afterIDWord reports whether the number at start follows an identifier label such as "Order" or
-// "Ref.", within a few separator characters. "Phone no." is still a phone label.
+// "Phone no." is still a phone label.
 func afterIDWord(text string, start int) bool {
 	word, rest := lastWord(text[:start])
 	if !idWords[strings.ToLower(word)] {

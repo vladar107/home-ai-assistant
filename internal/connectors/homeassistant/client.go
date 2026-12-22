@@ -27,8 +27,8 @@ const (
 	websocketPath = "/api/websocket"
 )
 
-// apiError is a failed Home Assistant request reduced to a class; its text is safe for the model
-// and the log, since it never carries the token, the address, or the response body.
+// Its text is safe for the model and the log: it never carries the token, the address, or the
+// response body.
 type apiError struct {
 	class string
 	text  string
@@ -59,7 +59,6 @@ func newClient(base *url.URL, token string) *client {
 	}
 }
 
-// do sends one request under the fixed base and returns the body of a 200 answer.
 func (c *client) do(ctx context.Context, method, path string, body any, accept string) ([]byte, string, error) {
 	var reader io.Reader
 	if body != nil {
@@ -123,8 +122,8 @@ func (c *client) postJSON(ctx context.Context, path string, body, into any) erro
 	return nil
 }
 
-// mcp sends one JSON-RPC request to the MCP server. Home Assistant's server keeps no session, so
-// every request stands alone; it may answer as JSON or as a one-event stream.
+// Home Assistant's server keeps no session, so every request stands alone; it may answer as JSON or
+// as a one-event stream.
 func (c *client) mcp(ctx context.Context, method string, params any, into any) error {
 	request := map[string]any{"jsonrpc": "2.0", "id": 1, "method": method}
 	if params != nil {
@@ -173,8 +172,7 @@ func lastEventData(stream []byte) []byte {
 	return data
 }
 
-// websocketCommands authenticates one short-lived WebSocket connection and runs the commands in
-// order, returning each result. Registries and statistics exist only on this API.
+// Registries and statistics exist only on this API.
 func (c *client) websocketCommands(ctx context.Context, commands ...map[string]any) ([]json.RawMessage, error) {
 	target := *c.base
 	target.Scheme = map[string]string{"https": "wss", "http": "ws"}[c.base.Scheme]

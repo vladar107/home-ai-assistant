@@ -22,11 +22,11 @@ import (
 )
 
 const (
-	// maximumReadBytes matches the Gmail, attachment, and NAS readers, so every window of text
-	// the model reads is the same size.
+	// Matches the Gmail, attachment, and NAS readers, so every window of text the model reads is
+	// the same size.
 	maximumReadBytes = 12 << 10
 	maximumTextBytes = 2 << 20
-	// maximumPDFBytes matches the attachment file limit; a PDF is read whole to be parsed.
+	// Matches the attachment file limit; a PDF is read whole to be parsed.
 	maximumPDFBytes   = 10 << 20
 	maximumURLBytes   = 2048
 	maximumTitleBytes = 300
@@ -45,7 +45,6 @@ const (
 
 var mediaTypePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$`)
 
-// page is the readable text of one fetched address.
 type page struct {
 	finalURL  string
 	title     string
@@ -53,8 +52,7 @@ type page struct {
 	extracted bool
 }
 
-// fetchPage fetches an address and returns one window of its text. A failure is a result the
-// model can act on; nothing from the page is kept, so each window fetches the page again.
+// Nothing from the page is kept, so each window fetches the page again.
 func (s *Service) fetchPage(ctx context.Context, principalID, address string, offset int) tools.Result {
 	address = strings.TrimSpace(address)
 	if address == "" || len(address) > maximumURLBytes {
@@ -81,7 +79,6 @@ func (s *Service) fetchPage(ctx context.Context, principalID, address string, of
 	return renderWindow(result, offset)
 }
 
-// seenAddress reports whether the run named the address, as given or without its fragment.
 func seenAddress(ctx context.Context, address string, target *url.URL) bool {
 	run := tools.RunFrom(ctx)
 	if run == nil {
@@ -95,7 +92,7 @@ func seenAddress(ctx context.Context, address string, target *url.URL) bool {
 	return run.Seen(bare.String())
 }
 
-// pageRefusal is a failure already worded for the model.
+// The text is already worded for the model.
 type pageRefusal string
 
 func (r pageRefusal) Error() string { return string(r) }
@@ -190,7 +187,6 @@ func classify(mediaType string, final *url.URL) pageKind {
 	return kindUnreadable
 }
 
-// decodeText returns a text response as UTF-8, converting it from the charset it declares.
 func decodeText(data []byte, label string) (string, error) {
 	label = strings.ToLower(strings.TrimSpace(label))
 	if label != "" && label != "utf-8" && label != "utf8" && label != "us-ascii" {
@@ -225,8 +221,7 @@ func pdfFailure(err error) error {
 	return err
 }
 
-// renderWindow serves one window of a page's text with a header saying where it came from and
-// how to continue. For a PDF the offsets count bytes of the extracted text, not of the file.
+// For a PDF the offsets count bytes of the extracted text, not of the file.
 func renderWindow(result page, offset int) tools.Result {
 	for offset > 0 && offset < len(result.text) && !utf8.RuneStart(result.text[offset]) {
 		offset++
@@ -266,7 +261,7 @@ func displayURL(final *url.URL) string {
 	return clip.Bytes(shown.String(), maximumURLBytes)
 }
 
-// errorClass names a failure for the log without its text, which can carry the address.
+// The error's text can carry the address, so only a class is logged.
 func errorClass(err error) string {
 	switch {
 	case errors.Is(err, errPrivateAddress):

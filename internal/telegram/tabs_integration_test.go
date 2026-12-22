@@ -36,12 +36,9 @@ type refusedSend struct {
 	threadID int64
 }
 
-// tabSimulator stands for the chat's tabs: the ones Telegram answers "message thread not found"
-// for, and the tab calls the bot made.
 type tabSimulator struct {
-	enabled bool
-	gone    map[int64]bool
-	// refusals are the tabs whose sends Telegram refuses for another reason, by its description.
+	enabled      bool
+	gone         map[int64]bool
 	refusals     map[int64]string
 	next         int64
 	deleteStatus int
@@ -50,15 +47,12 @@ type tabSimulator struct {
 	deleted      chan int64
 	forwards     chan forwardedMessages
 	refused      chan refusedSend
-	// icons is the icon set Telegram offers, and iconStatus fails reading it when set.
-	icons      []TopicIcon
-	iconStatus int
-	topicEdits chan editedTopic
-	// pins are the messages the bot pinned, and pinStatus fails pinning when set.
-	pins      chan pinnedMessage
-	pinStatus int
-	// createHold, when set, keeps a tab's creation unanswered until it is closed.
-	createHold chan struct{}
+	icons        []TopicIcon
+	iconStatus   int
+	topicEdits   chan editedTopic
+	pins         chan pinnedMessage
+	pinStatus    int
+	createHold   chan struct{}
 }
 
 type pinnedMessage struct {
@@ -72,8 +66,7 @@ type editedTopic struct {
 	named, iconed bool
 }
 
-// testTopicIcons is the icon set the simulator offers. Telegram sends some emoji with a variation
-// selector, as here the clock.
+// Telegram sends some emoji with a variation selector, as here the clock.
 var testTopicIcons = []TopicIcon{
 	{Emoji: "🌱", CustomEmojiID: "5000000000000000001"},
 	{Emoji: "⏰\uFE0F", CustomEmojiID: "5000000000000000002"},
@@ -100,8 +93,6 @@ func (h *conversationHarness) threadOf(raw string) int64 {
 	return threadID
 }
 
-// refuseGoneThread answers a send to a gone tab the way Telegram does, and a send to a tab whose
-// sends it refuses for another reason with that reason.
 func (h *conversationHarness) refuseGoneThread(w http.ResponseWriter, r *http.Request, method string, threadID int64) bool {
 	h.mu.Lock()
 	gone := h.tabs.gone[threadID]
@@ -132,8 +123,6 @@ func (h *conversationHarness) refuseGoneThread(w http.ResponseWriter, r *http.Re
 	return true
 }
 
-// serveTabMethod answers the tab methods, which exist only while topics are on; a nil result means
-// the answer was already written.
 func (h *conversationHarness) serveTabMethod(w http.ResponseWriter, r *http.Request) (any, bool) {
 	h.mu.Lock()
 	enabled := h.tabs.enabled
@@ -248,7 +237,6 @@ func (h *conversationHarness) goneTab(threadID int64) {
 	h.tabs.gone[threadID] = true
 }
 
-// refuseTab has Telegram refuse every send to the tab with a 400 that gives the description.
 func (h *conversationHarness) refuseTab(threadID int64, description string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -269,7 +257,6 @@ func (h *conversationHarness) wantRefused(method string, threadID int64) {
 	}
 }
 
-// newTabsHarness runs Alice's chat with topics on and returns the slash menu it registered.
 func newTabsHarness(t *testing.T, runtime agentruntime.AgentRuntime, topics bool) (*conversationHarness, []BotCommand) {
 	t.Helper()
 	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{topics: topics})
@@ -280,8 +267,7 @@ func newTabsHarness(t *testing.T, runtime agentruntime.AgentRuntime, topics bool
 	return h, registration.commands
 }
 
-// tabMessage is a message of Alice's in a tab, replying, as every message in a tab does, to the
-// message that created the tab.
+// Every message in a tab replies to the message that created the tab.
 func tabMessage(updateID, threadID int64, text string) Update {
 	update := textUpdate(updateID, 101, text)
 	update.Message.MessageThreadID = threadID
@@ -298,7 +284,6 @@ func tabPress(updateID, threadID, messageID int64, data string) Update {
 	return update
 }
 
-// turnInTab runs one turn of Alice's in a tab and checks its answer lands there.
 func (h *conversationHarness) turnInTab(runtime *controlledRuntime, updateID, threadID int64, text string) {
 	h.t.Helper()
 	if threadID > 0 {
@@ -329,7 +314,6 @@ func (h *conversationHarness) laneSession(threadID int64) (id, status, reason st
 	return id, status, reason
 }
 
-// ageTab moves everything the tab recorded two days back.
 func (h *conversationHarness) ageTab(threadID int64) {
 	h.t.Helper()
 	for _, statement := range []string{
@@ -340,7 +324,6 @@ func (h *conversationHarness) ageTab(threadID int64) {
 	}
 }
 
-// write changes the database beside the running service, waiting for its writes like the store does.
 func (h *conversationHarness) write(statement string, args ...any) {
 	h.t.Helper()
 	conn, err := h.db.Conn(h.ctx)
@@ -424,7 +407,6 @@ func TestEverySendToATabFallsBackOnceAndReportsTheTab(t *testing.T) {
 		t.Fatalf("gone tab reported %d times, want 6:\n%s", count, h.logs.String())
 	}
 
-	// With the tab back, sends go there again.
 	h.restoreTab(77)
 	if err := h.client.SendReply(tab, 101, 0, "back"); err != nil {
 		t.Fatal(err)
@@ -473,7 +455,6 @@ func TestATabTheUserWroteInLatelyIsSuspectAndLaterGone(t *testing.T) {
 		t.Fatal("a gone tab stayed in the registry")
 	}
 
-	// It was Telegram's mistake: the next message there continues the conversation.
 	h.restoreTab(50)
 	h.turnInTab(runtime, 2, 50, "still here")
 	if id, status, _ := h.laneSession(50); id != sessionID || status != "active" {
@@ -532,7 +513,6 @@ func TestOpenOnAGoneTabMovesTheConversationToANewTab(t *testing.T) {
 	tabSession, _, _ := h.laneSession(50)
 	h.goneTab(50)
 
-	// Written in a moment ago, the tab may still be there, so it is offered for closing.
 	h.push(callbackUpdate(3, 101, sentMessageID(9), "sessions:resume:"+tabSession))
 	h.wantAnswer(3)
 	h.wantRefused("sendMessage", 50)
@@ -604,7 +584,6 @@ func TestCloseCancelsTheTurnClosesTheConversationAndDeletesTheTab(t *testing.T) 
 		t.Fatal("a closed tab stayed in the registry")
 	}
 
-	// A tab Telegram will not delete still loses its conversation, from /sessions.
 	h.turnInTab(runtime, 4, 60, "another topic")
 	h.turnInTab(runtime, 5, 0, "groceries")
 	other, _, _ := h.laneSession(60)
@@ -633,7 +612,6 @@ func TestCloseCancelsTheTurnClosesTheConversationAndDeletesTheTab(t *testing.T) 
 		t.Fatalf("Keep = %+v", edit)
 	}
 
-	// Closing a tab Telegram no longer finds removes it without reporting it gone.
 	h.turnInTab(runtime, 9, 70, "a third topic")
 	h.goneTab(70)
 	h.push(callbackUpdate(10, 101, ask.messageID, "tabs:close:70"))
@@ -659,7 +637,6 @@ func TestATabIsConfirmedOnceTheRegistryKnowsIt(t *testing.T) {
 	runtime := newControlledRuntime()
 	h, _ := newTabsHarness(t, runtime, true)
 
-	// A send into a tab the registry does not know confirms nothing, and is not taken as done.
 	if err := h.client.SendReply(thread.With(h.ctx, 60), 101, 0, "before the row"); err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +655,6 @@ func TestATabIsConfirmedOnceTheRegistryKnowsIt(t *testing.T) {
 		t.Fatalf("tab after a send with its row = %+v %v, want confirmed", tab, found)
 	}
 
-	// The same for a row the user's message adds.
 	if err := h.client.SendReply(thread.With(h.ctx, 61), 101, 0, "before the message"); err != nil {
 		t.Fatal(err)
 	}
@@ -689,9 +665,6 @@ func TestATabIsConfirmedOnceTheRegistryKnowsIt(t *testing.T) {
 	}
 }
 
-// makeTabAfterItsNotice runs what has the bot make one tab, with the notice of the tab's creation
-// recorded before Telegram answers the creation. The tab is left for the next check of a made tab,
-// and no tab may have been deleted.
 func (h *conversationHarness) makeTabAfterItsNotice(updateID int64, makeTab func() error) int64 {
 	h.t.Helper()
 	hold := make(chan struct{})
@@ -803,8 +776,7 @@ func TestWithTopicsOffNoTabCallIsMade(t *testing.T) {
 	if reply := h.nextMessage(); !strings.HasPrefix(reply.text, localetest.English(HelpHeading)) || strings.Contains(reply.text, "/close") {
 		t.Fatalf("/close with tabs off = %q", reply.text)
 	}
-	// A close button left from when tabs were on closes nothing; deleting the tab would be refused
-	// as a method the simulator does not serve with topics off.
+	// Deleting the tab would be refused as a method the simulator does not serve with topics off.
 	h.push(callbackUpdate(5, 101, list.messageID, "tabs:close:5"))
 	h.wantAnswer(5)
 	h.nextEdit()
@@ -813,9 +785,6 @@ func TestWithTopicsOffNoTabCallIsMade(t *testing.T) {
 	}
 }
 
-// With topics off, work stored with a tab before the switch lands in the main view: a request queued
-// in a tab, with its turn's typing, draft, and reply, the background task that turn starts, whose
-// tab is stored, with its status and report, and the answer to a /why asked in a tab.
 func TestWithTopicsOffWorkInATabNamesNoTab(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -872,8 +841,6 @@ func TestWithTopicsOffWorkInATabNamesNoTab(t *testing.T) {
 	h.wantNoTabNamed()
 }
 
-// With topics off, a bundle offered in a tab, as one offered before the switch is, and the sweep's
-// resend of one whose delivery failed land in the main view.
 func TestWithTopicsOffAnOfferInATabNamesNoTab(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
@@ -903,10 +870,6 @@ func TestWithTopicsOffAnOfferInATabNamesNoTab(t *testing.T) {
 	h.wantNoTabNamed()
 }
 
-// Before Telegram start-up, a send with a stored tab asks getMe for the switch and with topics off
-// names no tab, whatever it sends. A send to the main view never asks; a failed ask is made once
-// for its send, which keeps its tab, and the next send asks again; sends made while an ask is in
-// flight wait for it instead of asking themselves.
 func TestWithTopicsOffASendBeforeStartNamesNoTab(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{})
@@ -982,9 +945,6 @@ func TestWithTopicsOffASendBeforeStartNamesNoTab(t *testing.T) {
 	h.wantNoTabNamed()
 }
 
-// startWithTopics starts the stopped service with BotFather's topics switch as given, as the operator
-// does after flipping it, and takes the slash menus the start registers. Requests that named a tab
-// before it are forgotten.
 func (h *conversationHarness) startWithTopics(on bool) {
 	h.t.Helper()
 	h.mu.Lock()
@@ -995,7 +955,6 @@ func (h *conversationHarness) startWithTopics(on bool) {
 	receive(h.t, h.ctx, h.registrations)
 }
 
-// sessionsState is every conversation's ID, status, close reason, and tab, in ID order.
 func (h *conversationHarness) sessionsState() string {
 	h.t.Helper()
 	var state string
@@ -1008,7 +967,6 @@ func (h *conversationHarness) sessionsState() string {
 	return state
 }
 
-// mainViewSession is the main view's active conversation and its runtime session.
 func (h *conversationHarness) mainViewSession() (string, string) {
 	h.t.Helper()
 	var id, runtimeID string
@@ -1020,9 +978,6 @@ func (h *conversationHarness) mainViewSession() (string, string) {
 	return id, runtimeID
 }
 
-// With topics turned off, start-up closes the conversations left in tabs as gone, so the main view
-// can take them up: /sessions resumes one, a reply to one of its answers returns to it, and a request
-// queued in a tab at the switch is answered in the main view. A later start finds nothing to do.
 func TestTurningTopicsOffClosesTheConversationsLeftInTabs(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1117,8 +1072,6 @@ func TestTurningTopicsOffClosesTheConversationsLeftInTabs(t *testing.T) {
 	h.wantNoTabNamed()
 }
 
-// With topics off, a 👎 on a reply sent in a tab reconsiders it in the main view, which takes up the
-// reply's conversation instead of making it active in the tab again.
 func TestWithTopicsOffAThumbsDownOnATabReplyReconsidersInTheMainView(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1155,8 +1108,6 @@ func TestWithTopicsOffAThumbsDownOnATabReplyReconsidersInTheMainView(t *testing.
 	h.wantNoTabNamed()
 }
 
-// A start with topics on closes nothing, and once topics are on again, a message in a tab whose
-// conversation a start with topics off closed continues that conversation.
 func TestTopicsBackOnReopenTheConversationInItsTab(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1200,7 +1151,6 @@ func TestACommandThatOpensATabIsAnsweredInTheMainView(t *testing.T) {
 		t.Fatalf("the command's tab is still recorded: %+v", tab)
 	}
 
-	// An ordinary first message keeps its tab, and a command after it is answered there.
 	h.push(implicitTab(3, 71))
 	h.turnInTab(runtime, 4, 71, "about the garden")
 	h.push(tabMessage(5, 71, "/sessions"))
@@ -1208,7 +1158,6 @@ func TestACommandThatOpensATabIsAnsweredInTheMainView(t *testing.T) {
 		t.Fatalf("command in a tab in use answered in %d, want 71", answer.threadID)
 	}
 
-	// A command long after its tab was opened stays in the tab.
 	h.push(implicitTab(6, 72))
 	h.waitOffset(7)
 	h.service.freshTabs.Store(chatTab{101, 72}, time.Now().Add(-3*time.Minute))
@@ -1217,7 +1166,6 @@ func TestACommandThatOpensATabIsAnsweredInTheMainView(t *testing.T) {
 		t.Fatalf("late command answered in %d, want its tab", answer.threadID)
 	}
 
-	// A tab Telegram refuses to delete stays, and the answer is still in the main view.
 	h.mu.Lock()
 	h.tabs.deleteStatus = 400
 	h.mu.Unlock()
@@ -1238,7 +1186,6 @@ func TestACommandThatOpensATabIsAnsweredInTheMainView(t *testing.T) {
 	default:
 	}
 
-	// A command whose answer failed is retried, and the retry still answers in the main view.
 	h.mu.Lock()
 	h.tabs.deleteStatus = 0
 	h.sendStatuses = []int{http.StatusInternalServerError}

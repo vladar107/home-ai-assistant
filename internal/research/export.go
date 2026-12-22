@@ -12,13 +12,10 @@ const (
 	findsTable = "research_finds"
 
 	maximumTitleRunes = 80
-	// storedLayout is how the store writes times; it compares them as text, so a restored time is
-	// rewritten in it.
+	// The store compares times as text, so a restored time is rewritten in its layout.
 	storedLayout = "2006-01-02T15:04:05.000Z"
 )
 
-// Exporter is the Research section of a user's export: the run's notes, with their outside and
-// private marks, and the finds it sent, with the user's reactions, which the cap and the next runs read.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}
@@ -29,7 +26,6 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds the notes when the principal has none, and each find whose ID is new.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, notesTable)
 	if err != nil {
@@ -74,14 +70,12 @@ func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables e
 	return nil
 }
 
-// validNotes reports whether a stored notes row is one the service could have written.
 func validNotes(row export.Row) bool {
 	text := row.Text("notes")
 	_, timed := row.Time("updated_at")
 	return len(row) == 4 && text != "" && clean(text, MaximumNotesRunes) == text && timed && validFlag(row, "outside") && validFlag(row, "private")
 }
 
-// validFind reports whether a stored find row is one the service could have written.
 func validFind(row export.Row) bool {
 	text := row.Text("text")
 	if len(row) != 8 || !validFindID(row.Text("id")) || text == "" || clean(text, MaximumMessageRunes) != text || !validFlag(row, "outside") || !validFlag(row, "private") {
@@ -100,7 +94,6 @@ func validFind(row export.Row) bool {
 	return false
 }
 
-// canonical is a copy of the row with its non-null time columns in the store's layout.
 func canonical(row export.Row, columns ...string) export.Row {
 	write := row.Clone()
 	for _, column := range columns {

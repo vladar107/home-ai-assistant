@@ -55,8 +55,7 @@ type metricsEnv struct {
 	reader    sdkmetric.Reader
 	telemetry *observability.Telemetry
 	replies   chan string
-	// engine is the one the latest service runs its turns through.
-	engine *turn.Engine
+	engine    *turn.Engine
 }
 
 func newMetricsEnv(t *testing.T) *metricsEnv {
@@ -125,7 +124,6 @@ type observation struct {
 	sum   float64
 }
 
-// observed sums the points of one metric whose attributes include all of want.
 func (e *metricsEnv) observed(t *testing.T, name string, want map[string]string) observation {
 	t.Helper()
 	var collected metricdata.ResourceMetrics
@@ -166,7 +164,7 @@ func (e *metricsEnv) observed(t *testing.T, name string, want map[string]string)
 	return total
 }
 
-// awaitObserved waits for a recording that happens just after the reply is handed to Telegram.
+// The recording happens just after the reply is handed to Telegram.
 func (e *metricsEnv) awaitObserved(t *testing.T, name string, want map[string]string) observation {
 	t.Helper()
 	for {

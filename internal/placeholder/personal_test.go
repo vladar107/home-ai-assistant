@@ -29,7 +29,6 @@ func ownDetails(t *testing.T) personal.Details {
 	return personal.Details{Email: ownEmail, Phone: ownPhone, Address: address}
 }
 
-// detailsReader holds each principal's saved details, and fails every read when fail is set.
 type detailsReader struct {
 	saved map[string]personal.Details
 	fail  error
@@ -42,7 +41,6 @@ func (r detailsReader) PersonalDetails(_ context.Context, principalID string) (p
 	return r.saved[principalID], nil
 }
 
-// messageRuntime keeps the message of the request it was given.
 type messageRuntime struct{ message *string }
 
 func (r messageRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -50,8 +48,6 @@ func (r messageRuntime) Run(_ context.Context, request agentruntime.RunRequest, 
 	return agentruntime.RunResult{}, nil
 }
 
-// hideOwn is the message a run with hiding off gives the model for text from a user with
-// ownDetails saved.
 func hideOwn(t *testing.T, text string) string {
 	t.Helper()
 	var message string
@@ -180,7 +176,6 @@ func TestStreamResolvesFixedTokensSplitAcrossChunks(t *testing.T) {
 	}
 }
 
-// recordingExecutor keeps the arguments each call reached it with.
 type recordingExecutor struct {
 	mu        sync.Mutex
 	arguments []string
@@ -193,7 +188,6 @@ func (e *recordingExecutor) Execute(_ context.Context, call agentruntime.ToolCal
 	return agentruntime.ToolResult{Text: "sent " + string(call.Arguments)}, nil
 }
 
-// eventRuntime emits a tool_call event with its arguments, makes the call, and answers with reply.
 type eventRuntime struct {
 	arguments json.RawMessage
 	reply     string
@@ -222,9 +216,6 @@ func (l *eventLog) Emit(_ context.Context, event agentruntime.Event) error {
 	return nil
 }
 
-// A fixed token reaches the tool, and the user in the tool_call event, as the saved detail of the
-// run's own principal; the tool result goes back to the model with the email and phone hidden and
-// the address as written, with hiding on and off alike.
 func TestFixedTokensReachTheToolAsThePrincipalsOwnDetails(t *testing.T) {
 	t.Parallel()
 	bob := personal.Details{Email: "bob@example.net", Phone: "+31611112222"}
@@ -272,8 +263,6 @@ func (e fixedResult) Execute(context.Context, agentruntime.ToolCall) (agentrunti
 	return agentruntime.ToolResult{Text: e.text}, nil
 }
 
-// With hiding off, the user's own email and phone are still hidden in every text the model gets,
-// other values pass through as they are, and a forged fixed token is neutralised.
 func TestTheUsersOwnDetailsAreHiddenWithHidingOff(t *testing.T) {
 	t.Parallel()
 	reader := detailsReader{saved: map[string]personal.Details{"alice": ownDetails(t)}}
@@ -316,7 +305,6 @@ const (
 		"since no other tool can store or send it."
 )
 
-// promptRuntime keeps the tool guidance of the request it was given.
 type promptRuntime struct{ guidance *string }
 
 func (r promptRuntime) Run(_ context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -324,9 +312,6 @@ func (r promptRuntime) Run(_ context.Context, request agentruntime.RunRequest, _
 	return agentruntime.RunResult{}, nil
 }
 
-// The tool guidance names the fixed tokens of the details the user saved, and only those, intact,
-// whatever the hide setting is; it names none for a user without details or a run without tools,
-// and never holds a saved value.
 func TestFixedTokenGuidanceFollowsTheSavedDetails(t *testing.T) {
 	t.Parallel()
 	address, err := personal.ParseAddress(ownAddress)
@@ -378,7 +363,6 @@ func TestFixedTokenGuidanceFollowsTheSavedDetails(t *testing.T) {
 	}
 }
 
-// seenTexts records the model-bound texts of its request and the result of one tool call.
 type seenTexts struct{ texts []string }
 
 func (s *seenTexts) Run(ctx context.Context, request agentruntime.RunRequest, _ agentruntime.EventSink) (agentruntime.RunResult, error) {
@@ -418,9 +402,6 @@ func TestSearchesHoldingFixedTokensAreDenied(t *testing.T) {
 	}
 }
 
-// A web search that writes one of the user's own saved details out, such as the postal address,
-// which is never hidden, or the phone as the model may have read it before it was saved, is denied
-// before the check is asked, whatever the hide setting is.
 func TestSearchesHoldingTheUsersOwnDetailsAsWrittenAreDenied(t *testing.T) {
 	t.Parallel()
 	reader := detailsReader{saved: map[string]personal.Details{"alice": ownDetails(t)}}
@@ -451,8 +432,6 @@ func TestSearchesHoldingTheUsersOwnDetailsAsWrittenAreDenied(t *testing.T) {
 	}
 }
 
-// A run whose principal's details cannot be read fails before the model sees anything, and logs
-// the stage without a value.
 func TestADetailsReadFailureFailsTheRun(t *testing.T) {
 	t.Parallel()
 	var logs strings.Builder
@@ -470,15 +449,12 @@ func TestADetailsReadFailureFailsTheRun(t *testing.T) {
 	}
 }
 
-// searchEventRuntime emits the tool_call event of the runtime's own web search.
 type searchEventRuntime struct{ arguments json.RawMessage }
 
 func (r searchEventRuntime) Run(ctx context.Context, _ agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {
 	return agentruntime.RunResult{}, sink.Emit(ctx, agentruntime.Event{Type: "tool_call", Text: "web_search", Tool: "web_search", Arguments: r.arguments})
 }
 
-// A web search's tool_call event, whose query the turn's trace keeps as its label, keeps a fixed
-// token as written; ordinary tokens in it still resolve.
 func TestAWebSearchEventKeepsFixedTokens(t *testing.T) {
 	t.Parallel()
 	vault := newVault()

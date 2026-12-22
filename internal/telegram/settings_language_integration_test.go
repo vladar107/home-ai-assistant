@@ -18,9 +18,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/notionsim"
 )
 
-// settingsLatinWords are the Latin words every Russian settings page may keep: product names and
-// commands. A word that only one page's own data carries is allowed on that page alone, through
-// settingsPageWords.
 var settingsLatinWords = []string{
 	"Notion", "NAS", "Google", "Home", "Assistant", "Grafana", "TypeSafe", "ChatGPT", "Telegram",
 	"settings", "new", "memory", "privacy", "status", "model", "jobs", "events", "inbox",
@@ -92,8 +89,6 @@ type settingsPage struct {
 	data []string
 }
 
-// walkSettings opens every page of /settings that the overview links to, and the page of every
-// section a group links to, and returns each by its page ID.
 func (h *conversationHarness) walkSettings(userID int64, update *int64, title string) map[string]settingsPage {
 	h.t.Helper()
 	press := func(data string, messageID int64) editedMessage {
@@ -129,8 +124,6 @@ func (h *conversationHarness) walkSettings(userID int64, update *int64, title st
 	return pages
 }
 
-// Every settings page reads in Russian for a user who chose it, with the same buttons and
-// callback data as for one who did not, and an English-speaking user in the same chat sees English.
 func TestEverySettingsPageReadsInRussianWithTheSameButtons(t *testing.T) {
 	t.Parallel()
 	notion := notionsim.New(t)
@@ -191,7 +184,6 @@ func TestRussianSettingsPagesKeepTheirButtonsInRussian(t *testing.T) {
 	}
 }
 
-// Notion, Google, and the NAS: the connection steps, their outcomes, and the switches.
 func TestAccountsAndFoldersReadInRussian(t *testing.T) {
 	t.Parallel()
 	notion := notionsim.New(t)
@@ -308,7 +300,6 @@ func (h *conversationHarness) russianGoogleSignIn(updateID, userID int64) string
 	return html.UnescapeString(instructions.text[strings.LastIndex(instructions.text, "\n")+1:])
 }
 
-// The Services page: the state of each service, the key steps, and the notes after each press.
 func TestServicesPageAndKeyStepsReadInRussian(t *testing.T) {
 	t.Parallel()
 	prices := newListingsServer(t)
@@ -369,8 +360,6 @@ func (h *conversationHarness) ruPrivacy(updateID, userID int64) string {
 
 var eventsLastUsed = regexp.MustCompile(`последнее событие \d{1,2} [а-я]{3} \d\d:\d\d\.`)
 
-// Event sources: adding one, its token message, the page with its buttons and last event, and the
-// note after each button.
 func TestEventSourcesReadInRussian(t *testing.T) {
 	t.Parallel()
 	h, url := newEventsHarness(t, newControlledRuntime(), harnessOptions{languages: true})
@@ -441,8 +430,6 @@ func TestEventSourcesReadInRussian(t *testing.T) {
 	}
 }
 
-// /memory and its Memory page: the list with its headings and page titles, the buttons, the
-// confirmation with the count in the right form, and the switches.
 func TestMemoryPagesReadInRussian(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true, schedules: newTestClock(t, mondayMorning)})
@@ -532,7 +519,6 @@ func TestMemoryPagesReadInRussian(t *testing.T) {
 	}
 }
 
-// Heads-up and Inbox intake: the pages, their buttons, and the notes.
 func TestHeadsUpAndInboxPagesReadInRussian(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true, schedules: newTestClock(t, mondayMorning), google: googleSimulator(t)})
@@ -559,8 +545,6 @@ func TestHeadsUpAndInboxPagesReadInRussian(t *testing.T) {
 	wantRussianPage(t, "tools page", page.text)
 }
 
-// Shared locations: the page with and without a location, the forget note, and the refusal when
-// the assistant has no location support.
 func TestLocationPageReadsInRussian(t *testing.T) {
 	t.Parallel()
 	h, _, clock := locationHarness(t, func(options *harnessOptions) { options.languages = true })

@@ -27,7 +27,6 @@ var (
 	bobStatus      = notion.Status{Connected: true, TokenKind: "personal", BotName: "Bob"}
 )
 
-// installNotionToken places a token file the way the operator script does.
 func (h *conversationHarness) installNotionToken(principal, token string) {
 	h.t.Helper()
 	directory := filepath.Join(h.credentialsDir, principal)
@@ -68,7 +67,6 @@ func (h *conversationHarness) notionTokenFile(principal string) (string, bool) {
 
 func (h *conversationHarness) nextDelete() deletedMessage { return receive(h.t, h.ctx, h.deletes) }
 
-// assertNotionSecretHidden checks logs, every sent message, and the database for the tokens.
 func (h *conversationHarness) assertNotionSecretHidden(tokens ...string) {
 	h.t.Helper()
 	rows, err := h.db.QueryContext(h.ctx, `SELECT principal_id, integration, token_kind, workspace_id, workspace_name, bot_name FROM integration_connections`)
@@ -220,7 +218,6 @@ func TestNotionChatConnectIntake(t *testing.T) {
 		t.Fatalf("settings after connect = %+v", after)
 	}
 
-	// A second press replaces the pending intake; a rejected token is deleted and nothing stored.
 	h.requestSettings(7, 202)
 	for _, id := range []int64{8, 9} {
 		h.press(id, 202, settingsMessageID(7), "notion:connect")
@@ -235,7 +232,6 @@ func TestNotionChatConnectIntake(t *testing.T) {
 		t.Fatal("a rejected token was stored")
 	}
 
-	// Something that is not a token ends the intake without deletion or a model turn.
 	h.press(11, 202, settingsMessageID(7), "notion:connect")
 	h.wantMessage(202, localetest.English(NotionConnectInstructions))
 	h.push(textUpdate(12, 202, "how do I get a token?"))
@@ -249,7 +245,6 @@ func TestNotionChatConnectIntake(t *testing.T) {
 	default:
 	}
 
-	// An expired intake treats the next message as conversation.
 	h.press(13, 202, settingsMessageID(7), "notion:connect")
 	h.wantMessage(202, localetest.English(NotionConnectInstructions))
 	time.Sleep(400 * time.Millisecond)
@@ -262,7 +257,6 @@ func TestNotionChatConnectIntake(t *testing.T) {
 	h.wantReply(202, 14, "hi bob")
 	h.waitState(14, "delivered")
 
-	// A failed deletion still connects and asks the user to delete the message.
 	h.mu.Lock()
 	h.deleteStatus = 400
 	h.mu.Unlock()
@@ -386,7 +380,6 @@ func TestNotionToolsAreScopedToTheConnectedPrincipal(t *testing.T) {
 	h.wantReply(202, 3, "found")
 	h.waitState(3, "delivered")
 
-	// Disconnecting during a turn makes the next execution fail closed without a request.
 	h.push(textUpdate(4, 101, "again"))
 	alice = receive(t, h.ctx, runtime.calls)
 	if len(alice.request.Tools.Definitions) != len(chatTools(nil))+5 {

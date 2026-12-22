@@ -38,7 +38,7 @@ func (r *Registry) Register(m Module) error {
 	return nil
 }
 
-// Ordered returns the modules in registration order, the order the application starts them in.
+// The application starts the modules in this order.
 func (r *Registry) Ordered() []Module {
 	return slices.Clone(r.modules)
 }

@@ -23,9 +23,8 @@ const (
 	eventsTokenAction   = "token"
 	eventsDeleteAction  = "delete"
 
-	// eventNamingLifetime is how long the message after Add event source is taken as its name.
 	eventNamingLifetime = 10 * time.Minute
-	// messageLimit is the longest message Telegram sends, in UTF-16 code units.
+	// Telegram's limit, in UTF-16 code units.
 	messageLimit = 4096
 )
 
@@ -79,15 +78,14 @@ var (
 	EventsTokenGuard   = locale.T("That looked like an event source token, so I deleted it and did not send it to the model. To get a new one, press New token in /settings.", "Это было похоже на токен источника событий, поэтому сообщение удалено и модели не отправлено. Чтобы получить новый токен, нажми «Новый токен» в /settings.")
 )
 
-// severityMarkers lead an event's message, so its weight shows before it is read.
 var severityMarkers = map[string]string{
 	events.SeverityInfo:     "ℹ️",
 	events.SeverityWarning:  "⚠️",
 	events.SeverityCritical: "🚨",
 }
 
-// EventSender delivers events and token messages. Everything an event's system wrote is escaped
-// for Telegram's HTML, so it can never add a link or formatting of its own.
+// Everything an event's system wrote is escaped for Telegram's HTML, so it can never add a link or
+// formatting of its own.
 type EventSender struct {
 	Client *Client
 }
@@ -121,8 +119,7 @@ func (e EventSender) DeleteMessage(ctx context.Context, chatID, messageID int64)
 	return e.Client.DeleteMessage(ctx, chatID, messageID)
 }
 
-// sendHTML sends HTML the caller built and escaped itself, in the context's tab, and the plain text
-// instead when Telegram refuses to parse it.
+// The caller must have escaped the HTML itself.
 func (c *Client) sendHTML(ctx context.Context, chatID int64, formatted, plain string) (Message, error) {
 	params := url.Values{"chat_id": {strconv.FormatInt(chatID, 10)}}
 	var message Message
@@ -142,7 +139,6 @@ func (c *Client) sendHTML(ctx context.Context, chatID int64, formatted, plain st
 	return message, err
 }
 
-// clipUTF16 shortens text to at most limit UTF-16 code units, marking a cut with an ellipsis.
 func clipUTF16(text string, limit int) string {
 	if utf16Length(text) <= limit {
 		return text
@@ -160,7 +156,6 @@ func clipUTF16(text string, limit int) string {
 	return text
 }
 
-// EventController is the event service as the settings page sees it.
 type EventController interface {
 	Sources(ctx context.Context, principalID string) ([]events.Source, error)
 	Create(ctx context.Context, principalID, name string) (events.Source, error)
@@ -170,9 +165,6 @@ type EventController interface {
 	Delete(ctx context.Context, principalID, id string) (bool, error)
 }
 
-// NewEventsSection is the page that adds, pauses, rotates, and deletes the principal's event
-// sources. It takes the message after Add event source as the new source's name, and keeps any
-// token-looking message from the model.
 func NewEventsSection(controller EventController, location *time.Location, logger *slog.Logger, telemetry Telemetry) Section {
 	if location == nil {
 		location = time.UTC
@@ -331,8 +323,7 @@ func (e *eventsSection) act(ctx context.Context, principalID string, _ int64, ac
 	return settingsOutcome{note: note}, nil
 }
 
-// intercept takes the message after Add event source as the new source's name, and keeps any
-// token-looking message out of the model whether or not a name is awaited.
+// Any token-looking message is kept out of the model, whether or not a name is awaited.
 func (e *eventsSection) intercept(ctx context.Context, principalID string, text string) (interception, error) {
 	if guarded := e.guard(ctx, principalID, text); guarded.handled {
 		return guarded, nil

@@ -15,12 +15,11 @@ import (
 type decision struct {
 	notify  bool
 	message string
-	// failed is true when no decision could be had, and the event is forwarded as it is.
+	// No decision could be had, so the event is forwarded as it is.
 	failed bool
 }
 
-// decide returns the event's assessment: the one kept from an earlier attempt, or a new one, run
-// once under the assessment's own time limit and kept before anything is sent.
+// The decision is kept before anything is sent, so a retry never assesses the event again.
 func (s *Service) decide(ctx context.Context, event Event) decision {
 	switch event.Assessment {
 	case AssessmentNotify:
@@ -69,8 +68,6 @@ type assessment struct {
 	Message string `json:"message"`
 }
 
-// assess runs the event's assessment turn on its owner's subscription. A failed turn or a reply
-// without a valid decision is an error, and the caller forwards the event instead.
 func (s *Service) assess(ctx context.Context, event Event) (decision, error) {
 	message := prompt.InboundEvent(event.SourceName, event.ReceivedAt, s.location, event.Severity, event.Title, event.Text)
 	reply, err := s.assessor.RunAssess(turn.WithTraceKey(ctx, traceKey(event)), event.PrincipalID, message)
@@ -83,13 +80,10 @@ func (s *Service) assess(ctx context.Context, event Event) (decision, error) {
 	return parseAssessment(reply.Text)
 }
 
-// traceKey names the trace of an event's assessment, which the delivered event is linked to.
 func traceKey(event Event) string {
 	return "event/" + event.ID
 }
 
-// parseAssessment reads the JSON object an assessment's reply ends with, allowing a code fence
-// around it.
 func parseAssessment(text string) (decision, error) {
 	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
 	end := strings.LastIndex(text, "}")

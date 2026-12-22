@@ -64,25 +64,20 @@ type mcpCall struct {
 	arguments map[string]any
 }
 
-// simulator stands in for Home Assistant: its MCP server, REST API, and WebSocket API, all behind
-// the household token. Its state is what a test changes to model the household's setup.
 type simulator struct {
 	mu sync.Mutex
 
-	liveContext string
-	states      []map[string]any
-	services    []map[string]any
-	labels      []map[string]any
-	labelsFail  bool
-	// scriptResult is the result a script tool returns inside Home Assistant's envelope.
+	liveContext  string
+	states       []map[string]any
+	services     []map[string]any
+	labels       []map[string]any
+	labelsFail   bool
 	scriptResult string
 	registry     []map[string]any
 	statistics   map[string]any
 	timeZone     string
 	series       map[string]map[string][]map[string]any
-	// windowed answers a series with only the points between the command's start and end times,
-	// as Home Assistant does; otherwise a series is answered whole.
-	windowed bool
+	windowed     bool
 
 	httpCalls    []httpCall
 	listCalls    int
@@ -932,8 +927,6 @@ func TestSwitchIsOnByDefaultAndPerUser(t *testing.T) {
 	wantTools(t, f.toolSet(), readTools)
 }
 
-// A proposal made while the home was on and confirmed after the user turned it off is not run,
-// whichever home tool proposed it.
 func TestConfirmedActionIsRefusedWhileTheHomeIsOff(t *testing.T) {
 	t.Parallel()
 	proposals := map[string]func(*fixture){
@@ -1301,8 +1294,6 @@ func TestUnlabelledScriptIsStillProposedInAnExposedConversation(t *testing.T) {
 	}
 }
 
-// A script's name is chosen by whoever wrote it, so one named like a read still acts until it
-// carries the read label.
 func TestUnlabelledScriptNamedLikeAReadStaysAWrite(t *testing.T) {
 	t.Parallel()
 	sim := newSimulator(livingTV)

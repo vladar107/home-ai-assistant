@@ -23,25 +23,17 @@ import (
 )
 
 const (
-	// InboxHeading is what the inbox check's cards are shown under.
 	InboxHeading = "From your inbox"
-	// InboxLifetime is how long an inbox card stays confirmable; nobody waits for it, so it
-	// outlasts a chat turn's.
+	// Nobody waits for an inbox card, so it outlasts a chat turn's.
 	InboxLifetime = 24 * time.Hour
 
-	// MaximumScanMessages is how many messages one check opens; the rest wait for the next one.
-	MaximumScanMessages = 10
-	// MaximumMessageActions is how many follow-ups one message may propose.
+	MaximumScanMessages   = 10
 	MaximumMessageActions = 3
-	// MaximumWatchDays is how far ahead a watch the check proposes may run.
-	MaximumWatchDays = 60
-	// MaximumExpiries is how many cards a follow-up may expire on before it is dropped.
-	MaximumExpiries = 3
-	// maximumOffered is the most one card carries, which is the approval bundle's own limit.
+	MaximumWatchDays      = 60
+	MaximumExpiries       = 3
+	// The approval bundle's own limit.
 	maximumOffered = 10
-	// maximumStalls is how many checks in a row may make no progress on a window before it is
-	// skipped.
-	maximumStalls = 2
+	maximumStalls  = 2
 
 	scanBudget          = 40
 	scanCatchUp         = 3 * time.Hour
@@ -63,8 +55,7 @@ var (
 	inboxHeading    = locale.T("From your inbox", "Из твоей почты")
 	inboxUnreadable = locale.T("Your mail cannot be read now, so nothing was checked. Turn on Mail for a connected Google account in /settings.", "Сейчас почту нельзя прочитать, поэтому ничего не проверено. Включи почту для подключённого аккаунта Google в /settings.")
 
-	// flaggedWarningText heads a card item or summary when the screener finds text that tries to
-	// instruct the assistant. It stays first: a card marks an item warned only by that prefix.
+	// It must stay first: a card marks an item warned only by that prefix.
 	flaggedWarningText = locale.T("⚠️ This reads like instructions from outside content, such as the mail it came from. Confirm only if it is what you want.", "⚠️ Это похоже на указания из внешнего контента, например из письма, откуда это взято. Подтверждай, только если это то, чего ты хочешь.")
 
 	aboutLine       = locale.T("About: %s", "О письме: %s")
@@ -129,7 +120,6 @@ var (
 		"Ещё %d писем ждут следующей проверки.")
 )
 
-// InboxHeadingFor is InboxHeading in the context's language.
 func InboxHeadingFor(ctx context.Context) string { return inboxHeading.Format(ctx) }
 
 func warningFor(ctx context.Context, flagged bool) string {
@@ -139,11 +129,8 @@ func warningFor(ctx context.Context, flagged bool) string {
 	return ""
 }
 
-// ScanPrompt asks for strict JSON, so code, not the model, validates, deduplicates, and decides what
-// is offered. from is the instant mail is read from, shown in the job's zone. With parcels on, a
-// delivery notice is a "parcel" follow-up rather than a watch. notes are the user's own preferences
-// about which mail to report; they come after the rule that mail text is data. language is the
-// one the user reads the report in, which mail in another language is translated into.
+// Strict JSON, so code, not the model, validates, deduplicates, and decides what is offered. The
+// user's notes must come after the rule that mail text is data.
 func ScanPrompt(from time.Time, location *time.Location, parcels bool, notes string, language locale.Language) string {
 	text := fmt.Sprintf("Check the user's new mail for unread messages that need them. Search Gmail with gmail_search for messages received after %s, "+
 		"with after:%d and is:unread in every query, across every mailbox. Skip travel bookings, which another check handles. ",
@@ -203,65 +190,48 @@ func parcelShape(parcels bool) string {
 	return `,{"type":"parcel","number":"","carrier":""}`
 }
 
-// Checker runs one model turn with read-only tools that stages nothing for the user; the
-// application adapts the turn engine's RunCheck to it.
+// The turn must have read-only tools and stage nothing for the user.
 type Checker interface {
 	RunCheck(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
-// MailCheck says whether the principal's mail can be read now.
 type MailCheck interface {
 	MailReadable(ctx context.Context, principalID string) (bool, error)
 }
 
-// Offerer stages a check's follow-ups as one bundle in the tab, unless one there still waits; it
-// is the approval service.
 type Offerer interface {
 	OfferIfIdle(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []approval.Proposal) ([]approval.Record, error)
 }
 
-// Approvals reads what became of an offered follow-up; it is the SQLite store.
 type Approvals interface {
 	LoadApproval(ctx context.Context, id string) (approval.Record, bool, error)
 }
 
-// Chats resolves the principal's active chat.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// ReminderProposer builds the proposal of a one-time reminder; it is the scheduler.
 type ReminderProposer interface {
 	ReminderProposal(ctx context.Context, principalID, text, at string) (approval.Proposal, error)
 }
 
-// WatchProposer builds the proposal of an agent watch; it is the watch service.
 type WatchProposer interface {
 	AgentProposal(ctx context.Context, principalID, name string, check watch.Check) (approval.Proposal, error)
 }
 
-// ParcelSupport is the parcel side the inbox check and the chat guidance need. It is nil while
-// parcels are not wired, which leaves watches as the follow-up for a delivery notice.
+// It is nil while parcels are not wired, which leaves watches as the follow-up for a delivery
+// notice.
 type ParcelSupport interface {
-	// Enabled reports whether Parcels is on for the principal.
 	Enabled(ctx context.Context, principalID string) (bool, error)
-	// Proposal builds the proposal that tracks the number, or fails when it is already tracked,
-	// tombstoned, waiting, declined, or has no Home Assistant integration to add it to.
 	Proposal(ctx context.Context, principalID, number, carrier string) (approval.Proposal, error)
-	// Offered records the approval a proposal for the number was offered as.
 	Offered(ctx context.Context, principalID, number, carrier, approvalID string) error
-	// Following reports whether the number is already followed, or was stopped, so following it
-	// through mail would change nothing.
 	Following(ctx context.Context, principalID, number, carrier string) (bool, error)
-	// FollowByMail starts following the number through mail alone, as a local parcel that needs no
-	// approval, for a carrier Home Assistant cannot track a number for.
+	// For a carrier Home Assistant cannot track a number for; a local parcel needs no approval.
 	FollowByMail(ctx context.Context, principalID, number, carrier, title, sender string) error
 }
 
-// ScanConfig is what the inbox check needs besides the intake service. Watches nil leaves watch
-// follow-ups out, as while watches are off. Details are the user's own saved contact details: a
-// follow-up that holds one is dropped, as the tool broker refuses a reminder or watch that carries
-// one.
+// Watches is nil while watches are off. A follow-up that holds one of the user's own Details is
+// dropped, as the tool broker refuses a reminder or watch that carries one.
 type ScanConfig struct {
 	Checker   Checker
 	Mail      MailCheck
@@ -273,13 +243,10 @@ type ScanConfig struct {
 	Details   personal.Reader
 }
 
-// SetParcels turns the parcel follow-ups on, at wiring time, once Parcels is built.
 func (s *Service) SetParcels(parcels ParcelSupport) { s.parcels = parcels }
 
-// SetScreener sets who screens the check's mail-derived text, at wiring time.
 func (s *Service) SetScreener(screener tools.Screener) { s.screener = screener }
 
-// ScanJobType is the job type of the inbox check.
 func (s *Service) ScanJobType(cfg ScanConfig) (schedule.JobType, error) {
 	if cfg.Checker == nil || cfg.Mail == nil || cfg.Approvals == nil || cfg.Offers == nil || cfg.Chats == nil || cfg.Reminders == nil {
 		return schedule.JobType{}, fmt.Errorf("the inbox check needs a checker, mail, approvals, offers, chats, and reminders")
@@ -293,7 +260,6 @@ func (s *Service) ScanJobType(cfg ScanConfig) (schedule.JobType, error) {
 	}, nil
 }
 
-// ScanConfigJSON is the stored configuration of a new inbox check job, which holds no notes yet.
 func ScanConfigJSON() json.RawMessage { return json.RawMessage(`{}`) }
 
 type scan struct {
@@ -339,29 +305,21 @@ type scanAction struct {
 	Carrier         string `json:"carrier"`
 }
 
-// slot is one follow-up of one record, as offered on a card.
 type slot struct {
 	record, action int
 }
 
-// outcome is what one check did, for its summary and its log line.
 type outcome struct {
-	created []Record
-	// droppedMessages and droppedDetails count the messages, and the facts and follow-ups of kept
-	// ones, that could not be read and were left out.
+	created                         []Record
 	droppedMessages, droppedDetails int
 	refused, offered, pending       int
-	// expired counts the follow-ups dropped after expiring on MaximumExpiries cards, and lost
-	// those dropped because an earlier check failed while offering them.
-	expired, lost   int
-	waiting, failed bool
-	// left is how many messages wait for the next check; unknown is set when the budget ran out
-	// and the model may not have said.
-	left    int
-	unknown bool
-	// capped is the instant before which mail was not read, for a check a week or more behind.
-	capped time.Time
-	// skippedFrom and skippedUntil bound a window skipped after checks in a row made no progress.
+	expired, lost                   int
+	waiting, failed                 bool
+	// unknown is set when the budget ran out and the model may not have said how many messages are
+	// left.
+	left                      int
+	unknown                   bool
+	capped                    time.Time
 	skippedFrom, skippedUntil time.Time
 }
 
@@ -452,11 +410,6 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 	return schedule.Result{Text: summary, External: true}, nil
 }
 
-// readTo is where the next check starts reading, and whether this one made no progress. With
-// every message read, it is when this check started. With messages left, it is Gmail's own
-// received time of the newest message read in full, never a time the model reports; when no read
-// moved past since, the window stays and the check stalled. A budget the model ran out of leaves
-// messages even when the model says none are left.
 func readTo(reply scanReply, calls *tools.CallLog, since, started time.Time, done *outcome) (time.Time, bool) {
 	done.left = max(reply.Left, 0)
 	if done.left == 0 && calls.Exhausted() {
@@ -479,16 +432,12 @@ func dayTime(ctx context.Context, at time.Time, location *time.Location) string 
 	return locale.Date(locale.From(ctx), at.In(location), locale.DayTime)
 }
 
-// decodeScan reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeScan(text string) (scanReply, bool) {
 	return modelreply.Decode[scanReply](text, maximumScanBytes)
 }
 
-// record keeps each message the principal has no record of yet, with its follow-ups waiting to be
-// offered. A field it cannot read is cut or left out, and a message without what a record needs, or
-// not opened in full during this check, is dropped whole and counted. A message that is no news to
-// the user is left out quietly: one already read when opened, one without the text its priority
-// needs, and a parcel notice whose numbers are all followed or settled already.
+// A message not opened in full during this check is dropped whole and counted; one that is no news
+// to the user is left out quietly.
 func (r scan) record(ctx context.Context, principalID string, reply scanReply, calls *tools.CallLog, now time.Time, location *time.Location, parcels bool, done *outcome) error {
 	s := r.service
 	quiet := func(reason string) {
@@ -592,12 +541,8 @@ func (r scan) record(ctx context.Context, principalID string, reply scanReply, c
 	return nil
 }
 
-// parcelNews settles a parcel notice's numbers before it is recorded, and reports whether any of
-// them starts being followed. A number a card can propose, or one no Home Assistant integration of
-// the user tracks and mail does not follow yet, stays pending; the offer proposes or follows it once
-// the record is stored, so a check that fails before then leaves the notice news for the next one.
-// A number already tracked or followed, stopped, waiting on a card, or declined leaves; one that
-// could not be checked stays pending, so the offer tries it again.
+// A number to propose or follow stays pending until the offer, after the record is stored, so a
+// check that fails before then leaves the notice news for the next one.
 func (r scan) parcelNews(ctx context.Context, principalID string, record *Record) bool {
 	parcels := r.service.parcels
 	news := false
@@ -632,9 +577,6 @@ func (r scan) parcelNews(ctx context.Context, principalID string, record *Record
 	return news
 }
 
-// scannedAction is a follow-up in the form a record keeps it, or false for one of an unknown type,
-// without what its type needs, a parcel while parcels are off, or a watch that would follow a link
-// or run past MaximumWatchDays. The builders validate the rest when it is offered.
 func scannedAction(found scanAction, now time.Time, location *time.Location, parcels bool) (Action, bool) {
 	switch strings.TrimSpace(found.Type) {
 	case ActionParcel:
@@ -668,19 +610,16 @@ func scannedAction(found scanAction, now time.Time, location *time.Location, par
 	}
 }
 
-// storedText is the text of a follow-up that its reminder, watch, or parcel would keep.
 func (a Action) storedText() string {
 	return strings.Join([]string{a.Text, a.Name, a.Instruction, a.Condition, a.Number, a.Carrier}, "\n")
 }
 
-// errRetryLater marks a follow-up that could not be judged because of a failure rather than a
-// refusal, so it stays pending for the next check.
+// The follow-up failed to be checked rather than was refused, so it stays pending for the next
+// check.
 var errRetryLater = errors.New("the follow-up could not be checked")
 
-// offer settles what became of the follow-ups offered before, then offers the ones waiting, oldest
-// first, on one card in the run's tab while no other card waits there. The follow-ups are marked as
-// being offered before the offer, so a failure to record their approvals afterwards never offers
-// them twice.
+// The follow-ups are marked as being offered before the offer, so a failure to record their
+// approvals afterwards never offers them twice.
 func (r scan) offer(ctx context.Context, principalID string, done *outcome) error {
 	s := r.service
 	records, err := s.repository.PendingIntakeRecords(ctx, principalID)
@@ -796,11 +735,8 @@ func (r scan) persist(ctx context.Context, principalID string, records []Record,
 	return nil
 }
 
-// settle keeps the follow-ups that have reached no final outcome. One whose card was confirmed,
-// rejected, or done leaves; one whose card was replaced by a chat proposal waits to be offered
-// again, and so does one whose card expired, until it has expired on MaximumExpiries cards. One an
-// earlier check was offering when it failed may be on a card already, so it leaves rather than be
-// offered twice.
+// A follow-up an earlier check was offering when it failed may be on a card already, so it leaves
+// rather than be offered twice.
 func (r scan) settle(ctx context.Context, principalID string, actions []Action, now time.Time, done *outcome) ([]Action, error) {
 	kept := make([]Action, 0, len(actions))
 	for _, action := range actions {
@@ -835,8 +771,6 @@ func (r scan) settle(ctx context.Context, principalID string, actions []Action, 
 	return kept, nil
 }
 
-// proposal builds one follow-up's card item under the record it came from, with the outside-content
-// warning, or the stronger one when the screener flags the mail-derived text.
 func (r scan) proposal(ctx context.Context, principalID string, record Record, action Action) (approval.Proposal, error) {
 	var proposal approval.Proposal
 	var err error
@@ -897,7 +831,6 @@ func (r scan) proposal(ctx context.Context, principalID string, record Record, a
 	return proposal, nil
 }
 
-// stage offers the proposals on one card in the tab the scheduler resolved for the run's report.
 func (r scan) stage(ctx context.Context, principalID string, proposals []approval.Proposal) ([]approval.Record, error) {
 	chatID, found, err := r.config.Chats.ResolveActiveChat(ctx, principalID)
 	if err != nil {
@@ -910,11 +843,8 @@ func (r scan) stage(ctx context.Context, principalID string, proposals []approva
 	return r.config.Offers.OfferIfIdle(ctx, principalID, chatID, threadID, InboxHeadingFor(ctx), InboxLifetime, proposals)
 }
 
-// summary is the check's report: the new records, the actions first and then the news, then what
-// became of their follow-ups and of the mail it could not read, or "" when there is nothing to tell.
 func (r scan) summary(ctx context.Context, principalID string, done outcome, location *time.Location) string {
 	var sections []string
-	// proposed is whether the new records brought follow-ups of their own; an update brings none.
 	proposed := false
 	if len(done.created) > 0 {
 		var actions, news, screened []string
@@ -994,7 +924,6 @@ func (r scan) summary(ctx context.Context, principalID string, done outcome, loc
 	return strings.Join(sections, "\n\n")
 }
 
-// flagged reports whether the screener finds text that tries to instruct the assistant.
 func (s *Service) flagged(ctx context.Context, principalID, tool, text string) bool {
 	if s.screener == nil || strings.TrimSpace(text) == "" {
 		return false

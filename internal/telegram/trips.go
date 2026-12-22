@@ -32,14 +32,12 @@ const (
 	tripsScanAction    = "scan"
 	tripsTabAction     = "tab"
 
-	// tripTabButtons is how many trips the Trips page offers to move to its tab.
 	tripTabButtons = 5
 
-	// tripCardBookings and tripCardRunes keep a card well inside Telegram's 4096-character limit.
+	// Keeps a card well inside Telegram's 4096-character limit.
 	tripCardBookings = 8
 	tripCardRunes    = 3500
 
-	// TripsTabHelp is added to the app_help topic of the page.
 	TripsTabHelp = "With tabs on, each planned trip that has not ended, up to five, has a button \"Use this tab for\" with its title on this page when the page is opened in a tab the trip can use: a tab of conversations the user has, or the tab of a trip that is over. Pressing it moves the trip there with its pinned summary, reminders, notices, and news; the tab keeps its name and icon. The main view, the Reminders and other feed tabs, and the tab of another trip, a project, or a watch cannot be used. The user sends /settings in a tab that already has a message, since /settings as the first message of a new tab is answered in the main view. Saying in a tab that it is the trip's tab also moves the trip."
 )
 
@@ -84,59 +82,44 @@ var (
 		trip.UnsetInvalid:  locale.T("the time was refused", "время отклонено"),
 	}
 
-	TripGoneReply    = locale.T("This trip no longer exists.", "Этой поездки больше нет.")
-	TripTrackedReply = locale.T("Already tracking this trip.", "Эта поездка уже отслеживается.")
-	TripIgnoredReply = locale.T("Ignored; I won't offer it again.", "Пропущено; больше не предложу.")
-	TripsOnLine      = locale.T("Trips: on. Each morning I look in your mail and calendar for travel bookings and offer each trip with Track and Ignore buttons; nothing is planned without your press. From three days before a tracked trip until it ends, I also check your mail, the web, and your calendar for important news about it about twice a day, between 08:00 and 21:00 where you are, and post what is new in the trip's tab. Press Scan now to look at once; it checks for trip news too. Uses your model subscription.", "Поездки: включены. Каждое утро я ищу в твоей почте и календаре бронирования поездок и предлагаю каждую поездку с кнопками «Следить» и «Игнорировать»; без твоего нажатия ничего не планируется. За три дня до отслеживаемой поездки и до её конца я также примерно дважды в день, с 08:00 до 21:00 по месту, где ты находишься, проверяю почту, интернет и календарь на важные новости о ней и публикую новое во вкладке поездки. Нажми «Проверить сейчас», чтобы посмотреть сразу; при этом проверяются и новости о поездках. Использует твою подписку на модель.")
-	TripsOffLine     = locale.T("Trips: off. Turn it on and I look in your mail and calendar for travel bookings at once and then each morning, and offer each trip with Track and Ignore buttons; nothing is planned without your press. While it is on, I also check tracked trips for important news from three days before they start until they end. Needs a connected model subscription, which it uses.", "Поездки: выключены. Включи, и я сразу поищу в твоей почте и календаре бронирования поездок, а затем буду делать это каждое утро и предлагать каждую поездку с кнопками «Следить» и «Игнорировать»; без твоего нажатия ничего не планируется. Пока функция включена, я также проверяю отслеживаемые поездки на важные новости, начиная с трёх дней до их начала и до конца. Нужна подключённая подписка на модель, которую эта функция использует.")
-	// TripsNeedsGoogleLine explains why the switch is not offered.
+	TripGoneReply        = locale.T("This trip no longer exists.", "Этой поездки больше нет.")
+	TripTrackedReply     = locale.T("Already tracking this trip.", "Эта поездка уже отслеживается.")
+	TripIgnoredReply     = locale.T("Ignored; I won't offer it again.", "Пропущено; больше не предложу.")
+	TripsOnLine          = locale.T("Trips: on. Each morning I look in your mail and calendar for travel bookings and offer each trip with Track and Ignore buttons; nothing is planned without your press. From three days before a tracked trip until it ends, I also check your mail, the web, and your calendar for important news about it about twice a day, between 08:00 and 21:00 where you are, and post what is new in the trip's tab. Press Scan now to look at once; it checks for trip news too. Uses your model subscription.", "Поездки: включены. Каждое утро я ищу в твоей почте и календаре бронирования поездок и предлагаю каждую поездку с кнопками «Следить» и «Игнорировать»; без твоего нажатия ничего не планируется. За три дня до отслеживаемой поездки и до её конца я также примерно дважды в день, с 08:00 до 21:00 по месту, где ты находишься, проверяю почту, интернет и календарь на важные новости о ней и публикую новое во вкладке поездки. Нажми «Проверить сейчас», чтобы посмотреть сразу; при этом проверяются и новости о поездках. Использует твою подписку на модель.")
+	TripsOffLine         = locale.T("Trips: off. Turn it on and I look in your mail and calendar for travel bookings at once and then each morning, and offer each trip with Track and Ignore buttons; nothing is planned without your press. While it is on, I also check tracked trips for important news from three days before they start until they end. Needs a connected model subscription, which it uses.", "Поездки: выключены. Включи, и я сразу поищу в твоей почте и календаре бронирования поездок, а затем буду делать это каждое утро и предлагать каждую поездку с кнопками «Следить» и «Игнорировать»; без твоего нажатия ничего не планируется. Пока функция включена, я также проверяю отслеживаемые поездки на важные новости, начиная с трёх дней до их начала и до конца. Нужна подключённая подписка на модель, которую эта функция использует.")
 	TripsNeedsGoogleLine = locale.T("Trips: off. It reads your mail and calendar, so turn on Mail or Calendar for a connected Google account in Accounts › Google first.", "Поездки: выключены. Они читают твою почту и календарь, поэтому сначала включи «Почту» или «Календарь» для подключённого аккаунта Google в разделе «Аккаунты › Google».")
 	TripsScanningNote    = locale.T("Scanning your mail and calendar now; any trips I find arrive here as cards, and news about trips near or under way arrives in their tabs.", "Просматриваю твою почту и календарь; найденные поездки приходят сюда карточками, а новости о ближайших и идущих поездках приходят в их вкладки.")
 	TripsBusyNote        = locale.T("A scan is already running; any trips it finds arrive here as cards.", "Просмотр уже идёт; найденные поездки придут сюда карточками.")
-	// TripsTabLine stands in for the buttons that move a trip where the page's tab cannot be a
-	// trip's.
-	TripsTabLine     = locale.T("To move a planned trip to a tab of yours, send /settings in that tab and open this page there; a trip cannot use this one. Use a tab that already has a message, because /settings as the first message of a new tab is answered in the main view.", "Чтобы перенести запланированную поездку во вкладку, отправь /settings в этой вкладке и открой там эту страницу; эта вкладка для поездки не подойдёт. Используй вкладку, в которой уже есть сообщение, потому что /settings как первое сообщение новой вкладки обрабатывается на главном экране.")
-	TripsTabGoneNote = locale.T("That trip is over or no longer planned, so it has no tab to move.", "Эта поездка закончилась или больше не запланирована, поэтому её нельзя перенести во вкладку.")
+	TripsTabLine         = locale.T("To move a planned trip to a tab of yours, send /settings in that tab and open this page there; a trip cannot use this one. Use a tab that already has a message, because /settings as the first message of a new tab is answered in the main view.", "Чтобы перенести запланированную поездку во вкладку, отправь /settings в этой вкладке и открой там эту страницу; эта вкладка для поездки не подойдёт. Используй вкладку, в которой уже есть сообщение, потому что /settings как первое сообщение новой вкладки обрабатывается на главном экране.")
+	TripsTabGoneNote     = locale.T("That trip is over or no longer planned, so it has no tab to move.", "Эта поездка закончилась или больше не запланирована, поэтому её нельзя перенести во вкладку.")
 )
 
-// TripController is implemented by the trip service; nil leaves the buttons of trip cards and
-// trip tabs out. The Trips switch is NewTripsSection's.
 type TripController interface {
 	Track(ctx context.Context, principalID, id string) (trip.Result, error)
 	Dismiss(ctx context.Context, principalID, id string) (trip.Result, error)
 	Trip(ctx context.Context, principalID, id string) (trip.Trip, bool, error)
-	// SetSummaryMessage records the message that sums the trip up in its tab.
 	SetSummaryMessage(ctx context.Context, principalID, id string, messageID int64) error
-	// Now is the trips' clock, which says whether a trip has ended.
 	Now() time.Time
 }
 
-// TripChats resolves the principal's active chat.
 type TripChats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// TripFeeds resolves the tabs trip messages go to and keeps each trip's tab in step with the trip;
-// the service's Tabs implement it.
 type TripFeeds interface {
 	thread.Feeds
-	// Summarize gives a planned trip its tab when it has none, and keeps its pinned summary and
-	// the tab's name current.
 	Summarize(ctx context.Context, principalID string, chatID int64, tripID string)
-	// CheckTripTab says whether the trip, or with no ID a trip about to be added, could use the
-	// tab; with named, only a tab the user named will do.
+	// An empty trip ID stands for a trip about to be added; with named, only a tab the user named
+	// will do.
 	CheckTripTab(ctx context.Context, principalID, tripID string, threadID int64, named bool) (trip.TabMove, error)
-	// TakeTripTab makes the tab the trip's in place of the tab it had, or of the one it would get.
 	TakeTripTab(ctx context.Context, principalID string, chatID int64, tripID string, threadID int64, named bool) (trip.TabMove, error)
 }
 
-// TripNotifier delivers suggested trips as cards with Track and Ignore buttons, and plain trip
-// notices, to the principal's active chat. Its messages carry no markup and no link previews.
+// Its messages carry no markup and no link previews.
 type TripNotifier struct {
 	Client *Client
 	Chats  TripChats
-	// Feeds puts a trip's notices in its own tab, and cards and notices of a trip without one in
-	// the reminders tab, while the bot has tabs on; nil sends them under the caller's context.
+	// Nil sends the messages under the caller's context.
 	Feeds TripFeeds
 }
 
@@ -166,8 +149,7 @@ func (n TripNotifier) Send(ctx context.Context, principalID, tripID, text string
 	return n.Client.sendPlain(n.inFeed(ctx, principalID, chatID, tripID), chatID, text, nil)
 }
 
-// TripTab is the tab Send puts the trip's messages in, zero for the main view. It only looks: a tab
-// Send would have to make is not made, and the main view stands for it.
+// It only looks: a tab Send would have to make is not made, and the main view stands for it.
 func (n TripNotifier) TripTab(ctx context.Context, principalID, tripID string) (int64, error) {
 	chatID, err := n.chat(ctx, principalID)
 	if err != nil {
@@ -181,8 +163,7 @@ func (n TripNotifier) TripTab(ctx context.Context, principalID, tripID string) (
 	return threadID, nil
 }
 
-// TripChanged keeps the trip's tab and its summary in step with a write to the trip. A failure is
-// logged by the resolver and leaves the next write to try again.
+// A failure is logged by the resolver and leaves the next write to try again.
 func (n TripNotifier) TripChanged(ctx context.Context, changed trip.Trip) {
 	if n.Feeds == nil {
 		return
@@ -194,8 +175,6 @@ func (n TripNotifier) TripChanged(ctx context.Context, changed trip.Trip) {
 	n.Feeds.Summarize(ctx, changed.PrincipalID, chatID, changed.ID)
 }
 
-// CheckTab says whether the trip, or a trip about to be added, could use the tab; with tabs off or
-// no tabs it cannot.
 func (n TripNotifier) CheckTab(ctx context.Context, principalID, tripID string, threadID int64, named bool) (trip.TabMove, error) {
 	if n.Feeds == nil {
 		return trip.TabMove{Refusal: trip.TabsOffRefusal}, nil
@@ -203,7 +182,6 @@ func (n TripNotifier) CheckTab(ctx context.Context, principalID, tripID string, 
 	return n.Feeds.CheckTripTab(ctx, principalID, tripID, threadID, named)
 }
 
-// TakeTab makes the tab the trip's, in the principal's active chat.
 func (n TripNotifier) TakeTab(ctx context.Context, changed trip.Trip, threadID int64, named bool) (trip.TabMove, error) {
 	if n.Feeds == nil {
 		return trip.TabMove{Refusal: trip.TabsOffRefusal}, nil
@@ -215,10 +193,8 @@ func (n TripNotifier) TakeTab(ctx context.Context, changed trip.Trip, threadID i
 	return n.Feeds.TakeTripTab(ctx, changed.PrincipalID, chatID, changed.ID, threadID, named)
 }
 
-// inFeed returns a context whose sends arrive without sound, unless the caller marked them urgent,
-// and go to the trip's tab, or to the reminders tab for a trip without one or for no trip, found
-// when the message is sent. A tab that cannot be had leaves the message in the main view; the
-// resolver logs why.
+// The tab is found when the message is sent. One that cannot be had leaves the message in the main
+// view; the resolver logs why.
 func (n TripNotifier) inFeed(ctx context.Context, principalID string, chatID int64, tripID string) context.Context {
 	if notify.From(ctx) != notify.Urgent {
 		ctx = notify.With(ctx, notify.Routine)
@@ -249,9 +225,7 @@ func (c *Client) sendPlain(ctx context.Context, chatID int64, text string, keybo
 	return err
 }
 
-// SendPlainInTab posts plain text without link previews in the context's tab and nowhere else, and
-// returns its message ID: a tab that is not found is reported to the observer, and the error
-// carries its verdict.
+// A tab that is not found is reported to the observer, and the error carries its verdict.
 func (c *Client) SendPlainInTab(ctx context.Context, chatID int64, text string) (int64, error) {
 	message, err := c.sendPlainIn(ctx, chatID, text, nil, false)
 	if err != nil {
@@ -280,8 +254,7 @@ func (c *Client) sendPlainIn(ctx context.Context, chatID int64, text string, key
 	return message, err
 }
 
-// PinChatMessage pins a message without a notification, which Telegram does in private chats
-// anyway.
+// Telegram pins without a notification in private chats anyway.
 func (c *Client) PinChatMessage(ctx context.Context, chatID, messageID int64) error {
 	params := url.Values{
 		"chat_id":              {strconv.FormatInt(chatID, 10)},
@@ -292,7 +265,6 @@ func (c *Client) PinChatMessage(ctx context.Context, chatID, messageID int64) er
 	return err
 }
 
-// EditPlain replaces a bot message's text without markup or link previews and removes its buttons.
 func (c *Client) EditPlain(ctx context.Context, chatID, messageID int64, text string) error {
 	params := url.Values{
 		"chat_id":    {strconv.FormatInt(chatID, 10)},
@@ -322,8 +294,7 @@ func tripCheckInSource(ctx context.Context, source string) string {
 	}
 }
 
-// tripSpan is the trip's first and last day. An end at local midnight is the start of the next
-// day, so it reads as the previous day.
+// An end at local midnight is the start of the next day, so it reads as the previous day.
 func tripSpan(ctx context.Context, found trip.Trip, location *time.Location) string {
 	language := locale.From(ctx)
 	end := found.EndsAt.In(location)
@@ -341,7 +312,7 @@ func tripZone(found trip.Trip) *time.Location {
 	return location
 }
 
-// renderTripCard is built from the validated fields of the trip only.
+// Built from the validated fields of the trip only.
 func renderTripCard(ctx context.Context, found trip.Trip) string {
 	language := locale.From(ctx)
 	location := tripZone(found)
@@ -402,7 +373,6 @@ func tripTrackedText(ctx context.Context, result trip.Result) string {
 	return strings.Join(lines, "\n")
 }
 
-// parseTripCallback accepts only the fixed button vocabulary.
 func parseTripCallback(data string) (string, string, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", "", false
@@ -417,8 +387,7 @@ func parseTripCallback(data string) (string, string, bool) {
 	return parts[1], parts[2], true
 }
 
-// processTripPress tracks or ignores the principal's own suggested trip and replaces the card with
-// the outcome. The service looks trips up by principal, so another user's press finds nothing.
+// The service looks trips up by principal, so another user's press finds nothing.
 func (s *Service) processTripPress(ctx context.Context, callback *CallbackQuery, principalID, action, tripID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "trip." + action}
 	var outcome trip.Result
@@ -475,22 +444,14 @@ func editPlain(ctx context.Context, client botAPI, chatID, messageID int64, text
 	return client.EditKeyboard(ctx, chatID, messageID, text, nil)
 }
 
-// tripIDPattern is the shape of the IDs the trip service gives its trips; a press with any other
-// is not one of the page's buttons.
 var tripIDPattern = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
-// TripTabController is what the Trips page needs to move a trip to the tab the page is opened in;
-// the trip service implements it.
 type TripTabController interface {
-	// Trips returns the principal's suggested and planned trips that have not ended, earliest first.
 	Trips(ctx context.Context, principalID string) ([]trip.Trip, error)
 	CheckTab(ctx context.Context, principalID, tripID string, threadID int64, named bool) (trip.TabMove, error)
 	UseTab(ctx context.Context, principalID, id string, threadID int64) (trip.Result, error)
 }
 
-// NewTripsSection is the page that turns the principal's Trips scan of Google mail and calendar on
-// and off, and moves a planned trip to the tab the page is opened in; nil trips leaves the moves
-// out.
 func NewTripsSection(schedules ScheduleController, google GoogleController, trips TripTabController, logger *slog.Logger, telemetry Telemetry) Section {
 	return tripsSection{schedules: schedules, google: google, trips: trips, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -528,7 +489,6 @@ func (t tripsSection) enabled(ctx context.Context, principalID string) (bool, er
 	return false, nil
 }
 
-// readable is true while a connected Google account has Mail or Calendar granted and turned on.
 func (t tripsSection) readable(ctx context.Context, principalID string) (bool, error) {
 	statuses, err := t.google.Status(ctx, principalID)
 	if err != nil {
@@ -594,7 +554,6 @@ func (t tripsSection) scanView(ctx context.Context, principalID string) (setting
 	}, nil
 }
 
-// plannedTrips is the principal's planned trips that have not ended, nearest first.
 func (t tripsSection) plannedTrips(ctx context.Context, principalID string) ([]trip.Trip, error) {
 	trips, err := t.trips.Trips(ctx, principalID)
 	if err != nil {
@@ -603,9 +562,6 @@ func (t tripsSection) plannedTrips(ctx context.Context, principalID string) ([]t
 	return slices.DeleteFunc(trips, func(found trip.Trip) bool { return found.Status != trip.StatusPlanned }), nil
 }
 
-// tabView offers the tab the page is in to each of the nearest planned trips that could use it, by
-// the check the trip tools make, and names the trip that already does. Where none can, one line
-// says where to open the page instead; with tabs off there is nothing to say.
 func (t tripsSection) tabView(ctx context.Context, principalID string) ([]string, [][]InlineButton, error) {
 	if t.trips == nil {
 		return nil, nil, nil
@@ -636,8 +592,6 @@ func (t tripsSection) tabView(ctx context.Context, principalID string) ([]string
 	return lines, rows, nil
 }
 
-// useTab moves the principal's planned trip to the tab the press came from, under the checks the
-// trip tools make, and says what happened or why not.
 func (t tripsSection) useTab(ctx context.Context, principalID, tripID string) (settingsOutcome, error) {
 	planned, err := t.plannedTrips(ctx, principalID)
 	if err != nil {
@@ -749,9 +703,8 @@ func (t tripsSection) act(ctx context.Context, principalID string, _ int64, acti
 	}
 }
 
-// scan queues one run of the principal's Trips scan, named by the press so a retried update
-// queues no second one. A scan already queued or running is left to finish, so two far scans
-// never share the user's subscription.
+// The press names the run, so a retried update queues no second one. A scan under way is left to
+// finish, so two far scans never share the user's subscription.
 func (t tripsSection) scan(ctx context.Context, principalID string) (settingsOutcome, error) {
 	logger := t.telemetry.ContextLogger(ctx, t.logger)
 	return queueJobRun(ctx, t.schedules, logger, principalID, schedule.TripsJobID(principalID), "trips.scan.queued", TripsBusyNote, TripsScanningNote)

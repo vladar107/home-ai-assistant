@@ -28,8 +28,7 @@ const (
 	microsecondsPerSecond = 1e6
 )
 
-// Field offsets inside a /proc/self/net/dev interface row, counted after the
-// interface name: eight receive columns followed by eight transmit columns.
+// Counted after the interface name: eight receive columns, then eight transmit columns.
 const (
 	networkReceiveBytesField  = 0
 	networkTransmitBytesField = 8
@@ -295,10 +294,8 @@ func (i *runtimeInstruments) observeGoRuntime(ctx context.Context, observer metr
 	i.recordGCPauses(ctx, samples[sampleGCPauses])
 }
 
-// recordGCPauses replays the pauses observed since the previous collection.
-// runtime/metrics only exposes cumulative per-bucket counts rather than the
-// individual pauses, so every pause is recorded at the bound of the bucket it
-// fell into, which is the closest value the runtime still knows about it.
+// runtime/metrics only exposes cumulative per-bucket counts, so every pause is recorded at the
+// bound of the bucket it fell into.
 func (i *runtimeInstruments) recordGCPauses(ctx context.Context, sample metrics.Sample) {
 	if sample.Value.Kind() != metrics.KindFloat64Histogram {
 		return
@@ -348,7 +345,7 @@ func (i *runtimeInstruments) observeProcess(observer metric.Observer) {
 	}
 	observer.ObserveFloat64(i.processUptime.Inst(), time.Since(i.processStarted).Seconds())
 
-	// The remaining readings need /proc, which only Linux provides.
+	// Only Linux provides /proc.
 	if fields, read := readProcFields("/proc/self/statm"); read && len(fields) > 1 {
 		if pages, err := strconv.ParseInt(fields[1], 10, 64); err == nil {
 			observer.ObserveInt64(i.processMemory.Inst(), pages*int64(os.Getpagesize()))
@@ -490,8 +487,7 @@ func timevalSeconds(value syscall.Timeval) float64 {
 	return float64(value.Nano()) / float64(time.Second)
 }
 
-// readProcValue returns the first integer following key in path, which covers
-// both "key: value" /proc status files and "key value" cgroup stat files.
+// Covers both "key: value" /proc status files and "key value" cgroup stat files.
 func readProcValue(path, key string) (int64, bool) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -511,9 +507,7 @@ func readProcValue(path, key string) (int64, bool) {
 	return 0, false
 }
 
-// readNetworkIO sums the byte counters of every non-loopback interface in
-// /proc/self/net/dev, which reports the container network namespace. The two
-// header rows carry no interface name and are skipped by the missing colon.
+// The two header rows carry no interface name and are skipped by the missing colon.
 func readNetworkIO() (receive, transmit int64, read bool) {
 	content, err := os.ReadFile("/proc/self/net/dev")
 	if err != nil {

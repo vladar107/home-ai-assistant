@@ -21,14 +21,13 @@ import (
 )
 
 const (
-	// nestedValueRunes bounds an object or array argument, as compact JSON, so the summary shows it
-	// whole.
+	// Small enough for the summary to show the whole value.
 	nestedValueRunes = 300
 	keyRunes         = 64
 	verbRunes        = 32
 )
 
-// Texts the model reads about a write; like the others, they never carry what the server said.
+// These texts never carry what the server said.
 const (
 	textNotProposed  = "The change could not be proposed."
 	textToolGone     = "The service no longer offers this tool; nothing was done."
@@ -40,7 +39,6 @@ const (
 	textNestedLong   = "An object or array argument must be at most 300 characters as compact JSON, so the user can read it whole before confirming."
 )
 
-// Lines the user reads when a confirmed write ends.
 var (
 	userWriteDone       = locale.T("Carried out in %s.", "Выполнено в %s.")
 	userNoAccess        = locale.T("%s is no longer available to you; nothing was done.", "%s тебе больше недоступен; ничего не сделано.")
@@ -54,8 +52,8 @@ var (
 	userWriteUnreadable = locale.T("The proposed change could not be read; nothing was done.", "Не удалось прочитать предложенное изменение; ничего не сделано.")
 )
 
-// Proposer is the core approval service as the connector sees it. A catalog write is always
-// proposed, never acted on at once; only the choice of a project for suggestions may be acted on.
+// A catalog write is always proposed, never acted on at once; only the choice of a project for
+// suggestions may be acted on.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 	Act(context.Context, string, approval.Proposal) (string, error)
@@ -63,17 +61,12 @@ type Proposer interface {
 
 var _ approval.Executor = (*provider)(nil)
 
-// proposedCall is what a write proposal stores: the call's arguments and the hash of the tool's
-// input schema they were made against.
 type proposedCall struct {
-	Arguments json.RawMessage `json:"arguments"`
-	Schema    string          `json:"schema"`
-	// Suggestion marks a task the assistant suggested rather than one the user asked for in chat.
-	Suggestion bool `json:"suggestion,omitempty"`
+	Arguments  json.RawMessage `json:"arguments"`
+	Schema     string          `json:"schema"`
+	Suggestion bool            `json:"suggestion,omitempty"`
 }
 
-// Executors are the providers that offer write tools, each the approval executor of its own,
-// while the service has a proposer.
 func (s *Service) Executors() []approval.Executor {
 	if s.proposer == nil {
 		return nil
@@ -99,13 +92,12 @@ func (p *provider) ActionTools() []string {
 	return names
 }
 
-// schemaHash names a cleaned input schema, so a proposal can tell that the tool changed.
+// Lets a proposal tell that the tool changed.
 func schemaHash(schema json.RawMessage) string {
 	digest := sha256.Sum256(schema)
 	return hex.EncodeToString(digest[:])
 }
 
-// listed returns the tool the cached list for the key offers under the name.
 func (s *Service) listed(key sessionKey, name string) (mappedTool, bool) {
 	s.mu.Lock()
 	entry := s.lists[key]
@@ -126,8 +118,6 @@ func (s *Service) listed(key sessionKey, name string) (mappedTool, bool) {
 	return mappedTool{}, false
 }
 
-// propose records a write call for the user's confirmation against the schema the principal's list
-// offered it with. Nothing reaches the server.
 func (p *provider) propose(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	s := p.service
 	tool, found := s.listed(listKey(principalID, p.server), call.Name)
@@ -166,11 +156,8 @@ var (
 	errNestedLong = errors.New(textNestedLong)
 )
 
-// argumentLines renders a JSON object's members in their order as key: value lines. A string is
-// shown whole, its further lines indented so they cannot pass for another member; an object or an
-// array is shown as compact JSON. An object that repeats a key is refused, since only one of its
-// values would be sent, and so is an object or array too long to show whole. The error's text is
-// for the model.
+// A string's further lines are indented so they cannot pass for another member, and a repeated key
+// is refused because only one of its values would be sent.
 func argumentLines(arguments json.RawMessage) ([]string, error) {
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.UseNumber()
@@ -211,8 +198,7 @@ func argumentLines(arguments json.RawMessage) ([]string, error) {
 // lineBreaks are every separator a reader may see as a new line.
 var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
 
-// printable drops control and format characters, bidi overrides among them, keeping only the line
-// feed when lines are kept.
+// Format characters include bidi overrides.
 func printable(text string, lines bool) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -251,7 +237,6 @@ func readableValue(value json.RawMessage) (string, error) {
 	return printable(lineBreaks.Replace(compact.String()), false), nil
 }
 
-// verbOf is the tool name's first word, lowered: create for create_task or createTask.
 func verbOf(remote string) string {
 	var verb []rune
 	for index, r := range remote {
@@ -266,9 +251,7 @@ func verbOf(remote string) string {
 	return clip.Runes(string(verb), verbRunes)
 }
 
-// ExecuteApproved replays a confirmed write as the record's principal, with their own credential.
-// It fails closed when the principal may no longer use the server, their connection is not usable,
-// or the tool is gone or its schema differs from the one the proposal was made against. Its
+// Fails closed when access, the connection or the tool's schema changed since the proposal. The
 // outcome never carries what the server returned.
 func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	s := p.service
@@ -334,10 +317,8 @@ func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) 
 	return approval.Outcome{Text: textWriteDone, UserText: userWriteDone.Format(ctx, p.server.Title)}, nil
 }
 
-// replayFailure maps a failed exchange of a replay. Once the call was sent, only a refused
-// credential or a rejection proves the server did not act; any other failure, a timeout or a
-// stream that ended without the answer among them, leaves the outcome unknown, and the user is told
-// to check before asking again.
+// Once the call was sent, only a refused credential or a rejection proves the server did not act;
+// any other failure leaves the outcome unknown.
 func (p *provider) replayFailure(ctx context.Context, principalID string, err error, sent bool) error {
 	s := p.service
 	if sent && !notActed(err) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -369,9 +350,7 @@ func (p *provider) replayFailure(ctx context.Context, principalID string, err er
 	}
 }
 
-// notActed reports a failure that proves the server did not carry out a sent call: a refused
-// credential, a grant that needs reconnecting or more access, or an answer that rejected the
-// request.
+// List only failures that prove the server did not carry out a sent call.
 func notActed(err error) bool {
 	for _, class := range []error{ErrUnauthorized, ErrReconnect, ErrNeedsMoreAccess, ErrAccessRefused, ErrScopeExceeded, ErrProtocol, ErrInvalidArguments, ErrAddressRefused, ErrRedirect, errRetired} {
 		if errors.Is(err, class) {

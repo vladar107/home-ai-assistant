@@ -29,7 +29,6 @@ func apiError(class google.ErrorClass, status int) error {
 	return &google.Error{Product: product, Class: class, Status: status}
 }
 
-// errorClass is the class of a failed Calendar API request, and empty for any other error.
 func errorClass(err error) google.ErrorClass {
 	if calendarErr, ok := google.ProductError(err, product); ok {
 		return calendarErr.Class
@@ -37,8 +36,6 @@ func errorClass(err error) google.ErrorClass {
 	return ""
 }
 
-// Client talks to the Calendar API with an access token passed on every call; it holds no
-// credential itself.
 type Client struct {
 	apiBaseURL string
 	httpClient *http.Client
@@ -95,7 +92,6 @@ func (c *Client) get(ctx context.Context, access, path string, query url.Values,
 	return nil
 }
 
-// Calendar is the part of a calendarList entry the tools read.
 type Calendar struct {
 	ID              string `json:"id"`
 	Summary         string `json:"summary"`
@@ -105,7 +101,7 @@ type Calendar struct {
 	AccessRole      string `json:"accessRole"`
 }
 
-// Name is the title the user sees: their own rename wins over the calendar's.
+// SummaryOverride is the user's own rename, which wins over the calendar's title.
 func (c Calendar) Name() string {
 	if c.SummaryOverride != "" {
 		return c.SummaryOverride
@@ -153,7 +149,6 @@ type Person struct {
 	Optional       bool   `json:"optional"`
 }
 
-// Event is the part of an event resource the tools read.
 type Event struct {
 	ID               string    `json:"id"`
 	Status           string    `json:"status"`
@@ -184,8 +179,6 @@ type EventsQuery struct {
 	PageToken string
 }
 
-// ListEvents reads one page of a calendar's events in the range, with recurring events expanded
-// into their instances and ordered by start. The second result is the next page's token.
 func (c *Client) ListEvents(ctx context.Context, access, calendarID string, q EventsQuery) ([]Event, string, error) {
 	query := url.Values{
 		"singleEvents": {"true"},

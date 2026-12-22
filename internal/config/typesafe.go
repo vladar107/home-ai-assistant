@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// TypeSafeConfig holds the operator's TypeSafe API key; judgments are on when one is set.
 type TypeSafeConfig struct {
 	APIKey string
 }

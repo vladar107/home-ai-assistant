@@ -17,7 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// tripIconID is the airplane among the icons the simulator offers in these tests.
 const tripIconID = "5000000000000000004"
 
 type tripTabHarness struct {
@@ -28,8 +27,6 @@ type tripTabHarness struct {
 	notifier *TripNotifier
 }
 
-// newTripTabHarness runs Alice's chat with the scheduler and trips whose tabs the Telegram service
-// keeps, with tabs on or off.
 func newTripTabHarness(t *testing.T, topics bool) *tripTabHarness {
 	t.Helper()
 	runtime := newControlledRuntime()
@@ -44,8 +41,6 @@ func newTripTabHarness(t *testing.T, topics bool) *tripTabHarness {
 	return &tripTabHarness{conversationHarness: h, runtime: runtime, clock: clock, trips: trips, notifier: h.tripNotifier}
 }
 
-// exampleDraft starts three days after mondayMorning, with a flight whose check-in opens two days
-// after it and a hotel without a check-in time.
 func (h *tripTabHarness) exampleDraft(source string) trip.Draft {
 	now := h.clock.Now()
 	return trip.Draft{
@@ -88,8 +83,6 @@ func (h *tripTabHarness) update(current trip.Trip, change func(*trip.Draft)) tri
 	return result.Trip
 }
 
-// wantTripTab takes the next tab the bot made and checks it is the trip's, named after it, recorded
-// as fixed, and given the airplane icon.
 func (h *tripTabHarness) wantTripTab(name, tripID string) int64 {
 	h.t.Helper()
 	created := receive(h.t, h.ctx, h.tabs.created)
@@ -120,8 +113,6 @@ func (h *tripTabHarness) wantTripTab(name, tripID string) int64 {
 	}
 }
 
-// wantSummary takes the next message, checks it is the trip's summary in its tab, plain and without
-// link previews, and that it was pinned silently and recorded.
 func (h *tripTabHarness) wantSummary(threadID int64, tripID, text string) sentMessage {
 	h.t.Helper()
 	summary := h.nextMessage()
@@ -183,9 +174,6 @@ func (h *tripTabHarness) requestSession(updateID int64) (id, subject string) {
 	return id, subject
 }
 
-// Tracking a suggested trip gives it one tab, named after it, that opens with its summary pinned;
-// its check-in reminder arrives there, also once snoozed, and nothing about the trip reaches the
-// logs.
 func TestTrackingATripGivesItATabWithItsSummaryPinned(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -260,8 +248,6 @@ func (h *tripTabHarness) landedDestination(jobID string) string {
 	return *destination
 }
 
-// The summary follows every write to its trip: a booking change edits it, a new title renames the
-// tab, a summary Telegram no longer has is sent and pinned again, and a cancelled trip says so.
 func TestATripsSummaryFollowsItsTrip(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -284,7 +270,6 @@ func TestATripsSummaryFollowsItsTrip(t *testing.T) {
 	if registered, _ := h.registryTab(tab); registered.Name != "Example weekend" || registered.NamedBy != thread.NamedByFixed {
 		t.Fatalf("renamed tab in the registry = %+v", registered)
 	}
-	// A write that leaves the title alone does not rename the tab.
 	h.update(renamed, func(draft *trip.Draft) { draft.Destination = "Example Town" })
 	h.nextEdit()
 
@@ -321,8 +306,6 @@ func TestATripsSummaryFollowsItsTrip(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// The start and end notices land in the trip's tab, and its summary then says the trip ended. Once
-// the tab is gone, the ended trip gets no new one: its messages go to the reminders tab.
 func TestTripNoticesLandInTheTripsTab(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -351,7 +334,6 @@ func TestTripNoticesLandInTheTripsTab(t *testing.T) {
 		t.Fatalf("summary of the ended trip = %+v", edit)
 	}
 
-	// The ended trip's gone tab is replaced by its feed at once.
 	h.goneTab(tab)
 	h.ageTab(tab)
 	if err := h.notifier.Send(h.ctx, "alice", planned.ID, "first"); err != nil {
@@ -374,8 +356,6 @@ func TestTripNoticesLandInTheTripsTab(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// A planned trip whose tab was deleted gets a new one with a fresh pinned summary from the message
-// that found it gone, which lands there.
 func TestADeletedTripTabIsMadeAgainWithAFreshSummary(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -428,8 +408,6 @@ func TestATripTabRecordedByItsCreationNoticeFirstTakesItsSummary(t *testing.T) {
 	}
 }
 
-// Messages of a trip without a tab go to the reminders tab: one that ended before it had one, a
-// cancelled one whose tab is gone, and one that no longer exists. None of them gets a tab.
 func TestTripMessagesWithoutATabGoToTheRemindersTab(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -476,7 +454,6 @@ func TestTripMessagesWithoutATabGoToTheRemindersTab(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// With tabs off, trips make no tab calls and their messages reach the main view.
 func TestTripsWithTabsOffStayInTheMainView(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, false)
@@ -497,10 +474,6 @@ func TestTripsWithTabsOffStayInTheMainView(t *testing.T) {
 	}
 }
 
-// Talking in a trip's tab is a conversation about the trip, with the trip named on every turn: a
-// reply to its check-in reminder continues it after the reminder's job is gone, /new starts another
-// about the same trip, and while another tab holds that one a new conversation here is about
-// nothing in particular.
 func TestATripsTabTalksAboutTheTrip(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)
@@ -562,7 +535,6 @@ func TestATripsTabTalksAboutTheTrip(t *testing.T) {
 		t.Fatalf("with the trip's conversation elsewhere the tab holds %s about %q", third, subject)
 	}
 
-	// Once the trip is pruned, a new conversation in its tab is about nothing in particular.
 	if _, _, err := h.store.ResetConversation(h.ctx, conversation.Lane{PrincipalID: "alice", ThreadID: 60}); err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +556,7 @@ func TestATripsTabTalksAboutTheTrip(t *testing.T) {
 	}
 }
 
-// A trip's title can come from mail, so the turn line quotes it in a way the title cannot close.
+// A trip's title can come from mail.
 func TestATripsTitleCannotBreakOutOfItsTurnLine(t *testing.T) {
 	t.Parallel()
 	h := newTripTabHarness(t, true)

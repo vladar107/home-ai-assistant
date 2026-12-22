@@ -29,7 +29,6 @@ func mustZone(name string) *time.Location {
 	return location
 }
 
-// local is a wall-clock time in the test zone.
 func local(year int, month time.Month, day, hour, minute int) time.Time {
 	return time.Date(year, month, day, hour, minute, 0, 0, amsterdam)
 }
@@ -77,7 +76,6 @@ func (f *fixture) save(principalID, text string, outside bool) {
 	}
 }
 
-// log records a find sent at at, with an ID made from n.
 func (f *fixture) log(principalID string, n int, at time.Time) string {
 	f.t.Helper()
 	id := strings.Repeat("0", 15) + string(rune('a'+n))
@@ -123,8 +121,6 @@ func TestNotesRoundTripAndAreCut(t *testing.T) {
 	}
 }
 
-// A clean run that rewrites outside notes keeps them outside; only empty notes or Forget clear the
-// mark.
 func TestOutsideMarkStaysUntilTheNotesGo(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -161,8 +157,6 @@ func TestOutsideMarkStaysUntilTheNotesGo(t *testing.T) {
 	}
 }
 
-// A clean run that rewrites private notes keeps them private; only empty notes or Forget clear the
-// mark.
 func TestPrivateMarkStaysUntilTheNotesGo(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -271,7 +265,6 @@ func TestCapCountsTheLocalDayAndTheRollingWeek(t *testing.T) {
 	}
 }
 
-// The local day is 23 or 25 hours long on a daylight-saving change, and the cap follows it.
 func TestCapFollowsTheLocalDayAcrossDaylightSaving(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -347,8 +340,6 @@ func (noOffers) Offer(context.Context, string, int64, int64, string, time.Durati
 	return nil, nil
 }
 
-// The research section carries the notes with their marks and the finds with their marks and
-// reactions to another database field by field, and restoring it again adds nothing.
 func TestExportRestoresNotesAndFindsIntoAnotherDatabase(t *testing.T) {
 	t.Parallel()
 	source, target := newFixture(t), newFixture(t)
@@ -406,7 +397,6 @@ func TestExportRestoresNotesAndFindsIntoAnotherDatabase(t *testing.T) {
 		t.Fatalf("second restore = %+v %v", report.Sections, err)
 	}
 
-	// Notes already here are kept rather than replaced.
 	other := newFixture(t)
 	other.save("alice", "Other notes.", false)
 	if _, err := build(other).Restore(ctx, "alice", file.Data); err != nil {
@@ -420,9 +410,6 @@ func TestExportRestoresNotesAndFindsIntoAnotherDatabase(t *testing.T) {
 	}
 }
 
-// tamperedFinds stands in for a source store whose finds are rows a file could carry but the
-// service would never write: a time with an offset, an unknown reaction, a reaction time without a
-// reaction, and an ID that is not a run's.
 type tamperedFinds struct{ *sqlite.Store }
 
 func (s tamperedFinds) ExportRows(ctx context.Context, table, principalID string, omit []string) ([]export.Row, error) {
@@ -442,8 +429,6 @@ func (s tamperedFinds) ExportRows(ctx context.Context, table, principalID string
 	return []export.Row{offset, unknown, timeOnly, row("ZZZZZZZZZZZZZZZZ", "2026-11-22T09:00:00.000Z")}, nil
 }
 
-// A find the service could not have written is skipped on its own, and a time written with an
-// offset is restored as the instant it names, so the cap counts it on its local day.
 func TestRestoreSkipsUnreadableFindsAndStoresTimesAsTheStoreDoes(t *testing.T) {
 	t.Parallel()
 	source, target := newFixture(t), newFixture(t)

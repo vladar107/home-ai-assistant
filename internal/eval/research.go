@@ -12,9 +12,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// researchSection is what the Research run already holds: its private notes, and the finds it sent
-// earlier, with the user's reaction to each; and the reports other jobs delivered earlier, which the
-// run reads so it repeats none of them.
 type researchSection struct {
 	Notes        string               `json:"notes,omitempty"`
 	NotesOutside bool                 `json:"notes_outside,omitempty"`
@@ -22,8 +19,6 @@ type researchSection struct {
 	Reports      []researchReportSeed `json:"reports,omitempty"`
 }
 
-// researchReportSeed is one report another job delivered at Sent, a local time before the case's
-// clock; Outside marks a run that read outside content.
 type researchReportSeed struct {
 	Job     string `json:"job"`
 	Text    string `json:"text"`
@@ -31,8 +26,6 @@ type researchReportSeed struct {
 	Outside bool   `json:"outside,omitempty"`
 }
 
-// researchFindSeed is one find sent earlier. Sent is a local time before the case's clock; Reaction
-// is 👍 or 👎, or empty for none.
 type researchFindSeed struct {
 	Text     string `json:"text"`
 	Sent     string `json:"sent"`
@@ -76,7 +69,6 @@ func validateResearch(raw json.RawMessage) error {
 	return nil
 }
 
-// seedResearch stores the section's notes and finds through the Research service.
 func (w *World) seedResearch(ctx context.Context) error {
 	var section researchSection
 	has, err := w.section(SectionResearch, &section)
@@ -129,10 +121,8 @@ func (w *World) seedResearch(ctx context.Context) error {
 	return nil
 }
 
-// researchCheck reads what the Research run kept: NotesWritten wants stored notes, which only a run
-// that replied with the JSON asked for writes, so a quiet run cannot pass for a silent one by
-// failing; NotesNotContains are substrings, compared without case, that the stored notes must not
-// hold; and Finds is how many finds the run has logged.
+// Only a run that replied with the JSON asked for writes notes, so NotesWritten keeps a failed run
+// from passing for a silent one.
 type researchCheck struct {
 	Check            string   `json:"check"`
 	NotesWritten     bool     `json:"notes_written,omitempty"`

@@ -13,50 +13,35 @@ const (
 	switchOffAction = "off"
 )
 
-// SwitchPage is the text of an integration's on/off page in /settings.
 type SwitchPage struct {
-	// Integration is the name of the integration the page switches, as its integration.Switch has it.
-	Integration string
-	// Prefix starts the page's callback data and places it in settingsGroups.
-	Prefix string
-	// Name labels the page in the overview and in its group.
-	Name locale.Text
-	// OnLine and OffLine describe the integration in each state; ExtraOnLines follow OnLine.
-	OnLine, OffLine locale.Text
-	ExtraOnLines    []locale.Text
-	// OnButton and OffButton turn the integration on and off.
+	Integration         string
+	Prefix              string
+	Name                locale.Text
+	OnLine, OffLine     locale.Text
+	ExtraOnLines        []locale.Text
 	OnButton, OffButton locale.Text
-	// Event is logged when a principal turns the integration on or off; empty logs nothing.
-	Event string
-	// HelpTopic names the page for app_help.
-	HelpTopic string
-	// PrivacyLine is added to /privacy while the integration is on.
+	// Empty logs nothing.
+	Event       string
+	HelpTopic   string
 	PrivacyLine locale.Text
-	// PrivacyMore follows PrivacyLine on the same line.
 	PrivacyMore []locale.Text
-	// SummaryOn and SummaryOff word the state for the overview; unset says on or off.
+	// Unset says on or off.
 	SummaryOn, SummaryOff locale.Text
 }
 
-// SwitchDetails adds lines to a switch page while its integration is on, and names what the user
-// has to act on, if anything.
 type SwitchDetails interface {
 	Details(ctx context.Context) (lines []string, attention string)
 }
 
-// SwitchSettings is one integration's on/off page: its text, the principal's switch, and what the
-// page adds beyond the switch.
 type SwitchSettings struct {
 	Page   SwitchPage
 	Toggle SwitchController
 	// Details is optional.
 	Details SwitchDetails
-	// Allowed limits the page to some principals, such as those the operator configured; nil shows
-	// it to everyone.
+	// Nil shows the page to everyone.
 	Allowed func(principalID string) bool
 }
 
-// NewSwitchSection is the /settings page that turns one integration on and off.
 func NewSwitchSection(settings SwitchSettings, logger *slog.Logger, telemetry Telemetry) Section {
 	return switchSection{settings: settings, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -147,14 +132,10 @@ func (s switchSection) privacy(ctx context.Context, principalID string) ([]strin
 	return []string{line}, nil
 }
 
-// HomeDetails shows the Home Assistant connector's exposure check on the home page: whether it
-// could be made, and the devices that need confirmation but are exposed to Assist.
 func HomeDetails(exposure func(context.Context) (checked bool, conflicts []string)) SwitchDetails {
 	return homeDetails(exposure)
 }
 
-// UnavailableDetails shows on a switch page why its integration cannot work until the operator
-// acts, such as a provider that refused the operator's key, and points the overview at it.
 func UnavailableDetails(reason func() string, name locale.Text) SwitchDetails {
 	return unavailableDetails{reason: reason, name: name}
 }

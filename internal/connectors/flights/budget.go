@@ -12,11 +12,10 @@ import (
 )
 
 const (
-	// UnitsPerLookup is what one flight status request costs on AeroDataBox, a tier 2 endpoint.
+	// Flight status is a tier 2 endpoint on AeroDataBox.
 	UnitsPerLookup = 2
 
-	// The scopes of the unit counters: every lookup, the lookups users asked for through the
-	// tool, and one user's; ScopeSpent is a period the marketplace said was used up.
+	// ScopeSpent is a period the marketplace said was used up.
 	ScopeAll   = "all"
 	ScopeTool  = "tool"
 	ScopeSpent = "spent"
@@ -25,16 +24,12 @@ const (
 	// requestSpacing keeps requests under the free plan's one a second and 1,000 an hour.
 	requestSpacing = 2 * time.Second
 
-	// quotaBodyBytes is how much of a refusal is read to tell a spent quota from a rate limit.
 	quotaBodyBytes = 4 << 10
 )
 
-// remainingHeaders count the units left in the subscription's period: RapidAPI sends the second,
-// as the spike saw, and AeroDataBox's own gateway the first.
+// RapidAPI sends the second, AeroDataBox's own gateway the first.
 var remainingHeaders = []string{"X-Api-Credits-Remaining", "X-Ratelimit-Api-Units-Remaining"}
 
-// Purpose is who a lookup is for: a user's question through the tool, or the tracking of a trip's
-// flight.
 type Purpose string
 
 const (
@@ -42,26 +37,22 @@ const (
 	PurposeTracking Purpose = "tracking"
 )
 
-// UnitLimit is the most units one scope may spend in a period.
 type UnitLimit struct {
 	Scope string
 	Limit int
 }
 
-// Units keeps the units each scope spent per quota period; the SQLite store implements it.
 type Units interface {
-	// ReserveFlightUnits adds units to every limited scope of the period, in one transaction, only
-	// when each stays within its limit and the period is not marked spent. It returns "" when it
-	// added them, and otherwise the scope that refused, ScopeSpent for a spent period.
+	// Adds the units to every scope or to none, in one transaction. Returns "" when it added them,
+	// otherwise the scope that refused, ScopeSpent for a spent period.
 	ReserveFlightUnits(ctx context.Context, period string, units int, limits []UnitLimit) (string, error)
 	FlightUnitsUsed(ctx context.Context, period, scope string) (int, error)
 	MarkFlightPeriodSpent(ctx context.Context, period string, at time.Time) error
 	FlightPeriodSpent(ctx context.Context, period string) (bool, error)
 }
 
-// Budget is the units the household may spend in one quota period, which starts at 00:00 UTC on
-// the reset day of each month, the last day of a month too short for it. The tool and each user
-// have a share of it, so questions cannot starve the tracking or one user the others.
+// The tool and each user have a share, so questions cannot starve the tracking or one user the
+// others.
 type Budget struct {
 	Monthly  int
 	Tool     int
@@ -69,13 +60,11 @@ type Budget struct {
 	ResetDay int
 }
 
-// NewBudget shares the monthly units out as the plan sets them at the default of 340: the tool
-// gets 100 of them and a user 50, and both scale with a larger budget.
+// The shares are 100 and 50 units at the default of 340, and scale with the budget.
 func NewBudget(monthly, resetDay int) Budget {
 	return Budget{Monthly: monthly, Tool: monthly * 10 / 34, User: monthly * 5 / 34, ResetDay: resetDay}
 }
 
-// Period returns the quota period around the instant: its start and the start of the next.
 func (b Budget) Period(at time.Time) (time.Time, time.Time) {
 	at = at.UTC()
 	start := b.resetIn(at.Year(), at.Month())
@@ -120,7 +109,7 @@ func requestFrom(ctx context.Context) requestInfo {
 	return info
 }
 
-// limiter spaces requests apart. It holds its lock while it waits, so requests leave one by one.
+// The lock is held while waiting, so requests leave one by one.
 type limiter struct {
 	mu    sync.Mutex
 	next  time.Time
@@ -152,17 +141,14 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// meteredTransport reserves each attempt's units before it is sent, retries included since it
-// sits under the retrying transport, waits its turn at the limiter, and reads the marketplace's
-// own word on the quota from the answer.
+// Sits under the retrying transport, so retries reserve units too.
 type meteredTransport struct {
 	next    http.RoundTripper
 	units   Units
 	budget  Budget
 	limiter *limiter
 	now     func() time.Time
-	// used hears the period's units after each reservation; nil hears nothing.
-	used func(ctx context.Context, used int)
+	used    func(ctx context.Context, used int)
 }
 
 func (t *meteredTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -214,8 +200,8 @@ func (t *meteredTransport) spend(ctx context.Context, period string) error {
 	return &spentError{scope: ScopeSpent}
 }
 
-// quotaRefusal reads a 429's message, which RapidAPI words as a quota exceeded when the plan's
-// units are spent and as a rate limit otherwise, and closes the body when it is the former.
+// RapidAPI words a 429 as a quota exceeded when the plan's units are spent, and as a rate limit
+// otherwise. The body is closed only in the former case.
 func quotaRefusal(response *http.Response) bool {
 	body, err := io.ReadAll(io.LimitReader(response.Body, quotaBodyBytes))
 	if err != nil {
@@ -231,14 +217,12 @@ func quotaRefusal(response *http.Response) bool {
 	return false
 }
 
-// spentError is a lookup the budget refused before it was sent, naming the scope that refused.
 type spentError struct {
 	scope string
 }
 
 func (e *spentError) Error() string { return fmt.Sprintf("flight units spent for %s", e.scope) }
 
-// budgetError is a failure to read or write the unit counters; the lookup is not sent.
 type budgetError struct {
 	err error
 }

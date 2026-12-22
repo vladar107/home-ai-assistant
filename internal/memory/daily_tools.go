@@ -14,7 +14,7 @@ const (
 	toolDailyNotesRead = "daily_notes_read"
 	dailyReadDays      = 31
 	dailyReadBytes     = 16 << 10
-	// dailyReadReserve keeps room in a result for its heading and the line naming days left out.
+	// Room for the heading and the line naming days left out.
 	dailyReadReserve = 512
 
 	dailyNotesGuidance = "Daily notes: when the user refers to a day the Daily notes section does not show, read that day's notes with daily_notes_read; search the messages themselves with conversation_search."
@@ -37,7 +37,6 @@ type dailyNotesReadArguments struct {
 	To   string `json:"to"`
 }
 
-// contributeDailyNotes adds daily_notes_read while the principal holds a note that is not empty.
 // A principal who never turned daily notes on is not offered a tool that could only find nothing.
 func (s *Service) contributeDailyNotes(ctx context.Context, principalID string, contribution tools.Contribution) (tools.Contribution, error) {
 	if s.dailyNotes == nil {
@@ -101,7 +100,6 @@ func (s *Service) readDailyNotes(ctx context.Context, principalID string, call t
 	return tools.Result{Text: heading + "\n\n" + strings.Join(entries, "\n\n")}, nil
 }
 
-// parseDay reads a day in DayLayout, refusing one time.Parse would normalise, such as 2026-02-30.
 func parseDay(day string) (time.Time, bool) {
 	parsed, err := time.Parse(DayLayout, day)
 	return parsed, err == nil && parsed.Format(DayLayout) == day

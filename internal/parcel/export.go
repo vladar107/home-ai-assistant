@@ -18,10 +18,8 @@ const (
 	maximumPostcodeLength = 16
 )
 
-// Exporter is the parcels section of a user's export: the parcels with their facts, the numbers
-// added and proposed, the tombstones, and the postcode. The cards' messages are left out, since
-// they mean something only in one chat, and so are stopped parcels, which their tombstones stand
-// for. The notices sent and how far the mail job has read are not in the section.
+// The cards' messages are left out, since they mean something only in one chat, and so are stopped
+// parcels, which their tombstones stand for.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}
@@ -40,8 +38,6 @@ func (exporter) Keep(table string, row export.Row) bool {
 	return table != parcelsTable || row.Null("stopped_at")
 }
 
-// Plan adds each row the principal does not hold yet, found by its natural key, through the same
-// validation the store's limits express.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	if err := planParcels(ctx, plan, tables[parcelsTable], tables[tombstonesTable]); err != nil {
 		return err
@@ -139,7 +135,6 @@ func planParcels(ctx context.Context, plan *export.Planning, rows, filed []expor
 	return nil
 }
 
-// tombstonedKeys is every key the principal's tombstones hold now, with those in the file.
 func tombstonedKeys(ctx context.Context, plan *export.Planning, filed []export.Row) (map[string]bool, error) {
 	current, err := plan.Current(ctx, tombstonesTable)
 	if err != nil {
@@ -171,8 +166,6 @@ func invalidParcel(row export.Row, parcel Parcel) string {
 	return ""
 }
 
-// planNumbers adds the rows of a table keyed by a natural key the principal does not hold. key
-// returns the row's key and the title shown; valid checks the row's other columns.
 func planNumbers(ctx context.Context, plan *export.Planning, table string, rows []export.Row, key func(export.Row) (string, string), valid func(export.Row) bool) error {
 	current, err := plan.Current(ctx, table)
 	if err != nil {

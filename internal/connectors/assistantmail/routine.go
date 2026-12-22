@@ -25,32 +25,21 @@ const (
 
 	maximumRoutineBodyRunes = 600
 	routineBodyLimit        = "at most 600 characters"
-	// routineDailyLimit is how many routine replies one principal's threads get in a day.
-	routineDailyLimit = 3
-	// threadRoutesRead bounds the routes of a thread read for the assistant's own recipients in it.
-	threadRoutesRead = 50
-	// routineOffReason fails a reply whose switch was turned off before it was sent, and
-	// limitThread one whose thread already had its routine reply.
-	routineOffReason = "disabled"
-	limitThread      = "limit_thread"
-	// routineTimeout covers the reads of the thread's sent mail and of the answered message, and the
-	// send.
+	routineDailyLimit       = 3
+	threadRoutesRead        = 50
+	routineOffReason        = "disabled"
+	limitThread             = "limit_thread"
+	// Covers the reads of the thread's sent mail and of the answered message, and the send.
 	routineTimeout = time.Minute
 )
 
-// RoutineSwitch is each principal's choice to let triage answer routine mail in the threads the
-// assistant started for them, without asking. It is off until the principal turns it on, because
-// permission to send unattended is personal.
+// Off until the principal turns it on, because permission to send unattended is personal.
 var RoutineSwitch = integration.Switch{Integration: "assistant-mail-replies", Name: "Routine replies"}
 
-// Unattended is the approval service's one entry point for an action made without asking, which
-// records each routine reply as a direct action.
 type Unattended interface {
 	ActUnattended(ctx context.Context, principalID string, proposal approval.Proposal, executor approval.Executor) (approval.Record, error)
 }
 
-// routineGuidance frames the routine-reply tool inside a triage run; it is formatted with the
-// assistant's name and the user's.
 const routineGuidance = "Routine replies are on: the user lets you answer routine mail in this thread yourself with assistant_mail_reply_routine, which sends at once, and they see every reply in full. " +
 	"When a new message from someone the assistant wrote to expects a short routine answer, send it before you reply with the JSON: " +
 	"thanks or a confirmation of receipt, confirming something the thread already settled, or answering a question whose answer is already in the thread. " +
@@ -72,15 +61,13 @@ var routineDefinition = tools.Definition{
 		`"required":["reply_to_id","body"],"additionalProperties":false}`),
 }
 
-// The headers a routine reply reads of the message it answers.
 var routineHeaders = []string{"From", "Reply-To", "Subject", "Message-ID", "References", "Authentication-Results", "Auto-Submitted", "Precedence", "List-Id"}
 
 var (
-	// separators are left out of a local part before it is compared with the no-reply names.
+	// Left out of a local part before it is compared with the no-reply names.
 	separators = strings.NewReplacer("-", "", "_", "", ".", "")
 )
 
-// Routine reply outcomes, as counted.
 const (
 	routineSent      = "sent"
 	routineNotOurs   = "not_ours"
@@ -93,7 +80,6 @@ const (
 	routineFailed    = "failed"
 )
 
-// The reasons a refused routine reply gives in the notice that lists its message.
 var (
 	routineWhyNotOurs   = locale.T("I did not answer it myself: I answer by myself only in a thread I started for you.", "Ответ без твоего подтверждения не отправлен: без вопросов я отвечаю только в переписке, начатой для тебя.")
 	routineWhySender    = locale.T("I did not answer it myself: its sender is not a verified address I wrote to in this thread.", "Ответ без твоего подтверждения не отправлен: отправитель — не подтверждённый адрес, которому уходили мои письма в этой переписке.")
@@ -107,13 +93,11 @@ var (
 	routineDone = locale.T("Replied by itself from the assistant mailbox.", "Ответ отправлен из почты ассистента без подтверждения.")
 )
 
-// routineWhy is the reason the notice gives for each refusal outcome.
 var routineWhy = map[string]locale.Text{
 	routineNotOurs: routineWhyNotOurs, routineSender: routineWhySender, routineAutomated: routineWhyAutomated, routineGroup: routineWhyGroup,
 	routineInvalid: routineWhyInvalid, routineLimited: routineWhyLimited, routineOff: routineWhyOff, routineFailed: routineWhyFailed,
 }
 
-// routineRefusal is a routine reply code refused: the outcome counted, and the text for the model.
 type routineRefusal struct {
 	outcome string
 	text    string
@@ -121,8 +105,6 @@ type routineRefusal struct {
 
 func (r routineRefusal) Error() string { return r.text }
 
-// routineLog keeps what became of a triage run's routine replies: the reason each message whose
-// reply was refused gets in the notice, and the messages answered.
 type routineLog struct {
 	mu       sync.Mutex
 	refused  map[string]locale.Text
@@ -148,7 +130,6 @@ func (r *routineLog) answer(id string) {
 	delete(r.refused, id)
 }
 
-// refusal returns the reason the notice gives for a message whose reply was refused.
 func (r *routineLog) refusal(id string) (locale.Text, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -156,8 +137,6 @@ func (r *routineLog) refusal(id string) (locale.Text, bool) {
 	return why, refused
 }
 
-// routineArguments is a routine reply as its approval record keeps it: the whole message, whom it
-// went to, and the message it answers.
 type routineArguments struct {
 	ReplyToID string `json:"reply_to_id"`
 	To        string `json:"to"`
@@ -165,14 +144,12 @@ type routineArguments struct {
 	Body      string `json:"body"`
 }
 
-// routineReply is a routine reply that passed every check, ready to be sent.
 type routineReply struct {
 	arguments routineArguments
 	threadID  string
 	answered  *replied
 }
 
-// routineOffered reports whether a triage run of the principal offers routine replies.
 func (s *Service) routineOffered(ctx context.Context, principalID string) (bool, error) {
 	if s.unattended == nil {
 		return false, nil
@@ -180,7 +157,6 @@ func (s *Service) routineOffered(ctx context.Context, principalID string) (bool,
 	return s.switches.Enabled(ctx, principalID, RoutineSwitch)
 }
 
-// routineText is the routine-reply guidance of a triage run of the principal.
 func (s *Service) routineText(principalID string) string {
 	name := s.names[principalID]
 	if name == "" {
@@ -189,8 +165,6 @@ func (s *Service) routineText(principalID string) string {
 	return fmt.Sprintf(routineGuidance, s.mailbox.DisplayName, name) + s.russianSelf()
 }
 
-// russianSelf tells the model the name and the first-person forms it writes Russian mail with;
-// without a configured gender it says nothing.
 func (s *Service) russianSelf() string {
 	var forms string
 	switch s.assistant.Gender {
@@ -204,9 +178,6 @@ func (s *Service) russianSelf() string {
 	return fmt.Sprintf(" In Russian mail your name is %q, and you speak of yourself in the %s.", s.assistant.NameRU, forms)
 }
 
-// replyRoutine checks a routine reply in the thread the triage run checks and, when every check
-// passes, sends it through the approval service's unattended entry point. A refusal is kept for the
-// notice, which lists the message with the code's own reason.
 func (s *Service) replyRoutine(ctx context.Context, principalID string, confined thread, raw json.RawMessage) tools.Result {
 	var arguments struct {
 		ReplyToID string `json:"reply_to_id"`
@@ -266,8 +237,6 @@ func (s *Service) replyRoutine(ctx context.Context, principalID string, confined
 	return tools.Result{Text: "Sent. The user sees this reply in full in their notice."}
 }
 
-// unreportedThreadReply reports whether the principal's routine reply in the thread waits for a
-// notice to report it.
 func (s *Service) unreportedThreadReply(ctx context.Context, principalID, threadID string) (bool, error) {
 	replies, err := s.repository.UnreportedRoutineReplies(ctx, principalID)
 	if err != nil {
@@ -276,8 +245,6 @@ func (s *Service) unreportedThreadReply(ctx context.Context, principalID, thread
 	return slices.ContainsFunc(replies, func(reply RoutineReply) bool { return reply.ThreadID == threadID }), nil
 }
 
-// routineRefused counts and logs a refused routine reply, keeps it for the notice when it answers
-// one of the thread's messages, and tells the model.
 func (s *Service) routineRefused(ctx context.Context, principalID string, confined thread, id string, err error) tools.Result {
 	var refused routineRefusal
 	var rejected refusal
@@ -302,8 +269,6 @@ func (s *Service) routineRefused(ctx context.Context, principalID string, confin
 	return tools.Result{Text: "Not sent: " + refused.text + " The message is listed for the user.", IsError: true}
 }
 
-// prepareRoutine runs every check a routine reply must pass, reading the thread's own sent mail for
-// the addresses the assistant wrote to, and returns the reply as it will be sent.
 func (s *Service) prepareRoutine(ctx context.Context, principalID, threadID, id, body string) (routineReply, error) {
 	notOurs := func(text string) error { return routineRefusal{outcome: routineNotOurs, text: text} }
 	body, err := checkBody(body, maximumRoutineBodyRunes, routineBodyLimit)
@@ -387,9 +352,7 @@ func (s *Service) prepareRoutine(ctx context.Context, principalID, threadID, id,
 	}, nil
 }
 
-// ownRecipients reads back from Gmail the To and Cc of the principal's own sent messages in the
-// thread, lowercase, since the store keeps no addresses, and the subject of the first of them,
-// which started the thread.
+// Read back from Gmail, since the store keeps no addresses.
 func (s *Service) ownRecipients(ctx context.Context, principalID, threadID, firstID string) (map[string]bool, string, error) {
 	routes, err := s.repository.ListThreadRoutes(ctx, principalID, threadID, threadRoutesRead)
 	if err != nil {
@@ -430,9 +393,8 @@ func (s *Service) ownRecipients(ctx context.Context, principalID, threadID, firs
 	return allowed, subject, nil
 }
 
-// checkSender returns the answered message's one sender, lowercase, when it is an address the
-// assistant wrote to in the thread, Gmail's own DMARC check passed for it, and no Reply-To names
-// anyone else.
+// Accepts only an address the assistant wrote to in the thread, with Gmail's own DMARC check passed
+// and no Reply-To that names anyone else.
 func (s *Service) checkSender(message gmail.Message, allowed map[string]bool) (string, error) {
 	refuse := func(text string) error { return routineRefusal{outcome: routineSender, text: text} }
 	values := message.HeaderValues("From")
@@ -464,8 +426,6 @@ func (s *Service) checkSender(message gmail.Message, allowed map[string]bool) (s
 	return from, nil
 }
 
-// automated reports mail a program sent: Auto-Submitted other than no, a bulk, list or junk
-// Precedence, a List-Id, or a no-reply style sender.
 func automated(message gmail.Message, from string) bool {
 	for _, value := range message.HeaderValues("Auto-Submitted") {
 		token, _, _ := strings.Cut(value, ";")
@@ -493,13 +453,11 @@ func automated(message gmail.Message, from string) bool {
 	return false
 }
 
-// routineSummary is the record's summary: the message as it was sent.
 func routineSummary(arguments routineArguments) string {
 	return fmt.Sprintf("Routine reply, sent without asking\nTo: %s\nSubject: %s\n\n%s", arguments.To, arguments.Subject, arguments.Body)
 }
 
-// routineSend sends one checked routine reply for the approval service's unattended entry point,
-// counting it against its limits atomically with its start.
+// The reply is counted against its limits atomically with its start.
 type routineSend struct {
 	service *Service
 	reply   routineReply

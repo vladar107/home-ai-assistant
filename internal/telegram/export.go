@@ -18,18 +18,13 @@ var (
 	RestoreHelpReply = locale.T("To restore from an export, send me the export file with /restore as its caption, or reply /restore to the message that holds it. I show everything it would add before anything changes.", "Чтобы восстановить данные из экспорта, отправь мне файл экспорта с подписью /restore или ответь /restore на сообщение с этим файлом. Прежде чем что-либо изменится, я покажу всё, что будет добавлено.")
 )
 
-// ExportController makes a user's export and restores one; nil leaves /export and /restore out.
 type ExportController interface {
-	// SendExport builds the principal's export and sends it to their own chat as a document.
 	SendExport(ctx context.Context, principalID string) error
-	// PreviewRestore verifies the principal's file and plans restoring it; a file that is refused
-	// is an *export.Refusal.
+	// The error for a file that is refused is an *export.Refusal.
 	PreviewRestore(ctx context.Context, principalID string, data []byte) (export.Preview, error)
-	// OfferRestore asks the principal to confirm restoring the previewed file.
 	OfferRestore(ctx context.Context, principalID string, chatID, threadID int64, preview export.Preview) error
 }
 
-// processExport answers /export: what the file holds and where Telegram keeps it, then the file.
 func (s *Service) processExport(ctx context.Context, message *Message, principalID string) (processingResult, string, error) {
 	result, failure, err := s.sendCommandReply(ctx, message, principalID, "export", ExportReply.Format(ctx), nil)
 	if err != nil || result.event != "telegram.command.handled" {
@@ -42,7 +37,6 @@ func (s *Service) processExport(ctx context.Context, message *Message, principal
 	return result, "", nil
 }
 
-// restoreDocument is the file a /restore names: the message's own, or the one it replies to.
 func restoreDocument(message *Message) *MediaFile {
 	if message.Document != nil {
 		return message.Document
@@ -53,8 +47,6 @@ func restoreDocument(message *Message) *MediaFile {
 	return nil
 }
 
-// processRestore answers /restore with a file: it downloads the file within the export's limit,
-// shows everything restoring it would add, and asks to confirm when it adds anything.
 func (s *Service) processRestore(ctx context.Context, message *Message, principalID string) (processingResult, string, error) {
 	document := restoreDocument(message)
 	if document == nil || document.FileID == "" {

@@ -13,9 +13,7 @@ import (
 
 const (
 	// summaryRunes keeps a summary well inside Telegram's 4096-character limit.
-	summaryRunes = 3500
-	// summaryItems and turnItems are how many open items the summary and the turn line show, and
-	// turnItemRunes and turnGoalRunes keep each of them and the goal short in the line.
+	summaryRunes  = 3500
 	summaryItems  = 15
 	turnItems     = 10
 	turnItemRunes = 80
@@ -28,9 +26,7 @@ const (
 	SummaryAbandoned = "Abandoned."
 )
 
-// Summary is the plain text pinned in a project's tab: its title, goal, open items with their due
-// dates, and the next one due. A project that is not active says so first, where the pinned bar
-// shows it.
+// A project that is not active says so first, where the pinned bar shows it.
 func Summary(project Project, today string) string {
 	var lines []string
 	switch project.Status {
@@ -91,8 +87,7 @@ func dueDate(due string) string {
 	return parsed.Format(summaryDateLayout)
 }
 
-// turnLine tells a turn in the project's conversation what the project is: its status, goal, open
-// items with their IDs, and the next one due. Text the user or outside content wrote is quoted.
+// Text the user or outside content wrote is quoted.
 func turnLine(project Project) string {
 	parts := []string{"status " + project.Status}
 	if project.Goal != "" {
@@ -125,15 +120,12 @@ func turnLine(project Project) string {
 	return prompt.AboutProject(project.Title, project.ID, strings.Join(parts, "; ")+".")
 }
 
-// Reader is the read side of the projects for the project tabs, the turn line, and the scheduler:
-// it needs the repository, the zone, and the clock, not the project service with its tools.
 type Reader struct {
 	repository Repository
 	location   *time.Location
 	now        func() time.Time
 }
 
-// NewReader returns the reader over the repository; a nil clock means time.Now.
 func NewReader(repository Repository, location *time.Location, now func() time.Time) Reader {
 	if now == nil {
 		now = time.Now
@@ -141,32 +133,25 @@ func NewReader(repository Repository, location *time.Location, now func() time.T
 	return Reader{repository: repository, location: location, now: now}
 }
 
-// Project finds one of the principal's projects of any status.
 func (r Reader) Project(ctx context.Context, principalID, id string) (Project, bool, error) {
 	return r.repository.LoadProject(ctx, principalID, id)
 }
 
-// SetSummaryMessage records the message that sums the project up in its tab; zero forgets it.
 func (r Reader) SetSummaryMessage(ctx context.Context, principalID, id string, messageID int64) error {
 	return r.repository.SetProjectSummary(ctx, principalID, id, messageID)
 }
 
-// Summary is the project's pinned summary as of today.
 func (r Reader) Summary(project Project) string {
 	return Summary(project, r.today())
 }
 
 func (r Reader) today() string { return r.now().In(r.location).Format(dateLayout) }
 
-// OpenProject reports whether one of the principal's projects is open, so a job may be routed to
-// it.
 func (r Reader) OpenProject(ctx context.Context, principalID, id string) (bool, error) {
 	found, known, err := r.repository.LoadProject(ctx, principalID, id)
 	return known && found.Open(), err
 }
 
-// ProjectLine is the line a turn in the project's conversation starts from, or "" when the
-// project no longer exists.
 func (r Reader) ProjectLine(ctx context.Context, principalID, id string) (string, error) {
 	found, known, err := r.repository.LoadProject(ctx, principalID, id)
 	if err != nil || !known {

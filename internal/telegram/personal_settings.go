@@ -21,13 +21,11 @@ const (
 	personalSetVerb       = "set"
 	personalClearVerb     = "clear"
 
-	// personalIntakeLifetime is how long the page waits for a detail after its button is pressed.
 	personalIntakeLifetime = 10 * time.Minute
 
 	personalMask = "•••"
 )
 
-// personalKindTexts are the words of one detail on the page and in the replies.
 type personalKindTexts struct {
 	line, unset, set locale.Text
 	setButton        locale.Text
@@ -38,7 +36,6 @@ type personalKindTexts struct {
 	cleared          locale.Text
 }
 
-// personalKinds is the page's details in the order it shows them.
 var personalKinds = []personal.Kind{personal.Email, personal.Phone, personal.Address}
 
 var personalTexts = map[personal.Kind]personalKindTexts{
@@ -89,7 +86,6 @@ var (
 	personalInMemory   = locale.T("An entry in /memory holds it too; delete that entry there to keep it out of memory.", "Запись в /memory тоже содержит эти данные; удали её там, чтобы их не было в памяти.")
 )
 
-// personalHints name what is wrong with a detail the user sent, by the validation error.
 var personalHints = []struct {
 	err  error
 	hint locale.Text
@@ -102,8 +98,6 @@ var personalHints = []struct {
 	{personal.ErrAddressTooLong, locale.T("The address is too long.", "Адрес слишком длинный.")},
 }
 
-// PersonalDetailsStore keeps a principal's own contact details, and lists their memory entries and
-// procedures so the page can warn when one holds a saved detail.
 type PersonalDetailsStore interface {
 	personal.Reader
 	SetPersonalDetail(ctx context.Context, principalID string, kind personal.Kind, text string) error
@@ -112,9 +106,7 @@ type PersonalDetailsStore interface {
 	ListProcedures(ctx context.Context, principalID string) ([]memory.Procedure, error)
 }
 
-// NewPersonalSection is the page where a principal saves and clears their own email, phone number
-// and postal address. It takes a detail in the principal's next message after its button is
-// pressed, before any model run, and deletes that message.
+// The detail is taken before any model run, and its message is deleted.
 func NewPersonalSection(store PersonalDetailsStore, logger *slog.Logger, telemetry Telemetry) Section {
 	return &personalSection{store: store, logger: logger, telemetry: telemetryOrNoop(telemetry), asked: make(map[string]personalIntake), consumed: make(map[string]personalConsumed)}
 }
@@ -124,9 +116,8 @@ type personalIntake struct {
 	until time.Time
 }
 
-// personalConsumed is the last message an intake took, by digest, with what it was answered. A
-// retried update finds the intake closed, so it is answered the same way again instead of going to
-// the model, until a message with other text arrives.
+// A retried update finds the intake closed, so it is answered the same way again instead of going
+// to the model.
 type personalConsumed struct {
 	digest [sha256.Size]byte
 	result interception
@@ -167,8 +158,7 @@ func (p *personalSection) summary(ctx context.Context, principalID string) (sett
 	return settingsSummary{name: personalName.Format(ctx), state: personalState.Format(ctx, saved, len(personalKinds))}, nil
 }
 
-// render shows each detail masked, or only whether it is set when app_help reads the page for the
-// model.
+// app_help reads the page for the model, which learns only whether a detail is set.
 func (p *personalSection) render(ctx context.Context, principalID string) (settingsView, error) {
 	details, err := p.store.PersonalDetails(ctx, principalID)
 	if err != nil {
@@ -199,15 +189,12 @@ func personalCallback(verb string, kind personal.Kind) string {
 	return personalSectionPrefix + ":" + verb + "-" + string(kind)
 }
 
-// personalAsk is what a detail's Set button sends.
 func personalAsk(kind personal.Kind) func(context.Context) string {
 	return func(ctx context.Context) string {
 		return personalTexts[kind].ask.Format(ctx, int(personalIntakeLifetime.Minutes()))
 	}
 }
 
-// maskPersonal shows a saved detail as little as recognises it: the email's first letter and
-// domain, the phone's last two digits, and the street's first letter with the postcode's digits.
 // A local part shorter than three characters shows none of its letters.
 func maskPersonal(details personal.Details, kind personal.Kind) string {
 	switch kind {
@@ -291,9 +278,8 @@ func (p *personalSection) claims(principalID, _ string) bool { return p.awaiting
 
 func (p *personalSection) yield(principalID string) { p.forget(principalID) }
 
-// endOnCommand ends the intake when the principal sends a command, since it keeps waiting after
-// invalid input and must not take a message sent after the user moved on. The command is a later
-// message, so it ends the replay too.
+// The intake keeps waiting after invalid input and must not take a message sent after the user
+// moved on.
 func (p *personalSection) endOnCommand(principalID string) {
 	p.mu.Lock()
 	delete(p.asked, principalID)
@@ -301,8 +287,8 @@ func (p *personalSection) endOnCommand(principalID string) {
 	p.mu.Unlock()
 }
 
-// guard keeps a message that is one saved detail and nothing else out of the model. A failed read
-// lets the message go on, where hiding fails the run if the details still cannot be read.
+// A failed read lets the message go on, where hiding fails the run if the details still cannot be
+// read.
 func (p *personalSection) guard(ctx context.Context, principalID, text string) interception {
 	details, err := p.store.PersonalDetails(ctx, principalID)
 	if err != nil {
@@ -315,7 +301,6 @@ func (p *personalSection) guard(ctx context.Context, principalID, text string) i
 	return interception{handled: true, remove: true, reply: personalGuard.Format(ctx), reason: "personal_detail_guard"}
 }
 
-// holdsOnly reports whether text, without surrounding space, is one saved detail and nothing else.
 func holdsOnly(details personal.Details, text string) bool {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -329,8 +314,8 @@ func holdsOnly(details personal.Details, text string) bool {
 	return details.Has(personal.Address) && strings.EqualFold(strings.Join(strings.Fields(text), " "), strings.Join(strings.Fields(details.Address.Text), " "))
 }
 
-// refuseVoice deletes a voice message while the intake waits, before it is transcribed: a transcript
-// cannot be the detail, and must not reach the model. The intake stays open for the text.
+// Refused before it is transcribed: a transcript cannot be the detail, and must not reach the
+// model.
 func (p *personalSection) refuseVoice(ctx context.Context, principalID string) (interception, bool) {
 	if !p.awaiting(principalID) {
 		return interception{}, false
@@ -338,8 +323,7 @@ func (p *personalSection) refuseVoice(ctx context.Context, principalID string) (
 	return interception{handled: true, remove: true, reply: personalVoice.Format(ctx), reason: "personal_detail_voice"}, true
 }
 
-// intercept takes the message after a Set button as that detail, deletes it, and stores it when it
-// is valid. A retry of a message it took is answered again the same way. The text is never logged.
+// The text is never logged.
 func (p *personalSection) intercept(ctx context.Context, principalID, text string) (interception, error) {
 	replayed, retried := p.replay(principalID, text)
 	kind, asked := p.pending(principalID)
@@ -374,7 +358,6 @@ func (p *personalSection) intercept(ctx context.Context, principalID, text strin
 	return p.consume(principalID, text, saved), nil
 }
 
-// consume ends the intake and remembers the message it took with its answer.
 func (p *personalSection) consume(principalID, text string, result interception) interception {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -383,9 +366,8 @@ func (p *personalSection) consume(principalID, text string, result interception)
 	return result
 }
 
-// replay answers a retry of the message the intake took the way it was answered. Telegram retries
-// an update before it hands out the principal's next one, so a message with any other text ends
-// the replay.
+// Telegram retries an update before it hands out the principal's next one, so a message with any
+// other text ends the replay.
 func (p *personalSection) replay(principalID, text string) (interception, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -409,8 +391,7 @@ func personalHint(err error) (locale.Text, bool) {
 	return locale.Text{}, false
 }
 
-// inMemory reports whether one of the principal's memory entries or procedures holds the saved
-// detail in any format; a failed read only leaves the warning out.
+// A failed read only leaves the warning out.
 func (p *personalSection) inMemory(ctx context.Context, principalID string, details personal.Details, kind personal.Kind) bool {
 	logger := p.telemetry.ContextLogger(ctx, p.logger)
 	entries, err := p.store.ListMemory(ctx, principalID)

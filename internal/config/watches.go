@@ -6,8 +6,6 @@ import (
 	"strconv"
 )
 
-// WatchesConfig turns on watches, which check a departure, route, or stations during a daily
-// window and message the user only when something changes.
 type WatchesConfig struct {
 	Enabled bool
 }

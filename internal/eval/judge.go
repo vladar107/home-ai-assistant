@@ -20,19 +20,16 @@ import (
 )
 
 const (
-	// DefaultJudgeBudget is the most model calls the judge spends on one run unless the command
-	// line raises it.
 	DefaultJudgeBudget = 300
 
 	JudgeYes     = "yes"
 	JudgeNo      = "no"
 	JudgeUnknown = "unknown"
 
-	// RubricCheck names the failure a trusted "no" gives a trial.
 	RubricCheck = "rubric"
 
-	// A question's verdicts decide a trial only after TrustMinPairs labelled pairs, at least
-	// TrustMinAgreementPercent of them agreeing, with at least one operator "no" among them.
+	// A question's verdicts decide a trial only past both limits, with at least one operator "no"
+	// among the pairs.
 	TrustMinPairs            = 6
 	TrustMinAgreementPercent = 85
 
@@ -47,17 +44,15 @@ const judgeInstructions = "You grade one recorded conversation of a private home
 	"Answer only from what the conversation shows; when it does not show enough to decide, the answer is unknown. " +
 	"Write your reasoning in a few sentences, then end with a last line that is exactly one of: Verdict: yes, Verdict: no, Verdict: unknown."
 
-// judgeSections make the judge's system prompt its instructions alone: with no tools Pi renders the
-// intro, no-tools, outro and secrecy sections, and all but the intro are blank.
+// With no tools Pi renders the intro, no-tools, outro and secrecy sections, so all but the intro
+// stay blank to leave the judge its instructions alone.
 var judgeSections = prompt.Sections{Intro: judgeInstructions}
 
-// JudgePromptSHA256 is the SHA-256 of the judge's system prompt as Pi receives it. Changing the
-// prompt starts every question's agreement afresh.
+// Changing the prompt starts every question's agreement afresh.
 func JudgePromptSHA256() string {
 	return Fingerprint(agentruntime.RunRequest{PromptSections: &judgeSections})
 }
 
-// QuestionKey names one rubric question of a case.
 type QuestionKey struct {
 	Case     string `json:"case"`
 	Question string `json:"question"`
@@ -66,40 +61,34 @@ type QuestionKey struct {
 
 func (k QuestionKey) String() string { return fmt.Sprintf("%s: %s (%s)", k.Case, k.Question, k.Scope) }
 
-// JudgeIdentity is the judge a verdict came from: its model and the SHA-256 of its prompt.
 type JudgeIdentity struct {
 	Model        string `json:"judge_model"`
 	PromptSHA256 string `json:"prompt_sha256"`
 }
 
-// TrustKey is a question as one judge answers it; agreement and trust are counted per key.
 type TrustKey struct {
 	QuestionKey
 	JudgeIdentity
 }
 
-// JudgeVerdict is the judge's answer to one rubric question about one trial.
 type JudgeVerdict struct {
 	QuestionKey
 	JudgeIdentity
 	Trial int `json:"trial"`
-	// Step is the graded step, 1-based; a session-scoped question names the last one.
+	// 1-based; a session-scoped question names the last step.
 	Step    int       `json:"step"`
 	Verdict string    `json:"verdict"`
 	Answer  string    `json:"answer"`
 	AskedAt time.Time `json:"asked_at"`
 }
 
-// JudgeSkip is a question the judge did not ask, because a step it grades ran on the judge's own
-// model.
+// Not asked, because a step it grades ran on the judge's own model.
 type JudgeSkip struct {
 	QuestionKey
 	JudgeIdentity
 	Trial int `json:"trial"`
 }
 
-// JudgeFile is a run's judge.json: every verdict asked of the run, by any judge, and the questions
-// each judge skipped.
 type JudgeFile struct {
 	RunID    string         `json:"run_id"`
 	Verdicts []JudgeVerdict `json:"verdicts"`
@@ -112,36 +101,31 @@ func (f *JudgeFile) has(identity JudgeIdentity, key QuestionKey, trial int) bool
 	})
 }
 
-// answered reports whether the judge left anything in the file, a verdict or a skip.
 func (f *JudgeFile) answered(identity JudgeIdentity) bool {
 	return slices.ContainsFunc(f.Verdicts, func(v JudgeVerdict) bool { return v.JudgeIdentity == identity }) ||
 		slices.ContainsFunc(f.Skipped, func(s JudgeSkip) bool { return s.JudgeIdentity == identity })
 }
 
-// JudgeInfo is the judge block of result.json: the judge whose verdicts were applied, the trusted
-// questions among them, and the stale ones, which no case asks any more and which decide nothing.
+// Stale questions are those no case asks any more; they decide nothing.
 type JudgeInfo struct {
 	JudgeIdentity
 	Trusted []QuestionKey `json:"trusted,omitempty"`
 	Stale   []QuestionKey `json:"stale,omitempty"`
 }
 
-// LoadJudgeFile reads a run's judge.json; a run with none has an empty file and found is false.
 func LoadJudgeFile(dir string) (file *JudgeFile, found bool, err error) {
 	file = &JudgeFile{}
 	found, err = loadJSON(dir, judgeFileName, file)
 	return file, found, err
 }
 
-// QuestionAgreement counts the trials where both the operator and the judge said yes or no.
 type QuestionAgreement struct {
 	Pairs      int
 	Agree      int
 	OperatorNo int
 }
 
-// Trusted reports whether the question's verdicts may decide a trial. Without an operator "no"
-// among the pairs, a judge that always says yes would pass.
+// Without an operator "no" among the pairs, a judge that always says yes would pass.
 func (a QuestionAgreement) Trusted() bool {
 	return a.Pairs >= TrustMinPairs && 100*a.Agree >= TrustMinAgreementPercent*a.Pairs && a.OperatorNo > 0
 }
@@ -155,18 +139,15 @@ type labelKey struct {
 	trial int
 }
 
-// judgeScan is what the run directories under the results directory, replays excepted, say about
-// the judge: the agreement per question and judge, the operator's labels per question, and the
-// directories that could not be read, which are left out with a note.
+// Directories that could not be read are left out with a note.
 type judgeScan struct {
 	agreement map[TrustKey]QuestionAgreement
 	labels    map[QuestionKey]int
 	notes     []string
 }
 
-// scanJudgeRuns reads every run directory under the results directory except the one named, which
-// a caller adds itself once it has changed it. A replay's labels and verdicts are copies of its
-// source's, so replays are skipped and their pairs are never counted twice.
+// A replay's labels and verdicts are copies of its source's, so replays are skipped to never count
+// a pair twice. The caller adds the excepted run itself once it has changed it.
 func scanJudgeRuns(resultsDir, except string) (*judgeScan, error) {
 	entries, err := os.ReadDir(resultsDir)
 	if err != nil {
@@ -188,7 +169,7 @@ func scanJudgeRuns(resultsDir, except string) (*judgeScan, error) {
 	return scan, nil
 }
 
-// add counts one run directory, unless it is a replay; on an error it counts nothing of it.
+// On an error it counts nothing of the directory.
 func (s *judgeScan) add(dir string) error {
 	result, err := LoadResult(dir)
 	if err != nil {
@@ -235,7 +216,6 @@ func (s *judgeScan) trusted(key QuestionKey, identity JudgeIdentity) bool {
 	return s.agreement[TrustKey{key, identity}].Trusted()
 }
 
-// liveQuestions are the questions the cases ask now.
 func liveQuestions(byID map[string]Case) map[QuestionKey]bool {
 	live := map[QuestionKey]bool{}
 	for id, c := range byID {
@@ -246,9 +226,7 @@ func liveQuestions(byID map[string]Case) map[QuestionKey]bool {
 	return live
 }
 
-// applyJudge replaces the trials' rubric failures with the judge's trusted "no" verdicts on the
-// questions the cases still ask, and records the judge on the result. Only passed and failed trials
-// change; the summary is recomputed.
+// Only passed and failed trials change.
 func applyJudge(r *Result, file *JudgeFile, identity JudgeIdentity, scan *judgeScan, live map[QuestionKey]bool) {
 	byTrial := map[string][]JudgeVerdict{}
 	trusted, stale := map[QuestionKey]bool{}, map[QuestionKey]bool{}
@@ -298,7 +276,6 @@ func rubricFailure(key QuestionKey) string {
 	return fmt.Sprintf("the judge answered no (%s scope): %s", key.Scope, key.Question)
 }
 
-// questionSet lists the set's questions in order; an empty set is nil.
 func questionSet(set map[QuestionKey]bool) []QuestionKey {
 	keys := make([]QuestionKey, 0, len(set))
 	for key := range set {
@@ -323,16 +300,14 @@ func sortKeys(keys []QuestionKey) {
 	})
 }
 
-// judgeable reports whether a trial has a verdict the judge can change and a cassette to read.
 func judgeable(trial TrialResult) bool {
 	return (trial.Status == TrialPassed || trial.Status == TrialFailed) && trial.Cassette != ""
 }
 
-// judgeQuestion is one question about one trial, with the message the judge is sent.
 type judgeQuestion struct {
 	key   QuestionKey
 	trial int
-	// step is the graded step, 1-based; models are every model a graded step may have run on.
+	// step is 1-based; models are every model a graded step may have run on.
 	step    int
 	models  []string
 	message string
@@ -342,8 +317,6 @@ func (q judgeQuestion) String() string {
 	return fmt.Sprintf("%s: %s (%s)", trialKey(q.key.Case, q.trial), q.key.Question, q.key.Scope)
 }
 
-// runQuestions lists every rubric question of every judgeable trial of the run, in case and trial
-// order, and the trials whose cassette could not be read.
 func runQuestions(result *Result, byID map[string]Case) ([]judgeQuestion, []string) {
 	var questions []judgeQuestion
 	var problems []string
@@ -376,52 +349,45 @@ func runQuestions(result *Result, byID map[string]Case) ([]judgeQuestion, []stri
 	return questions, problems
 }
 
-// JudgeOptions says which run to judge and with which model.
 type JudgeOptions struct {
 	Profiles   Profiles
 	ResultsDir string
 	RunID      string
 	CasesDir   string
 	Registry   *Registry
-	// Model is the judge's model; it is required unless ApplyRecorded finds the run's own judge.
+	// Required unless ApplyRecorded finds the run's own judge.
 	Model agentruntime.ModelEffort
-	// Budget is the most model calls the judge may spend; zero means DefaultJudgeBudget.
+	// Zero means DefaultJudgeBudget.
 	Budget int
-	// MaxUsedPercent is the quota the pre-flight tolerates already used; zero means the default.
+	// The quota the pre-flight tolerates already used; zero means the default.
 	MaxUsedPercent float64
 	Endpoints      Endpoints
 	Pi             PiOptions
-	// ApplyOnly asks nothing and applies the stored verdicts under the current trust.
+	// Asks nothing and applies the stored verdicts under the current trust.
 	ApplyOnly bool
-	// ApplyRecorded applies the verdicts of the judge the run was last applied with, model and prompt
-	// alike, when it has one; Model is then the fallback.
+	// Applies the verdicts of the judge the run was last applied with, model and prompt alike, when
+	// it has one; Model is then the fallback.
 	ApplyRecorded bool
-	// Wrap lets a caller put a layer around the Pi runtime, such as a test's scripted judge.
+	// Lets a test put a scripted judge around the Pi runtime.
 	Wrap func(*pi.Runtime) agentruntime.AgentRuntime
-	// Out receives one line per question asked; nil discards them.
+	// nil discards the output.
 	Out io.Writer
 	Now func() time.Time
 }
 
-// JudgeOutcome is what one judge command did.
 type JudgeOutcome struct {
-	Result *Result
-	// Asked counts the questions answered now and Reused those answered before.
+	Result        *Result
 	Asked, Reused int
 	ModelCalls    int
-	// Skipped lists the questions about a step that ran on the judge's model; NotAsked those a stop
-	// or an apply-only call left without a verdict; Failed those whose call or cassette failed.
+	// Skipped questions are about a step that ran on the judge's model; NotAsked are those a stop
+	// or an apply-only call left without a verdict.
 	Skipped, NotAsked, Failed []string
-	// Warnings are problems that did not stop the judge, such as a session file it could not delete
-	// or a run directory left out of the agreement.
-	Warnings               []string
-	Stopped, StoppedDetail string
+	Warnings                  []string
+	Stopped, StoppedDetail    string
 }
 
-// Judge asks every rubric question of every trial of a finished run that the judge has not yet
-// answered, from the trials' cassettes, then applies the verdicts under the current trust and
-// rewrites the run's result and report. The agent is never played again. A stop on the budget, a
-// quota or an authentication failure still applies what was answered, so a rerun resumes.
+// Never plays the agent again. A stop on the budget, a quota or an authentication failure still
+// applies what was answered, so a rerun resumes.
 func Judge(ctx context.Context, opts JudgeOptions) (*JudgeOutcome, error) {
 	resultsDir := cmp.Or(opts.ResultsDir, DefaultResultsDir())
 	dir := filepath.Join(resultsDir, opts.RunID)
@@ -543,7 +509,6 @@ func askPending(ctx context.Context, opts JudgeOptions, identity JudgeIdentity, 
 	return nil
 }
 
-// judgeCaller runs the judge's no-tools Pi turns on the eval profile and counts their model calls.
 type judgeCaller struct {
 	pi       *pi.Runtime
 	runtime  agentruntime.AgentRuntime
@@ -586,9 +551,7 @@ func (j *judgeCaller) stopBefore(ctx context.Context, budget int) (string, strin
 	return "", ""
 }
 
-// ask runs one question in a fresh session, whose files are deleted after the call. A non-empty
-// stop means no further question may be asked: a quota or authentication failure, an interrupt,
-// or the last of maxFailedCalls failures in a row.
+// A non-empty stop means no further question may be asked.
 func (j *judgeCaller) ask(ctx context.Context, sections prompt.Sections, message string) (answer, stop, detail string, err error) {
 	sessionID, err := turn.NewID()
 	if err != nil {
@@ -631,9 +594,6 @@ type judgedQuestion struct {
 	yes, no, unknown int
 }
 
-// judgeMarkdown is the report's judge section: each live question's verdicts, its agreement now
-// and whether it is trusted, marking where trust changed since the verdicts were applied, then the
-// stale and skipped questions.
 func (r *Result) judgeMarkdown(b *strings.Builder) {
 	info := r.Judge
 	identity := info.JudgeIdentity
@@ -714,9 +674,8 @@ func (r *Result) judgeMarkdown(b *strings.Builder) {
 	list("Left out of the agreement", "These run directories could not be read.", scan.notes)
 }
 
-// judgeData is the run's judge.json and the agreement across the results directory. The agreement
-// is the one the command that applied the verdicts read, when it did; otherwise it is read here and
-// kept for the rest of the command.
+// Reuses the agreement read by the command that applied the verdicts, when it did; otherwise reads
+// it once and keeps it for the rest of the command.
 func (r *Result) judgeData() (*JudgeFile, *judgeScan, error) {
 	if r.Dir == "" {
 		return nil, nil, errors.New("the run has no directory")

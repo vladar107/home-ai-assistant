@@ -10,8 +10,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// looseEndService is the Loose ends service that the chat tools, the scan, and the daily job share,
-// built once, in the household's zone.
 func (a *Assembly) looseEndService() (*looseend.Service, error) {
 	if a.LooseEnds != nil {
 		return a.LooseEnds, nil
@@ -28,8 +26,7 @@ func (a *Assembly) looseEndService() (*looseend.Service, error) {
 	return service, nil
 }
 
-// looseEndRunTime is the local time of day the Loose ends job runs at, read from its cron
-// expression so the nudge rules and the job cannot drift apart.
+// Read from the job's cron expression, so the nudge rules and the job cannot drift apart.
 func looseEndRunTime() (time.Duration, error) {
 	run, err := schedule.ParseSchedule(schedule.LooseEndsCron, "UTC")
 	if err != nil {
@@ -39,8 +36,6 @@ func looseEndRunTime() (time.Duration, error) {
 	return run.Next(midnight.Add(-time.Nanosecond)).Sub(midnight), nil
 }
 
-// buildLooseEndTools offers the Loose ends chat tools while the principal has Loose ends on, and
-// has the content intake name loose_end_track among its follow-ups then.
 func (a *Assembly) buildLooseEndTools(ctx context.Context) error {
 	service, err := a.looseEndService()
 	if err != nil {
@@ -57,8 +52,6 @@ func (a *Assembly) buildLooseEndTools(ctx context.Context) error {
 	return nil
 }
 
-// buildLooseEnds registers the daily Loose ends job when the inputs can send nudges. The job runs
-// the scan after its nudges; tests may replace the scan through the inputs.
 func (a *Assembly) buildLooseEnds(scheduler *schedule.Service) error {
 	in := a.in
 	service, err := a.looseEndService()

@@ -8,8 +8,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 )
 
-// Migration 062 flags the records whose summary starts with an intent warning, of either kind, and
-// no other, and gives every record an empty user outcome.
 func TestMigrationApprovalLanguageFlagsExistingWarnedRecords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

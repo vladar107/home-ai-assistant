@@ -16,20 +16,15 @@ var (
 	cardGuardQuote = locale.T("Here is the rest of it, to send again:", "Вот остальной текст, чтобы отправить его заново:")
 )
 
-// cardLayouts are the usual groups of a card number written with separators, the 19-digit Visa
-// before the 16-digit one so it is masked whole.
+// The 19-digit Visa comes before the 16-digit one so it is masked whole.
 var cardLayouts = [][]int{{4, 4, 4, 4, 3}, {4, 4, 4, 4}, {4, 6, 5}, {4, 4, 4, 1}}
 
-// cardSeparators separate a card number's groups, one kind throughout the number.
 var cardSeparators = []rune{' ', '\u00a0', '\u202f', '-'}
 
-// cardDetailPattern is an expiry date or a security code written right after a card number on
-// the same line, which the quote masks too.
 var cardDetailPattern = regexp.MustCompile(`^[ \t\x{00A0}\x{202F},;-]+(?:\d{1,2}/\d{2}(?:\d{2})?|\d{3,4})`)
 
-// cardGuard keeps payment card numbers out of the model. It belongs to no settings section and is
-// always on. others are the secret guards that run after it, so its quote never sends back a
-// secret one of them would delete.
+// The others are the secret guards that run after it, so its quote never sends back a secret one of
+// them would delete.
 type cardGuard struct {
 	others []messageInterceptor
 }
@@ -59,8 +54,6 @@ func (g *cardGuard) guard(ctx context.Context, principalID, text string) interce
 	return result
 }
 
-// maskCardNumbers shows each card number as its last four digits and hides the expiry date and
-// security code after it; without show, it leaves all of them out.
 func maskCardNumbers(text string, numbers []textSpan, show bool) string {
 	var masked strings.Builder
 	last := 0
@@ -92,7 +85,7 @@ func maskCardNumbers(text string, numbers []textSpan, show bool) string {
 	return masked.String()
 }
 
-// withoutSpans breaks text at each span, so the digits on either side never join.
+// Breaking the text at each span keeps the digits on either side from joining.
 func withoutSpans(text string, spans []textSpan) string {
 	var rest strings.Builder
 	last := 0
@@ -104,9 +97,8 @@ func withoutSpans(text string, spans []textSpan) string {
 	return rest.String()
 }
 
-// holdsCardLikeNumber reports whether text holds 13 to 19 digits in a row that pass the Luhn
-// check, ignoring single spaces and dashes between digits. It is a card number written in a way
-// the guard does not recognise, which the quote must not repeat.
+// It catches a card number written in a way the guard does not recognise, which the quote must not
+// repeat.
 func holdsCardLikeNumber(text string) bool {
 	var digits strings.Builder
 	for index := 0; index <= len(text); {
@@ -126,7 +118,6 @@ func holdsCardLikeNumber(text string) bool {
 	return false
 }
 
-// holdsLuhnRun reports whether any 13 to 19 consecutive digits pass the Luhn check.
 func holdsLuhnRun(digits string) bool {
 	for length := 13; length <= min(19, len(digits)); length++ {
 		for start := 0; start+length <= len(digits); start++ {
@@ -138,8 +129,6 @@ func holdsLuhnRun(digits string) bool {
 	return false
 }
 
-// cardDetailsLength is the length of the expiry date and security code, at most two groups, that
-// start the text.
 func cardDetailsLength(text string) int {
 	length := 0
 	for range 2 {
@@ -156,8 +145,7 @@ func cardDetailsLength(text string) int {
 	return length
 }
 
-// processEditedText deletes an edited message that now holds a card number. Any other edit is
-// ignored, because an edit never starts a turn.
+// Any other edit is ignored, because an edit never starts a turn.
 func (s *Service) processEditedText(ctx context.Context, message *Message) (processingResult, string, error) {
 	text := cmp.Or(message.Text, message.Caption)
 	if len(findCardNumbers(text)) == 0 {
@@ -179,9 +167,6 @@ func (s *Service) processEditedText(ctx context.Context, message *Message) (proc
 
 type textSpan struct{ start, end int }
 
-// findCardNumbers returns where text holds a card number: a Luhn-valid number with a major
-// network's prefix and length, written as one run of digits or in the network's usual groups
-// separated by single spaces or dashes, and not part of a longer number or word.
 func findCardNumbers(text string) []textSpan {
 	runs := digitRuns(text)
 	var found []textSpan
@@ -194,9 +179,8 @@ func findCardNumbers(text string) []textSpan {
 	return found
 }
 
-// cardAt returns how many digit runs from runs[i] on make up a card number, or 0. A run of 13
-// digits is more often a phone number or a barcode than a card, so a 13-digit Visa counts only
-// when grouped.
+// A run of 13 digits is more often a phone number or a barcode than a card, so a 13-digit Visa
+// counts only when grouped.
 func cardAt(text string, runs []textSpan, i int) int {
 	first := text[runs[i].start:runs[i].end]
 	if len(first) != 13 && standsAloneBefore(text, runs[i].start, 0) && standsAloneAfter(text, runs[i].end, 0, nil) && isCardNumber(first) {
@@ -243,9 +227,8 @@ func laidOut(text string, group []textSpan, layout []int, separator rune) bool {
 	return true
 }
 
-// standsAloneBefore reports whether a number starting at start is not the end of a longer word,
-// number, or dash-joined code, nor a phone number. With a space separator, a digit group just
-// before it would make it part of a longer grouped number, such as an IBAN.
+// With a space separator, a digit group just before it would make it part of a longer grouped
+// number, such as an IBAN.
 func standsAloneBefore(text string, start int, separator rune) bool {
 	previous, width := utf8.DecodeLastRuneInString(text[:start])
 	switch {
@@ -263,10 +246,8 @@ func standsAloneBefore(text string, start int, separator rune) bool {
 	return true
 }
 
-// standsAloneAfter reports whether a grouped number ending at end is not the start of a longer
-// word, number, or dash-joined code. A further group joined by its separator makes it a longer
-// number, except a group of fewer than four digits after spaces, such as a security code, or a
-// last four-digit group that code accepts as an expiry date or a security code.
+// A further group makes it a longer number, except fewer than four digits after spaces, such as a
+// security code, or a last four-digit group that code accepts as an expiry date or a security code.
 func standsAloneAfter(text string, end int, separator rune, code func(string) bool) bool {
 	next, width := utf8.DecodeRuneInString(text[end:])
 	switch {
@@ -296,13 +277,10 @@ func standsAloneAfter(text string, end int, separator rune, code func(string) bo
 	return true
 }
 
-// isExpiry reports whether four digits read as an expiry date, month then year.
 func isExpiry(digits string) bool {
 	return digits[:2] >= "01" && digits[:2] <= "12"
 }
 
-// isCardNumber reports whether digits are a Luhn-valid Visa, Mastercard, Mir, or American Express
-// number of its network's length.
 func isCardNumber(digits string) bool {
 	length := len(digits)
 	if length < 13 {

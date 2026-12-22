@@ -24,7 +24,6 @@ func newActMemoryHarness(t *testing.T, runtime *controlledRuntime) *conversation
 	return h
 }
 
-// directRecordOf returns the ID and status of the principal's only direct record of a tool.
 func (h *conversationHarness) directRecordOf(tool string) (string, string) {
 	h.t.Helper()
 	var id, status string
@@ -50,9 +49,6 @@ func wantProposedResult(t *testing.T, result agentruntime.ToolResult) {
 	}
 }
 
-// An instruction asked for in a clean turn is written at once as the model's own, reported by the
-// "Done" message rather than a reply line, and Undo removes it; a replaced instruction is restored
-// as it was; and an entry changed since refuses Undo.
 func TestMemoryInstructionActsInACleanTurnAndUndoes(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -120,8 +116,6 @@ func TestMemoryInstructionActsInACleanTurnAndUndoes(t *testing.T) {
 	}
 }
 
-// An instruction proposes after household content, which memory's stricter rule counts, and after
-// outside content.
 func TestMemoryInstructionProposesAfterHouseholdOrOutsideContent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -150,7 +144,6 @@ func TestMemoryInstructionProposesAfterHouseholdOrOutsideContent(t *testing.T) {
 	}
 }
 
-// The lesson of a turn a 👎 started stays a labelled proposal, however clean the conversation.
 func TestReconsiderLessonStillProposes(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -186,7 +179,6 @@ func newActNotionHarness(t *testing.T) (*conversationHarness, *controlledRuntime
 	return h, runtime, sim
 }
 
-// pageStatus is the Status a simulated page holds.
 func pageStatus(t *testing.T, sim *notionsim.Simulator, id string) string {
 	t.Helper()
 	for _, page := range sim.Pages() {
@@ -202,7 +194,6 @@ func pageStatus(t *testing.T, sim *notionsim.Simulator, id string) string {
 	return ""
 }
 
-// editInNotion changes a page the way another Notion user would.
 func editInNotion(t *testing.T, sim *notionsim.Simulator, pageID, body string) {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, sim.URL()+"/v1/pages/"+pageID, bytes.NewBufferString(body))
@@ -222,8 +213,6 @@ func editInNotion(t *testing.T, sim *notionsim.Simulator, pageID, body string) {
 	}
 }
 
-// A property update asked for in a clean turn is made at once, and Undo writes back the value it
-// replaced, unless someone changed the property in Notion since.
 func TestNotionUpdateActsInACleanTurnAndUndoWritesBackThePreviousValue(t *testing.T) {
 	t.Parallel()
 	h, runtime, sim := newActNotionHarness(t)
@@ -277,8 +266,6 @@ func TestNotionUpdateActsInACleanTurnAndUndoWritesBackThePreviousValue(t *testin
 	}
 }
 
-// After outside content the update proposes, and creating pages or appending to them always
-// proposes, in a clean turn too.
 func TestNotionCreateAndAppendStillProposeAndUpdatesProposeAfterOutsideContent(t *testing.T) {
 	t.Parallel()
 	h, runtime, sim := newActNotionHarness(t)

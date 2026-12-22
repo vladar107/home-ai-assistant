@@ -11,16 +11,16 @@ import (
 
 const (
 	maximumRedactedRunes = 16384
-	// pathWords is one path segment; it may span up to four space-separated
-	// words so folder names like "My Family" are consumed with the path.
+	// A segment may span up to four space-separated words, so folder names like "My Family" are
+	// consumed with the path.
 	pathWords = `[^\s/\\]+(?: [^\s/\\]+){0,3}`
-	// relativeWords is a folder segment of a relative path, which is only redacted
-	// when it ends in a file name, so it can safely span more words.
+	// A relative path is only redacted when it ends in a file name, so a segment can safely span
+	// more words.
 	relativeWords = `[^\s/\\]+(?: [^\s/\\]+){0,9}`
 )
 
-// Redacted is text that has passed through Redact. The unexported field means
-// no other package can construct one, so the client cannot be handed raw text.
+// The unexported field means no other package can construct one, so the client cannot be handed raw
+// text.
 type Redacted struct{ text string }
 
 func (r Redacted) String() string { return r.text }
@@ -58,9 +58,6 @@ var (
 	labelPattern     = regexp.MustCompile(`^[A-Za-z_][\w-]*[=:]`)
 )
 
-// Redact removes what must not reach TypeSafe: URLs shrink to their host, paths
-// to their last segment, and identifiers and secrets to typed placeholders.
-// File and folder names, dates, fractions, and cron expressions survive.
 func Redact(text string) Redacted {
 	text = strings.ToValidUTF8(text, "")
 	text = urlPattern.ReplaceAllStringFunc(text, urlHost)
@@ -144,8 +141,7 @@ func looksLikeBase64(run string) bool {
 	return upper && lower && digit
 }
 
-// replaceBounded replaces matches that are not glued to a surrounding letter,
-// digit, or underscore, since regexp has no lookaround.
+// regexp has no lookaround, so matches glued to a letter, digit, or underscore are ruled out here.
 func replaceBounded(pattern *regexp.Regexp, text string, replace func(string) string) string {
 	var out strings.Builder
 	last := 0
@@ -253,12 +249,8 @@ var slashPairs = map[string]bool{
 	"yes/no": true, "on/off": true, "true/false": true, "s/he": true,
 }
 
-// redactPathToken handles what the whole-path pass leaves: scheme-less URLs
-// (a dotted host followed by a path or query) reduce to the host, and any
-// relative token with a letter and two or more segments reduces to its last
-// segment. Tokens whose segments are all at most three characters (km/h, m/s,
-// 24/7, TCP/IP) and the few prose pairs in slashPairs survive, as do dates,
-// fractions, and cron expressions, which contain no letters.
+// Tokens whose segments are all at most three characters (km/h, 24/7, TCP/IP), the prose in
+// slashPairs, and dates, fractions, and cron expressions, which contain no letters, must survive.
 func redactPathToken(token string) string {
 	if !strings.ContainsAny(token, `/\?#`) {
 		return token

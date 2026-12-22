@@ -13,7 +13,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/identity"
 )
 
-// migratedTemplate mirrors testutil's template, which this package cannot import without a cycle.
+// This package cannot import testutil's template without a cycle.
 var migratedTemplate = sync.OnceValues(buildMigratedTemplate)
 
 func openTestStore(t *testing.T) (*Store, context.Context) {
@@ -29,9 +29,7 @@ func openTestStore(t *testing.T) (*Store, context.Context) {
 	return store, ctx
 }
 
-// openMigratedStore copies the database migrated once per process to path and opens it through
-// Open, which still checks the migration checksums. Tests of the migrations themselves start from
-// an empty file instead.
+// Tests of the migrations themselves must start from an empty file instead.
 func openMigratedStore(t *testing.T, path string) *Store {
 	t.Helper()
 	template, err := migratedTemplate()
@@ -83,8 +81,8 @@ func buildMigratedTemplate() ([]byte, error) {
 	return template, nil
 }
 
-// A file is delivered to the chat this resolves, so every way of losing access must resolve to no
-// chat at all rather than to a stale one.
+// A file is delivered to this chat, so lost access must resolve to no chat rather than to a stale
+// one.
 func TestResolveActiveChatFollowsTheAllowlist(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -154,8 +152,6 @@ func allowlistTimes(t *testing.T, store *Store, telegramUserID int64) (allowedAt
 	return allowedAt, revokedAt
 }
 
-// The users file is the whole allowlist: a user taken out of it loses their chat at the next start,
-// and putting them back restores it.
 func TestBootstrapRevokesAUserRemovedFromTheUsersFile(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

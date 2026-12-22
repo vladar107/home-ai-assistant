@@ -13,8 +13,6 @@ const (
 	maximumTaskTimeout = 6 * time.Hour
 )
 
-// TasksConfig turns on background tasks, which run long requests beside the chat. Timeout caps one
-// task's wall time.
 type TasksConfig struct {
 	Enabled bool
 	Timeout time.Duration

@@ -11,7 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 )
 
-// mailLoop runs the loop over the mail harness's real mail source and store.
 func mailLoop(t *testing.T, h *harness, sources parcel.Sources, clock *trackerClock, cards *fakeCards) *parcel.Loop {
 	t.Helper()
 	loop, err := parcel.NewLoop(parcel.LoopConfig{
@@ -92,8 +91,6 @@ func TestProposalsFromTheMailJobAreInThePrincipalsLanguage(t *testing.T) {
 	}
 }
 
-// A parcel no source had news of for a while is dropped, not stopped: new mail about it follows it
-// again. Only the user's stop keeps it away.
 func TestAnIdleParcelReturnsWithNewsButAStoppedOneDoesNot(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

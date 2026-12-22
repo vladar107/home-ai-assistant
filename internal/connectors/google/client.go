@@ -28,9 +28,7 @@ const (
 	responseBodyLimit = 1 << 20
 )
 
-// scopes is what a sign-in asks for unless the client is configured otherwise: the account's
-// identity and both read-only products, which Google's consent screen lets the user untick one by
-// one.
+// Google's consent screen lets the user untick the two products one by one.
 var scopes = []string{"openid", "email", MailScope, CalendarScope}
 
 type ErrorClass string
@@ -39,18 +37,17 @@ const (
 	ErrorUnauthorized ErrorClass = "unauthorized"
 	ErrorForbidden    ErrorClass = "forbidden"
 	ErrorNotFound     ErrorClass = "not_found"
-	// ErrorInvalidGrant is the token endpoint refusing a code or a refresh token for good.
+	// The token endpoint refused a code or a refresh token for good.
 	ErrorInvalidGrant ErrorClass = "invalid_grant"
 	ErrorRateLimited  ErrorClass = "rate_limited"
 	ErrorInvalid      ErrorClass = "invalid"
 	ErrorUnavailable  ErrorClass = "unavailable"
 )
 
-// Error is a normalized failure of a Google API, shared by the OAuth client and the product
-// connectors. It carries the product, the class, and the HTTP status only, so Google's message
-// text, which can echo a token or a query, never reaches a log or the model.
+// Google's message text can echo a token or a query, so it is left out and never reaches a log or
+// the model.
 type Error struct {
-	// Product names the API in the error text, such as Gmail; empty means Google itself.
+	// Empty means Google itself.
 	Product string
 	Class   ErrorClass
 	Status  int
@@ -67,9 +64,8 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s request failed: %s", product, e.Class)
 }
 
-// ProductError finds a failure of the named product's API in err. A failure of Google's own
-// endpoints, such as a token refresh, is left out, because its class says nothing about the
-// product's request.
+// A failure of Google's own endpoints, such as a token refresh, is left out, because its class says
+// nothing about the product's request.
 func ProductError(err error, product string) (*Error, bool) {
 	var googleErr *Error
 	if !errors.As(err, &googleErr) || googleErr.Product != product {
@@ -78,7 +74,6 @@ func ProductError(err error, product string) (*Error, bool) {
 	return googleErr, true
 }
 
-// Classify maps an HTTP status from any Google API to its error class.
 func Classify(status int) ErrorClass {
 	switch {
 	case status == 400:
@@ -104,13 +99,11 @@ type ClientConfig struct {
 	TokenURL     string
 	RevokeURL    string
 	UserInfoURL  string
-	// Scopes, when set, replaces what a sign-in asks for, for a client other than the users' own.
+	// Replaces the default scopes, for a client other than the users' own.
 	Scopes     []string
 	HTTPClient *http.Client
 }
 
-// Client talks to Google's OAuth endpoints with the operator's OAuth client; it holds no user
-// credential itself.
 type Client struct {
 	clientID     string
 	clientSecret string
@@ -163,8 +156,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	return client, nil
 }
 
-// Endpoint validates a configured Google endpoint, falling back to the default when it is empty:
-// HTTPS, or HTTP for a loopback test server.
+// HTTP is allowed only for a loopback test server.
 func Endpoint(value, fallback string) (string, error) {
 	value = strings.TrimRight(strings.TrimSpace(value), "/")
 	if value == "" {
@@ -182,8 +174,7 @@ func IsLoopback(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
-// AuthorizationURL is the consent link for one sign-in: offline access so a refresh token is
-// issued, forced consent so it is issued again on a reconnect, and a PKCE challenge.
+// Forced consent makes Google issue a refresh token again on a reconnect.
 func (c *Client) AuthorizationURL(state, challenge string) string {
 	query := url.Values{
 		"client_id":              {c.clientID},
@@ -200,7 +191,6 @@ func (c *Client) AuthorizationURL(state, challenge string) string {
 	return c.authURL + "?" + query.Encode()
 }
 
-// Tokens is what the token endpoint returned for a code or a refresh.
 type Tokens struct {
 	Access  string
 	Refresh string
@@ -255,7 +245,6 @@ func (c *Client) token(ctx context.Context, form url.Values) (Tokens, error) {
 	}, nil
 }
 
-// Revoke ends the grant at Google, which removes the app from the account's third-party access.
 func (c *Client) Revoke(ctx context.Context, token string) error {
 	var ignored json.RawMessage
 	status, err := c.post(ctx, c.revokeURL, url.Values{"token": {token}}, &ignored)
@@ -268,7 +257,6 @@ func (c *Client) Revoke(ctx context.Context, token string) error {
 	return nil
 }
 
-// Identity is the account behind an access token: Google's stable subject id and its address.
 type Identity struct {
 	Subject string
 	Email   string

@@ -11,9 +11,8 @@ import (
 
 const warnLogFile = "run.log"
 
-// warnLog collects the warn-and-above records the runtime logs during a run, as JSON lines. Records
-// logged before the run's directory exists wait in memory; the file is created only once there is a
-// record to write, so an empty run leaves none.
+// Records logged before the run's directory exists wait in memory, and the file is created only for
+// a first record, so an empty run leaves none.
 type warnLog struct {
 	mu    sync.Mutex
 	dir   string
@@ -39,7 +38,6 @@ func (l *warnLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// open binds the log to the run's directory and writes what was logged so far.
 func (l *warnLog) open(dir string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -58,14 +56,12 @@ func (l *warnLog) append(line []byte) {
 	}
 }
 
-// mark returns the position a trial's records start at.
 func (l *warnLog) mark() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.lines)
 }
 
-// since returns the records logged after a mark.
 func (l *warnLog) since(mark int) []json.RawMessage {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -76,7 +72,6 @@ func (l *warnLog) since(mark int) []json.RawMessage {
 	return records
 }
 
-// close closes the file and reports whether any record was written.
 func (l *warnLog) close() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

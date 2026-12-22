@@ -17,8 +17,7 @@ const (
 	TypeReminder = "reminder.text"
 
 	maximumReminderRunes = 500
-	// lateAfter is how long after its time a reminder is delivered before it says when it was due.
-	lateAfter = 5 * time.Minute
+	lateAfter            = 5 * time.Minute
 	// reminderCatchUp is effectively forever: a reminder is worth receiving however late it is.
 	reminderCatchUp = 100 * 365 * 24 * time.Hour
 )
@@ -27,8 +26,8 @@ type reminderConfig struct {
 	Text string `json:"text"`
 }
 
-// Reminder is the job type that sends the owner a text they wrote, once, without asking the
-// model, so it arrives even without a connected subscription or remaining quota.
+// Sends without asking the model, so it arrives even without a connected subscription or remaining
+// quota.
 func Reminder(now func() time.Time) JobType {
 	return JobType{
 		Name:            TypeReminder,
@@ -40,12 +39,10 @@ func Reminder(now func() time.Time) JobType {
 	}
 }
 
-// ReminderConfig encodes the text of a reminder.text job.
 func ReminderConfig(text string) (json.RawMessage, error) {
 	return json.Marshal(reminderConfig{Text: strings.TrimSpace(text)})
 }
 
-// ReminderText reads the stored text back for display.
 func ReminderText(config json.RawMessage) string {
 	var decoded reminderConfig
 	if err := json.Unmarshal(config, &decoded); err != nil {
@@ -54,7 +51,6 @@ func ReminderText(config json.RawMessage) string {
 	return decoded.Text
 }
 
-// ReminderName is the job name of a reminder: its text on one line, shortened to fit.
 func ReminderName(text string) string {
 	name := strings.Join(strings.FieldsFunc(text, unicode.IsControl), " ")
 	return clip.Runes(strings.Join(strings.Fields(name), " "), maximumNameRunes)

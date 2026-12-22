@@ -35,8 +35,8 @@ const (
 	oauthServer    = "board"
 )
 
-// oauthNames is what the injected resolver answers; the guard vets these addresses, and the dialer
-// then routes every approved connection to the loopback simulator on the requested port.
+// The guard vets these addresses; the dialer then routes every approved connection to the loopback
+// simulator on the requested port.
 var oauthNames = map[string][]netip.Addr{
 	"mcp.example.com":  {netip.MustParseAddr("93.184.215.14")},
 	"auth.example.org": {netip.MustParseAddr("93.184.215.15")},
@@ -76,9 +76,6 @@ func rehost(t *testing.T, raw, host string) string {
 	return parsed.String()
 }
 
-// oauthWorld is alice's grant for an oauth server: the MCP server and its authorization server
-// reached through the entry's guard by public-looking names, the grant row in a real store and
-// the tokens in a credential record.
 type oauthWorld struct {
 	t           *testing.T
 	sim         *mcpsim.Simulator
@@ -155,13 +152,11 @@ func (w *oauthWorld) sourceFor(principalID string) *oauth.TokenSource {
 	return source
 }
 
-// connect stores a fresh grant of read for alice, as a Connect or a reconnect does.
 func (w *oauthWorld) connect() {
 	w.t.Helper()
 	w.issued = w.connectAs(oauthPrincipal, []string{"read"}, "read")
 }
 
-// connectAs stores a fresh grant whose row records scopes, with tokens issued for tokenScopes.
 func (w *oauthWorld) connectAs(principalID string, scopes []string, tokenScopes ...string) oauthsim.Tokens {
 	w.t.Helper()
 	issued := w.as.Issue(oauthsim.ClientID, w.server.URL, tokenScopes...)
@@ -407,8 +402,6 @@ func TestOAuthStepUpForAnotherTokenChangesNothing(t *testing.T) {
 	}
 }
 
-// deleteAnswers answers every DELETE itself with status and challenge, as a server refusing to end
-// a session would; other requests pass through.
 type deleteAnswers struct {
 	base      http.RoundTripper
 	status    int
@@ -471,8 +464,7 @@ func TestOAuthEndingASessionNeverRefreshesOrChangesTheGrant(t *testing.T) {
 	})
 }
 
-// barrier holds the requests carrying the armed token until count of them have arrived, so they
-// reach the server together.
+// The held requests must reach the server together.
 type barrier struct {
 	base    http.RoundTripper
 	count   int
@@ -704,7 +696,6 @@ func TestGuardTransportAllowsAHomeAddressOnlyWithTheAllowance(t *testing.T) {
 	}
 }
 
-// fixedToken is a grant whose token never changes, for a test about the transport alone.
 type fixedToken string
 
 func (f fixedToken) Token(context.Context) (string, error)  { return string(f), nil }

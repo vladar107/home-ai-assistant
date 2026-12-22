@@ -79,9 +79,6 @@ var readDefinitions = []tools.Definition{
 	},
 }
 
-// Contribute offers the browse and read tools to a principal whose connection is present and
-// adopted, the send tool wherever files can reach the user's chat, and the save tool while that
-// principal's writes switch is on and the operator has configured somewhere to write.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	status, err := s.Status(ctx, principalID)
 	if err != nil {
@@ -102,8 +99,6 @@ func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Con
 	return contribution, nil
 }
 
-// Execute runs one tool with the principal's own NAS account, read fresh from the credential file
-// so a disconnect during the turn fails closed.
 func (s *Service) Execute(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	if call.Name == toolSaveAttachment {
 		return s.executeSave(ctx, principalID, call)
@@ -247,8 +242,8 @@ func (s *Service) run(ctx context.Context, connection Session, call tools.Call) 
 	}
 }
 
-// readPDF reads the whole file, since a PDF cannot be parsed a window at a time, and serves the
-// window from its extracted text. Nothing is cached: the file on the NAS may change between reads.
+// A PDF cannot be parsed a window at a time, and nothing is cached because the file may change
+// between reads.
 func readPDF(ctx context.Context, connection Session, location Location, offset int64) (string, error) {
 	body, size, err := connection.Open(ctx, location)
 	if err != nil {
@@ -304,7 +299,7 @@ func limit(requested int) int {
 	}
 }
 
-// wholeRunes drops a multi-byte rune the size limit cut in half.
+// The size limit can cut a multi-byte rune in half.
 func wholeRunes(chunk []byte) []byte {
 	for len(chunk) > 0 {
 		if symbol, size := utf8.DecodeLastRune(chunk); symbol != utf8.RuneError || size > 1 {

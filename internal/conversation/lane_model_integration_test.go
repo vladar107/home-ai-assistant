@@ -66,7 +66,6 @@ func newLaneEnv(t *testing.T) *laneEnv {
 	return env
 }
 
-// say sends a message in the lane and returns the model and effort the turn ran on.
 func (e *laneEnv) say(t *testing.T, lane conversation.Lane, replyTo int64) agentruntime.ModelEffort {
 	t.Helper()
 	for {
@@ -94,8 +93,7 @@ func (e *laneEnv) say(t *testing.T, lane conversation.Lane, replyTo int64) agent
 	return agentruntime.ModelEffort{Model: last.Model, Effort: last.Effort}
 }
 
-// resume switches the lane to an earlier conversation, waiting out the previous turn's delivery,
-// which is answered as busy until it is recorded.
+// The previous turn's delivery is answered as busy until it is recorded, so wait it out.
 func (e *laneEnv) resume(t *testing.T, lane conversation.Lane, sessionID string) {
 	t.Helper()
 	for {

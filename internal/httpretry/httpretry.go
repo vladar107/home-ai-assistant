@@ -1,5 +1,3 @@
-// Package httpretry retries transient failures of calls to external services with one policy, so
-// every connector behaves alike without changing its call sites.
 package httpretry
 
 import (
@@ -26,23 +24,19 @@ const (
 	drainLimit      = 64 << 10
 )
 
-// Outcomes of a request that needed more than one look: it was retried and ended well, it ran out
-// of attempts or time, or its failure could not be retried at all.
 const (
 	OutcomeRecovered    = "recovered"
 	OutcomeExhausted    = "exhausted"
 	OutcomeNotRetryable = "not_retryable"
 )
 
-// Observer receives one record per request that failed transiently at least once.
 type Observer interface {
 	RecordHTTPRetry(ctx context.Context, service, outcome string)
 }
 
 type idempotentKey struct{}
 
-// Idempotent marks the requests made with the returned context as safe to repeat, which lets the
-// transport retry a POST that only reads.
+// This lets the transport retry a POST that only reads.
 func Idempotent(ctx context.Context) context.Context {
 	return context.WithValue(ctx, idempotentKey{}, true)
 }
@@ -54,21 +48,17 @@ type defaults struct {
 
 var processDefaults atomic.Pointer[defaults]
 
-// SetDefaults sets the observer and logger used by transports that were not given their own.
 func SetDefaults(observer Observer, logger *slog.Logger) {
 	processDefaults.Store(&defaults{observer: observer, logger: logger})
 }
 
-// Options configure a transport. Everything but Service is optional.
 type Options struct {
 	Service  string
 	Observer Observer
 	Logger   *slog.Logger
 	Now      func() time.Time
-	// Sleep waits for d, returning the context's error if it ends first.
-	Sleep func(ctx context.Context, d time.Duration) error
-	// Jitter returns a duration in [0, limit].
-	Jitter func(limit time.Duration) time.Duration
+	Sleep    func(ctx context.Context, d time.Duration) error
+	Jitter   func(limit time.Duration) time.Duration
 }
 
 type transport struct {
@@ -76,7 +66,6 @@ type transport struct {
 	opts Options
 }
 
-// New wraps base, or http.DefaultTransport when it is nil.
 func New(base http.RoundTripper, opts Options) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
@@ -107,8 +96,7 @@ func NewDirectClient(service string, timeout time.Duration) *http.Client {
 	}
 }
 
-// CloseIdleConnections passes the call on to the base transport when it has one, so that
-// http.Client.CloseIdleConnections reaches the pooled connections.
+// http.Client.CloseIdleConnections reaches the pooled connections only through this method.
 func (t *transport) CloseIdleConnections() {
 	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
 		closer.CloseIdleConnections()
@@ -191,8 +179,8 @@ func (t *transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	}
 }
 
-// mayRepeat reports whether the request can be sent again: its method must be safe or marked so,
-// or the failure must prove nothing reached the server, and its body must be replayable.
+// A request that is not safe or marked so may repeat only when the failure proves nothing reached
+// the server.
 func (t *transport) mayRepeat(request *http.Request, nothingSent bool) bool {
 	if request.Body != nil && request.Body != http.NoBody && request.GetBody == nil {
 		return false
@@ -207,9 +195,6 @@ func (t *transport) mayRepeat(request *http.Request, nothingSent bool) bool {
 	return nothingSent
 }
 
-// waitFor picks the pause before the next attempt: the server's Retry-After on a 429 or 503, else
-// full-jitter exponential backoff. It reports false when the pause would start the next attempt
-// outside the retry window; asked is true when that pause was the server's.
 func (t *transport) waitFor(response *http.Response, attempt int, started time.Time) (wait time.Duration, fits, asked bool) {
 	wait, asked = retryAfter(response, t.opts.Now())
 	if !asked {
@@ -218,7 +203,6 @@ func (t *transport) waitFor(response *http.Response, attempt int, started time.T
 	return wait, t.opts.Now().Add(wait).Sub(started) <= Window, asked
 }
 
-// retryAfter returns the delay a 429 or 503 asks for, given as seconds or as an HTTP date.
 func retryAfter(response *http.Response, now time.Time) (time.Duration, bool) {
 	if response == nil || (response.StatusCode != http.StatusTooManyRequests && response.StatusCode != http.StatusServiceUnavailable) {
 		return 0, false
@@ -233,8 +217,6 @@ func retryAfter(response *http.Response, now time.Time) (time.Duration, bool) {
 	return 0, false
 }
 
-// classify names the transient failure in an attempt, or returns "" when there is none.
-// nothingSent is true when the failure proves the server never saw the request.
 func classify(ctx context.Context, response *http.Response, err error) (reason string, nothingSent bool) {
 	if err != nil {
 		if ctx.Err() != nil {

@@ -7,9 +7,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// A trace is found by the messages linked to it, by its owner only; a second save under its key adds
-// its calls after the first's; and pruning removes traces past their retention with their calls and
-// messages, and sooner the checks no delivered message needs.
 func TestTurnTracesAreKeptPerMessageAndPruned(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -47,7 +44,6 @@ func TestTurnTracesAreKeptPerMessageAndPruned(t *testing.T) {
 	if _, ok := found("bob", 11); ok {
 		t.Fatal("bob found alice's trace")
 	}
-	// A message whose key has no trace, such as a reminder's, is not linked.
 	link("schedule/none", 12)
 	if _, ok := found("alice", 12); ok {
 		t.Fatal("a message without a trace was linked")

@@ -34,11 +34,9 @@ type Config struct {
 	HTTPClient  *http.Client
 	CodeTimeout time.Duration
 	Principals  []string
-	// MinimumPollInterval is the shortest wait between device token polls, whatever interval the
-	// provider asks for; zero means RFC 8628's one second, and NewService refuses a negative one.
+	// Applies whatever interval the provider asks for; zero means RFC 8628's one second.
 	MinimumPollInterval time.Duration
-	// SlowDownStep is how much each slow_down answer lengthens the poll interval; zero means RFC
-	// 8628's five seconds, and NewService refuses a negative one.
+	// Zero means RFC 8628's five seconds.
 	SlowDownStep time.Duration
 }
 
@@ -202,8 +200,7 @@ func (s *Service) ProfileDir(principalID string) (string, error) {
 	return filepath.Join(s.profilesDir, name), nil
 }
 
-// Ready satisfies the conversation gate: Pi must have a refreshable credential, and it must belong
-// to the account the application bound to the principal, as Credential requires.
+// The credential must also belong to the account bound to the principal, as Credential requires.
 func (s *Service) Ready(ctx context.Context, principalID string) (bool, error) {
 	profileDir, err := s.ProfileDir(principalID)
 	if err != nil {
@@ -312,8 +309,8 @@ func (s *Service) complete(ctx context.Context, current *ceremony, principalID s
 	s.logger.InfoContext(deliveryCtx, event, "principal_id", principalID, "outcome", outcome)
 }
 
-// finish returns the reply for the user and a content-free outcome word; an empty reply means
-// the ceremony was superseded or the service stopped, so nothing should be sent.
+// An empty reply means the ceremony was superseded or the service stopped, so nothing should be
+// sent. The outcome word is content-free.
 func (s *Service) finish(ctx context.Context, principalID string, device deviceAuthorization) (string, string) {
 	code, err := s.client.poll(ctx, device)
 	switch {

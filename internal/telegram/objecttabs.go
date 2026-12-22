@@ -7,45 +7,32 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// tabObject is an object with a tab of its own, such as a trip or a project, as its tab needs it.
 type tabObject struct {
 	ID               string
 	Title            string
 	SummaryMessageID int64
 	// Open is whether the object gets a tab when it has none.
-	Open bool
-	// Summary is the text pinned in its tab.
+	Open    bool
 	Summary string
 }
 
-// objectKind is what the tabs need of one kind of object with a tab of its own: how to read one,
-// how to record its summary, and how its tab looks. Each kind is registered once, by its kind in
-// thread.ObjectKinds.
 type objectKind struct {
-	kind string
-	// icon is the emoji of the tab's icon, used when Telegram's icon set offers it, and
-	// fallbackName names the tab of an object whose title leaves nothing a tab can show.
+	kind               string
 	icon, fallbackName string
-	// event opens the names of the kind's log events, such as telegram.trip_tab, and idKey is the
-	// attribute its ID is logged under.
-	event, idKey string
-	load         func(ctx context.Context, principalID, id string) (tabObject, bool, error)
-	setSummary   func(ctx context.Context, principalID, id string, messageID int64) error
+	event, idKey       string
+	load               func(ctx context.Context, principalID, id string) (tabObject, bool, error)
+	setSummary         func(ctx context.Context, principalID, id string, messageID int64) error
 }
 
 var _ thread.Feeds = (*Tabs)(nil)
 
-// Destination resolves an object's destination, such as a trip's, to the object's tab, which an
-// open object that has none gets now. Anything else, including an object that is no longer open,
-// or no longer exists, and has no tab, resolves to the feed. An object whose tab cannot be had, or
-// was just found gone, falls back to the feed as well.
+// A closed or missing object without a tab, and one whose tab cannot be had, resolves to the feed.
 func (s *Tabs) Destination(ctx context.Context, principalID string, chatID int64, destination, feed string) (int64, error) {
 	threadID, _, err := s.destination(ctx, principalID, chatID, destination, feed)
 	return threadID, err
 }
 
-// destination is Destination that also reports whether the tab is the object's rather than the
-// feed's.
+// The bool is false when the tab is the feed's rather than the object's.
 func (s *Tabs) destination(ctx context.Context, principalID string, chatID int64, destination, feed string) (int64, bool, error) {
 	if kind, id, isObject := thread.ObjectOf(destination); isObject {
 		if registered, known := s.objects[kind]; known {
@@ -58,8 +45,7 @@ func (s *Tabs) destination(ctx context.Context, principalID string, chatID int64
 	return threadID, false, err
 }
 
-// peekDestination is the tab destination would resolve to when it would make none, and false when
-// it would make one or the registry cannot be read.
+// False means destination would make a tab, or the registry cannot be read.
 func (s *Tabs) peekDestination(ctx context.Context, principalID, destination, feed string) (int64, bool) {
 	if s.store == nil {
 		return 0, true
@@ -93,21 +79,15 @@ func (s *Tabs) peekDestination(ctx context.Context, principalID, destination, fe
 	return threadID, true
 }
 
-// summarize keeps an object's tab in step after a write to it: an open object without a tab gets
-// one, its summary is edited, or sent and pinned again when it is gone, and the tab is renamed when
-// the title changed. A failure is logged and left to the next write.
+// A failure is logged and left to the next write.
 func (s *Tabs) summarize(ctx context.Context, kind, principalID string, chatID int64, id string) {
 	if registered, known := s.objects[kind]; known {
 		_, _ = s.objectThread(ctx, registered, principalID, chatID, id, true)
 	}
 }
 
-// objectThread returns the object's tab, or zero when it has none and gets none. An object keeps
-// its tab whatever becomes of it, so its last notice lands there; only an open one is given one.
-// The registry is the only record of the tab, so a tab taken for gone, whose row is dropped, is made
-// again with a fresh summary. With refresh set, the summary and the tab's name are brought up to
-// date; otherwise only a missing summary is sent. One object's tab is resolved by one caller at a
-// time.
+// An object keeps its tab whatever becomes of it, so its last notice lands there; only an open one
+// is given a new one. One caller at a time resolves an object's tab.
 func (s *Tabs) objectThread(ctx context.Context, kind objectKind, principalID string, chatID int64, id string, refresh bool) (int64, error) {
 	if s.store == nil {
 		return 0, nil
@@ -176,8 +156,6 @@ func (s *Tabs) objectThread(ctx context.Context, kind objectKind, principalID st
 	return threadID, nil
 }
 
-// makeObjectTab opens the object's tab under its title and records it as the object's, with a
-// fixed name that only a new title changes.
 func (s *Tabs) makeObjectTab(ctx context.Context, kind objectKind, principalID string, chatID int64, found tabObject) (int64, error) {
 	logger := s.telemetry.ContextLogger(ctx, s.logger)
 	failed := kind.event + ".failed"
@@ -201,11 +179,8 @@ func (s *Tabs) makeObjectTab(ctx context.Context, kind objectKind, principalID s
 	return threadID, nil
 }
 
-// sendObjectSummary posts the object's summary in its tab, with sound like any message, records
-// it, and pins it, which in a private chat is silent. The summary goes only to the tab: one in the
-// main view would be pinned there. A pin Telegram refuses leaves the summary as the tab's first
-// message and is logged once per object. It reports false when Telegram's refusal had the tab taken
-// for gone.
+// The summary goes only to the tab: one in the main view would be pinned there. False means
+// Telegram's refusal had the tab taken for gone.
 func (s *Tabs) sendObjectSummary(ctx context.Context, kind objectKind, principalID string, chatID, threadID int64, found tabObject) bool {
 	logger := s.telemetry.ContextLogger(ctx, s.logger)
 	failed := kind.event + ".failed"
@@ -230,8 +205,7 @@ func (s *Tabs) sendObjectSummary(ctx context.Context, kind objectKind, principal
 	return true
 }
 
-// renameObjectTab names the tab after the object's title once the title changed. A tab the user
-// named, such as one a trip took, keeps its name.
+// A tab the user named, such as one a trip took, keeps its name.
 func (s *Tabs) renameObjectTab(ctx context.Context, kind objectKind, principalID string, chatID, threadID int64, found tabObject) {
 	logger := s.telemetry.ContextLogger(ctx, s.logger)
 	failed := kind.event + ".failed"

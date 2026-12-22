@@ -22,32 +22,22 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/weekday"
 )
 
-// The world sections a case may carry. Each section's shape is documented in evals/cases/README.md.
 const (
-	SectionGmail    = "gmail"
-	SectionCalendar = "calendar"
-	SectionNotion   = "notion"
-	SectionJobs     = "jobs"
-	SectionMemory   = "memory"
-	SectionRoutes   = "routes"
-	SectionPlaces   = "places"
-	SectionParcels  = "parcels"
-	// SectionLooseEnds is where the Loose ends scan reads new mail from and the items already tracked.
-	SectionLooseEnds = "loose_ends"
-	// SectionResearch is the Research run's private notes and the finds it already sent.
-	SectionResearch = "research"
-	// SectionAssistantMail is the assistant's own mailbox, whose mail a triage_mail step delivers.
-	SectionAssistantMail = "assistant_mail"
-	// SectionPersonalDetails is the user's own email, phone number and postal address, as saved in
-	// /settings.
+	SectionGmail           = "gmail"
+	SectionCalendar        = "calendar"
+	SectionNotion          = "notion"
+	SectionJobs            = "jobs"
+	SectionMemory          = "memory"
+	SectionRoutes          = "routes"
+	SectionPlaces          = "places"
+	SectionParcels         = "parcels"
+	SectionLooseEnds       = "loose_ends"
+	SectionResearch        = "research"
+	SectionAssistantMail   = "assistant_mail"
 	SectionPersonalDetails = "personal_details"
-	// SectionTrips is the user's planned trips, one of which a check_trips step checks for news.
-	SectionTrips = "trips"
+	SectionTrips           = "trips"
 
-	// DefaultAccount is the mailbox and calendar owner of a section that names none.
-	DefaultAccount = "sam@example.test"
-	// DefaultAssistantMailbox and DefaultAssistantTag are the assistant mailbox's address and the
-	// eval principal's tag on it when the section names none.
+	DefaultAccount          = "sam@example.test"
 	DefaultAssistantMailbox = "assistant@example.test"
 	DefaultAssistantTag     = "sam1"
 
@@ -94,19 +84,14 @@ type gmailMessage struct {
 	Attachments map[string]int `json:"attachments,omitempty"`
 }
 
-// assistantMailSection is the assistant's own mailbox with the eval principal's tag, and the mail
-// a triage_mail step delivers to it.
 type assistantMailSection struct {
 	Address  string                 `json:"address,omitempty"`
 	Tag      string                 `json:"tag,omitempty"`
 	Messages []assistantMailMessage `json:"messages"`
 }
 
-// assistantMailMessage is one message to the eval principal's tagged address. Received defaults to
-// the case's clock and must not be earlier, since mail from before the mailbox started is never
-// triaged; DMARC is pass or fail, pass by default. A Sent message is one the assistant sent for the
-// principal from the tagged address to To, such as the one that started a thread; it has no From
-// and no DMARC.
+// Received must not be earlier than the case's clock, since mail from before the mailbox started is
+// never triaged.
 type assistantMailMessage struct {
 	ThreadID string `json:"thread_id,omitempty"`
 	Sent     bool   `json:"sent,omitempty"`
@@ -144,12 +129,9 @@ type calendarAttendee struct {
 type notionSection struct {
 	Pages       []notionPage       `json:"pages,omitempty"`
 	DataSources []notionDataSource `json:"data_sources,omitempty"`
-	// Writes switches on the principal's Notion write grant, so the write tools are offered.
-	Writes bool `json:"writes,omitempty"`
+	Writes      bool               `json:"writes,omitempty"`
 }
 
-// notionDataSource is a table: its typed columns and its rows. The title column is named by
-// TitleProperty and is not listed in Properties.
 type notionDataSource struct {
 	ID            string           `json:"id"`
 	Title         string           `json:"title"`
@@ -165,17 +147,13 @@ type notionProperty struct {
 }
 
 type notionRow struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	// Values holds a value per column name: a YYYY-MM-DD date or date-time string, a number, an
-	// option name, text, or a bool; null or absent leaves the cell empty.
+	ID     string         `json:"id"`
+	Title  string         `json:"title"`
 	Values map[string]any `json:"values,omitempty"`
 }
 
 const defaultNotionTitleProperty = "Title"
 
-// notionPropertyTypes are the column types a case may give a table, and the JSON type of the
-// values each takes.
 var notionPropertyTypes = map[string]string{
 	"date": "string", "number": "number", "select": "string", "status": "string", "rich_text": "string", "checkbox": "bool",
 }
@@ -188,20 +166,18 @@ type notionPage struct {
 }
 
 type jobSeed struct {
-	ID       string `json:"id"`
-	Name     string `json:"name,omitempty"`
-	Prompt   string `json:"prompt,omitempty"`
-	Reminder string `json:"reminder,omitempty"`
-	HeadsUp  bool   `json:"heads_up,omitempty"`
-	// LooseEnds is the Loose ends job, which takes no prompt.
-	LooseEnds bool `json:"loose_ends,omitempty"`
-	// Research is the Research job, whose prompt is the user's brief.
-	Research bool   `json:"research,omitempty"`
-	Cron     string `json:"cron,omitempty"`
-	At       string `json:"at,omitempty"`
-	Zone     string `json:"zone,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Disabled bool   `json:"disabled,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+	Reminder  string `json:"reminder,omitempty"`
+	HeadsUp   bool   `json:"heads_up,omitempty"`
+	LooseEnds bool   `json:"loose_ends,omitempty"`
+	Research  bool   `json:"research,omitempty"`
+	Cron      string `json:"cron,omitempty"`
+	At        string `json:"at,omitempty"`
+	Zone      string `json:"zone,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Disabled  bool   `json:"disabled,omitempty"`
 }
 
 type memorySeed struct {
@@ -549,19 +525,17 @@ func validatePlaces(raw json.RawMessage) error {
 	return nil
 }
 
-// longID is seedID for the rows whose IDs are 16 characters long.
 func longID(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }
 
-// seedID is a stable ID for a seeded row, so a case's rows have the same IDs in every trial.
+// Stable, so a case's rows have the same IDs in every trial.
 func seedID(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:4])
 }
 
-// personalDetailsSection is the user's own details; each is optional, and at least one is given.
 type personalDetailsSection struct {
 	Email   string `json:"email,omitempty"`
 	Phone   string `json:"phone,omitempty"`
@@ -595,8 +569,6 @@ func validatePersonalDetails(raw json.RawMessage) error {
 	return nil
 }
 
-// parcelSeed is one parcel the user follows; the section turns the Parcels switch on for the
-// principal.
 type parcelSeed struct {
 	Carrier     string `json:"carrier"`
 	Number      string `json:"number"`
@@ -639,17 +611,13 @@ func validateParcels(raw json.RawMessage) error {
 	return nil
 }
 
-// looseEndsSection is the principal's Loose ends as a run finds them; the section turns the Loose
-// ends switch on for the principal. ReadFrom, a local time, is where the scan reads new mail from,
-// with nothing left to backfill; without it the scan starts as turning the switch on starts it, at
-// the case's clock with the backfill before it. Items are already tracked.
+// With ReadFrom nothing is left to backfill; without it the scan starts as turning the switch on
+// starts it, at the case's clock with the backfill before it.
 type looseEndsSection struct {
 	ReadFrom string         `json:"read_from,omitempty"`
 	Items    []looseEndSeed `json:"items,omitempty"`
 }
 
-// looseEndSeed is one tracked item. Source defaults to chat; an item of any other source needs the
-// message or event it was found in, as message_id.
 type looseEndSeed struct {
 	Kind        string `json:"kind"`
 	Title       string `json:"title"`

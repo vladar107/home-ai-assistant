@@ -68,7 +68,6 @@ func calendarSimulator(t *testing.T, google *googlesim.Simulator) *calendarsim.S
 	return sim
 }
 
-// startGoogleSignIn presses Connect a Google account and returns the consent link from the instructions.
 func (h *conversationHarness) startGoogleSignIn(settingsUpdate, pressUpdate, userID int64) string {
 	h.t.Helper()
 	h.requestSettings(settingsUpdate, userID)
@@ -80,7 +79,6 @@ func (h *conversationHarness) startGoogleSignIn(settingsUpdate, pressUpdate, use
 	return html.UnescapeString(instructions.text[strings.LastIndex(instructions.text, "\n")+1:])
 }
 
-// pasteRedirect sends the address the browser landed on and expects it deleted and answered.
 func (h *conversationHarness) pasteRedirect(updateID, userID int64, address string) string {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, address))
@@ -99,15 +97,12 @@ func (h *conversationHarness) googleCredential(principal, subject string) bool {
 	return err == nil
 }
 
-// connectGoogle signs the principal in with the account and returns the reply.
 func (h *conversationHarness) connectGoogle(sim *googlesim.Simulator, firstUpdate, userID int64, account string, grant googlesim.Grant) string {
 	h.t.Helper()
 	link := h.startGoogleSignIn(firstUpdate, firstUpdate+1, userID)
 	return h.pasteRedirect(firstUpdate+2, userID, sim.Consent(link, account, grant))
 }
 
-// Two accounts for one user: both are searched and labelled, a switch withdraws one, a reconnect
-// keeps the switch and revokes nothing, and disconnecting one revokes only its grant.
 func TestGoogleAccountsSearchSwitchesAndDisconnect(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -236,8 +231,6 @@ func TestGoogleAccountsSearchSwitchesAndDisconnect(t *testing.T) {
 	}
 }
 
-// Every way a sign-in can go wrong connects nothing, a taken account keeps working for its owner,
-// and a grant revoked at Google turns into a reconnect prompt for that account only.
 func TestGoogleSignInRefusalsAndRevokedGrant(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -247,7 +240,6 @@ func TestGoogleSignInRefusalsAndRevokedGrant(t *testing.T) {
 	h.provision("bob", "account-bob")
 	h.start()
 
-	// A sign-in address with nothing pending is still kept away from the model.
 	if reply := h.pasteRedirect(1, 101, googlesim.RedirectURL+"?state=x&code=4/stray"); reply != localetest.English(GoogleNoSignInReply) {
 		t.Fatalf("stray address = %q", reply)
 	}
@@ -260,7 +252,6 @@ func TestGoogleSignInRefusalsAndRevokedGrant(t *testing.T) {
 		t.Fatalf("a grant covering nothing was not revoked: %v", revoked)
 	}
 
-	// Bob cannot finish Alice's sign-in with the address meant for her.
 	aliceLink := h.startGoogleSignIn(5, 6, 101)
 	h.startGoogleSignIn(7, 8, 202)
 	if reply := h.pasteRedirect(9, 202, sim.Consent(aliceLink, aliceMailbox, bothProducts)); reply != localetest.English(GoogleNoSignInReply) {
@@ -308,7 +299,6 @@ func TestGoogleSignInRefusalsAndRevokedGrant(t *testing.T) {
 	}
 }
 
-// 0025's single Gmail grant is revoked and removed when the Google module starts.
 func TestLegacyGmailGrantIsRemovedAtStartup(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -32,12 +32,9 @@ const (
 
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
-// addressPattern matches URLs and host:port pairs, which evaluation errors embed from the data
-// source's address.
+// Evaluation errors embed the data source's address.
 var addressPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S+|\[[0-9A-Fa-f:]+\]:[0-9]+|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{2,5}\b`)
 
-// text collects lines up to maximumTextBytes; once a line does not fit, it drops the rest and
-// ends with a note saying so.
 type text struct {
 	lines []string
 	size  int
@@ -187,8 +184,7 @@ func renderPanels(out *text, panels []panel, indent string) {
 	}
 }
 
-// queryLanguage names a target's language from its data source reference, which is either an
-// object with a type or a bare name or variable.
+// The data source reference is either an object with a type or a bare name or variable.
 func queryLanguage(raw json.RawMessage) string {
 	var reference struct {
 		Type string `json:"type"`
@@ -252,8 +248,6 @@ type series struct {
 	Values []sample          `json:"values"`
 }
 
-// renderResult shows a Prometheus or Loki metric answer: one line per series for an instant query,
-// and a summary with a short sequence per series for a range.
 func (s *Service) renderResult(response queryResponse, w window, source string) (string, error) {
 	var out text
 	switch response.Data.ResultType {
@@ -356,8 +350,6 @@ type stream struct {
 	Values [][2]string       `json:"values"`
 }
 
-// renderStreams shows log lines in the requested order, each with the time in the household's zone
-// and the container it came from.
 func (s *Service) renderStreams(response queryResponse, w window, limit int, direction string) (string, error) {
 	var found []stream
 	if json.Unmarshal(response.Data.Result, &found) != nil {
@@ -455,7 +447,6 @@ func formatValue(value float64) string {
 	}
 }
 
-// formatDuration writes a duration in the largest whole unit, as the model wrote it.
 func formatDuration(d time.Duration) string {
 	for _, unit := range []struct {
 		size time.Duration
@@ -475,7 +466,6 @@ func countOf(n int, singular, plural string) string {
 	return strconv.Itoa(n) + " " + plural
 }
 
-// oneLine keeps text from services on a single line without control characters.
 func oneLine(value string) string {
 	return strings.Join(strings.FieldsFunc(value, func(r rune) bool {
 		return r < 0x20 || r == 0x7f
@@ -486,7 +476,6 @@ func excerpt(value string, limit int) string {
 	return clip.Runes(strings.TrimSpace(oneLine(value)), limit)
 }
 
-// maximumAlertInstances and maximumAlertHistory bound the alerts and the state changes listed.
 const (
 	maximumAlertInstances = 50
 	maximumAlertHistory   = 50
@@ -514,8 +503,8 @@ type alertInstance struct {
 	ActiveAt    string            `json:"activeAt"`
 }
 
-// activity classifies an instance by its state, which Grafana words as Alerting, Pending, Normal,
-// Recovering (still firing during keep_firing_for), or Normal (NoData), and its Prometheus view as firing.
+// Grafana words the state as Alerting, Pending, Normal, Recovering (still firing during
+// keep_firing_for), or Normal (NoData), and its Prometheus view as firing.
 func (a alertInstance) activity() (firing, pending bool) {
 	state := strings.ToLower(a.State)
 	if strings.HasPrefix(state, "normal") {
@@ -524,8 +513,6 @@ func (a alertInstance) activity() (firing, pending bool) {
 	return strings.Contains(state, "alerting") || strings.Contains(state, "firing") || strings.Contains(state, "recovering"), strings.Contains(state, "pending")
 }
 
-// renderActiveAlerts lists the alert instances that are firing or pending, firing first, and the
-// rules that fail to evaluate.
 func (s *Service) renderActiveAlerts(response rulesResponse) string {
 	type instance struct {
 		rule   string
@@ -599,7 +586,6 @@ func (s *Service) renderActiveAlerts(response rulesResponse) string {
 	return out.String()
 }
 
-// alertLabels lists the labels that tell instances apart, without those the line already shows.
 func alertLabels(labels map[string]string) string {
 	keys := make([]string, 0, len(labels))
 	for key := range labels {
@@ -615,7 +601,7 @@ func alertLabels(labels map[string]string) string {
 	return strings.Join(pairs, ", ")
 }
 
-// annotation is one alert state change; its text and data carry query values and are not decoded.
+// Its text and data carry query values and are not decoded.
 type annotation struct {
 	AlertName string   `json:"alertName"`
 	PrevState string   `json:"prevState"`

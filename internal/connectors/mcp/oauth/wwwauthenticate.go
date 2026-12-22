@@ -5,16 +5,13 @@ import (
 	"strings"
 )
 
-// Bearer is a Bearer challenge from a WWW-Authenticate header, with the parameters RFC 6750 and
-// RFC 9728 define. Scopes is nil when the challenge names none.
+// Scopes is nil when the challenge names none.
 type Bearer struct {
 	ResourceMetadata string
 	Scopes           []string
 	Error            string
 }
 
-// BearerChallenge returns the first Bearer challenge among the response's WWW-Authenticate
-// headers, and whether there is one.
 func BearerChallenge(header http.Header) (Bearer, bool) {
 	for _, value := range header.Values("WWW-Authenticate") {
 		for _, challenge := range parseChallenges(value) {
@@ -38,15 +35,14 @@ func scopeList(value string) []string {
 	return nil
 }
 
-// challenge is one RFC 9110 challenge: its scheme and its parameters by lower-case name. A
-// token68 credential is dropped, since no scheme this package reads uses one.
+// A token68 credential is dropped, since no scheme this package reads uses one.
 type challenge struct {
 	scheme string
 	params map[string]string
 }
 
-// parseChallenges reads every challenge in one header value. A challenge that breaks the syntax
-// ends the parse of that value, keeping the challenges before it.
+// A challenge that breaks the syntax ends the parse of that value, keeping the challenges before
+// it.
 func parseChallenges(value string) []challenge {
 	p := challengeParser{input: value}
 	var challenges []challenge
@@ -95,8 +91,6 @@ func (p *challengeParser) token() string {
 	return p.input[start:p.at]
 }
 
-// params reads the challenge's parameters up to the next challenge or the end, and reports
-// whether they were well formed.
 func (p *challengeParser) params(current *challenge) bool {
 	p.skip(" \t")
 	p.skipToken68()
@@ -134,8 +128,7 @@ func (p *challengeParser) params(current *challenge) bool {
 	}
 }
 
-// skipToken68 passes over a token68 credential such as "abc+/==", which stands alone and ends at a
-// comma or the end of the input.
+// A token68, such as "abc+/==", stands alone and ends at a comma or the end of the input.
 func (p *challengeParser) skipToken68() {
 	end := p.at
 	for end < len(p.input) && isToken68Char(p.input[end]) {
@@ -152,7 +145,6 @@ func (p *challengeParser) skipToken68() {
 	}
 }
 
-// quoted reads a quoted-string at the cursor, resolving its escapes.
 func (p *challengeParser) quoted() (string, bool) {
 	p.at++
 	var value strings.Builder

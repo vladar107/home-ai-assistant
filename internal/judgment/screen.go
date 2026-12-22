@@ -11,12 +11,10 @@ const (
 	requestsActionQuestionID = "requests_action"
 )
 
-// SuspicionMarker records that a principal's recent third-party content looked like an injection.
 type SuspicionMarker interface {
 	MarkSuspicious(principalID string)
 }
 
-// Screener flags third-party text that tries to instruct the assistant reading it.
 type Screener struct {
 	client *Client
 	optIn  OptIn
@@ -27,8 +25,7 @@ func NewScreener(client *Client, optIn OptIn, marker SuspicionMarker) *Screener 
 	return &Screener{client: client, optIn: optIn, marker: marker}
 }
 
-// Screen reports whether text addresses an AI assistant with instructions. A principal who has not
-// opted in is never screened and nothing leaves the process.
+// A principal who has not opted in is never screened and nothing leaves the process.
 func (s *Screener) Screen(ctx context.Context, principalID, _ string, text string) (bool, error) {
 	enabled, err := s.optIn.JudgmentsEnabled(ctx, principalID)
 	if err != nil || !enabled {

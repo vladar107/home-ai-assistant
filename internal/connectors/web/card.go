@@ -23,12 +23,12 @@ const (
 
 	maximumTrains          = 3
 	maximumTrainLabelRunes = 20
-	// trainTimeout bounds the train statuses well inside cardTimeout, so a slow NS turns into a
-	// refusal the model can act on rather than the broker's timeout.
+	// Well inside cardTimeout, so a slow NS becomes a refusal the model can act on rather than the
+	// broker's timeout.
 	trainTimeout = 20 * time.Second
 
 	daylightFields = "sunrise,sunset"
-	// notableGust is the gust speed, in km/h, from which a leg's tile mentions the wind.
+	// In km/h, from which a leg's tile mentions the wind.
 	notableGust = 40
 
 	noTurnText = "A card can only be attached during a conversation turn."
@@ -63,12 +63,11 @@ type cardLegRequest struct {
 	ToHour    *int     `json:"to_hour"`
 }
 
-// cardWords are the fixed words on a card; everything else on it is a number or the model's text.
 type cardWords struct {
 	feelsLike, millimetres, gusts, dry string
 	wind                               map[windUnit]string
-	// minutesLate is a format for a train's minutes late, such as "+%d min". disruption is the
-	// milder word for a slower train, disrupted the one for a red row.
+	// minutesLate is a format such as "+%d min". disruption is the milder word for a slower train,
+	// disrupted the one for a red row.
 	onTime, minutesLate, cancelled, bus, noConnection, disruption, disrupted, noTrain string
 }
 
@@ -94,8 +93,7 @@ var trainLevels = map[daycard.TrainStatus]string{
 	daycard.TrainDisrupted: "red",
 }
 
-// severity ranks conditions by how much they matter to someone out and about; a leg shows the
-// worst hour, since one hour of heavy rain is what decides whether to take an umbrella.
+// A leg shows its worst hour, since one hour of heavy rain decides whether to take an umbrella.
 var severity = map[daycard.Condition]int{
 	daycard.Clear:        0,
 	daycard.PartlyCloudy: 1,
@@ -112,11 +110,10 @@ type cardLeg struct {
 	label  string
 	window hourWindow
 	where  placeRequest
-	// key is the leg's place as given, so legs at one place resolve it once.
+	// The place as given, so legs at one place resolve it once.
 	key string
 }
 
-// legReading is one leg's hours reduced to what its tile shows.
 type legReading struct {
 	condition     daycard.Condition
 	night         bool
@@ -382,9 +379,8 @@ func (s *Service) parseCardLeg(requested cardLegRequest) (cardLeg, error) {
 	return leg, nil
 }
 
-// readLeg reduces the leg's hours to the worst condition, the average temperature, the total
-// precipitation, and the strongest gust. An hour counts as night when its middle falls outside
-// the day's sunrise and sunset, and the leg is night when most of its hours are.
+// An hour counts as night when its middle falls outside sunrise and sunset, and the leg is night
+// when most of its hours are.
 func readLeg(result forecast, window hourWindow) (legReading, error) {
 	if err := checkHourly(result); err != nil {
 		return legReading{}, err
@@ -448,7 +444,7 @@ func readLeg(result forecast, window hourWindow) (legReading, error) {
 	return reading, nil
 }
 
-// daylightOn finds the date's sunrise and sunset; without them every hour counts as day.
+// Without sunrise and sunset every hour counts as day.
 func daylightOn(result forecast, date time.Time) (time.Time, time.Time, bool) {
 	daily := result.Daily
 	if daily == nil || len(daily.Sunrise) != len(daily.Time) || len(daily.Sunset) != len(daily.Time) {
@@ -499,14 +495,12 @@ func parseCardTrain(requested cardTrainRequest) (transit.TripQuery, error) {
 	return query, nil
 }
 
-// trainOutcome is every train's report, or the first failure in the card's order with its index.
 type trainOutcome struct {
 	reports []transit.TripStatus
 	failed  int
 	err     error
 }
 
-// trainReports asks for every train at once, so the slowest one bounds the wait.
 func (s *Service) trainReports(ctx context.Context, principalID string, queries []transit.TripQuery) trainOutcome {
 	reports := make([]transit.TripStatus, len(queries))
 	failures := make([]error, len(queries))
@@ -525,8 +519,8 @@ func (s *Service) trainReports(ctx context.Context, principalID string, queries 
 	return trainOutcome{reports: reports}
 }
 
-// trainBadge names the dominant cause, so a row that is red for a cancelled leg never reads as a
-// few minutes late.
+// Names the dominant cause, so a row that is red for a cancelled leg never reads as a few minutes
+// late.
 func trainBadge(report transit.TripStatus, words cardWords) string {
 	switch report.Cause {
 	case transit.CauseNoTrip:
@@ -552,9 +546,8 @@ func trainBadge(report transit.TripStatus, words cardWords) string {
 	}
 }
 
-// trainTimes is the live departure → arrival where NS has live times, else the planned ones; the
-// pill beside it already says how late that is, and a card row has no room for both spans. A
-// cancelled train shows its plan.
+// Shows live times only: the pill beside them already says how late that is, and a card row has no
+// room for both spans.
 func trainTimes(report transit.TripStatus) string {
 	if !report.Found || report.PlannedDeparture.IsZero() || report.PlannedArrival.IsZero() {
 		return ""

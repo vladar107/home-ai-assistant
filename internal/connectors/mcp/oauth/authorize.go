@@ -17,23 +17,18 @@ import (
 
 const randomBytes = 32
 
-// AuthorizationRequest is what Begin needs to send the user to the consent screen.
 type AuthorizationRequest struct {
 	Discovery   Discovery
 	Client      ClientAuth
 	RedirectURL string
-	// Scopes are the scopes to ask for, from RequestScopes or StepUpScopes; Maximum is the entry's
-	// cap, which the token response is held to.
+	// Maximum is the entry's cap, which the token response is held to.
 	Scopes  []string
 	Maximum []string
-	// Random is the source of the PKCE verifier and state; nil means crypto/rand.
-	Random io.Reader
+	Random  io.Reader
 }
 
-// Pending is an authorization the user has not finished: what the paste is checked against and
-// the code exchanged with. It holds no token. Its verifier and state are never printed or logged.
+// Its verifier and state are never printed or logged.
 type Pending struct {
-	// URL is the consent link to send the user.
 	URL         string
 	Discovery   Discovery
 	Client      ClientAuth
@@ -49,8 +44,6 @@ func (p Pending) String() string       { return "pending OAuth authorization" }
 func (p Pending) GoString() string     { return p.String() }
 func (p Pending) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
-// Begin builds a pending authorization: a fresh PKCE verifier and state, and the consent link to
-// the authorization endpoint with the S256 challenge, the state, the resource and the scopes.
 func Begin(request AuthorizationRequest) (*Pending, error) {
 	endpoint, err := parseHTTPS(request.Discovery.AuthorizationEndpoint)
 	if err != nil {
@@ -106,8 +99,7 @@ func challengeOf(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// Paste is an authorization response the user pasted: the redirect address with its parameters.
-// It is never printed or logged.
+// Never printed or logged.
 type Paste struct {
 	code      string
 	state     string
@@ -120,13 +112,10 @@ func (p Paste) String() string       { return "pasted OAuth authorization respon
 func (p Paste) GoString() string     { return p.String() }
 func (p Paste) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
-// HasState reports whether the address carries a state, which a truncated copy may have lost.
+// A truncated copy may have lost its state.
 func (p Paste) HasState() bool { return p.state != "" }
 
-// ParsePaste reads text as the address the browser ended on. Trimmed text that does not parse as
-// an address is ErrMalformedPaste, as is the redirect with a malformed query or with code, state,
-// iss or error more than once. Anything else that is not the redirect, compared by scheme, host,
-// port and path, is ErrNotRedirect.
+// The redirect with code, state, iss or error more than once is malformed.
 func ParsePaste(text, redirectURL string) (Paste, error) {
 	parsed, err := url.Parse(strings.TrimSpace(text))
 	if err != nil {
@@ -154,18 +143,13 @@ func ParsePaste(text, redirectURL string) (Paste, error) {
 	}, nil
 }
 
-// SameRedirect reports whether two addresses have the same scheme, host, port and path, the
-// host compared without case and a missing port taken as the scheme's default.
 func SameRedirect(a, b *url.URL) bool {
 	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) &&
 		config.EffectivePort(a) == config.EffectivePort(b) && a.Path == b.Path
 }
 
-// Verify checks a paste against the pending authorization and returns its code. The state is
-// compared first, in constant time; ErrStateUnmatched leaves the pending authorization usable,
-// and every other result, success included, uses it up (see ConsumesPending). The iss is then
-// checked by RFC 9207 before the code goes anywhere. A declined consent is ErrDenied and any other
-// error response ErrAuthorizationFailed; neither carries what the server said.
+// The state is compared first, in constant time, and only ErrStateUnmatched leaves the pending
+// authorization usable. The iss is checked by RFC 9207 before the code goes anywhere.
 func (p *Pending) Verify(paste Paste) (string, error) {
 	if paste.state == "" || subtle.ConstantTimeCompare([]byte(paste.state), []byte(p.state)) != 1 {
 		return "", ErrStateUnmatched
@@ -182,8 +166,6 @@ func (p *Pending) Verify(paste Paste) (string, error) {
 	return paste.code, nil
 }
 
-// ConsumesPending reports whether a result of Verify uses up the pending authorization: every
-// result does except a state that does not match it.
 func ConsumesPending(err error) bool {
 	return !errors.Is(err, ErrStateUnmatched)
 }

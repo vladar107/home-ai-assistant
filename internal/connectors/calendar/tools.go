@@ -75,8 +75,6 @@ var definitions = []tools.Definition{
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers the read tools while the principal has a Google account with Calendar
-// switched on; a scheduled run receives them too, since both are reads.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductCalendar)
 	if err != nil {
@@ -169,7 +167,6 @@ func (s *Service) events(ctx context.Context, principalID string, raw json.RawMe
 	return tools.Result{Text: renderEvents(all, start, end, s.location, query, more, problems)}
 }
 
-// listAccounts reads and orders the events of every account, returning the problems met and how many accounts failed whole.
 func (s *Service) listAccounts(ctx context.Context, principalID string, accounts []google.Account, start, end time.Time, query string, more continuation) ([]listed, []string, int, continuation) {
 	var all []listed
 	var problems []string
@@ -206,8 +203,7 @@ func (s *Service) listAccounts(ctx context.Context, principalID string, accounts
 	return all, problems, failed, more
 }
 
-// continuation is the moment a listing stops at because more exists beyond it. Events starting
-// at or after it are left out, so a listing is complete for the span before it.
+// Events starting at or after it are left out, so a listing is complete for the span before it.
 type continuation struct {
 	at     time.Time
 	needed bool
@@ -223,8 +219,6 @@ func (c continuation) allows(moment time.Time) bool {
 	return !c.needed || moment.Before(c.at)
 }
 
-// accountRead is what one account gave: its events, where its calendars that had more stop,
-// how many calendars were read, and the calendars that could not be.
 type accountRead struct {
 	events        []listed
 	more          continuation
@@ -237,13 +231,9 @@ type calendarFailure struct {
 	err      error
 }
 
-// accountEvents reads the selected calendars of one account. Each calendar's page holds its
-// first events by start, so the first page of every calendar is enough to list the span before
-// the earliest point where a calendar has more; a calendar answering with an empty page and a
-// next-page token is read on, up to maximumEmptyPages pages, and one still empty after them is
-// reported like a calendar that cannot be read, so it does not hold back the others' events. A
-// calendar that cannot be read is recorded and the others are still read; a rejected token fails
-// the whole account, so it can be refreshed and read again.
+// Each page holds a calendar's first events by start, so one page per calendar covers the span
+// before the earliest point where a calendar has more. A rejected token fails the whole account, so
+// it can be refreshed and read again.
 func (s *Service) accountEvents(ctx context.Context, principalID string, account google.Account, start, end time.Time, query string) (accountRead, error) {
 	var read accountRead
 	err := s.withAccess(ctx, principalID, account, func(access string) error {
@@ -296,8 +286,7 @@ func (s *Service) accountEvents(ctx context.Context, principalID string, account
 	return read, err
 }
 
-// lastStart is the start of the last event on a raw page whose start can be read, cancelled
-// events included; with none, it is the fallback.
+// Cancelled events count too.
 func (s *Service) lastStart(events []Event, fallback time.Time) time.Time {
 	for index := len(events) - 1; index >= 0; index-- {
 		if from, ok := s.startOf(events[index]); ok {
@@ -419,10 +408,9 @@ func (s *Service) failure(ctx context.Context, principalID, tool string, err err
 	return tools.Result{Text: describe(err), IsError: true}
 }
 
-// errOnlyEmptyPages marks a calendar that kept answering with empty pages that promise more.
 var errOnlyEmptyPages = errors.New("calendar returned only empty pages")
 
-// describe is what the model is told about a failure; it never carries Google's own text.
+// Never carries Google's own text.
 func describe(err error) string {
 	if errors.Is(err, google.ErrNotConnected) {
 		return NotConnectedText
@@ -441,7 +429,7 @@ func describe(err error) string {
 	return unavailableText
 }
 
-// eventTitleLabel is a read event's title, the line after the result's time zone line.
+// The title is the line after the result's time zone line.
 func eventTitleLabel(_ json.RawMessage, result tools.Result) string {
 	if result.IsError {
 		return ""

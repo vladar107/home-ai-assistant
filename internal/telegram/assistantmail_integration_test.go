@@ -25,7 +25,6 @@ import (
 
 const assistantMailbox = "assistant@example.com"
 
-// newAssistantMailHarness runs the chat with the assistant's own mailbox, after its first poll.
 func newAssistantMailHarness(t *testing.T) (*conversationHarness, *controlledRuntime, *googlesim.Simulator) {
 	t.Helper()
 	sim := googlesim.New(t)
@@ -43,8 +42,6 @@ func newAssistantMailHarness(t *testing.T) (*conversationHarness, *controlledRun
 	return h, runtime, sim
 }
 
-// authorizeAssistantMail plays the operator's one-time authorization of the mailbox's own client
-// and returns its refresh token.
 func authorizeAssistantMail(t *testing.T, sim *googlesim.Simulator) string {
 	t.Helper()
 	const verifier = "test-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
@@ -80,8 +77,6 @@ func (h *conversationHarness) pollAssistantMail() {
 	}
 }
 
-// triageAssistantMail answers the triage run a poll started for the message's thread, listing the
-// message as needing the user, and returns the run.
 func (h *conversationHarness) triageAssistantMail(runtime *controlledRuntime, id, why string) runtimeCall {
 	h.t.Helper()
 	call := receive(h.t, h.ctx, runtime.calls)
@@ -95,8 +90,6 @@ func (h *conversationHarness) triageAssistantMail(runtime *controlledRuntime, id
 	return call
 }
 
-// A triage run reads only its thread's mail; its notice reaches only its principal's chat as plain
-// text, and the next turn hears of it as outside content.
 func TestAssistantMailNoticesReachTheChatAsOutsideContent(t *testing.T) {
 	t.Parallel()
 	h, runtime, sim := newAssistantMailHarness(t)
@@ -129,8 +122,6 @@ func TestAssistantMailNoticesReachTheChatAsOutsideContent(t *testing.T) {
 	}
 }
 
-// The tools are offered to a principal with a tag and the switch on, and a read marks the
-// conversation as having read outside content.
 func TestAssistantMailToolsFollowTheTagAndTheSwitch(t *testing.T) {
 	t.Parallel()
 	h, runtime, sim := newAssistantMailHarness(t)
@@ -139,7 +130,6 @@ func TestAssistantMailToolsFollowTheTagAndTheSwitch(t *testing.T) {
 	h.triageAssistantMail(runtime, id, "Check the order.")
 	h.nextMessage()
 
-	// The first turn hears of the notice; a new conversation starts clean.
 	h.push(textUpdate(1, 101, "anything new?"))
 	h.finishTurn(receive(t, h.ctx, runtime.calls), 1, "One order.")
 	h.push(textUpdate(2, 101, "/new"))
@@ -164,7 +154,6 @@ func TestAssistantMailToolsFollowTheTagAndTheSwitch(t *testing.T) {
 		t.Fatal("the conversation that read the mail is not marked as having read outside content")
 	}
 
-	// bob has no tag, and alice's switch turned off takes the tools away.
 	h.push(textUpdate(4, 202, "any mail?"))
 	call = receive(t, h.ctx, runtime.calls)
 	if names := toolNames(call.request.Tools); slices.ContainsFunc(names, isAssistantMailTool) {
@@ -186,8 +175,6 @@ func TestAssistantMailToolsFollowTheTagAndTheSwitch(t *testing.T) {
 
 func isAssistantMailTool(name string) bool { return strings.HasPrefix(name, "assistant_mail_") }
 
-// A reply drafted after reading a stranger's mail is shown whole with its marks, sent exactly as
-// shown once confirmed, and a rejected one sends nothing.
 func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 	t.Parallel()
 	h, runtime, sim := newAssistantMailHarness(t)
@@ -248,7 +235,6 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 		t.Fatalf("sent %v\n%q %v", message.Header, decoded, err)
 	}
 
-	// A rejected proposal sends nothing.
 	h.push(textUpdate(3, 101, "write to the shop again"))
 	call = receive(t, h.ctx, runtime.calls)
 	if result := executeTool(t, call.ctx, call.request.Tools, "assistant_mail_send", `{"to":["orders@shop.example.org"],"subject":"Another","body":"Hello again.","language":"en"}`); result.IsError {
@@ -268,9 +254,6 @@ func TestAssistantMailSendIsSentOnlyAsConfirmed(t *testing.T) {
 	}
 }
 
-// A mail that needs the user's own details carries their fixed tokens: the model reads only tokens
-// back, while the card shows the real values with the line that names them and the recipient, and
-// the confirmed mail carries the real values.
 func TestAssistantMailSharesTheUsersOwnDetailsOnlyAsConfirmed(t *testing.T) {
 	t.Parallel()
 	mailSim := googlesim.New(t)
@@ -331,8 +314,6 @@ func TestAssistantMailSharesTheUsersOwnDetailsOnlyAsConfirmed(t *testing.T) {
 	}
 }
 
-// A phone number saved on the settings page reaches a mail to a business only as ⟦my-phone⟧: the
-// model and the session file never hold the number, and the card shows it with the share line.
 func TestAPhoneSavedInSettingsIsSharedOnlyOnTheMailCard(t *testing.T) {
 	t.Parallel()
 	mailSim := googlesim.New(t)

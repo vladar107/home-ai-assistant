@@ -16,8 +16,7 @@ var (
 	changesRejectAll = locale.T("Reject all", "Отклонить все")
 )
 
-// changesLabels are the words the changes view draws, in a language. The view puts the numbers of
-// its Confirm button where {1} and {2} stand, and picks the count line of the number of changes.
+// The view puts the numbers of its Confirm button where {1} and {2} stand.
 func changesLabels(language locale.Language) map[string]any {
 	words := make(map[string]string)
 	for state, word := range approval.StateWords(language) {
@@ -37,8 +36,7 @@ func changesLabels(language locale.Language) map[string]any {
 	}
 }
 
-// changesTitleFloor is how many characters of a title the data keeps, or the whole title when it
-// is shorter: a title cut below it is too short to tell its change apart.
+// A title cut below this is too short to tell its change apart.
 const changesTitleFloor = 24
 
 // changesData is what a changes widget shows: a proposal of several changes, each with its title,
@@ -77,7 +75,6 @@ type changesItem struct {
 	Text    string `json:"x,omitempty"`
 }
 
-// changesDataFor builds the data of the proposal shown, as the user reads it.
 func changesDataFor(shown approval.Shown, preview bool) changesData {
 	data := changesData{
 		ID: shown.ID, Heading: plainWidgetText(shown.Heading), Status: plainWidgetText(shown.Status), Preview: preview, Lang: widgetLanguage(shown.Language),
@@ -91,9 +88,8 @@ func changesDataFor(shown approval.Shown, preview bool) changesData {
 	return data
 }
 
-// outcomeOf is what a done or failed change says beyond its state word. A done change's outcome
-// line without its leading word, which the state says. A failed change's whole line, which is its
-// advice when it has no outcome of its own, such as after a restart.
+// A failed change's whole line is its advice when it has no outcome of its own, such as after a
+// restart.
 func outcomeOf(change approval.Change) string {
 	switch change.State {
 	case approval.ChangeDone:
@@ -105,12 +101,8 @@ func outcomeOf(change approval.Change) string {
 	}
 }
 
-// encodeChangesData encodes the proposal shown for a changes widget and reports whether it fits
-// Telegram's limit, and whether anything beyond titles was shortened to make it. The full texts
-// travel when they fit beside whole titles. Otherwise titles are shortened alike until the data
-// fits, down to changesTitleFloor characters or the whole title when it is shorter. Only then are
-// outcomes shortened, and as a last resort the status and the heading, which the caller makes up
-// for by sending the text; the data is always updated, since the caption carries the tally.
+// Outcomes are shortened only after titles, and the status and heading as a last resort. The data
+// is always updated, since the caption carries the tally.
 func encodeChangesData(shown approval.Shown, preview bool) (data string, shortened, fits bool) {
 	full := changesDataFor(shown, preview)
 	maxTitle, maxOutcome := 0, 0
@@ -167,9 +159,7 @@ func encodeChangesData(shown approval.Shown, preview bool) (data string, shorten
 	return "", false, false
 }
 
-// sendChangesWidget posts a changes widget with the proposal's changes in its data and its caption
-// line under it. It reports false, sending nothing, when the data cannot fit whole even with every
-// title at its floor: a list sent with its status or heading cut is not worth drawing.
+// A list sent with its status or heading cut is not worth drawing, so nothing is sent then.
 func (c *Client) sendChangesWidget(ctx context.Context, chatID int64, shown approval.Shown, preview bool) (Message, bool, error) {
 	data, shortened, fits := encodeChangesData(shown, preview)
 	if !fits || shortened {
@@ -179,10 +169,7 @@ func (c *Client) sendChangesWidget(ctx context.Context, chatID int64, shown appr
 	return message, true, err
 }
 
-// editChangesWidget shows a proposal on its changes widget: the caption line and the changes in
-// the data, with the controls the data says. An outcome shortened to fit is sent in full as a
-// reply to the widget, as the text of the message, once: data already showing it is not modified
-// and sends no second reply. The first error is returned.
+// Data already showing a shortened outcome is not modified, so it sends no second reply.
 func (c *Client) editChangesWidget(ctx context.Context, chatID, messageID int64, shown approval.Shown, preview bool) error {
 	data, shortened, fits := encodeChangesData(shown, preview)
 	if !fits {

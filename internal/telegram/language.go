@@ -10,13 +10,12 @@ import (
 
 const languageSectionPrefix = "language"
 
-// activeChats finds the private chat of a principal, whose slash menu follows their language.
 type activeChats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// languageChoices are the buttons of the Language page, each written in its own language so a
-// user who cannot read the current one can still find theirs.
+// Each is written in its own language so a user who cannot read the current one can still find
+// theirs.
 var languageChoices = []struct {
 	language locale.Language
 	label    string
@@ -40,12 +39,10 @@ var (
 	}
 )
 
-// languageLabel names a language of the catalog in the page's language.
 func languageLabel(ctx context.Context, language locale.Language) string {
 	return languageNames[language].Format(ctx)
 }
 
-// chosenLanguage is the principal's saved choice, English when none was saved.
 func (l *languageSection) chosenLanguage(ctx context.Context, principalID string) (locale.Language, error) {
 	language, chosen, err := l.service.languages.LoadLanguage(ctx, principalID)
 	if err != nil || !chosen {
@@ -54,8 +51,6 @@ func (l *languageSection) chosenLanguage(ctx context.Context, principalID string
 	return language, nil
 }
 
-// conversationLabel names the language of the tab's conversation, and a tag the catalog does not
-// have as itself; a tab without a conversation reads as the choice its next conversation starts from.
 func (l *languageSection) conversationLabel(ctx context.Context, principalID string, choice locale.Language) (string, error) {
 	var held locale.ConversationLanguage
 	if l.service.conversations != nil {
@@ -73,8 +68,7 @@ func (l *languageSection) conversationLabel(ctx context.Context, principalID str
 	return held.Tag, nil
 }
 
-// languageSection is the Language page, at the top of /settings. The service sets its own
-// pointer, because choosing a language also sets the chat's slash menu.
+// The service sets its own pointer, because choosing a language also sets the chat's slash menu.
 type languageSection struct {
 	service *Service
 }
@@ -129,8 +123,7 @@ func (l *languageSection) act(ctx context.Context, principalID string, chatID in
 	return settingsOutcome{}, nil
 }
 
-// setConversationLanguage sets the conversation of the tab the press came from to the chosen
-// language; a tab without a conversation only changes the choice, which seeds the next one.
+// A tab without a conversation only changes the choice, which seeds the next one.
 func (l *languageSection) setConversationLanguage(ctx context.Context, principalID string, language locale.Language) error {
 	if l.service.conversations == nil {
 		return nil
@@ -142,9 +135,6 @@ func (l *languageSection) setConversationLanguage(ctx context.Context, principal
 	return l.service.conversations.SetSessionLanguage(ctx, principalID, held.SessionID, language.String())
 }
 
-// withLanguage puts the language of the conversation in the update's tab in the context, as the
-// update's sender was just authorized, or the principal's chosen language when it holds none. A
-// store failure falls back to the choice, or English, and is logged.
 func (s *Service) withLanguage(ctx context.Context, principalID string) context.Context {
 	withLanguage, err := locale.ForLane(ctx, s.conversations, s.languages, principalID, thread.From(ctx))
 	if err != nil {
@@ -153,8 +143,7 @@ func (s *Service) withLanguage(ctx context.Context, principalID string) context.
 	return withLanguage
 }
 
-// setChatMenu sets the slash menu of one chat in a language; English removes the chat's own list,
-// so the chat uses the shared English one. A failed registration is logged and leaves the old menu.
+// English removes the chat's own list, so the chat uses the shared English one.
 func (s *Service) setChatMenu(ctx context.Context, principalID string, chatID int64, language locale.Language) {
 	scope := ChatCommandScope(chatID)
 	var err error
@@ -168,8 +157,7 @@ func (s *Service) setChatMenu(ctx context.Context, principalID string, chatID in
 	}
 }
 
-// ChatMenuChanged sets the menu of a principal's chat after their language changed other than by
-// their own press, such as a restore.
+// For a language changed other than by the principal's own press, such as by a restore.
 func (s *Service) ChatMenuChanged(ctx context.Context, principalID string) {
 	if s.languages == nil || s.chats == nil {
 		return
@@ -184,8 +172,7 @@ func (s *Service) ChatMenuChanged(ctx context.Context, principalID string) {
 	}
 }
 
-// registerChosenMenus gives each principal who chose a language other than English their menu in
-// their chat; the shared scopes keep the English list.
+// The shared scopes keep the English list, so only a choice other than English needs its own menu.
 func (s *Service) registerChosenMenus(ctx context.Context) {
 	if s.languages == nil || s.chats == nil {
 		return

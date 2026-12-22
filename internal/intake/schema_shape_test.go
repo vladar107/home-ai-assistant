@@ -12,7 +12,6 @@ import (
 
 var updateShapes = flag.Bool("update", false, "rewrite the schema shapes in testdata")
 
-// Plan 0164 shortened these definitions' descriptions; their schemas must keep their shape.
 func TestShortenedDefinitionsKeepTheirSchemas(t *testing.T) {
 	names := []string{toolRecord}
 	schemas := map[string]json.RawMessage{}

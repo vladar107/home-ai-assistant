@@ -90,8 +90,6 @@ var readDefinitions = []tools.Definition{
 	},
 }
 
-// Contribute offers the read tools to a principal whose connection is present and adopted, and
-// the write tools while that principal's writes switch is on.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	status, err := s.Status(ctx, principalID)
 	if err != nil {
@@ -108,8 +106,7 @@ func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Con
 	return contribution, nil
 }
 
-// Execute runs one read tool with the principal's own token, read fresh from the credential file
-// so a disconnect during the turn fails closed.
+// The token is read fresh from the credential file, so a disconnect during the turn fails closed.
 func (s *Service) Execute(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	token, connected, err := s.token(ctx, principalID)
 	if err != nil {
@@ -225,9 +222,8 @@ func (s *Service) run(ctx context.Context, token string, call tools.Call) (strin
 	}
 }
 
-// queryThroughDatabase retries a rejected query as a database ID, because a child_database block
-// in page content names a database and no query endpoint accepts a database ID. The original
-// failure is returned unless the ID really is a readable database, so a rejected filter is not
+// A child_database block in page content names a database, whose ID no query endpoint accepts. The
+// original failure is returned unless the ID is a readable database, so a rejected filter is not
 // reported as a missing object.
 func (s *Service) queryThroughDatabase(ctx context.Context, token, id string, request QueryRequest, queryErr error) (string, error) {
 	var notionErr *Error
@@ -248,9 +244,7 @@ func (s *Service) queryThroughDatabase(ctx context.Context, token, id string, re
 	return renderList(entriesHeading(request.Sorts), result), nil
 }
 
-// parentSchema renders the schema of the data source a page belongs to, so the model sees the
-// structure and the allowed options of the row before proposing a change to it. Reading the page
-// matters more than the extra detail, so a parent that cannot be read is left out.
+// Reading the page matters more than the extra detail, so a parent that cannot be read is left out.
 func (s *Service) parentSchema(ctx context.Context, token string, parent Parent) string {
 	if parent.Type != "data_source_id" || parent.DataSourceID == "" {
 		return ""
@@ -266,9 +260,7 @@ func (s *Service) parentSchema(ctx context.Context, token string, parent Parent)
 	return renderSchema(dataSource.Properties)
 }
 
-// blockContent flattens one level of the children of any block up to the byte cap, following
-// Notion's cursor only while the cap leaves room. Notion treats a page as a block, so the same
-// helper serves page content and a nested block reached by ID.
+// Notion treats a page as a block, so this serves page content and nested blocks alike.
 func (s *Service) blockContent(ctx context.Context, token, blockID string) (string, bool, error) {
 	var blocks []Block
 	cursor := ""

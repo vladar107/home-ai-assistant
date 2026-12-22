@@ -33,8 +33,6 @@ func writeCredential(t *testing.T, profilesDir, accountID string) {
 	}
 }
 
-// The conversation gate, the settings status, and the credential handed to requests agree: a
-// credential file for another account than the bound one counts as not connected everywhere.
 func TestACredentialForAnotherAccountIsNotReady(t *testing.T) {
 	ctx := t.Context()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
@@ -107,7 +105,6 @@ func TestCurrentCredentialNeverRefreshes(t *testing.T) {
 	}
 }
 
-// A negative poll floor or slow-down step is refused rather than polling in a tight loop.
 func TestNegativePollSettingsAreRefused(t *testing.T) {
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
 	t.Cleanup(func() { _ = store.Close() })

@@ -5,13 +5,9 @@ import (
 	"log/slog"
 )
 
-// SendCard sends the card a successful turn staged as a photo ahead of its reply, with the first
-// chunk as its caption when that fits. It returns the chunks still to send and the message they
-// should quote, which is none once the photo has quoted the request. A card whose photo already
-// went out is not sent again, nor is the chunk its caption carried, so a retry after a failed
-// chunk repeats nothing. A card that cannot be read, or a photo Telegram refuses for good, is
-// dropped and the reply goes out as text alone; only a transient photo failure returns an error,
-// leaving the card for the retry.
+// A card whose photo already went out is not sent again, nor is the chunk its caption carried, so a
+// retry repeats nothing. Only a transient photo failure returns an error; otherwise the reply goes
+// out as text alone.
 func SendCard(ctx context.Context, logger *slog.Logger, cards Cards, photos PhotoDeliverer, principalID, turn string, chatID, replyTo int64, chunks []string) ([]string, int64, error) {
 	card, found, err := cards.Card(principalID, turn)
 	if err != nil {

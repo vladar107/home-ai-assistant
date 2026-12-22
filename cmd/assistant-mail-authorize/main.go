@@ -1,5 +1,3 @@
-// Command assistant-mail-authorize authorizes the assistant's own Gmail account with its separate
-// Desktop app OAuth client, on the operator's Mac, and prints the refresh token once.
 package main
 
 import (
@@ -72,8 +70,6 @@ func openBrowser(link string) {
 	}
 }
 
-// options are the client to authorize with and, for tests, Google's endpoints and how long to
-// wait for the consent.
 type options struct {
 	Client    config.AssistantMailClient
 	AuthURL   string
@@ -192,8 +188,7 @@ type redirect struct {
 	denied string
 }
 
-// callback accepts the one consent redirect that carries the flow's state; a redirect with any
-// other state is refused, and the flow keeps waiting.
+// A redirect with any other state is refused, and the flow keeps waiting.
 type callback struct {
 	state  string
 	result chan redirect

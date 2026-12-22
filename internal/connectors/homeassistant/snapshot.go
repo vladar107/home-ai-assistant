@@ -19,28 +19,23 @@ const (
 	snapshotLifetime = 5 * time.Minute
 	// staleSnapshotLimit is how long a snapshot keeps serving after refreshes start failing, so a
 	// Home Assistant restart does not take the tools away mid-conversation.
-	staleSnapshotLimit = 30 * time.Minute
-	refreshTimeout     = 20 * time.Second
-	// missRefreshInterval bounds how often a name miss may refresh the snapshot.
+	staleSnapshotLimit  = 30 * time.Minute
+	refreshTimeout      = 20 * time.Second
 	missRefreshInterval = 30 * time.Second
 
 	liveContextTool = "homeassistant__GetLiveContext"
-	// ConfirmLabel marks an entity whose actions always need the user's confirmation; it must not
-	// be exposed to Assist, where actions run at once.
+	// Must not be exposed to Assist, where actions run at once.
 	ConfirmLabel = "assistant-confirm"
-	// ReadLabel marks a script that only reads, so the assistant treats it as a read: no
-	// confirmation, and available to scheduled runs. A script that also carries ConfirmLabel stays
-	// a write. Unlike ConfirmLabel it matches the label's name only, because it grants rather than
+	// Unlike ConfirmLabel it matches the label's name only, because it grants rather than
 	// restricts, and a renamed label keeps its id.
 	ReadLabel = "assistant-read"
 )
 
-// droppedTools are Home Assistant tools the application answers better itself: every turn already
-// carries the local time.
+// Every turn already carries the local time.
 var droppedTools = map[string]bool{"llm__GetDateTime": true}
 
-// sensitiveDomains count as needing confirmation even without the label, so exposing one of them
-// to Assist withholds every action instead of letting it run unconfirmed.
+// These need confirmation even without the label, so exposing one to Assist withholds every action
+// instead of letting it run unconfirmed.
 var sensitiveDomains = map[string]bool{
 	"alarm_control_panel": true,
 	"camera":              true,
@@ -56,20 +51,19 @@ const writeSuffix = " Runs at once on the household's devices."
 
 var toolNameUnsafe = regexp.MustCompile(`[^a-z0-9_]+`)
 
-// mappedTool is a Home Assistant MCP tool as the broker offers it.
 type mappedTool struct {
 	definition tools.Definition
 	remote     string
 }
 
-// exposedEntity is one entry of the live context: what Assist, and so the MCP tools, can reach.
+// What Assist, and so the MCP tools, can reach.
 type exposedEntity struct {
 	names       []string
 	domain      string
 	deviceClass string
 }
 
-// confirmedEntity is an entity labelled for confirmation, reachable only through proposals.
+// Reachable only through proposals.
 type confirmedEntity struct {
 	entityID string
 	name     string
@@ -81,16 +75,14 @@ type snapshot struct {
 	fetched time.Time
 	tools   []mappedTool
 	byName  map[string]mappedTool
-	// guarded reports that the exposure check ran; without it no action is offered.
+	// Reports that the exposure check ran; without it no action is offered.
 	guarded bool
-	// conflicts names exposed entities that need confirmation; while there are any, the MCP
-	// action tools are withheld.
+	// While there are any, the MCP action tools are withheld.
 	conflicts []string
 	exposed   []exposedEntity
-	// location is Home Assistant's own time zone; UTC when it did not report one.
 	location  *time.Location
 	confirmed map[string]confirmedEntity
-	// entityIDs maps a lowercased friendly name to the entities that carry it.
+	// Keyed by lowercased friendly name.
 	entityIDs map[string][]string
 
 	visibleOnce sync.Once
@@ -101,8 +93,6 @@ func (s *snapshot) actionsAllowed() bool {
 	return s.guarded && len(s.conflicts) == 0
 }
 
-// current returns a snapshot no older than snapshotLifetime, refreshing it under the lock; a
-// failed refresh keeps serving the previous one until it is staleSnapshotLimit old.
 func (s *Service) current(ctx context.Context) (*snapshot, error) {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
@@ -127,9 +117,7 @@ func (s *Service) current(ctx context.Context) (*snapshot, error) {
 	return fresh, nil
 }
 
-// refreshOnMiss refreshes the snapshot for a lookup that found nothing, unless it was fetched under
-// missRefreshInterval ago, so a newly exposed entity works at once and concurrent misses refresh
-// once. A failed refresh returns the snapshot the caller already had.
+// A newly exposed entity then works at once, and concurrent misses refresh once.
 func (s *Service) refreshOnMiss(ctx context.Context, seen *snapshot) *snapshot {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
@@ -148,8 +136,7 @@ func (s *Service) refreshOnMiss(ctx context.Context, seen *snapshot) *snapshot {
 	return fresh
 }
 
-// forget drops the snapshot so the next call refreshes it, after an action may have changed what
-// the live context reports.
+// An action may have changed what the live context reports.
 func (s *Service) forget() {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
@@ -253,7 +240,6 @@ func (s stateObject) unit() string {
 	return unit
 }
 
-// options are the states an enum sensor declares it can report, empty when it declares none.
 func (s stateObject) options() []string {
 	listed, _ := s.Attributes["options"].([]any)
 	options := make([]string, 0, len(listed))
@@ -265,8 +251,8 @@ func (s stateObject) options() []string {
 	return options
 }
 
-// liveContext asks the MCP server for every exposed entity. A non-admin token cannot read the
-// exposure settings, but this tool lists exactly what Assist exposes.
+// A non-admin token cannot read the exposure settings, but this tool lists exactly what Assist
+// exposes.
 func (s *Service) liveContext(ctx context.Context) ([]exposedEntity, error) {
 	text, isError, err := s.callTool(httpretry.Idempotent(ctx), liveContextTool, map[string]any{})
 	if err != nil {
@@ -278,8 +264,7 @@ func (s *Service) liveContext(ctx context.Context) ([]exposedEntity, error) {
 	return parseLiveContext(text), nil
 }
 
-// parseLiveContext reads the YAML-like overview: an entry starts with "- names:" and carries
-// "domain:" and, under attributes, "device_class:".
+// An entry starts with "- names:" and carries "domain:" and, under attributes, "device_class:".
 func parseLiveContext(text string) []exposedEntity {
 	var entities []exposedEntity
 	var current *exposedEntity
@@ -317,7 +302,6 @@ type registryLabel struct {
 	Name    string `json:"name"`
 }
 
-// markReadScripts turns the scripts labelled ReadLabel, and not ConfirmLabel, into reads.
 func (s *snapshot) markReadScripts(readOnly map[string]bool) {
 	for index, tool := range s.tools {
 		if domainOf(tool.remote) != "script" || !readOnly["script."+intentOf(tool.remote)] {
@@ -330,8 +314,7 @@ func (s *snapshot) markReadScripts(readOnly map[string]bool) {
 	}
 }
 
-// labelledEntities reads the label and entity registries, which a non-admin token may read, and
-// returns the entities carrying ConfirmLabel and the ids of those carrying ReadLabel without it.
+// A non-admin token may read the label and entity registries.
 func (s *Service) labelledEntities(ctx context.Context, states map[string]stateObject) (map[string]confirmedEntity, map[string]bool, error) {
 	results, err := s.client.websocketCommands(ctx,
 		map[string]any{"type": "config/label_registry/list"},
@@ -382,7 +365,6 @@ func (s *Service) labelledEntities(ctx context.Context, states map[string]stateO
 	return confirmed, readOnly, nil
 }
 
-// matchingLabels returns the ids of the labels named like want, by name or id, with - or _.
 func matchingLabels(labels []registryLabel, want string) map[string]bool {
 	matched := make(map[string]bool)
 	for _, label := range labels {
@@ -393,8 +375,7 @@ func matchingLabels(labels []registryLabel, want string) map[string]bool {
 	return matched
 }
 
-// conflicts names the exposed entities that need confirmation: a sensitive domain or device class,
-// or a name shared with a labelled entity. A shared name over-matches, which withholds actions.
+// A shared name over-matches, which withholds actions.
 func conflicts(exposed []exposedEntity, confirmed map[string]confirmedEntity) []string {
 	labelledNames := make(map[string]bool, len(confirmed))
 	for _, entity := range confirmed {
@@ -416,16 +397,16 @@ func conflicts(exposed []exposedEntity, confirmed map[string]confirmedEntity) []
 	return found
 }
 
-// readTools are the Home Assistant tools known to only read. A name alone proves nothing, because a
-// script's tool is named after the script, so a script is a read only through ReadLabel.
+// A name alone proves nothing, because a script's tool is named after the script, so a script is a
+// read only through ReadLabel.
 var readTools = map[string]bool{
 	liveContextTool:        true,
 	"todo__get_items":      true,
 	"calendar__get_events": true,
 }
 
-// mapTool turns an MCP tool into a broker definition. A tool is a read when it is one of readTools;
-// every other one, including scripts and tools Home Assistant adds later, acts on the home.
+// Every tool not in readTools, including scripts and tools Home Assistant adds later, counts as
+// acting on the home.
 func mapTool(remote, description string, schema json.RawMessage) (mappedTool, bool) {
 	var object map[string]json.RawMessage
 	if json.Unmarshal(schema, &object) != nil || object == nil {
@@ -479,8 +460,6 @@ func mapTool(remote, description string, schema json.RawMessage) (mappedTool, bo
 // stays.
 var liveContextFilters = []string{"name", "domain"}
 
-// withoutFilters removes the filters from a tool schema's properties and required list, reporting
-// whether anything was removed.
 func withoutFilters(object map[string]json.RawMessage, filters []string) bool {
 	removed := false
 	var properties map[string]json.RawMessage
@@ -530,7 +509,6 @@ func domainOfEntity(entityID string) string {
 	return domain
 }
 
-// toolName converts a CamelCase or snake_case name into ha_snake_case within the broker's limits.
 func toolName(raw string) string {
 	var builder strings.Builder
 	for index, r := range raw {

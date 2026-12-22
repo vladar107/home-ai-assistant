@@ -37,8 +37,8 @@ const (
 	resultLimit     = 16 << 10
 )
 
-// morning is 08:00 in Amsterdam on the day the trip fixtures plan for; the disruption fixture was
-// captured at about 18:15 the evening before.
+// 08:00 in Amsterdam on the day the trip fixtures plan for; the disruption fixture was captured at
+// about 18:15 the evening before.
 var morning = time.Date(2026, 10, 5, 6, 0, 0, 0, time.UTC)
 
 type clock struct {
@@ -75,8 +75,6 @@ func (b *lockedBuffer) String() string {
 	return b.buffer.String()
 }
 
-// simulator stands in for the NS gateway: it serves fixtures by endpoint path, insists on the
-// subscription key header, and records every request it answers.
 type simulator struct {
 	t *testing.T
 
@@ -126,7 +124,6 @@ func (s *simulator) fail(path string, status int, body string) {
 	})
 }
 
-// seen lists the queries sent to one endpoint path.
 func (s *simulator) seen(path string) []url.Values {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,8 +219,8 @@ func (f *fixture) toolSet(principalID string) agentruntime.ToolSet {
 	return set
 }
 
-// call runs one tool through a real broker turn, so the grant recheck, the size limit, and the
-// untrusted-data prefix all apply.
+// Goes through a real broker turn so the grant recheck, the size limit, and the untrusted-data
+// prefix all apply.
 func (f *fixture) call(name string, arguments any) agentruntime.ToolResult {
 	f.t.Helper()
 	set := f.toolSet("alice")
@@ -249,8 +246,7 @@ func (f *fixture) callWith(set agentruntime.ToolSet, name string, arguments any)
 	return result
 }
 
-// start runs one tool for alice in the background under ctx; the executor reports failures in the
-// result, so nothing in the goroutine needs the test.
+// The executor reports failures in the result, so nothing in the goroutine needs the test.
 func (f *fixture) start(ctx context.Context, name string, arguments any) <-chan agentruntime.ToolResult {
 	f.t.Helper()
 	set := f.toolSet("alice")
@@ -484,8 +480,6 @@ func TestTripsByArrivalSendTheLocalOffset(t *testing.T) {
 	wantError(t, f.call("ns_trips", map[string]any{"from": "Amersfoort Schothorst", "to": "Utrecht Centraal", "date_time": "tomorrow 9"}), "YYYY-MM-DDTHH:MM")
 }
 
-// Extra transfer time is the NS app setting that makes NS plan only connections with that much more
-// time at each change, so a user who wants longer changes between trains gets them from NS itself.
 func TestTripsWithExtraTransferTimeAskNSForIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -926,8 +920,6 @@ func TestOVFietsWithoutTheProductNamesTheSubscription(t *testing.T) {
 
 const nsTimeLayout = "2006-01-02T15:04:05-0700"
 
-// tripsVariant is trips.json with its first trip changed by change, which gets the trip's JSON
-// object and its legs.
 func tripsVariant(t *testing.T, change func(trip map[string]any, legs []map[string]any)) []byte {
 	t.Helper()
 	var response map[string]any
@@ -947,7 +939,6 @@ func tripsVariant(t *testing.T, change func(trip map[string]any, legs []map[stri
 	return data
 }
 
-// late delays a stop's actual time by minutes.
 func late(t *testing.T, stop any, minutes int) {
 	t.Helper()
 	fields := stop.(map[string]any)
@@ -1175,7 +1166,6 @@ func TestDepartureChecksNormalizeTheStatus(t *testing.T) {
 		})
 	}
 
-	// A train NS leaves out of its trip plans but shows as cancelled on the board is cancelled.
 	f.clock.advance(time.Minute)
 	f.server.serve("v3/trips", fixtureBytes(t, "trips.json"))
 	f.server.serve("v2/departures", fixtureBytes(t, "departures.json"))
@@ -1187,7 +1177,6 @@ func TestDepartureChecksNormalizeTheStatus(t *testing.T) {
 		t.Fatalf("departures = %+v", departures)
 	}
 
-	// A failed request is a failed check for that departure, never a status.
 	f.clock.advance(time.Minute)
 	f.server.fail("v3/trips", http.StatusServiceUnavailable, "{}")
 	departures, err = f.service.CheckDepartures(t.Context(), "alice", transit.DepartureQuery{From: "AMFS", To: "UT", Date: day, Times: []transit.Clock{clock("07:56")}})
@@ -1222,7 +1211,6 @@ func TestDepartureChecksLookPastTrainsALaterOneBeats(t *testing.T) {
 		t.Fatal(err)
 	}
 	full := fixtureBytes(t, "trips.json")
-	// plans answers each addChangeTime with its body; a step it does not list fails.
 	plans := func(bodies map[string][]byte) {
 		f.clock.advance(time.Minute)
 		f.server.route("v3/trips", func(w http.ResponseWriter, r *http.Request) {
@@ -1275,7 +1263,6 @@ func TestDepartureChecksLookPastTrainsALaterOneBeats(t *testing.T) {
 		t.Fatalf("change times asked = %q, want the steps up to the first that finds the train", got)
 	}
 
-	// A train no step finds is looked up on the board, and stays not in the timetable.
 	asked = len(f.server.seen("v3/trips"))
 	plans(map[string][]byte{"": hidden, "10": hidden, "20": hidden, "30": hidden})
 	departures, err = f.service.CheckDepartures(t.Context(), "alice", transit.DepartureQuery{From: "AMFS", To: "UT", Date: day, Times: []transit.Clock{clock("07:56")}})
@@ -1286,7 +1273,6 @@ func TestDepartureChecksLookPastTrainsALaterOneBeats(t *testing.T) {
 		t.Fatalf("change times asked = %q", got)
 	}
 
-	// A retry that fails leaves the train unknown, so the check failed.
 	asked = len(f.server.seen("v3/trips"))
 	plans(map[string][]byte{"": hidden})
 	departures, err = f.service.CheckDepartures(t.Context(), "alice", transit.DepartureQuery{From: "AMFS", To: "UT", Date: day, Times: []transit.Clock{clock("07:56")}})
@@ -1327,7 +1313,6 @@ func TestDisruptionsAreStructuredWithTheirStations(t *testing.T) {
 	}
 }
 
-// tripsEdited is trips.json with its trips, as JSON objects, changed by change.
 func tripsEdited(t *testing.T, change func(trips []map[string]any) []map[string]any) []byte {
 	t.Helper()
 	var response map[string]any
@@ -1398,7 +1383,6 @@ func TestAlternativesPlanTheNextTripsThatRun(t *testing.T) {
 		return steps
 	}
 
-	// Trips that left before the time are left out, and a direct first trip needs no retry.
 	found, err := f.service.Alternatives(ctx, "alice", transit.AlternativeQuery{From: "AMFS", To: "Utrecht", At: at("08:05"), Limit: 3})
 	if err != nil || summary(found) != "08:12→08:39 on time, 08:26→08:53 on time, 08:34→08:53 on time" {
 		t.Fatalf("alternatives from 08:05 = %s %v", summary(found), err)
@@ -1410,8 +1394,7 @@ func TestAlternativesPlanTheNextTripsThatRun(t *testing.T) {
 		t.Fatalf("legs = %+v", found[0])
 	}
 
-	// The first trip changes trains in 2 minutes, so NS is asked with 10 extra minutes: its later
-	// connection for the same first train is noted on that trip, and a new first train joins in.
+	// The first trip changes trains in 2 minutes, so NS is asked again with 10 extra minutes.
 	asked := len(f.server.seen("v3/trips"))
 	found, err = f.service.Alternatives(ctx, "alice", transit.AlternativeQuery{From: "AMFS", To: "Utrecht", At: at("07:57"), Limit: 6})
 	if err != nil || summary(found) != "08:04→08:23 on time, 08:12→08:39 on time, 08:26→08:53 on time, 08:26→08:53 on time +10, 08:34→08:53 on time" {
@@ -1430,7 +1413,6 @@ func TestAlternativesPlanTheNextTripsThatRun(t *testing.T) {
 		t.Fatalf("limited alternatives = %s %v", summary(found), err)
 	}
 
-	// A cancelled trip is never an alternative; the first one left changes with time to spare.
 	f.clock.advance(time.Minute)
 	f.server.serve("v3/trips", tripsEdited(t, func(trips []map[string]any) []map[string]any {
 		trips[1]["status"] = "CANCELLED"

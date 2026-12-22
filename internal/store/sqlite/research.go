@@ -34,8 +34,8 @@ func (s *Store) LoadResearchNotes(ctx context.Context, principalID string) (rese
 	return notes, true, nil
 }
 
-// SaveResearchNotes keeps the outside and private marks in the statement that replaces the notes,
-// so they cannot be lost between a read and the write.
+// The marks are kept in the statement that replaces the notes, so they cannot be lost between a
+// read and the write.
 func (s *Store) SaveResearchNotes(ctx context.Context, principalID string, notes research.Notes) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("save research notes: SQLite store is not open")

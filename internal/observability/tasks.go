@@ -52,8 +52,6 @@ func (t *Telemetry) createTaskInstruments(meter metric.Meter) error {
 	return nil
 }
 
-// StartTask opens the root span of one run of a background task, so its model and tool calls form
-// one trace, and returns the function that ends it with the outcome and what the task used.
 func (t *Telemetry) StartTask(ctx context.Context, principal string) (context.Context, func(string, int, int, int64, int64)) {
 	principal = labelOr(principal, "unknown")
 	ctx, span := t.tracer.Start(trace.ContextWithSpanContext(ctx, trace.SpanContext{}), "home_agent.task.run",

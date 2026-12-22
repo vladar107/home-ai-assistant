@@ -31,7 +31,6 @@ func apiError(class google.ErrorClass, status int) error {
 	return &google.Error{Product: product, Class: class, Status: status}
 }
 
-// errorClass is the class of a failed Gmail API request, and empty for any other error.
 func errorClass(err error) google.ErrorClass {
 	if gmailErr, ok := google.ProductError(err, product); ok {
 		return gmailErr.Class
@@ -44,8 +43,6 @@ type ClientConfig struct {
 	HTTPClient *http.Client
 }
 
-// Client talks to the Gmail API with a principal's access token passed on every call; it holds no
-// user credential itself.
 type Client struct {
 	apiBaseURL string
 	httpClient *http.Client
@@ -110,7 +107,6 @@ func (c *Client) do(request *http.Request, access string, out any) error {
 	return nil
 }
 
-// MessageList is one page of a search: the matching ids, and the token of the next page.
 type MessageList struct {
 	Messages []struct {
 		ID string `json:"id"`
@@ -123,8 +119,6 @@ func (c *Client) ListMessages(ctx context.Context, access, query string, limit i
 	return c.ListMessagesPage(ctx, access, query, "", limit)
 }
 
-// ListMessagesPage lists one page of a search, the first when pageToken is empty, else the one
-// the previous page's NextPageToken names.
 func (c *Client) ListMessagesPage(ctx context.Context, access, query, pageToken string, limit int) (MessageList, error) {
 	values := url.Values{
 		"q":          {query},
@@ -138,7 +132,6 @@ func (c *Client) ListMessagesPage(ctx context.Context, access, query, pageToken 
 	return list, err
 }
 
-// Message is the part of a Gmail message resource the tools read.
 type Message struct {
 	ID           string   `json:"id"`
 	ThreadID     string   `json:"threadId"`
@@ -146,8 +139,7 @@ type Message struct {
 	Snippet      string   `json:"snippet"`
 	InternalDate string   `json:"internalDate"`
 	Payload      Part     `json:"payload"`
-	// Account is the address of the mailbox the message was read from.
-	Account string `json:"-"`
+	Account      string   `json:"-"`
 }
 
 type Part struct {
@@ -165,8 +157,8 @@ type Part struct {
 	Parts []Part `json:"parts"`
 }
 
-// HeaderValues returns every value of the top-level header, matched without regard to case, since
-// Gmail keeps the sender's spelling, such as Message-Id.
+// Gmail keeps the sender's spelling of a header, such as Message-Id, so the name is matched without
+// regard to case.
 func (m Message) HeaderValues(name string) []string {
 	var values []string
 	for _, candidate := range m.Payload.Headers {
@@ -179,19 +171,15 @@ func (m Message) HeaderValues(name string) []string {
 
 var metadataHeaders = []string{"From", "To", "Cc", "Subject", "Date"}
 
-// InboundHeaders are the headers the assistant's own mailbox reads to route a message to its
-// principals and announce it.
 var InboundHeaders = []string{
 	"Delivered-To", "To", "Cc", "From", "Reply-To", "Subject", "Date",
 	"Authentication-Results", "Message-ID", "References", "In-Reply-To",
 }
 
-// MessageMetadata reads headers, labels, and the snippet without the body.
 func (c *Client) MessageMetadata(ctx context.Context, access, id string) (Message, error) {
 	return c.MessageHeaders(ctx, access, id, metadataHeaders)
 }
 
-// MessageHeaders reads the named headers, labels, and the snippet without the body.
 func (c *Client) MessageHeaders(ctx context.Context, access, id string, headers []string) (Message, error) {
 	var message Message
 	err := c.get(ctx, access, "/gmail/v1/users/me/messages/"+url.PathEscape(id), url.Values{
@@ -207,7 +195,6 @@ func (c *Client) MessageFull(ctx context.Context, access, id string) (Message, e
 	return message, err
 }
 
-// ThreadMetadata reads a thread's messages with their labels and the named headers, without bodies.
 func (c *Client) ThreadMetadata(ctx context.Context, access, id string, headers []string) ([]Message, error) {
 	var thread struct {
 		Messages []Message `json:"messages"`
@@ -219,20 +206,15 @@ func (c *Client) ThreadMetadata(ctx context.Context, access, id string, headers 
 	return thread.Messages, err
 }
 
-// MessageRef identifies a message with the labels it carries.
 type MessageRef struct {
 	ID       string   `json:"id"`
 	ThreadID string   `json:"threadId"`
 	LabelIDs []string `json:"labelIds"`
 }
 
-// Send sends raw, a complete RFC 5322 message, in the thread when threadID is not empty; Gmail
-// files it there only when its In-Reply-To or References points into the thread and its subject
-// matches, and may give it its own Message-ID, so read that back with MessageHeaders. It is sent
-// once and never repeated. A failure of class ErrorUnavailable (a refused or broken connection, a
-// timeout, a 5xx, or a 200 whose body cannot be read) means the message was possibly sent; any
-// other class, such as ErrorInvalid, ErrorUnauthorized, ErrorForbidden, ErrorNotFound or
-// ErrorRateLimited, means Gmail refused it and nothing was sent.
+// Sent once and never repeated: ErrorUnavailable means the message was possibly sent, any other
+// class that nothing was. Gmail may give it its own Message-ID, and threads it only when its
+// In-Reply-To or References and its subject match.
 func (c *Client) Send(ctx context.Context, access string, raw []byte, threadID string) (MessageRef, error) {
 	body, err := json.Marshal(struct {
 		Raw      string `json:"raw"`
@@ -257,21 +239,18 @@ func (c *Client) Send(ctx context.Context, access string, raw []byte, threadID s
 	return sent, err
 }
 
-// ErrHistoryExpired is History's failure when Gmail no longer keeps the changes after the start
-// id, which it answers with 404. The error also carries the Gmail not-found class.
+// Gmail answers 404 when it no longer keeps the changes after the start id; the error also carries
+// the not-found class.
 var ErrHistoryExpired = errors.New("gmail history start id expired")
 
-// HistoryPage is one page of the messages added to the mailbox after a history id.
 type HistoryPage struct {
 	Added         []MessageRef
 	NextPageToken string
-	// HistoryID is the mailbox's current history id.
-	HistoryID string
+	HistoryID     string
 }
 
-// History lists the messages added after startHistoryID, a page at a time. A start id Gmail no
-// longer keeps fails with ErrHistoryExpired; the caller then lists the mailbox again and restarts
-// from Profile's history id.
+// After ErrHistoryExpired the caller lists the mailbox again and restarts from Profile's history
+// id.
 func (c *Client) History(ctx context.Context, access, startHistoryID, pageToken string) (HistoryPage, error) {
 	query := url.Values{"startHistoryId": {startHistoryID}, "historyTypes": {"messageAdded"}}
 	if pageToken != "" {
@@ -301,13 +280,11 @@ func (c *Client) History(ctx context.Context, access, startHistoryID, pageToken 
 	return page, nil
 }
 
-// Profile is the mailbox's address and its current history id.
 type Profile struct {
 	EmailAddress string `json:"emailAddress"`
 	HistoryID    string `json:"historyId"`
 }
 
-// Profile reads the mailbox's address and the history id to start reading History from.
 func (c *Client) Profile(ctx context.Context, access string) (Profile, error) {
 	var profile Profile
 	err := c.get(ctx, access, "/gmail/v1/users/me/profile", nil, &profile)

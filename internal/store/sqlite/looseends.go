@@ -17,8 +17,8 @@ var _ looseend.Repository = (*Store)(nil)
 const looseEndColumns = `id, principal_id, kind, title, counterpart, due_at, due_all_day, nudge_on, nudged_on, source, account, source_ref,
 	thread_ref, outside, status, created_at, updated_at`
 
-// CreateLooseEnd checks the key, the thread merge, and the open cap in the transaction that
-// stores the item, so two scans cannot both add the same deadline or pass the cap.
+// Checked in the transaction that stores the item, so two scans cannot both add the same deadline
+// or pass the cap.
 func (s *Store) CreateLooseEnd(ctx context.Context, insert looseend.Insert) (looseend.Outcome, string, error) {
 	if s == nil || s.db == nil {
 		return "", "", fmt.Errorf("create loose end: SQLite store is not open")
@@ -57,9 +57,6 @@ func (s *Store) FindLooseEnd(ctx context.Context, insert looseend.Insert) (loose
 	return matchLooseEnd(ctx, s.db, insert)
 }
 
-// matchLooseEnd finds the item that keeps the insert's item out: one with the same key, or an open
-// or tombstoned one of the same kind, account, and thread due on the same local day. It returns an
-// empty outcome when there is none.
 func matchLooseEnd(ctx context.Context, db queryRower, insert looseend.Insert) (looseend.Outcome, string, error) {
 	item := insert.Item
 	var id string
@@ -242,7 +239,6 @@ func (s *Store) LoadLooseEndScan(ctx context.Context, principalID string) (loose
 	return state, true, nil
 }
 
-// CreateLooseEndScan keeps a backfill window only while both of its bounds are set.
 func (s *Store) CreateLooseEndScan(ctx context.Context, principalID string, state looseend.ScanState) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("create loose end scan: SQLite store is not open")
@@ -261,7 +257,6 @@ func (s *Store) CreateLooseEndScan(ctx context.Context, principalID string, stat
 	return nil
 }
 
-// SaveLooseEndScan keeps a backfill window only while both of its bounds are set.
 func (s *Store) SaveLooseEndScan(ctx context.Context, principalID string, state looseend.ScanState) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("save loose end scan: SQLite store is not open")

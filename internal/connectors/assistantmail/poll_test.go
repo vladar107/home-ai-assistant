@@ -54,7 +54,6 @@ func newHarness(t *testing.T, configure ...func(*assistantmail.Config)) *harness
 	return newHarnessAt(t, mailbox, configure...)
 }
 
-// newHarnessAt is a harness whose mailbox has the address.
 func newHarnessAt(t *testing.T, address string, configure ...func(*assistantmail.Config)) *harness {
 	t.Helper()
 	ctx := t.Context()
@@ -102,8 +101,6 @@ func newHarnessAt(t *testing.T, address string, configure ...func(*assistantmail
 	return h
 }
 
-// restart builds the service again over the same store, simulator, chat, and metrics, as a new
-// process would.
 func (h *harness) restart() {
 	h.t.Helper()
 	service, err := assistantmail.NewService(h.cfg)
@@ -119,8 +116,6 @@ func (h *harness) restart() {
 	h.notices = h.cfg.Notices
 }
 
-// authorize plays the operator's one-time authorization of the mailbox's own client and returns
-// its refresh token.
 func authorize(t *testing.T, sim *googlesim.Simulator, tokens *google.Client, account string) string {
 	t.Helper()
 	challenge := sha256.Sum256([]byte(verifier))
@@ -145,7 +140,6 @@ func authorize(t *testing.T, sim *googlesim.Simulator, tokens *google.Client, ac
 	return granted.Refresh
 }
 
-// poll polls once and waits for the triage it started.
 func (h *harness) poll() {
 	h.t.Helper()
 	if err := h.service.Poll(h.ctx); err != nil {
@@ -156,7 +150,7 @@ func (h *harness) poll() {
 	}
 }
 
-// start runs the first poll, which only sets the cursor.
+// The first poll only sets the cursor.
 func (h *harness) start() {
 	h.t.Helper()
 	h.poll()
@@ -176,7 +170,6 @@ func (h *harness) deliver(recipient string, message googlesim.Message) string {
 	return h.sim.DeliverTo(recipient, message)
 }
 
-// routes returns the principals the message was routed to.
 func (h *harness) routes(gmailID string) []string {
 	h.t.Helper()
 	var principals []string
@@ -211,7 +204,6 @@ func (h *harness) cursor() string {
 	return cursor
 }
 
-// expireCursor makes Gmail forget the history from the stored cursor on.
 func (h *harness) expireCursor() {
 	h.t.Helper()
 	cursor, err := strconv.ParseUint(h.cursor(), 10, 64)
@@ -231,13 +223,11 @@ func (h *harness) listRequests() int {
 	return count
 }
 
-// googleRequests counts the requests made to Google, token refreshes included.
 func (h *harness) googleRequests() int {
 	return len(h.sim.Requests())
 }
 
-// headerReads counts the reads that route the message, which ask for its Delivered-To; a notice
-// reads other headers.
+// Only the reads that route a message ask for its Delivered-To.
 func (h *harness) headerReads(gmailID string) int {
 	count := 0
 	for _, request := range h.sim.Requests() {
@@ -420,7 +410,6 @@ func TestHistoryIsReadAcrossPagesBeforeTheCursorMoves(t *testing.T) {
 		t.Fatalf("cursor stayed at %s", after)
 	}
 
-	// Nothing new: the next poll reads one empty page and records nothing.
 	h.poll()
 	if got := h.metrics.count("routed"); got != 5 {
 		t.Fatalf("routed = %d", got)
@@ -851,7 +840,6 @@ func (h *harness) shutdown(budget time.Duration) {
 	}
 }
 
-// stuckSwitches holds the first switch read until released, as a stuck poll would.
 type stuckSwitches struct {
 	reader  integration.SwitchReader
 	entered chan struct{}
@@ -875,8 +863,7 @@ type metrics struct {
 	noticesBy map[string]int
 	triagesBy map[string]int
 	routineBy map[string]int
-	// polled hears each poll's outcome, for a test that waits on the loop.
-	polled chan string
+	polled    chan string
 }
 
 func (m *metrics) RecordAssistantMailPoll(_ context.Context, outcome string) {

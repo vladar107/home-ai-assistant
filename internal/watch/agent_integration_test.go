@@ -20,9 +20,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// fakeChecks stands in for the conversation service's check turn: it records each turn's message
-// and whether it was told its instructions are untrusted, signals started, and answers with the
-// reply currently set, after the gate opens when one is set.
 type fakeChecks struct {
 	started    chan struct{}
 	mu         sync.Mutex
@@ -95,7 +92,6 @@ func newAgentEngine(t *testing.T) *agentEngine {
 	return agentEngineOn(t, newHomeEngine(t))
 }
 
-// newRewritingAgentEngine is an agent engine whose service rewrites alerts with the rewriter.
 func newRewritingAgentEngine(t *testing.T, rewriter watch.Rewriter) *agentEngine {
 	t.Helper()
 	e := newEngine(t)
@@ -109,7 +105,6 @@ func agentEngineOn(t *testing.T, h *homeEngine) *agentEngine {
 	return agentEngineReading(t, h, nil)
 }
 
-// agentEngineReading is an agent engine whose evaluator reads the user's own saved details.
 func agentEngineReading(t *testing.T, h *homeEngine, details personal.Reader) *agentEngine {
 	t.Helper()
 	a := &agentEngine{homeEngine: h, checks: &fakeChecks{started: make(chan struct{}, 16)}, finished: make(chan struct{}, 16)}
@@ -140,7 +135,6 @@ func (a *agentEngine) waitFinished() {
 	}
 }
 
-// waitStarted waits for count checks to have started.
 func (a *agentEngine) waitStarted(count int) {
 	a.t.Helper()
 	for range count {
@@ -152,8 +146,6 @@ func (a *agentEngine) waitStarted(count int) {
 	}
 }
 
-// check runs one whole agent check at the local time: the cycle that starts it and, once it has
-// finished, the cycle that collects its answer.
 func (a *agentEngine) check(local string, reply turn.ScheduledReply) {
 	a.t.Helper()
 	a.checks.answer(reply)
@@ -167,7 +159,6 @@ func (a *agentEngine) check(local string, reply turn.ScheduledReply) {
 	a.service.Cycle(a.ctx)
 }
 
-// wantAlert expects exactly one message, to alice, containing every given text.
 func (a *agentEngine) wantAlert(contains ...string) {
 	a.t.Helper()
 	sent := a.wantSent(1)
@@ -183,7 +174,6 @@ func verdict(met bool, value, headline string) turn.ScheduledReply {
 	return turn.ScheduledReply{Text: "I searched the airline's fares.\n\n" + string(encoded)}
 }
 
-// linked is a met verdict with details and the given links, each a title and an address.
 func linked(value, headline, details string, links ...[2]string) turn.ScheduledReply {
 	entries := make([]map[string]string, 0, len(links))
 	for _, link := range links {
@@ -193,7 +183,6 @@ func linked(value, headline, details string, links ...[2]string) turn.ScheduledR
 	return turn.ScheduledReply{Text: "I searched the listings.\n\n" + string(encoded)}
 }
 
-// agentSpec is a stored agent watch with the given triggers, enter alone when none are given.
 func agentSpec(triggers ...string) watch.Spec {
 	if len(triggers) == 0 {
 		triggers = []string{watch.TriggerEnter}
@@ -214,10 +203,6 @@ func agentSpec(triggers ...string) watch.Spec {
 	}
 }
 
-// A first answer that does not meet the condition stays silent, the met answer alerts once, the
-// same answer again and a new value without the change trigger stay silent, and the next day
-// starts from the last answer, so nothing is reported again at midnight. Checks keep the interval
-// and each turn is told the value last reported and the local time.
 func TestAgentWatchAlertsOnlyWhenTheAnswerChanges(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec(watch.TriggerEnter))
@@ -267,7 +252,6 @@ func TestAgentWatchAlertsOnlyWhenTheAnswerChanges(t *testing.T) {
 	}
 }
 
-// failingDetails reads the saved details from the store, and fails while fail is set.
 type failingDetails struct {
 	personal.Reader
 	fail atomic.Bool
@@ -280,9 +264,6 @@ func (f *failingDetails) PersonalDetails(ctx context.Context, principalID string
 	return f.Reader.PersonalDetails(ctx, principalID)
 }
 
-// A reported value holding the user's own saved details is stored withheld, so neither the watch's
-// state nor the next check's message keeps it, and the log names neither. A failed read of the
-// details fails the check instead of storing the value unchecked.
 func TestAgentWatchKeepsTheUsersOwnDetailsOutOfTheValue(t *testing.T) {
 	h := newHomeEngine(t)
 	if err := h.store.SetPersonalDetail(h.ctx, "alice", personal.Phone, "+44 20 7946 0958"); err != nil {
@@ -326,8 +307,6 @@ func TestAgentWatchKeepsTheUsersOwnDetailsOutOfTheValue(t *testing.T) {
 	}
 }
 
-// With change, a new value while the condition holds alerts again, and with clear, the end of the
-// condition after an alert sends one message; without them neither does.
 func TestAgentWatchChangeAndClearAreOptIn(t *testing.T) {
 	t.Run("asked", func(t *testing.T) {
 		a := newAgentEngine(t)
@@ -358,8 +337,6 @@ func TestAgentWatchChangeAndClearAreOptIn(t *testing.T) {
 	})
 }
 
-// A reply without a valid answer object, a check that reports it could not be done, and a failed
-// turn are failed checks: three in a row give one notice, and the next good answer counts again.
 func TestAgentWatchCountsUnreadableAnswersAsFailures(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())
@@ -379,8 +356,6 @@ func TestAgentWatchCountsUnreadableAnswersAsFailures(t *testing.T) {
 	a.wantAlert("Down to €140.")
 }
 
-// A check runs in the background: a slow one does not hold back a home watch in the same cycle,
-// each principal runs one check at a time, and at most two run at once.
 func TestAgentChecksRunInTheBackground(t *testing.T) {
 	a := newAgentEngine(t)
 	// The users file holds two users and bootstrapping it revokes everyone else, so a third
@@ -431,8 +406,7 @@ func TestAgentChecksRunInTheBackground(t *testing.T) {
 	}
 }
 
-// A principal no longer on the allowlist has no checks run, so a removed user's watches spend
-// nothing on their subscription.
+// A removed user's watches must spend nothing on their subscription.
 func TestAgentChecksSkipARevokedPrincipal(t *testing.T) {
 	a := newAgentEngine(t)
 	db := testutil.OpenDB(t, a.path)
@@ -461,8 +435,6 @@ func sameStarts(principals []string, want ...string) bool {
 	return slices.Equal(got, want)
 }
 
-// A check that finishes after its watch was edited is thrown away, and the edited watch is checked
-// afresh.
 func TestAgentCheckOfAnEditedWatchIsDiscarded(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())
@@ -492,7 +464,6 @@ func TestAgentCheckOfAnEditedWatchIsDiscarded(t *testing.T) {
 	}
 }
 
-// A watch with an end date runs through that day and is deleted after it.
 func TestAgentWatchEndsAfterItsLastDay(t *testing.T) {
 	a := newAgentEngine(t)
 	spec := agentSpec()
@@ -521,8 +492,6 @@ func agentArguments(change func(arguments, check map[string]any)) map[string]any
 	return arguments
 }
 
-// The model gives a name, an instruction, and a condition; the defaults fill the rest, invalid
-// checks are refused, and each user keeps at most five agent watches, also when confirming.
 func TestAgentWatchProposalValidatesAndLimits(t *testing.T) {
 	a := newAgentEngine(t)
 	a.clock.Set(t, "2026-09-28 10:00")
@@ -580,8 +549,6 @@ func TestAgentWatchProposalValidatesAndLimits(t *testing.T) {
 	}
 }
 
-// Agent alerts reach the next turn through their own notice source, which says when the check
-// read private content, while home and transit alerts stay ordinary notices.
 func TestAgentAlertsAreKeptApartForTheNextTurn(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())
@@ -608,9 +575,6 @@ func TestAgentAlertsAreKeptApartForTheNextTurn(t *testing.T) {
 	}
 }
 
-// An alert carries a line for the page of each thing the check found, between the headline and the
-// details. Addresses that are not plain https ones and entries past the fifth are dropped without
-// failing the check, and other links alone are not a change.
 func TestAgentWatchAlertLinksWhatItFound(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec(watch.TriggerEnter, watch.TriggerChange))
@@ -658,8 +622,6 @@ func TestAgentWatchAlertLinksWhatItFound(t *testing.T) {
 	}
 }
 
-// A title cannot form markup, a hidden or second link, or a second line, nor reverse the address
-// after it, and a headline or details line cannot pass for a link line.
 func TestAgentWatchLinkTitlesArePlainText(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())
@@ -684,8 +646,6 @@ func TestAgentWatchLinkTitlesArePlainText(t *testing.T) {
 	}
 }
 
-// Five links with the longest titles and addresses kept, under the longest headline and details,
-// still fit one message.
 func TestAgentWatchAlertWithLongLinksFitsOneMessage(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())
@@ -712,9 +672,6 @@ func TestAgentWatchAlertWithLongLinksFitsOneMessage(t *testing.T) {
 	}
 }
 
-// The rewrite into the watch's language never sees a link line: the addresses come back exactly and
-// in place, their digits are not held against the rewrite, and a rewrite that did not keep the
-// original's lines carries them at its end.
 func TestAgentWatchRewriteLeavesLinksAlone(t *testing.T) {
 	rewriter := &fakeRewriter{}
 	a := newRewritingAgentEngine(t, rewriter)
@@ -775,8 +732,6 @@ func TestAgentWatchRewriteLeavesLinksAlone(t *testing.T) {
 	}
 }
 
-// The note of an alert for the next turn is cut before a link that would not fit whole, never
-// inside its address.
 func TestAgentNoticeDoesNotCutAnAddress(t *testing.T) {
 	a := newAgentEngine(t)
 	a.create("alice", watchID, agentSpec())

@@ -54,7 +54,6 @@ func config(t *testing.T) pi.Config {
 	}
 }
 
-// newRuntime provisions the default principal the way the connection ceremony will.
 func newRuntime(t *testing.T, cfg pi.Config) *pi.Runtime {
 	t.Helper()
 	r := newUnprovisionedRuntime(t, cfg)
@@ -169,7 +168,6 @@ func TestProcessConfigurationAndSessionContinuity(t *testing.T) {
 			t.Fatalf("%s permissions: info=%v err=%v", directory, info, err)
 		}
 	}
-	// A new adapter process must use the same persisted session history.
 	r = newUnprovisionedRuntime(t, cfg)
 	for _, tc := range []struct{ session, want string }{{"session-one", "amber"}, {"session-two", "nothing remembered"}} {
 		result, err := r.Run(context.Background(), request(tc.session, "recall"), &eventSink{})
@@ -209,8 +207,6 @@ func TestPromptCarriesImages(t *testing.T) {
 	}
 }
 
-// Pi repeats the prompt's images in the events that carry the user's message, so photos can make one
-// event longer than the limit every other event keeps.
 func TestImagesRepeatedInAnEventDoNotFailTheTurn(t *testing.T) {
 	t.Parallel()
 	r := newRuntime(t, config(t))
@@ -583,8 +579,6 @@ func assertProcessStopped(t *testing.T, report pifixture.Report) {
 	}
 }
 
-// assertNoTurnStarted fails when the adapter prepared a session directory or a child wrote a
-// report, either of which would mean a process ran under the profiles root.
 func assertNoTurnStarted(t *testing.T, cfg pi.Config) {
 	t.Helper()
 	err := filepath.WalkDir(cfg.ProfilesDir, func(path string, entry fs.DirEntry, err error) error {
@@ -601,7 +595,6 @@ func assertNoTurnStarted(t *testing.T, cfg pi.Config) {
 	}
 }
 
-// webSearchConfig points the runtime at a stand-in extension file; the fixture never loads it.
 func webSearchConfig(t *testing.T) pi.Config {
 	t.Helper()
 	cfg := config(t)
@@ -638,7 +631,6 @@ func TestWebSearchTurnLoadsOnlyTheSearchExtension(t *testing.T) {
 	if result.Response != "Searching.\n\nfound: synthetic search answer" {
 		t.Fatalf("response = %q", result.Response)
 	}
-	// The search's query reaches the sink with its call, so the turn's record can name it.
 	if !slices.ContainsFunc(sink.events, func(event agentruntime.Event) bool {
 		return event.Type == "tool_call" && event.Text == "web_search" && event.CallID == "call-1" && string(event.Arguments) == `{"query":"synthetic query"}`
 	}) {

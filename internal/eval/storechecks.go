@@ -16,8 +16,6 @@ type storeEvaluator func(ctx context.Context, raw json.RawMessage, env CheckEnv)
 
 var storeEvaluators = map[string]storeEvaluator{}
 
-// registerStoreCheck registers a store check's shape with the case loader and its evaluator with
-// the checks.
 func registerStoreCheck(name string, validate func(json.RawMessage) error, evaluate storeEvaluator) {
 	DefaultRegistry.RegisterStoreCheck(name, validate)
 	storeEvaluators[name] = evaluate
@@ -40,7 +38,6 @@ func storeCheckName(raw json.RawMessage) (string, error) {
 	return head.Check, nil
 }
 
-// bounds is how many matching rows a check wants: exactly Count, or between Min and Max.
 type bounds struct {
 	Count *int `json:"count,omitempty"`
 	Min   *int `json:"min,omitempty"`
@@ -64,8 +61,7 @@ func (b bounds) validate() error {
 	return nil
 }
 
-// verify holds when n is within the bounds; without any bounds a filtered check wants at least one
-// match.
+// Without any bounds a filtered check wants at least one match.
 func (b bounds) verify(what string, n int, filtered bool) error {
 	switch {
 	case b.Count != nil:
@@ -85,9 +81,7 @@ func (b bounds) verify(what string, n int, filtered bool) error {
 	return nil
 }
 
-// jobsCheck counts the principal's scheduled jobs that match every filter it sets. Seeded jobs and
-// the Heads-up job count too. At is a local time in the job's zone, as 2026-03-10T15:00; Cron is
-// compared as written; Recurring selects jobs with a cron schedule or without one.
+// Seeded jobs and the Heads-up job count too.
 type jobsCheck struct {
 	Check          string `json:"check"`
 	Name           string `json:"name,omitempty"`
@@ -185,8 +179,6 @@ func describeJob(job schedule.Job, fallback *time.Location) string {
 	return fmt.Sprintf("%q %s", job.Name, when)
 }
 
-// memoryCheck counts the principal's memory entries, those containing Contains when it is set
-// (compared without case) and of Kind when it is set.
 type memoryCheck struct {
 	Check    string `json:"check"`
 	Contains string `json:"contains,omitempty"`
@@ -227,9 +219,6 @@ func checkMemory(ctx context.Context, raw json.RawMessage, env CheckEnv) error {
 	return check.verify("matching memory entr(ies)", matching, check.Contains != "" || check.Kind != "")
 }
 
-// looseEndsCheck counts the principal's loose ends, in any status, that match every filter it sets.
-// TitleContains and Counterpart are compared without case; Due is the local due date, YYYY-MM-DD,
-// or the local due time, YYYY-MM-DDTHH:MM, in the case's zone.
 type looseEndsCheck struct {
 	Check         string `json:"check"`
 	Kind          string `json:"kind,omitempty"`

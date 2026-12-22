@@ -33,9 +33,7 @@ import (
 )
 
 const (
-	// OverpassPath is the interpreter's path under the server's URL.
-	OverpassPath = "/api/interpreter"
-	// TransitousPrefix is the path under the server's URL the connector's TransitousURL takes.
+	OverpassPath     = "/api/interpreter"
 	TransitousPrefix = "/transitous"
 
 	reverseSlackMeters = 100
@@ -47,14 +45,12 @@ type Seed struct {
 	Reverse  []Reverse `json:"reverse"`
 }
 
-// Element is one map object: a node at Lat and Lon, with its OpenStreetMap tags.
 type Element struct {
 	Lat  float64           `json:"lat"`
 	Lon  float64           `json:"lon"`
 	Tags map[string]string `json:"tags"`
 }
 
-// Reverse is what the reverse geocoder says about the point nearest it, within 100 m.
 type Reverse struct {
 	Lat         float64 `json:"lat"`
 	Lon         float64 `json:"lon"`
@@ -72,7 +68,6 @@ type Area struct {
 	Zip        bool    `json:"zip"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -98,13 +93,11 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	seed Seed
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -119,7 +112,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)
@@ -130,10 +122,8 @@ func New(t testing.TB, raw json.RawMessage) *Server {
 	return s
 }
 
-// OverpassURL is the address for the connector's OverpassURL.
 func (s *Server) OverpassURL() string { return s.URL() + OverpassPath }
 
-// TransitousURL is the address for the connector's TransitousURL.
 func (s *Server) TransitousURL() string { return s.URL() + TransitousPrefix }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {

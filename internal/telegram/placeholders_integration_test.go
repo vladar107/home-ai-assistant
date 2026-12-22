@@ -35,18 +35,11 @@ const (
 	readLandlord    = `gmail_read_message {"account":"alice@example.com","id":"m1"}`
 )
 
-// newPlaceholderHarness runs alice's turns through the real Pi adapter and her connected mailbox,
-// with a memory fact holding a phone number, a reminder holding the landlord's address, a saved
-// route and an agent watch holding them too, and the assistant mailbox's guidance holding her own
-// address on it.
 func newPlaceholderHarness(t *testing.T, hide bool) (*conversationHarness, *googlesim.Simulator, string) {
 	t.Helper()
 	return newPlaceholderHarnessWith(t, harnessOptions{google: googlesim.New(t), placeholders: hide}, mailOnly)
 }
 
-// newPlaceholderHarnessWith is newPlaceholderHarness over the given options, whose Google
-// simulator gets the landlord's mail, with alice's account connected for the grant. The assistant
-// mailbox runs against the options' simulator, or a new one without it.
 func newPlaceholderHarnessWith(t *testing.T, options harnessOptions, grant googlesim.Grant) (*conversationHarness, *googlesim.Simulator, string) {
 	t.Helper()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -79,7 +72,6 @@ func newPlaceholderHarnessWith(t *testing.T, options harnessOptions, grant googl
 	return h, sim, profiles
 }
 
-// lastReport is what the fixture saw in the principal's active conversation.
 func (h *conversationHarness) lastReport(profiles string) pifixture.Report {
 	h.t.Helper()
 	_, runtimeID := h.activeSession("alice")
@@ -125,16 +117,12 @@ func (l *deltaLog) Emit(_ context.Context, event agentruntime.Event) error {
 	return nil
 }
 
-// Mail, memory, jobs, routes, and watches reach the model with tokens in place of addresses and numbers, and the
-// user, tools, and cards see the real values. Tokens work only as the vault issued them, and a
-// vault that fails fails the turn.
 func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 	t.Parallel()
 	h, sim, profiles := newPlaceholderHarness(t, true)
 	landlord := h.token("email", landlordAddress, "example.com")
 	phone := h.token("phone", landlordPhone, "")
 
-	// The fixture reads the mail through the account it got as a token, and sees tokens only.
 	answer := h.talk(4, 101, "fixture:relay "+readLandlord)
 	report := h.lastReport(profiles)
 	if strings.Contains(report.Message, aliceMailbox) || !strings.Contains(report.Message, `{"account":"⟦email-`) {
@@ -159,7 +147,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 		t.Fatalf("answer = %q, want the real values", answer.text)
 	}
 
-	// A streamed run gets each token whole, though the fixture splits it across deltas.
 	deltas := &deltaLog{}
 	taskReply, err := h.engine.RunTask(h.ctx, turn.TaskRun{
 		PrincipalID: "alice", Turn: outbox.TaskTurn("ffff"), SessionID: "66666666-6666-4666-8666-666666666666",
@@ -176,7 +163,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 		t.Fatalf("task reply = %+v", taskReply)
 	}
 
-	// A write call with a token gets the real value, so the card shows it.
 	h.push(textUpdate(5, 101, `fixture:relay `+readLandlord+` then memory_add {"kind":"fact","text":"The landlord's number is $phone."}`))
 	var card sentMessage
 	for range 2 {
@@ -190,7 +176,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 	approvalButtons(t, card.keyboard)
 	h.waitState(5, "delivered")
 
-	// A tool's error is tokenized like its result.
 	failed := h.talk(6, 101, `fixture:relay gmail_search {"query":"rent","account":"bob@example.com"}`)
 	if result := h.lastReport(profiles).Results[0]; !result.IsError || !strings.Contains(result.Text, "mailboxes: ⟦email-") || strings.Contains(result.Text, aliceMailbox) {
 		t.Fatalf("the fixture read the error %+v, want the mailbox as a token", result)
@@ -199,8 +184,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 		t.Fatalf("error answer = %q", failed.text)
 	}
 
-	// A token in outside text is neutralised, and a call with a token the vault never issued, or a
-	// token body without brackets, fails before it reaches the tool.
 	sim.AddMailbox(aliceMailbox, googlesim.Message{
 		ID: "m2", ThreadID: "t2", From: "Notices <notices@example.org>", To: aliceMailbox, Subject: "Notice",
 		Labels: []string{"INBOX"}, Received: time.Date(2026, 9, 28, 8, 0, 0, 0, time.UTC),
@@ -231,9 +214,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 		t.Fatalf("refused calls reached Gmail: %d requests, want %d", after, before)
 	}
 
-	// Earlier conversations hold the tokens the model saw. The history resolves them, so a search
-	// for the real value finds the earlier turn and the model reads the same token back, and the
-	// user's list of conversations shows the value.
 	earlierID, _ := h.activeSession("alice")
 	h.push(textUpdate(10, 101, "/new"))
 	h.wantReply(101, 10, localetest.English(NewSessionReply))
@@ -250,8 +230,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 		t.Fatalf("/sessions = %q, want titles with real values", list.text)
 	}
 
-	// A vault that cannot store a new value fails the turn with the ordinary reply, and so does one
-	// that cannot be read at all, before the model sees anything.
 	sim.AddMailbox(aliceMailbox, googlesim.Message{
 		ID: "m3", ThreadID: "t3", From: "Agent <agent@example.net>", To: aliceMailbox, Subject: "Viewing",
 		Labels: []string{"INBOX"}, Received: time.Date(2026, 9, 28, 9, 0, 0, 0, time.UTC),
@@ -283,8 +261,6 @@ func TestPlaceholdersHideValuesFromTheModelOnly(t *testing.T) {
 	}
 }
 
-// With HOME_AGENT_PLACEHOLDERS=false the fixture sees the values as they are, and a token from an
-// earlier turn still reaches the tool as its value.
 func TestPlaceholdersOffStillResolveEarlierTokens(t *testing.T) {
 	t.Parallel()
 	h, _, profiles := newPlaceholderHarness(t, false)
@@ -324,8 +300,6 @@ const (
 	readDinner    = `calendar_read_event {"account":"alice@example.com","calendar_id":"alice@example.com","event_id":"e3"}`
 )
 
-// travelTool times a trip to a destination, as a transit tool would, and keeps the destinations
-// it was given.
 type travelTool struct {
 	mu           sync.Mutex
 	destinations []string
@@ -357,9 +331,6 @@ func (p *travelTool) given() []string {
 	return slices.Clone(p.destinations)
 }
 
-// A calendar event's street address reaches the model as written, in a listing and in the event
-// read alike, and the model passes it on to the next tool as it is; an email address or a phone
-// number in an event's location or description is still a token.
 func TestPlaceholdersLeaveEventAddressesAsWritten(t *testing.T) {
 	t.Parallel()
 	const (
@@ -409,9 +380,7 @@ func TestPlaceholdersLeaveEventAddressesAsWritten(t *testing.T) {
 	}
 }
 
-// An address token allocated while calendar addresses were still hidden reaches a tool, and the
-// user, as the address. An earlier conversation that holds one reads back with the address, to
-// the user and to the model alike.
+// Earlier conversations hold address tokens allocated while calendar addresses were still hidden.
 func TestPlaceholdersStillResolveEarlierAddressTokens(t *testing.T) {
 	t.Parallel()
 	travel := &travelTool{}
@@ -462,8 +431,6 @@ func TestPlaceholdersStillResolveEarlierAddressTokens(t *testing.T) {
 	}
 }
 
-// A scheduled run reads mail behind tokens and delivers its report with the real values; the next
-// chat turn is told of it by heading and reads it with job_reports behind the same tokens.
 func TestPlaceholdersHideAScheduledReportInTheNextTurn(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock(t, mondayMorning)
@@ -503,7 +470,6 @@ func TestPlaceholdersHideAScheduledReportInTheNextTurn(t *testing.T) {
 	}
 }
 
-// A resumed session gets the same token for the same address in every turn, from one vault row.
 func TestPlaceholdersKeepTheirTokenAcrossTurns(t *testing.T) {
 	t.Parallel()
 	h, _, profiles := newPlaceholderHarness(t, true)

@@ -65,8 +65,7 @@ func (s *Store) CreateCollection(ctx context.Context, c collection.Collection, l
 	return true, nil
 }
 
-// collectionNames are the principal's collection names, so a name is compared with full case
-// folding rather than the index's ASCII-only NOCASE.
+// Names are compared in Go with full case folding, because the index's NOCASE folds ASCII only.
 func collectionNames(ctx context.Context, tx *sql.Tx, principalID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT name FROM collections WHERE principal_id = ?`, principalID)
 	if err != nil {

@@ -39,7 +39,7 @@ type switchedSizedProvider struct {
 
 func (p switchedSizedProvider) Switch() integration.Switch { return p.sw }
 
-// unlinkedProvider is switched on but offers nothing, as a connector without an account does.
+// A connector without an account is switched on but offers nothing.
 type unlinkedProvider struct{ sw integration.Switch }
 
 func (unlinkedProvider) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -123,7 +123,6 @@ func TestChatTurnWithoutToolsRecordsNoOfferedToolBytes(t *testing.T) {
 	}
 }
 
-// archiveProvider offers one direct tool and one deferred in a group.
 type archiveProvider struct{}
 
 func (archiveProvider) Contribute(context.Context, string) (tools.Contribution, error) {

@@ -12,18 +12,14 @@ import (
 )
 
 const (
-	// MaximumCheckedDepartures is how many planned departures one check takes.
 	MaximumCheckedDepartures = 6
 
-	statusPlanned = "PLANNED"
-	statusUnknown = "UNKNOWN"
-	// checkStopTimes is how many timetable departures the check reads from the planned minute on.
+	statusPlanned  = "PLANNED"
+	statusUnknown  = "UNKNOWN"
 	checkStopTimes = 20
 )
 
-// CheckDepartures checks each planned departure under the principal's own buses switch: the call
-// at the stop planned for exactly that minute, live from OVapi within the next hour and otherwise
-// from the Transitous timetable, never a nearby one.
+// Matches only the call planned for exactly that minute, never a nearby one.
 func (s *Service) CheckDepartures(ctx context.Context, principalID string, query transit.DepartureQuery) ([]transit.Departure, error) {
 	if len(query.Times) == 0 || len(query.Times) > MaximumCheckedDepartures {
 		return nil, &transit.RefusalError{Text: fmt.Sprintf("give 1 to %d planned departures.", MaximumCheckedDepartures)}
@@ -46,8 +42,6 @@ func (s *Service) CheckDepartures(ctx context.Context, principalID string, query
 	return s.checkDepartures(ctx, principalID, group, query.Line, query.Towards, query.Date, query.Times), nil
 }
 
-// ResolvePlace checks that a name means one stop, under the principal's own buses switch, and
-// returns the stop's name; role names the field in a refusal, such as "stop".
 func (s *Service) ResolvePlace(ctx context.Context, principalID, role, query string) (string, error) {
 	enabled, err := s.enabled(ctx, principalID)
 	if err != nil {
@@ -133,7 +127,6 @@ func liveDeparture(base transit.Departure, matches []call) transit.Departure {
 	return result
 }
 
-// timetableDeparture looks the departure up in the Transitous timetable, live where marked.
 func (s *Service) timetableDeparture(ctx context.Context, principalID string, group *stopGroup, base transit.Departure, line, towards string) transit.Departure {
 	response, err := s.stopTimes(ctx, group, base.Planned.Add(-time.Minute), checkStopTimes)
 	if err != nil {
@@ -204,7 +197,6 @@ func ambiguous(base transit.Departure, options []string) transit.Departure {
 	return result
 }
 
-// lineMatches compares a line as the user names it, such as "3" or "Bus 3", with a public number.
 func lineMatches(want, number string) bool {
 	fields := strings.Fields(want)
 	if len(fields) == 0 {

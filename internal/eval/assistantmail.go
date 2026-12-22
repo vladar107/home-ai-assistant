@@ -17,19 +17,15 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/wiring"
 )
 
-// SendPlainReply records a notice of the assistant mailbox as a reply, so a triage_mail step's
-// reply is its notice.
+// Recorded as a reply, so a triage_mail step's reply is its notice.
 func (c *Chat) SendPlainReply(_ context.Context, _, replyTo int64, text string) error {
 	c.reply(replyTo, text)
 	return nil
 }
 
-// Assistant is the assistant's identity in every evaluation world's mail: the neutral example name
-// with the feminine Russian forms.
 var Assistant = config.AssistantConfig{Name: "Nova", NameRU: "Нова", Gender: config.AssistantFeminine}
 
-// seedAssistantMail serves the assistant's own mailbox from a Google fake of its own, authorized
-// once as the operator does, with the eval principal's tag; its mail waits for a triage_mail step.
+// The seeded mail waits for a triage_mail step.
 func (w *World) seedAssistantMail(in *wiring.Inputs) error {
 	var section assistantMailSection
 	found, err := w.section(SectionAssistantMail, &section)
@@ -57,8 +53,6 @@ func (w *World) seedAssistantMail(in *wiring.Inputs) error {
 	return nil
 }
 
-// authorizeAssistantMail plays the operator's one-time consent for the mailbox's own client and
-// returns its refresh token.
 func authorizeAssistantMail(sim *googlesim.Simulator, account string) (string, error) {
 	const verifier = "eval-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
 	const redirect = "http://127.0.0.1:49152/callback"
@@ -86,10 +80,8 @@ func authorizeAssistantMail(sim *googlesim.Simulator, account string) (string, e
 	return granted.Refresh, nil
 }
 
-// deliverAssistantMail delivers the section's mail to the eval principal's tagged address, with
-// Gmail's authentication results for each sender, once. A sent message lands in the mailbox as the
-// assistant sent it for the principal, with the tagged address as its Reply-To, which is how the
-// poller records it as theirs.
+// A sent message carries the principal's tagged address as its Reply-To, which is how the poller
+// records it as theirs.
 func (w *World) deliverAssistantMail() error {
 	section := w.assistantMailSeed
 	w.assistantMailSeed.Messages = nil

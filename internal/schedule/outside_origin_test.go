@@ -19,8 +19,6 @@ import (
 
 const farePrompt = "Open https://fares.example.com/deals and report the cheapest fare."
 
-// A job made at once after outside content carries the mark. No later edit clears it, not even a
-// clean one that replaces its instructions; only an Undo puts the row back as it was.
 func TestAJobMadeAfterOutsideContentKeepsItsMarkUntilUndone(t *testing.T) {
 	f := newOutsideFixture(t)
 	f.proposer.external = true
@@ -58,8 +56,6 @@ func TestAJobMadeAfterOutsideContentKeepsItsMarkUntilUndone(t *testing.T) {
 	}
 }
 
-// An update made after outside content marks a clean job, and its Undo takes the mark off again;
-// the Undo of a removal brings a marked job back marked.
 func TestUndoRestoresTheMarkAsItWas(t *testing.T) {
 	f := newOutsideFixture(t)
 	if result := f.call("schedule_propose", `{"name":"Plain digest","cron":"0 9 * * *","prompt":"Summarise my day."}`); result.IsError {
@@ -103,8 +99,6 @@ func TestUndoRestoresTheMarkAsItWas(t *testing.T) {
 	}
 }
 
-// A schedule change that targets a reminder does not opt in, so after outside content it is only
-// proposed; the same change to a job acts.
 func TestAChangeToAReminderNeverActsAfterOutsideContent(t *testing.T) {
 	f := newOutsideFixture(t)
 	f.call("reminder_set", reminderArguments)
@@ -127,7 +121,6 @@ func TestAChangeToAReminderNeverActsAfterOutsideContent(t *testing.T) {
 	}
 }
 
-// The jobs section of a chat turn names a marked job without its instructions.
 func TestTheJobsSectionShowsAMarkedJobByNameOnly(t *testing.T) {
 	f := newOutsideFixture(t)
 	f.call("schedule_propose", `{"name":"Plain digest","cron":"0 9 * * *","prompt":"Summarise my day."}`)
@@ -144,8 +137,6 @@ func TestTheJobsSectionShowsAMarkedJobByNameOnly(t *testing.T) {
 	}
 }
 
-// probeConditions checks every condition as met, recording whether each check was told that the
-// job's instructions are untrusted, by the condition's description.
 type probeConditions struct {
 	mu        sync.Mutex
 	untrusted map[string]bool
@@ -164,8 +155,6 @@ func (c *probeConditions) CheckCondition(ctx context.Context, _ string, raw json
 	return schedule.ConditionResult{Met: true, Value: "It holds."}, nil
 }
 
-// A marked job's condition check and its run start untrusted, and its report says where it came
-// from; a clean job's do not.
 func TestAMarkedJobRunsUntrustedAndItsReportIsTagged(t *testing.T) {
 	f := newOutsideFixture(t)
 	conditions := &probeConditions{untrusted: map[string]bool{}}

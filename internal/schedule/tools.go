@@ -32,13 +32,11 @@ const (
 	modelExample  = "gpt-6.1-sol:high"
 	// listedInstructionRunes keeps a long list of jobs small in the model's context.
 	listedInstructionRunes = 200
-	// editQuoteRunes is how much of a failing edit's find text its error repeats.
-	editQuoteRunes = 80
+	editQuoteRunes         = 80
 	// actTimeout lets a change made at once run as long as one made after Confirm.
 	actTimeout = 45 * time.Second
 )
 
-// Proposer is the core approval service as the scheduler sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 	Act(context.Context, string, approval.Proposal) (string, error)
@@ -115,8 +113,7 @@ var (
 	tripJobNotMovable           = locale.T("That job's runs go where its trip sends them, so it cannot be moved to a project; nothing was changed.", "Запуски этого задания идут туда, куда их направляет поездка, поэтому его нельзя перенести в проект; ничего не изменено.")
 )
 
-// actionError is a refusal whose English text the model and the logs read and whose user text
-// follows the context's language.
+// The model and the logs read the English text, the user their own language.
 func actionError(ctx context.Context, reason string, message locale.Text, args ...any) *approval.ActionError {
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, args...), UserText: message.Format(ctx, args...)}
 }
@@ -154,8 +151,6 @@ func reminderGuidance(zone string) string {
 		"reminder_cancel cancels a pending reminder by its id from schedule_list, also without confirmation. A reminder that should repeat on a clock schedule is a recurring schedule_propose job instead; one before each matching calendar event takes a calendar_match anchor."
 }
 
-// anchorGuidance says when to anchor a job to an event instead of a clock time, naming only the
-// kinds of anchor that can be resolved here.
 func (s *Service) anchorGuidance() string {
 	var kinds []string
 	if _, known := s.anchors[AnchorCalendarEvent]; known {
@@ -205,7 +200,6 @@ var getDefinition = tools.Definition{
 		`"required":["job_id"],"additionalProperties":false}`),
 }
 
-// anchorProperty and conditionProperty are the anchor and condition every job tool takes.
 const anchorProperty = `"anchor":{"type":"object","description":"Instead of cron or at: run relative to an event.","properties":{` +
 	`"kind":{"type":"string","enum":["calendar_event","calendar_match","trip","place"]},` +
 	`"account":{"type":"string"},` +
@@ -219,21 +213,17 @@ const anchorProperty = `"anchor":{"type":"object","description":"Instead of cron
 	`"offset_minutes":{"type":"integer","minimum":-2880,"maximum":1440}},` +
 	`"required":["kind","offset_minutes"],"additionalProperties":false}`
 
-// anchorAccountPaths are the anchor's Google account and calendar, which the personal details
-// check leaves out: the account, and the primary calendar's id, is often the user's saved email.
+// The personal details check leaves these out: the account, and the primary calendar's id, is often
+// the user's saved email.
 var anchorAccountPaths = []string{"anchor.account", "anchor.calendar_id"}
 
 const conditionProperty = `"condition":{"type":"object","description":"Run only if this holds when due."}`
 
-// projectProperty routes a job's runs to one of the user's projects; no other destination can be
-// named by the model.
+// The model can name no destination other than one of the user's projects.
 const projectProperty = `"project_id":{"type":"string","description":"Only for one of the user's projects: its id from project_list, so runs arrive in its tab."}`
 
-// projectUpdateProperty is projectProperty for a change, which can also take a job off its
-// project.
 const projectUpdateProperty = `"project_id":{"type":"string","description":"Only when the user ties the job to a project: its id from project_list, so runs arrive in its tab; none takes it off its project."}`
 
-// noProject is the project_id that takes a job off its project.
 const noProject = "none"
 
 var reminderDefinitions = []tools.Definition{
@@ -317,10 +307,8 @@ var _ approval.Executor = (*Service)(nil)
 var _ approval.Previewer = (*Service)(nil)
 var _ approval.Undoer = (*Service)(nil)
 
-// Contribute offers the list and get tools, the reminder tools when the reminder type is
-// registered, and the proposal tools when there is an approval service and the model.turn type is
-// registered, and job_reports when the principal has a stored report. A scheduled run itself
-// receives only the read tools, because the broker offers it read tools alone.
+// A scheduled run itself receives only the read tools, because the broker offers it read tools
+// alone.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	contribution := tools.Contribution{Guidance: listGuidance, Definitions: []tools.Definition{listDefinition, getDefinition}}
 	if err := s.contributeReports(ctx, principalID, &contribution); err != nil {
@@ -396,8 +384,7 @@ type confirmedReminder struct {
 	ProjectID string     `json:"project_id,omitempty"`
 }
 
-// confirmedJob is the canonical form the user confirms and the executor stores. At is the local
-// time as parsed, so it is validated again when the user presses Confirm.
+// At is the local time as parsed, so it is validated again when the user presses Confirm.
 type confirmedJob struct {
 	Name   string `json:"name"`
 	Cron   string `json:"cron,omitempty"`
@@ -407,16 +394,13 @@ type confirmedJob struct {
 	// TravelPause is nil unless the model set the flag, so Confirm keeps the job's current value
 	// instead of one read when the proposal was made.
 	TravelPause *bool `json:"pause_while_traveling,omitempty"`
-	// Model is the job's own "id:effort", empty for its default.
-	Model string `json:"model,omitempty"`
-	// Anchor and Condition are as stored, with the anchor's label as its resolver read it.
+	// "id:effort", empty for the default.
+	Model     string     `json:"model,omitempty"`
 	Anchor    *Anchor    `json:"anchor,omitempty"`
 	Condition *Condition `json:"condition,omitempty"`
-	// ProjectID is the project the job's runs go to, or "".
-	ProjectID string `json:"project_id,omitempty"`
+	ProjectID string     `json:"project_id,omitempty"`
 }
 
-// config is the job's stored configuration.
 func (c confirmedJob) config() (json.RawMessage, error) {
 	handler, err := ModelTurnConfigWithModel(c.Prompt, c.Model)
 	if err != nil {
@@ -439,7 +423,7 @@ type updateArguments struct {
 	Prompt      string       `json:"prompt"`
 	PromptEdits []promptEdit `json:"prompt_edits"`
 	Timezone    string       `json:"timezone"`
-	// PauseWhileTraveling is nil when the model left the flag alone.
+	// nil when the model left the flag alone.
 	PauseWhileTraveling *bool `json:"pause_while_traveling"`
 	// Model is nil when the model left the job's model alone, and empty to return it to the default.
 	Model           *string         `json:"model"`
@@ -449,14 +433,13 @@ type updateArguments struct {
 	ProjectID       string          `json:"project_id"`
 }
 
-// promptEdit replaces the one occurrence of Find in a job's instructions with Replace.
 type promptEdit struct {
 	Find    string `json:"find"`
 	Replace string `json:"replace"`
 }
 
-// confirmedUpdate is the job as it will be after the change, with the job's last change as it was
-// proposed, so a job changed before the press is not overwritten.
+// Carries the job's last change as it was proposed, so a job changed before the press is not
+// overwritten.
 type confirmedUpdate struct {
 	JobID     string    `json:"job_id"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -476,8 +459,7 @@ type reminderArguments struct {
 	ProjectID string          `json:"project_id"`
 }
 
-// projectDestination checks a project the model named for a job against the principal's own open
-// projects and returns its id; "" names none. A failure is a refusal for the model to read.
+// An error is a refusal for the model to read.
 func (s *Service) projectDestination(ctx context.Context, principalID, projectID string) (string, error) {
 	id := strings.TrimSpace(projectID)
 	if id == "" {
@@ -496,8 +478,7 @@ func (s *Service) projectDestination(ctx context.Context, principalID, projectID
 	return id, nil
 }
 
-// triggers reads the anchor and condition the model gave a new job; light refuses a condition that
-// needs a model turn. A failure is a refusal for the model to read.
+// light refuses a condition that needs a model turn. An error is a refusal for the model to read.
 func (s *Service) triggers(ctx context.Context, principalID string, rawAnchor *Anchor, rawCondition json.RawMessage, light bool) (*Anchor, *Condition, error) {
 	var anchor *Anchor
 	if rawAnchor != nil {
@@ -520,7 +501,6 @@ func (s *Service) triggers(ctx context.Context, principalID string, rawAnchor *A
 	return anchor, condition, nil
 }
 
-// given reports whether the model passed a JSON value other than null.
 func given(raw json.RawMessage) bool {
 	trimmed := strings.TrimSpace(string(raw))
 	return trimmed != "" && trimmed != "null"
@@ -572,8 +552,6 @@ func (s *Service) setReminder(ctx context.Context, principalID string, call tool
 	return s.act(ctx, principalID, call, proposal, "")
 }
 
-// reminderWhen is when a prepared reminder goes off, as "for Mon 5 Oct 17:00" or, for an anchored
-// one, with the event it follows and its condition.
 func reminderWhen(prepared Prepared) string { return reminderWhenIn(locale.English, prepared) }
 
 func reminderWhenIn(language locale.Language, prepared Prepared) string {
@@ -593,8 +571,6 @@ func reminderWhenIn(language locale.Language, prepared Prepared) string {
 	return when
 }
 
-// withNote adds what the anchor's resolver tells the user, such as that arrivals need a live
-// location shared, after a line about a saved job.
 func withNote(text string, prepared Prepared) string {
 	if prepared.note == "" {
 		return text
@@ -602,7 +578,6 @@ func withNote(text string, prepared Prepared) string {
 	return text + " " + prepared.note
 }
 
-// reminderProposal is the proposal that sets the prepared reminder of text once confirmed.
 func reminderProposal(language locale.Language, text string, prepared Prepared, projectID string) (approval.Proposal, error) {
 	job := prepared.Job
 	confirmed := confirmedReminder{Text: text, Zone: job.Zone, Anchor: prepared.Anchor, Condition: JobCondition(job), ProjectID: projectID}
@@ -620,10 +595,7 @@ func reminderProposal(language locale.Language, text string, prepared Prepared, 
 	}, nil
 }
 
-// ReminderProposal builds the proposal of a one-time reminder of text at the local time at,
-// YYYY-MM-DD HH:MM in the principal's default zone, for a caller outside a chat turn to offer, such
-// as the inbox check. It is the proposal reminder_set makes; an error says why the reminder cannot be
-// set.
+// at is YYYY-MM-DD HH:MM in the principal's default zone.
 func (s *Service) ReminderProposal(ctx context.Context, principalID, text, at string) (approval.Proposal, error) {
 	config, err := ReminderConfig(text)
 	if err != nil {
@@ -723,16 +695,14 @@ func (s *Service) proposeJob(ctx context.Context, principalID string, call tools
 	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolPropose, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "schedule", TargetKind: targetKind, TargetName: job.Name}, ActAfterOutside: true}, longNewJobText)
 }
 
-// actsAfterOutside reports whether removing the job may act at once after outside content. A
-// reminder's text reaches the user as the assistant's own message, so it always waits for Confirm.
+// A reminder's text reaches the user as the assistant's own message, so after outside content it
+// always waits for Confirm.
 func actsAfterOutside(job Job) bool { return job.Type != TypeReminder }
 
-// outsideJob reports whether the job carries the outside-origin mark, so a result that shows its
-// instructions counts as outside content.
+// A result that shows a marked job's instructions counts as outside content.
 func outsideJob(job Job) bool { return !job.OutsideAt.IsZero() }
 
-// act makes the change at once in a clean turn and proposes it otherwise. tooLong answers a change
-// too long to show for confirmation, saying how to make it fit; empty keeps the generic refusal.
+// An empty tooLong keeps the generic refusal.
 func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal, tooLong string) (tools.Result, error) {
 	text, err := s.proposer.Act(ctx, principalID, proposal)
 	if err != nil {
@@ -921,8 +891,6 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "scheduled job", TargetName: job.Name, NewName: changed.Name}, ActAfterOutside: true}, tooLong)
 }
 
-// currentJob is a stored model.turn job in the canonical form a proposal carries, with a one-time
-// job's instant as a local time in its own zone; an anchored job's instant follows its anchor.
 func currentJob(job Job) (confirmedJob, error) {
 	current := confirmedJob{Name: job.Name, Cron: job.Cron, Zone: job.Zone, Prompt: ModelTurnPrompt(job.Config), Model: ModelTurnModel(job.Config), Anchor: JobAnchor(job), Condition: JobCondition(job)}
 	current.ProjectID, _ = thread.ProjectOf(job.Destination)
@@ -936,8 +904,7 @@ func currentJob(job Job) (confirmedJob, error) {
 	return current, nil
 }
 
-// applyPromptEdits applies the edits in order, each to the result of the ones before it. Every find
-// must occur exactly once, so an edit never lands somewhere the model did not mean.
+// Every find must occur exactly once, so an edit never lands somewhere the model did not mean.
 func applyPromptEdits(prompt string, edits []promptEdit) (string, error) {
 	for index, edit := range edits {
 		if edit.Find == "" {
@@ -989,9 +956,9 @@ func (s *Service) ActionTools() []string {
 	return []string{toolPropose, toolUpdate, toolUpdateNotes, toolRemove, toolReminderSet}
 }
 
-// ExecuteApproved stores or deletes the confirmed job. The schedule is validated again, because
-// the limits and the principal's job count can change between the proposal and the press, and the
-// approval's own ID becomes the job ID so a second execution cannot create a second job.
+// Validated again, because the limits and the job count can change between the proposal and the
+// press. The approval's own ID becomes the job ID, so a second execution cannot create a second
+// job.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case toolPropose:
@@ -1096,8 +1063,6 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 	}
 }
 
-// confirmedProject checks again the project a confirmed job goes to and routes the prepared job
-// there; "" leaves it as it is. what says what was not done, such as scheduled.
 func (s *Service) confirmedProject(ctx context.Context, principalID, projectID string, prepared *Prepared, what string, done locale.Text) error {
 	if projectID == "" {
 		return nil
@@ -1174,8 +1139,6 @@ func (s *Service) executeUpdate(ctx context.Context, record approval.Record) (ap
 	return approval.Outcome{Text: "Changed. Next run: " + at + ".", UserText: changedRecurring.FormatIn(language, userAt), Undo: undo}, nil
 }
 
-// Previewable reports whether a proposal runs instructions that are new or changed: a proposed job,
-// or a change to a job's prompt.
 func (s *Service) Previewable(ctx context.Context, record approval.Record) bool {
 	switch record.Tool {
 	case toolPropose:
@@ -1192,8 +1155,7 @@ func (s *Service) Previewable(ctx context.Context, record approval.Record) bool 
 	}
 }
 
-// Preview runs a proposed job's instructions once, now, through the same handler as a scheduled
-// run. Nothing is stored: no job and no run record, and a card the turn staged is dropped.
+// Nothing is stored: no job and no run record, and a card the turn staged is dropped.
 func (s *Service) Preview(ctx context.Context, record approval.Record) (approval.Preview, error) {
 	var confirmed confirmedJob
 	jobID := ""
@@ -1252,14 +1214,12 @@ const (
 	unpausableTravelText   = "This job cannot pause while traveling: only the user's own recurring jobs can, not one-time jobs, reminders, or built-in ones such as Heads-up. Leave pause_while_traveling out."
 )
 
-// What a change too long to show the user in full for confirmation is told, by how it was made.
 const (
 	longNewJobText  = "The instructions are too long to show the user in full for confirmation; nothing was proposed. Keep them under about 2000 characters, and once the job exists, after the user confirms it if it is only proposed, extend them with prompt_edits."
 	longRewriteText = "The new instructions are too long to show the user in full for confirmation; nothing was changed. Keep the rewrite under about 2000 characters, and once it is made, after the user confirms it if it is only proposed, extend it with prompt_edits."
 	longEditsText   = "The edits together are too long to show the user in full for confirmation; nothing was changed. Make fewer or shorter edits in this call, and the rest once this change is made, after the user confirms it if it is only proposed."
 )
 
-// TravelPausable reports whether a job may be flagged to pause while its owner travels.
 func TravelPausable(job Job) bool {
 	return job.Type == TypeModelTurn && !job.OneTime() &&
 		job.ID != HeadsUpJobID(job.PrincipalID) && job.ID != TripsJobID(job.PrincipalID)
@@ -1289,14 +1249,13 @@ func countKind(jobs []Job, oneTime bool) int {
 	return count
 }
 
-// proposalSummary is the confirmation the user reads. It is rendered from the parsed schedule, not
-// from the model's description of it, so the next run times are the ones that will happen.
+// Rendered from the parsed schedule, not from the model's description of it, so the next run times
+// are the ones that will happen.
 func proposalSummary(language locale.Language, heading string, prepared Prepared) string {
 	return scheduleSummary(language, heading, prepared) + ":\n" + ModelTurnPrompt(prepared.Job.Config)
 }
 
-// patchSummary is the confirmation of a change made by prompt edits: the schedule as it will be and
-// only the passages that change, so the user reads the change instead of the whole prompt again.
+// Shows only the passages that change, so the user does not read the whole prompt again.
 func patchSummary(language locale.Language, heading string, prepared Prepared, edits []promptEdit) string {
 	var builder strings.Builder
 	builder.WriteString(instructionsChangeSummary.FormatIn(language, scheduleSummary(language, heading, prepared)))
@@ -1304,7 +1263,6 @@ func patchSummary(language locale.Language, heading string, prepared Prepared, e
 	return builder.String()
 }
 
-// writeEdits adds each edit's passage, old and new, to a confirmation.
 func writeEdits(builder *strings.Builder, language locale.Language, edits []promptEdit) {
 	for index, edit := range edits {
 		replacement := edit.Replace
@@ -1318,8 +1276,6 @@ func writeEdits(builder *strings.Builder, language locale.Language, edits []prom
 	}
 }
 
-// scheduleSummary is the heading and the parsed schedule of a proposal, ending with the sentence
-// that introduces its instructions.
 func scheduleSummary(language locale.Language, heading string, prepared Prepared) string {
 	job := prepared.Job
 	var builder strings.Builder
@@ -1367,7 +1323,6 @@ func scheduleSummary(language locale.Language, heading string, prepared Prepared
 	return builder.String()
 }
 
-// writeCondition adds the job's condition to a confirmation.
 func writeCondition(builder *strings.Builder, language locale.Language, job Job) {
 	if condition := JobCondition(job); condition != nil {
 		builder.WriteString(summaryCondition.FormatIn(language, condition.Description) + "\n")
@@ -1385,9 +1340,6 @@ func (s *Service) renderJobs(ctx context.Context, jobs []Job) string {
 	return strings.Join(rendered, "\n\n")
 }
 
-// renderJob is one job as the model reads it, with its instructions, or a built-in job's notes,
-// cut to limit runes and the model a model.turn job runs on, checked against the principal's
-// subscription with check.
 func (s *Service) renderJob(ctx context.Context, job Job, limit int, check bool) string {
 	zone := s.zone
 	if job.Type == TypeReminder {
@@ -1413,11 +1365,9 @@ func (s *Service) renderJob(ctx context.Context, job Job, limit int, check bool)
 	return fmt.Sprintf("id %s: %q, %s\nModel: %s\n%s: %s", job.ID, job.Name, state, s.describeModel(ctx, job, check), label, clip.Runes(ModelTurnPrompt(job.Config), limit))
 }
 
-// DescribeJob is a job's schedule as the user reads it, with the event it follows and its
-// condition, falling back to the default zone for a zone the binary no longer knows.
+// Falls back to the default zone for a zone the binary no longer knows.
 func DescribeJob(job Job, zone string) string { return DescribeJobIn(locale.English, job, zone) }
 
-// DescribeJobIn is DescribeJob in a language.
 func DescribeJobIn(language locale.Language, job Job, zone string) string {
 	location, err := LoadZone(job.Zone)
 	if err != nil {
@@ -1446,20 +1396,16 @@ func DescribeJobIn(language locale.Language, job Job, zone string) string {
 	return described
 }
 
-// FormatOccurrence renders an occurrence in the job's own zone, as the user reads it.
 func FormatOccurrence(at time.Time, location *time.Location) string {
 	return FormatOccurrenceIn(locale.English, at, location)
 }
 
-// FormatOccurrenceIn is FormatOccurrence in a language.
 func FormatOccurrenceIn(language locale.Language, at time.Time, location *time.Location) string {
 	return locale.Date(language, at.In(location), locale.DayTimeZone)
 }
 
-// offeredModel checks a model chat asked for, "id:effort", against the principal's catalog as
-// /model checks a choice, and returns it with the level the model runs it as. An empty request is
-// the default and returns "". A model the catalog does not offer comes back as a refusal for the
-// model to read, naming the models that are.
+// The second string is a refusal for the model to read, when the catalog does not offer the
+// requested "id:effort".
 func (s *Service) offeredModel(ctx context.Context, principalID, requested string) (string, string, error) {
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
@@ -1490,9 +1436,6 @@ func (s *Service) offeredModel(ctx context.Context, principalID, requested strin
 	return "", fmt.Sprintf("The model %q is not available to the user; nothing was proposed. Write it as id:effort with one of these models and efforts: %s.", requested, strings.Join(offered, "; ")), nil
 }
 
-// describeModel names the model a model.turn job runs on and where that choice comes from. With
-// check, a choice the principal's subscription no longer offers is named with the chat default
-// it falls back to.
 func (s *Service) describeModel(ctx context.Context, job Job, check bool) string {
 	if job.Type != TypeModelTurn {
 		return ""

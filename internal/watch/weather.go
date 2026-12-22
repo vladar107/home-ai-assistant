@@ -15,39 +15,30 @@ const (
 
 	weatherRain = "rain"
 	weatherDry  = "dry"
-	// weatherSlot is the length of one slot of the 15-minute forecast.
 	weatherSlot = 15 * time.Minute
 )
 
-// Place is a named place as the forecast service found it.
 type Place struct {
 	Name      string
 	Latitude  float64
 	Longitude float64
 }
 
-// PrecipitationSlot is the precipitation forecast for the 15 minutes from Start.
 type PrecipitationSlot struct {
 	Start time.Time
 	MM    float64
 }
 
-// Forecasts is the forecast service a weather watch reads, under its owner's web access switch.
 type Forecasts interface {
 	WeatherEnabled(ctx context.Context, principalID string) (bool, error)
 	FindPlace(ctx context.Context, principalID, name string) (Place, error)
-	// Precipitation is the 15-minute precipitation forecast at the coordinates for the next hours.
 	Precipitation(ctx context.Context, principalID string, latitude, longitude float64) ([]PrecipitationSlot, error)
 }
 
-// Positions is the user's shared location, which a weather watch on current_location reads.
 type Positions interface {
 	CurrentPosition(ctx context.Context, principalID string) (latitude, longitude float64, found bool, err error)
 }
 
-// WeatherEvaluator checks weather watches and conditions in code against the 15-minute forecast:
-// rain is coming when one slot of the window holds the threshold or more. Identical requests within
-// WeatherCheckInterval share one forecast, whichever watch or job asks.
 type WeatherEvaluator struct {
 	forecasts Forecasts
 	positions Positions
@@ -68,8 +59,7 @@ var (
 	_ InstantChecker = (*WeatherEvaluator)(nil)
 )
 
-// NewWeatherEvaluator reads forecasts from forecasts and, for current_location, the user's shared
-// location from positions, which may be nil to offer named places only.
+// positions may be nil to offer named places only.
 func NewWeatherEvaluator(forecasts Forecasts, positions Positions, now func() time.Time) (*WeatherEvaluator, error) {
 	if forecasts == nil {
 		return nil, fmt.Errorf("weather watches need a forecast service")
@@ -80,8 +70,8 @@ func NewWeatherEvaluator(forecasts Forecasts, positions Positions, now func() ti
 	return &WeatherEvaluator{forecasts: forecasts, positions: positions, now: now, cached: make(map[string]cachedForecast)}, nil
 }
 
-// Resolve finds a named place once, when the watch or condition is saved, so each check asks only
-// for its forecast.
+// Finds the place once, when the watch or condition is saved, so each check asks only for its
+// forecast.
 func (e *WeatherEvaluator) Resolve(ctx context.Context, principalID string, spec Spec) (Spec, error) {
 	if err := e.enabled(ctx, principalID); err != nil {
 		return Spec{}, err
@@ -101,8 +91,6 @@ func (e *WeatherEvaluator) Resolve(ctx context.Context, principalID string, spec
 	return spec, nil
 }
 
-// Evaluate is rain or dry for the window ahead. A watch on current_location is skipped while the
-// user shares no location, and every weather watch while their web access is off.
 func (e *WeatherEvaluator) Evaluate(ctx context.Context, principalID string, watch Watch, occurrence Occurrence) (Observation, error) {
 	enabled, err := e.forecasts.WeatherEnabled(ctx, principalID)
 	if err != nil {
@@ -128,7 +116,6 @@ func (e *WeatherEvaluator) Evaluate(ctx context.Context, principalID string, wat
 	return Observation{State: weatherRain, Triggered: true, Headline: rainHeadline(watch.Spec, slot)}, nil
 }
 
-// CheckAt tells whether rain is coming at the instant, for a job's condition.
 func (e *WeatherEvaluator) CheckAt(ctx context.Context, principalID string, spec Spec, at time.Time) (Verdict, error) {
 	if err := e.enabled(ctx, principalID); err != nil {
 		return Verdict{}, err
@@ -174,8 +161,6 @@ func (e *WeatherEvaluator) position(ctx context.Context, principalID string, spe
 	return e.positions.CurrentPosition(ctx, principalID)
 }
 
-// rain reports the first slot in the window from at with the threshold or more, and whether
-// there is one.
 func (e *WeatherEvaluator) rain(ctx context.Context, principalID string, spec Spec, latitude, longitude float64, at time.Time) (bool, PrecipitationSlot, error) {
 	weather := spec.Weather
 	if weather == nil {
@@ -205,8 +190,8 @@ func (e *WeatherEvaluator) rain(ctx context.Context, principalID string, spec Sp
 	return false, PrecipitationSlot{}, nil
 }
 
-// forecast is the forecast at the coordinates, fetched at most once per WeatherCheckInterval. The
-// forecast is public data, so the cache is shared across principals; each still needs web access.
+// The forecast is public data, so the cache is shared across principals; each still needs web
+// access.
 func (e *WeatherEvaluator) forecast(ctx context.Context, principalID string, latitude, longitude float64) ([]PrecipitationSlot, error) {
 	key := strconv.FormatFloat(latitude, 'f', 3, 64) + "," + strconv.FormatFloat(longitude, 'f', 3, 64)
 	now := e.now()

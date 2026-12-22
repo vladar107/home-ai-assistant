@@ -9,8 +9,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/pdftext"
 )
 
-// textCacheSuffix names the extracted text kept beside a PDF's bytes, so reading a later window
-// does not parse the document again. It lives and dies with the bytes it was extracted from.
+// Cached beside the PDF's bytes, so reading a later window does not parse the document again.
 const textCacheSuffix = ".txt"
 
 var errUnavailable = errors.New("attachment bytes are unavailable")

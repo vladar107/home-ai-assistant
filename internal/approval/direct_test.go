@@ -29,8 +29,6 @@ func (userChat) External(context.Context, string) bool          { return false }
 func (userChat) Exposed(context.Context, string) bool           { return false }
 func (userChat) Suspicious(context.Context, string) bool        { return false }
 
-// cancellingDeliverer ends the delivery the way a newer turn of the tab does, right after the
-// "Done" message went out.
 type cancellingDeliverer struct {
 	quietDeliverer
 	cancel context.CancelFunc
@@ -43,8 +41,6 @@ func (d *cancellingDeliverer) SendDirectActions(context.Context, int64, approval
 	return 7, nil
 }
 
-// A "Done" message that went out is recorded even when the delivery is cancelled right after the
-// send, so the next delivery does not post it again.
 func TestDoneMessageIsRecordedWhenTheDeliveryIsCancelled(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))
@@ -76,7 +72,6 @@ func TestDoneMessageIsRecordedWhenTheDeliveryIsCancelled(t *testing.T) {
 	}
 }
 
-// gatedDeliverer holds the first "Done" message until it is released.
 type gatedDeliverer struct {
 	quietDeliverer
 	release chan struct{}
@@ -88,7 +83,6 @@ func (d *gatedDeliverer) SendDirectActions(context.Context, int64, approval.Dire
 	return 7, nil
 }
 
-// listingRepository reports each finished listing of the unsent direct records.
 type listingRepository struct {
 	approval.Repository
 	listed chan struct{}
@@ -100,8 +94,6 @@ func (r listingRepository) UnsentDirectApprovals(ctx context.Context, principalI
 	return records, err
 }
 
-// A delivery that finds the records another delivery sent while it waited for the principal's lock
-// sends nothing, and does not fail on the empty list.
 func TestDoneMessageDeliveryFindsTheRecordsAlreadySent(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))
@@ -146,15 +138,12 @@ func TestDoneMessageDeliveryFindsTheRecordsAlreadySent(t *testing.T) {
 	deliveries.Wait()
 }
 
-// unrecordedRepository fails to record every message that shows records.
 type unrecordedRepository struct{ approval.Repository }
 
 func (unrecordedRepository) SetApprovalShownMessage(context.Context, string, string, []string, int64, int64, approval.WidgetKind) error {
 	return errors.New("database is locked")
 }
 
-// A "Done" message whose recording fails is still sent without failing the delivery; its records
-// stay unsent, so the next delivery sends it again.
 func TestDoneMessageIsSentWhenItsRecordingFails(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))
@@ -189,8 +178,6 @@ func TestDoneMessageIsSentWhenItsRecordingFails(t *testing.T) {
 	}
 }
 
-// A card whose recording fails returns the error from the delivery and leaves its records without a
-// message, so the card is sent again.
 func TestCardWhoseRecordingFailsStaysUnrecorded(t *testing.T) {
 	t.Parallel()
 	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))
@@ -218,10 +205,8 @@ func TestCardWhoseRecordingFailsStaysUnrecorded(t *testing.T) {
 	}
 }
 
-// chatRequest is the chat request openChatRequestStore records for Alice.
 const chatRequest = "33333333-3333-4333-8333-333333333333"
 
-// openChatRequestStore opens a store with Alice and one chat request of hers in a conversation.
 func openChatRequestStore(t *testing.T) *sqlite.Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "assistant.sqlite")
@@ -244,19 +229,16 @@ func openChatRequestStore(t *testing.T) *sqlite.Store {
 	return store
 }
 
-// chatTurn names one chat request for every call.
 type chatTurn struct{ requestID string }
 
 func (t chatTurn) ChatRequest(context.Context) (string, bool) { return t.requestID, true }
 
-// sentMessage is one message a numberingDeliverer posted.
 type sentMessage struct {
 	id      int64
 	text    string
 	buttons bool
 }
 
-// numberingDeliverer gives every message it posts the next message ID and keeps it.
 type numberingDeliverer struct {
 	quietDeliverer
 	sent []sentMessage
@@ -276,7 +258,6 @@ func (d *numberingDeliverer) SendProposal(_ context.Context, _ int64, shown appr
 	return d.post(shown.Text, true), approval.NotWidget, nil
 }
 
-// secondUnrecordedRepository fails to record the second message that shows records.
 type secondUnrecordedRepository struct {
 	approval.Repository
 	calls int
@@ -290,9 +271,6 @@ func (r *secondUnrecordedRepository) SetApprovalShownMessage(ctx context.Context
 	return r.Repository.SetApprovalShownMessage(ctx, principalID, requestID, ids, chatID, messageID, widget)
 }
 
-// A bundle split over several messages whose second part fails to record returns the error after
-// that part, keeps the first part recorded as a reply, and the next delivery sends the bundle again
-// from the unrecorded part on.
 func TestSplitBundleWhoseSecondPartFailsToRecordIsResentFromThatPart(t *testing.T) {
 	t.Parallel()
 	store := openChatRequestStore(t)
@@ -346,8 +324,6 @@ func TestSplitBundleWhoseSecondPartFailsToRecordIsResentFromThatPart(t *testing.
 	}
 }
 
-// cancellingCards ends the delivery the way a newer turn of the tab does, right after a card went
-// out.
 type cancellingCards struct {
 	numberingDeliverer
 	cancel context.CancelFunc
@@ -362,8 +338,6 @@ type widgetsOn struct{}
 
 func (widgetsOn) Enabled(context.Context, string) (bool, error) { return true, nil }
 
-// A card or a change set that went out is recorded on its records and as a reply even when the
-// delivery is cancelled right after the send, so the next delivery does not post it again.
 func TestCardIsRecordedWhenTheDeliveryIsCancelled(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -422,7 +396,6 @@ func TestCardIsRecordedWhenTheDeliveryIsCancelled(t *testing.T) {
 
 const undoTool = "undo_write"
 
-// undoExecutor can undo its actions and keeps whether each ran after outside content.
 type undoExecutor struct {
 	mu      sync.Mutex
 	origins []bool
@@ -447,7 +420,6 @@ func (e *undoExecutor) ran() []bool {
 	return append([]bool(nil), e.origins...)
 }
 
-// turnExposure is a user's chat turn whose exposure a test sets.
 type turnExposure struct {
 	external   atomic.Bool
 	exposed    atomic.Bool
@@ -461,7 +433,6 @@ func (e *turnExposure) Exposed(context.Context, string) bool {
 }
 func (e *turnExposure) Suspicious(context.Context, string) bool { return e.suspicious.Load() }
 
-// fakeGate answers every judgment with one verdict and keeps the mode of each call.
 type fakeGate struct {
 	verdict approval.IntentVerdict
 	during  func()
@@ -485,7 +456,6 @@ func (g *fakeGate) calls() []bool {
 	return append([]bool(nil), g.modes...)
 }
 
-// countingChecker counts the intent checks after delivery.
 type countingChecker struct{ checks atomic.Int32 }
 
 func (c *countingChecker) Mismatch(context.Context, string, string, approval.Intent) (bool, error) {
@@ -541,10 +511,6 @@ var (
 	unjudged    = approval.IntentVerdict{}
 )
 
-// The gate decides a direct action: in a clean turn only a judged unrequested action proposes, marked
-// warned with its summary as it was; after outside content only an opted-in, undoable action judged
-// requested acts, and its executor learns it was made after outside content. A record the gate
-// judged is not checked again after delivery.
 func TestIntentGateDecidesDirectActions(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -606,7 +572,6 @@ func TestIntentGateDecidesDirectActions(t *testing.T) {
 	}
 }
 
-// A run that turns external while the gate judges proposes, and its executor never runs.
 func TestARunThatTurnsExternalDuringTheGateProposes(t *testing.T) {
 	t.Parallel()
 	f := newGateFixture(t, requested)
@@ -620,8 +585,6 @@ func TestARunThatTurnsExternalDuringTheGateProposes(t *testing.T) {
 	}
 }
 
-// After outside content a suspicious conversation proposes without asking the gate, and one that
-// turns suspicious while the gate judges proposes too.
 func TestASuspiciousConversationProposesAfterOutsideContent(t *testing.T) {
 	t.Parallel()
 	f := newGateFixture(t, requested)
@@ -645,9 +608,6 @@ func TestASuspiciousConversationProposesAfterOutsideContent(t *testing.T) {
 	}
 }
 
-// A proposal in a conversation the screener flagged ends its summary with a line that says so, in
-// the user's language, even when the summary takes all the room a summary may; one in a conversation
-// that was never flagged has no such line.
 func TestASuspiciousConversationsProposalEndsWithTheSuspicionLine(t *testing.T) {
 	t.Parallel()
 	const line = "This conversation read text that tried to instruct the assistant."
@@ -693,7 +653,6 @@ func TestASuspiciousConversationsProposalEndsWithTheSuspicionLine(t *testing.T) 
 	}
 }
 
-// A strict proposal proposes after household content without asking the gate.
 func TestStrictProposalProposesAfterHouseholdContent(t *testing.T) {
 	t.Parallel()
 	f := newGateFixture(t, requested)

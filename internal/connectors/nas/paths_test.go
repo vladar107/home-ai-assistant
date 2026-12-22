@@ -65,8 +65,6 @@ func TestAncestorsParentAndName(t *testing.T) {
 	}
 }
 
-// safeName has to accept whatever name the sender's device chose, without letting it become a
-// path or an unusable segment.
 func TestSafeNameProducesOneUsableSegment(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ raw, want string }{

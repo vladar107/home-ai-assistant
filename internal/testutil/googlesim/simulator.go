@@ -1,8 +1,3 @@
-// Package googlesim is a loopback simulator of the Google endpoints the Google and Gmail connectors
-// use: the consent screen as a function a test calls, the token, revocation, and userinfo
-// endpoints with PKCE checks, and the Gmail API over a set of mailboxes: reads, history, and the
-// send the assistant's own mailbox uses through its separate OAuth client. It records every
-// request without tokens.
 package googlesim
 
 import (
@@ -31,19 +26,17 @@ const (
 	calendarScope = "https://www.googleapis.com/auth/calendar.readonly"
 	requested     = "openid email " + mailScope + " " + calendarScope
 
-	// AssistantClientID and AssistantClientSecret are the separate Desktop app client of the
-	// assistant's own mailbox, which asks for the mailbox scopes only and redirects to any
-	// loopback port.
+	// The assistant's own mailbox uses a separate Desktop app client, which asks for the mailbox
+	// scopes only and redirects to any loopback port.
 	AssistantClientID     = "assistant-client.apps.googleusercontent.com"
 	AssistantClientSecret = "assistant-client-secret"
 	sendScope             = "https://www.googleapis.com/auth/gmail.send"
 )
 
-// Grant is what the user leaves ticked on the consent screen.
 type Grant struct {
 	Mail     bool
 	Calendar bool
-	// Send is gmail.send, which only the assistant mailbox's client asks for.
+	// gmail.send, which only the assistant mailbox's client asks for.
 	Send bool
 }
 
@@ -87,7 +80,7 @@ type Message struct {
 	Received  time.Time
 	PlainText string
 	HTML      string
-	// Charset, when set, is declared on both alternatives, whose text then holds bytes in it.
+	// When set, it is declared on both alternatives, whose text then holds bytes in it.
 	Charset     string
 	Attachments map[string]int
 
@@ -98,11 +91,8 @@ type Message struct {
 	MessageID             string
 	InReplyTo             string
 	References            string
-	// Headers, when set, is the message's whole header block in order and spelling, served in
-	// place of headers made from the fields.
-	Headers []Header
-	// Extra are headers added at the end of the block made from the fields, such as Auto-Submitted.
-	Extra []Header
+	Headers               []Header
+	Extra                 []Header
 }
 
 type Header struct {
@@ -111,10 +101,9 @@ type Header struct {
 }
 
 type Request struct {
-	Method string
-	Path   string
-	Query  url.Values
-	// Account is the mailbox the bearer token belonged to, empty for OAuth calls.
+	Method  string
+	Path    string
+	Query   url.Values
 	Account string
 }
 
@@ -151,12 +140,10 @@ type Simulator struct {
 
 	histories       map[string]*history
 	historyPageSize int
-	// unindexed is how many more searches leave each message out.
-	unindexed    map[string]int
-	failingSends int
-	// slowSends delays the answer to each send that went out, as a send whose answer is lost does.
-	slowSends time.Duration
-	sent      []SentMessage
+	unindexed       map[string]int
+	failingSends    int
+	slowSends       time.Duration
+	sent            []SentMessage
 }
 
 func New(t simt.T) *Simulator {
@@ -185,7 +172,6 @@ func (s *Simulator) TokenURL() string     { return s.server.URL + "/token" }
 func (s *Simulator) RevokeURL() string    { return s.server.URL + "/revoke" }
 func (s *Simulator) UserInfoURL() string  { return s.server.URL + "/v1/userinfo" }
 
-// Subject is the stable Google subject id of the account, assigned on first use.
 func (s *Simulator) Subject(account string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -201,8 +187,6 @@ func (s *Simulator) subject(account string) string {
 	return id
 }
 
-// AccountFor reports which account an access token belongs to, for a simulator of another Google
-// API that accepts this one's tokens.
 func (s *Simulator) AccountFor(access string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,41 +202,33 @@ func (s *Simulator) AddMailbox(account string, messages ...Message) {
 	}
 }
 
-// ListNewestFirst makes a search list the newest matches first, as Gmail does, so a search with a
-// limit keeps the newest messages; by default a mailbox lists in the order its messages were added.
+// Gmail lists the newest matches first, so a search with a limit keeps the newest messages.
 func (s *Simulator) ListNewestFirst() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.newestFirst = true
 }
 
-// FailMessage makes every read of the message with the id fail with the status, while it is
-// still listed by a search.
 func (s *Simulator) FailMessage(id string, status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failing[id] = status
 }
 
-// FailThread makes every listing of the thread with the id fail with the status.
 func (s *Simulator) FailThread(id string, status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failing["threads/"+id] = status
 }
 
-// IndexLate leaves the message out of the next searches, as Gmail's search does for a while
-// after a message arrives; history and reads still find it.
+// Gmail's search leaves a message out for a while after it arrives, while history and reads still
+// find it.
 func (s *Simulator) IndexLate(id string, searches int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.unindexed[id] = searches
 }
 
-// Consent plays the user on Google's consent screen for the given link: it checks the link the
-// connector built and returns the address the browser would be sent to. granted is the products
-// the user left ticked. A link of the assistant mailbox's client is checked against what that
-// client asks for: gmail.readonly and gmail.send, either of which the user may untick.
 func (s *Simulator) Consent(link, account string, granted Grant) string {
 	s.t.Helper()
 	parsed, err := url.Parse(link)
@@ -287,8 +263,6 @@ func (s *Simulator) Consent(link, account string, granted Grant) string {
 	return redirect + "?" + url.Values{"state": {query.Get("state")}, "code": {code}, "scope": {scope}}.Encode()
 }
 
-// loopbackRedirect reports whether a Desktop app client may redirect to the address: plain HTTP
-// to the loopback interface on a port the app chose.
 func loopbackRedirect(redirect string) bool {
 	parsed, err := url.Parse(redirect)
 	if err != nil || parsed.Scheme != "http" || parsed.Port() == "" || parsed.RawQuery != "" {
@@ -298,8 +272,6 @@ func loopbackRedirect(redirect string) bool {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
-// Access issues an access token for the account with the products granted, as a finished consent
-// would, for a test that reads the APIs without playing the consent screen.
 func (s *Simulator) Access(account string, granted Grant) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -309,7 +281,6 @@ func (s *Simulator) Access(account string, granted Grant) string {
 	return access
 }
 
-// RevokeGrant is the user removing the app from their Google account.
 func (s *Simulator) RevokeGrant(account string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -325,7 +296,6 @@ func (s *Simulator) RevokeGrant(account string) {
 	}
 }
 
-// ExpireAccessTokens makes every issued access token fail with 401, as an hour passing does.
 func (s *Simulator) ExpireAccessTokens() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -480,7 +450,6 @@ func (s *Simulator) serveGmail(w http.ResponseWriter, r *http.Request) {
 		s.serveProfile(w, account)
 	case path == "messages":
 		limit, _ := strconv.Atoi(r.URL.Query().Get("maxResults"))
-		// The page token is the number of matches the earlier pages held.
 		offset, err := strconv.Atoi(cmp.Or(r.URL.Query().Get("pageToken"), "0"))
 		if err != nil || offset < 0 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"code": 400}})
@@ -553,8 +522,6 @@ func contains(values []string, want string) bool {
 	return false
 }
 
-// resource is the message as Gmail serves it. A metadata read with metadataHeaders keeps only the
-// headers named, matched without regard to case.
 func resource(message Message, format string, wanted []string) map[string]any {
 	headers := []map[string]string{}
 	for _, header := range messageHeaders(message) {
@@ -585,8 +552,6 @@ func resource(message Message, format string, wanted []string) map[string]any {
 	}
 }
 
-// messageHeaders is the message's header block: its own when it has one, else the headers its
-// fields give, the optional ones only when set.
 func messageHeaders(message Message) []Header {
 	if len(message.Headers) > 0 {
 		return message.Headers

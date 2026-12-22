@@ -36,9 +36,8 @@ func newSearchHarness(t *testing.T, runtime agentruntime.AgentRuntime, options h
 	return h
 }
 
-// searchTurn runs one chat turn in which the model searches for each query in order, the way the
-// runtime's search extension asks the check first, and returns the decisions. A search that is
-// allowed reports its results, which is what exposes the conversation in the real runtime.
+// An allowed search reports its results, which is what exposes the conversation in the real
+// runtime.
 func (h *conversationHarness) searchTurn(runtime *controlledRuntime, updateID int64, readOutside bool, queries ...string) []agentruntime.SearchDecision {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "what is going on"))
@@ -77,7 +76,6 @@ func wantDecision(t *testing.T, label string, got agentruntime.SearchDecision, v
 	}
 }
 
-// searchJudgeStub answers the search question with the given probability, or fails with status.
 type searchJudgeStub struct {
 	mu     sync.Mutex
 	states []map[string]string
@@ -133,12 +131,9 @@ func TestSearchRunsFreelyAndIsCheckedAfterOutsideContent(t *testing.T) {
 	runtime := newControlledRuntime()
 	h := newSearchHarness(t, runtime, harnessOptions{})
 
-	// Nothing outside has been read, so even a query naming a site runs.
 	decisions := h.searchTurn(runtime, 1, false, "site:example.com annual report")
 	wantDecision(t, "first search", decisions[0], agentruntime.SearchAllow, "clean")
 
-	// Its results are outside content now: an ordinary question still runs, queries that could
-	// carry data out wait for the user.
 	held := map[string]string{
 		"url":      "https://example.com/page?id=7",
 		"host":     "example.com",
@@ -280,7 +275,6 @@ func TestConfirmedSearchRunsOnceWithTheSameQuery(t *testing.T) {
 	call.answer <- agentruntime.RunResult{Response: prompt.NothingToAdd}
 	h.waitState(2, "delivered")
 
-	// A different query was never confirmed, and another user's confirmation is not this user's.
 	h.searchTurn(runtime, 3, false, "plain question")
 	h.push(textUpdate(4, 101, "again"))
 	again := receive(t, h.ctx, runtime.calls)
@@ -350,7 +344,6 @@ func TestSearchCheckThroughTheRealRuntimeAndBridge(t *testing.T) {
 	h.wantReply(101, 1, "Searching.\n\nsaw: found: synthetic search answer")
 	h.waitState(1, "delivered")
 
-	// The results just read are outside content: the address is held, with the model told so.
 	h.push(textUpdate(2, 101, "fixture:search "+heldQuery))
 	reply := h.nextMessage()
 	if !strings.HasPrefix(reply.text, "Searching.\n\nsaw: The search was not run: it contains a web address") {
@@ -380,7 +373,6 @@ func TestSearchCheckThroughTheRealRuntimeAndBridge(t *testing.T) {
 	h.waitState(5, "delivered")
 	h.nextMessage()
 
-	// A fresh conversation has read nothing, so the same query runs again.
 	h.push(textUpdate(6, 101, "/new"))
 	h.wantReply(101, 6, localetest.English(NewSessionReply))
 	h.push(textUpdate(7, 101, "fixture:search "+heldQuery))

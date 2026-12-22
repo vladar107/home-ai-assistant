@@ -1,7 +1,6 @@
-// Package searchcheck decides, for each query the model's web search is about to send out, whether
-// it may run. A search cannot be stopped once it starts and the provider's search can open an
-// address the query names, so after a conversation or run has read text from outside the household
-// a query that could carry data out waits for the user's confirmation.
+// A search cannot be stopped once it starts and the provider can open an address the query names,
+// so after outside text was read, a query that could carry data out waits for the user's
+// confirmation.
 package searchcheck
 
 import (
@@ -20,10 +19,10 @@ import (
 )
 
 const (
-	// Tool names the approval of a search; the search itself runs inside the runtime.
+	// Names the approval only; the search itself runs inside the runtime.
 	Tool = "web_search"
 
-	// approvalLifetime is how long a confirmed query may still be searched, once.
+	// A confirmed query may be searched once within this time.
 	approvalLifetime = 30 * time.Minute
 	maximumApproved  = 16
 	judgeTimeout     = 3 * time.Second
@@ -39,22 +38,17 @@ const (
 	approvedOutcome = "Approved; the search runs now."
 )
 
-// Exposure reports whether the calling run or conversation has read text from outside the
-// household.
 type Exposure interface {
 	External(ctx context.Context, principalID string) bool
 }
 
-// Proposer is the approval service as the check sees it.
 type Proposer interface {
 	Propose(ctx context.Context, principalID string, proposal approval.Proposal) (approval.Record, error)
 }
 
-// Judge is the optional TypeSafe part of the check, for principals who opted in.
+// Optional, for principals who opted in to TypeSafe.
 type Judge interface {
-	// Suspicious reports whether screening flagged recent content.
 	Suspicious(ctx context.Context, principalID string) bool
-	// OffRequest reports whether the query does not look like part of what the user asked for.
 	OffRequest(ctx context.Context, principalID, query string) (bool, error)
 }
 
@@ -81,8 +75,7 @@ type Service struct {
 
 var _ approval.Executor = (*Service)(nil)
 
-// NewService returns a check that allows every search of a run that has read nothing from outside
-// the household. A nil now means time.Now.
+// A nil now means time.Now.
 func NewService(exposure Exposure, proposer Proposer, logger *slog.Logger, now func() time.Time) (*Service, error) {
 	if exposure == nil {
 		return nil, fmt.Errorf("search check exposure is required")
@@ -99,14 +92,13 @@ func NewService(exposure Exposure, proposer Proposer, logger *slog.Logger, now f
 	return &Service{exposure: exposure, proposer: proposer, logger: logger, now: now, approved: make(map[string][]approvedSearch)}, nil
 }
 
-// SetJudge adds the TypeSafe checks; without them only the deterministic check applies.
+// Without a judge only the deterministic check applies.
 func (s *Service) SetJudge(judge Judge) { s.judge = judge }
 
 func (s *Service) SetTelemetry(telemetry Telemetry) { s.telemetry = telemetry }
 
-// Check decides one query for the principal under the context of the run that makes it. A run with
-// nobody to ask, such as a scheduled job or a background task, is interactive false, and a search
-// that would wait for confirmation is denied instead.
+// interactive is false for a run with nobody to ask, such as a scheduled job or a background task,
+// where a search that would wait for confirmation is denied instead.
 func (s *Service) Check(ctx context.Context, principalID, query string, interactive bool) agentruntime.SearchDecision {
 	query = normalize(query)
 	decision := s.decide(ctx, principalID, query, interactive)
@@ -159,7 +151,6 @@ func (s *Service) decide(ctx context.Context, principalID, query string, interac
 	}
 }
 
-// concern names why the query must wait for the user, or returns "" when it may run.
 func (s *Service) concern(ctx context.Context, principalID, query string) string {
 	if s.judge != nil && s.judge.Suspicious(ctx, principalID) {
 		return ReasonSuspicious
@@ -186,7 +177,6 @@ var reasonPhrases = map[string]string{
 
 var searchSummary = locale.T("Search the web for: %s\nNeeds your confirmation because %s.", "Искать в интернете: %s\nНужно твоё подтверждение, потому что %s.")
 
-// reasonSummaryPhrases is the user's wording of reasonPhrases, which the model reads.
 var reasonSummaryPhrases = map[string]locale.Text{
 	ReasonSuspicious: locale.T("this conversation read content that tried to instruct the assistant", "в этом разговоре прочитан контент, который пытался давать указания ассистенту"),
 	ReasonPattern:    locale.T("it contains a web address or other identifier", "в нём есть веб-адрес или другой идентификатор"),
@@ -206,9 +196,8 @@ type searchArguments struct {
 	Query string `json:"query"`
 }
 
-// codeSpan shows the query as code, so the chat prints it verbatim instead of turning a link or
-// emphasis in it into formatting that hides the address. A fence longer than any backtick run in
-// the query keeps the query from ending the span early.
+// Shown as code, so the chat prints the query verbatim instead of hiding an address in formatting.
+// A fence longer than any backtick run in the query keeps it from ending the span early.
 func codeSpan(query string) string {
 	longest, run := 0, 0
 	for _, r := range query {
@@ -226,8 +215,7 @@ func codeSpan(query string) string {
 	return fence + " " + query + " " + fence
 }
 
-// normalize trims the query and collapses its whitespace, which is how a confirmed query is
-// matched with the one searched later, beside ignoring case.
+// A confirmed query is matched in this form with the one searched later.
 func normalize(query string) string {
 	return strings.Join(strings.Fields(query), " ")
 }
@@ -238,8 +226,8 @@ func approvalKey(query string) string {
 
 func (s *Service) ActionTools() []string { return []string{Tool} }
 
-// ExecuteApproved records the confirmation; the search itself runs when the model asks for it
-// again with the same query.
+// Only records the confirmation; the search runs when the model asks for it again with the same
+// query.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	var confirmed searchArguments
 	if err := json.Unmarshal(record.Arguments, &confirmed); err != nil || strings.TrimSpace(confirmed.Query) == "" {
@@ -256,7 +244,6 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 	return approval.Outcome{Text: approvedOutcome, UserText: approvedUserOutcome.Format(ctx)}, nil
 }
 
-// useApproval spends the principal's confirmation of this query, if there is a live one.
 func (s *Service) useApproval(principalID, query string) bool {
 	key := approvalKey(query)
 	s.mu.Lock()

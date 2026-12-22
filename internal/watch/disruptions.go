@@ -27,8 +27,6 @@ var (
 	disruptionsStayedOn = locale.T("Still in effect: %s", "Всё ещё действуют: %s")
 )
 
-// DisruptionsEvaluator checks disruption watches: the disruptions and engineering works the train
-// service reports at the watch's stations, under the owner's own trains switch.
 type DisruptionsEvaluator struct {
 	trains transit.Disruptions
 }
@@ -45,8 +43,6 @@ func NewDisruptionsEvaluator(trains transit.Disruptions) (*DisruptionsEvaluator,
 	return &DisruptionsEvaluator{trains: trains}, nil
 }
 
-// Resolve refuses a watch for an owner with trains off and a name that is not one station, and
-// returns the stations with their full names.
 func (e *DisruptionsEvaluator) Resolve(ctx context.Context, principalID string, spec Spec) (Spec, error) {
 	stations := make([]string, 0, len(spec.Target.Stations))
 	for _, query := range spec.Target.Stations {
@@ -62,11 +58,9 @@ func (e *DisruptionsEvaluator) Resolve(ctx context.Context, principalID string, 
 	return spec, nil
 }
 
-// Evaluate asks NS, per station, what is in effect now and what will be at the end of the window,
-// so engineering works starting before the user leaves are told in advance. The per-station
-// queries are smaller than the national list and leave matching stations to NS. Each entry counts
-// by its ID and a fingerprint of what the user reads, so a new expected end or advice is a change
-// and reordering or spacing is not.
+// Also asks for the end of the window, so engineering works starting before the user leaves are
+// told in advance. The fingerprint makes a new expected end or advice a change, but not reordering
+// or spacing.
 func (e *DisruptionsEvaluator) Evaluate(ctx context.Context, principalID string, watch Watch, occurrence Occurrence) (Observation, error) {
 	var current []transit.Disruption
 	seen := make(map[string]bool)
@@ -124,8 +118,6 @@ func disruptionObservation(ctx context.Context, spec Spec, current []transit.Dis
 	return observation
 }
 
-// describeDisruption is one entry as alert lines: what it is, then NS's situation, advice, and
-// expected end.
 func describeDisruption(ctx context.Context, changed bool, entry transit.Disruption, location *time.Location) []string {
 	heading := newDisruption
 	switch {
@@ -152,7 +144,6 @@ func describeDisruption(ctx context.Context, changed bool, entry transit.Disrupt
 	return lines
 }
 
-// fingerprint covers what an alert tells about an entry, compared without case or spacing.
 func fingerprint(entry transit.Disruption) string {
 	var end string
 	if !entry.End.IsZero() {
@@ -166,7 +157,6 @@ func fingerprint(entry transit.Disruption) string {
 	return hex.EncodeToString(digest[:6])
 }
 
-// previousFingerprints reads the entries of the last State.
 func previousFingerprints(state string) map[string]string {
 	known := make(map[string]string)
 	if state == "" || state == noDisruptions {

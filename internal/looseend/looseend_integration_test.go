@@ -23,7 +23,6 @@ import (
 
 var amsterdam = mustZone("Europe/Amsterdam")
 
-// morningRun is the daily job's time of day, as the application sets it.
 const morningRun = 7*time.Hour + 20*time.Minute
 
 func mustZone(name string) *time.Location {
@@ -34,7 +33,6 @@ func mustZone(name string) *time.Location {
 	return location
 }
 
-// local is a wall-clock time in the test zone.
 func local(year int, month time.Month, day, hour, minute int) time.Time {
 	return time.Date(year, month, day, hour, minute, 0, 0, amsterdam)
 }
@@ -122,8 +120,6 @@ func (f *fixture) nudge(principalID string, at time.Time) []string {
 	return ids
 }
 
-// A second detection of the same message is a no-op, while another kind of deadline in it is its
-// own item.
 func TestTrackingTheSameMessageTwiceAddsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -137,8 +133,6 @@ func TestTrackingTheSameMessageTwiceAddsNothing(t *testing.T) {
 	}
 }
 
-// A reminder in the same thread for the same local due date merges into the confirmation's item;
-// another booking in its own thread, or another day in the same thread, stays its own item.
 func TestAThreadMergesOnlyTheSameDeadline(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -154,8 +148,6 @@ func TestAThreadMergesOnlyTheSameDeadline(t *testing.T) {
 	}
 }
 
-// A dropped item is never tracked again, whether the scan finds its message again or a reminder
-// for it in the same thread.
 func TestATombstoneBlocksRedetection(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -173,9 +165,6 @@ func TestATombstoneBlocksRedetection(t *testing.T) {
 	}
 }
 
-// One scan adds at most two items of one sender and ten in all; the rest are left out and say why.
-// An invalid draft, or one already tracked or merged, is reported as such and takes no place under
-// a cap. No principal holds more than a hundred open items.
 func TestCapsHold(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -231,8 +220,6 @@ func TestCapsHold(t *testing.T) {
 	f.created("bob", looseend.Draft{Kind: looseend.KindPromise, Title: "Call back", Due: "2026-12-24", Source: looseend.SourceChat})
 }
 
-// Done, drop, and close end an open item once; an Undo puts it back while it is as the change left
-// it, and a track's Undo deletes it only while unchanged.
 func TestStatusChanges(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -271,8 +258,6 @@ func TestStatusChanges(t *testing.T) {
 	}
 }
 
-// Tomorrow moves the nudge to the next local day, never past the due date, and is refused on the
-// due day.
 func TestTomorrowNeverPassesTheDueDay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -319,9 +304,6 @@ func TestTomorrowNeverPassesTheDueDay(t *testing.T) {
 	}
 }
 
-// An item due before the morning run of its nudge day is nudged the morning before, whether it is
-// a promise due early on its day or an item found inside its lead time; Tomorrow is refused once
-// the next morning's run would come after the due time.
 func TestATimedDueBeforeTheMorningRunIsNudgedTheDayBefore(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -350,8 +332,6 @@ func TestATimedDueBeforeTheMorningRunIsNudgedTheDayBefore(t *testing.T) {
 	}
 }
 
-// A date without a time is due at the end of its local day, and an item past its due time expires
-// without being nudged.
 func TestADateExpiresSilentlyAtTheEndOfItsLocalDay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -386,7 +366,6 @@ func TestADateExpiresSilentlyAtTheEndOfItsLocalDay(t *testing.T) {
 	}
 }
 
-// A missed nudge day is caught up on the next run, and an item is not nudged twice for one day.
 func TestAMissedNudgeDayIsCaughtUp(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -410,8 +389,6 @@ func TestAMissedNudgeDayIsCaughtUp(t *testing.T) {
 	}
 }
 
-// snoozeMidNudge presses Tomorrow on an item right after a nudge read it, as a press racing the
-// nudge would.
 type snoozeMidNudge struct {
 	*sqlite.Store
 	press func()
@@ -427,7 +404,6 @@ func (r *snoozeMidNudge) LoadLooseEnd(ctx context.Context, principalID, id strin
 	return item, found, err
 }
 
-// A Tomorrow pressed while a nudge is being recorded stands: the nudge does not write over it.
 func TestTomorrowPressedDuringANudgeStands(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -454,8 +430,6 @@ func TestTomorrowPressedDuringANudgeStands(t *testing.T) {
 	}
 }
 
-// An expiry is nudged 30 days and again 7 days before it; one found inside its lead time is nudged
-// at once.
 func TestAnExpiryIsNudgedTwice(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -491,8 +465,7 @@ func TestAnExpiryIsNudgedTwice(t *testing.T) {
 	}
 }
 
-// An item due just after midnight on the day after a daylight-saving change is nudged on the
-// right local day, which a reckoning in UTC would put a day early.
+// Reckoned in UTC, this nudge day would be a day early.
 func TestANudgeDayAfterADaylightSavingChangeIsLocal(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -509,7 +482,6 @@ func TestANudgeDayAfterADaylightSavingChangeIsLocal(t *testing.T) {
 	}
 }
 
-// Items that are no longer open are pruned 90 days after their due date; open ones never are.
 func TestPruningKeepsTombstonesNinetyDays(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -531,7 +503,6 @@ func TestPruningKeepsTombstonesNinetyDays(t *testing.T) {
 	f.get("bob", open.ID)
 }
 
-// Another principal's items are never seen, changed, or counted against.
 func TestPrincipalsAreIsolated(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -558,9 +529,6 @@ func TestPrincipalsAreIsolated(t *testing.T) {
 	}
 }
 
-// A title with a link is refused, while a bare web address and a phone number are stripped from it
-// and an order number stays; a due date must lie ahead, and at most 400 days away. An item found
-// outside chat is always outside content.
 func TestValidation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -604,8 +572,6 @@ func TestValidation(t *testing.T) {
 	}
 }
 
-// The scan state starts with a 30-day backfill, keeps what the scan saves, and is forgotten when
-// the switch is turned off.
 func TestScanState(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -658,8 +624,6 @@ func (noOffers) Offer(context.Context, string, int64, int64, string, time.Durati
 	return nil, nil
 }
 
-// The loose ends section carries open items and tombstones to another database field by field, and
-// restoring it again adds nothing.
 func TestExportRestoresItemsIntoAnotherDatabase(t *testing.T) {
 	t.Parallel()
 	source, target := newFixture(t), newFixture(t)

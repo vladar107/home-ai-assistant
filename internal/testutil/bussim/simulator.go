@@ -65,7 +65,7 @@ type Seed struct {
 	Places       []Place       `json:"places"`
 }
 
-// Stop is one GTFS platform. Code is its OVapi timing point code and may be empty.
+// Code is the OVapi timing point code and may be empty.
 type Stop struct {
 	ID       string  `json:"id"`
 	Code     string  `json:"code"`
@@ -82,13 +82,11 @@ type Route struct {
 	Long   string `json:"long"`
 }
 
-// TimingPoint is what OVapi reports at one timing point: its passes by journey key.
 type TimingPoint struct {
 	Code   string          `json:"code"`
 	Passes map[string]Pass `json:"passes"`
 }
 
-// Pass is one vehicle's call, with OVapi's own field names.
 type Pass struct {
 	OperatorCode          string `json:"OperatorCode"`
 	OperationDate         string `json:"OperationDate"`
@@ -108,8 +106,7 @@ type Pass struct {
 	JourneyStopType       string `json:"JourneyStopType"`
 }
 
-// Alert is one service alert. Effect is the GTFS-realtime effect number; From and To are RFC 3339
-// and either may be empty.
+// Effect is the GTFS-realtime effect number; From and To are RFC 3339 and either may be empty.
 type Alert struct {
 	Effect      uint64     `json:"effect"`
 	Header      string     `json:"header"`
@@ -129,20 +126,17 @@ type Point struct {
 	Lon float64 `json:"lon"`
 }
 
-// Plan is an itinerary Transitous returns for a trip from one point to another.
 type Plan struct {
 	From      Point           `json:"from"`
 	To        Point           `json:"to"`
 	Itinerary json.RawMessage `json:"itinerary"`
 }
 
-// StopTime is a departure Transitous lists at a stop, by the stop's GTFS ID.
 type StopTime struct {
 	StopID   string          `json:"stop_id"`
 	StopTime json.RawMessage `json:"stop_time"`
 }
 
-// Place is a geocoder match.
 type Place struct {
 	Type    string  `json:"type"`
 	Name    string  `json:"name"`
@@ -152,8 +146,8 @@ type Place struct {
 	Areas   []Area  `json:"areas,omitempty"`
 }
 
-// Area is an administrative area a geocoder match lies in. AdminLevel follows OpenStreetMap: 2 for
-// the country, 4 for the province, 8 for the gemeente and 10 for the woonplaats.
+// AdminLevel follows OpenStreetMap: 2 for the country, 4 for the province, 8 for the gemeente and
+// 10 for the woonplaats.
 type Area struct {
 	Name       string  `json:"name"`
 	AdminLevel float64 `json:"adminLevel"`
@@ -162,7 +156,6 @@ type Area struct {
 	Default    bool    `json:"default"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -214,7 +207,6 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	seed    Seed
@@ -222,7 +214,6 @@ type Server struct {
 	alerts  []byte
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -241,7 +232,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)
@@ -478,8 +468,7 @@ func (s *Server) stopTimes(w http.ResponseWriter, r *http.Request) {
 	simkit.WriteJSON(w, http.StatusOK, map[string]any{"stopTimes": rows})
 }
 
-// platformsOf lists the IDs of every platform that shares a name with the given one, since
-// Transitous answers for the whole stop.
+// Transitous answers for the whole stop, not for one platform.
 func (s *Server) platformsOf(id string) []string {
 	ids := []string{id}
 	index := slices.IndexFunc(s.seed.Stops, func(stop Stop) bool { return stop.ID == id })

@@ -1,6 +1,5 @@
 package locale
 
-// The few words many pages share.
 var (
 	On      = T("on", "включено")
 	Off     = T("off", "выключено")

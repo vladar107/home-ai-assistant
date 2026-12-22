@@ -21,14 +21,12 @@ import (
 
 const captionLimit = 1024
 
-// Reply is one message the assistant sent as a reply.
 type Reply struct {
 	MessageID int64
 	ReplyTo   int64
 	Text      string
 }
 
-// Offer is one proposal message with its buttons: the bundle a Confirm or Reject acts on.
 type Offer struct {
 	MessageID int64
 	Text      string
@@ -36,45 +34,39 @@ type Offer struct {
 	Reject    string
 }
 
-// Card is a picture sent to the chat.
 type Card struct {
 	Caption string
 	Bytes   int
 }
 
-// Reaction is an emoji the assistant set on a message.
 type Reaction struct {
 	MessageID int64
 	Emoji     string
 }
 
-// Captured is everything the stub took since the last drain, in the order it arrived.
 type Captured struct {
 	Replies []Reply
-	// Texts are the messages without buttons that a bundle sends before its last part.
+	// Messages without buttons that a bundle sends before its last part.
 	Texts  []string
 	Offers []Offer
 	Direct []string
-	// DirectIDs are the message IDs of the Direct messages, kept so a 👎 can land on one; they are not
-	// serialized, so stored results stay comparable.
+	// Kept so a 👎 can land on a Direct message; not serialized, so stored results stay
+	// comparable.
 	DirectIDs []int64 `json:"-"`
 	Cards     []Card
 	Documents []string
 	Reactions []Reaction
-	// Notices are reminders, watch alerts, task messages and trip messages, which a chat turn does
-	// not send.
+	// Reminders, watch alerts, task messages and trip messages, which a chat turn does not send.
 	Notices []string
 }
 
-// Chat is the recording stub for everything the wiring needs from Telegram. It sends nothing
-// anywhere.
+// Sends nothing anywhere.
 type Chat struct {
 	mu       sync.Mutex
 	nextID   int64
 	captured Captured
 }
 
-// Compile-time proof that the stub is what the wiring asks for.
 var (
 	_ wiring.Chat        = (*Chat)(nil)
 	_ wiring.TripNotices = (*Chat)(nil)
@@ -82,8 +74,7 @@ var (
 
 func newChat() *Chat { return &Chat{nextID: 1000} }
 
-// NextID returns a message ID from the one sequence the user's and the assistant's messages share,
-// as a Telegram chat numbers them.
+// The user's and the assistant's messages share one sequence, as a Telegram chat numbers them.
 func (c *Chat) NextID() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -91,7 +82,6 @@ func (c *Chat) NextID() int64 {
 	return c.nextID
 }
 
-// Drain returns what was captured since the last drain and starts over.
 func (c *Chat) Drain() Captured {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -248,12 +238,10 @@ func (c *Chat) Send(_ context.Context, _, _, text string) error {
 
 func (c *Chat) TripTab(context.Context, string, string) (int64, error) { return 0, nil }
 
-// tabs is what the wiring builds the tab services from; the stub keeps no tabs.
 func (c *Chat) tabs(*turn.Engine, trip.Reader, project.Reader, watch.Reader) wiring.TabServices {
 	return wiring.TabServices{Feeds: c, Replies: c, Trips: c, Parcels: parcelCards{}}
 }
 
-// text joins the reply chunks of one turn.
 func (c Captured) text() string {
 	parts := make([]string, 0, len(c.Replies))
 	for _, reply := range c.Replies {
@@ -262,8 +250,7 @@ func (c Captured) text() string {
 	return strings.Join(parts, "\n")
 }
 
-// lastMessageID is the newest message the turn sent that a 👎 can land on: a reply chunk, a "Done"
-// message or a proposal card, whichever came last.
+// A 👎 can land on a reply chunk, a "Done" message or a proposal card.
 func (c Captured) lastMessageID() int64 {
 	newest := int64(0)
 	for _, reply := range c.Replies {
@@ -278,8 +265,7 @@ func (c Captured) lastMessageID() int64 {
 	return newest
 }
 
-// parcelCards keeps no cards: the loop never runs in a world, and what a case asks is what the
-// tools answer.
+// Keeps no cards: the loop never runs in a world, and what a case asks is what the tools answer.
 type parcelCards struct{}
 
 func (parcelCards) SendCard(context.Context, parcel.Parcel) (int64, parcel.CardKind, error) {

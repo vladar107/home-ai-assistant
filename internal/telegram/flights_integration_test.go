@@ -15,8 +15,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// flightGateway stands in for AeroDataBox: it answers every lookup with the delayed fixture, or
-// with a refusal while failing is set.
 func flightGateway(t *testing.T, failing *atomic.Bool) string {
 	t.Helper()
 	fixture, err := os.ReadFile("../connectors/flights/testdata/delayed.json")
@@ -56,9 +54,6 @@ func TestFlightStatusHiddenWithoutOperatorKey(t *testing.T) {
 	h.wantReply(101, 2, "hi")
 }
 
-// The tool is offered while the user has Flight status on, and a reply from a turn that read
-// flight data names the source even when the model left it out; a failed check, of a number the
-// cache does not hold, adds nothing.
 func TestFlightStatusSwitchAndAttribution(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -119,8 +114,6 @@ func TestFlightStatusSwitchAndAttribution(t *testing.T) {
 	h.wantReply(101, 8, "ok")
 }
 
-// A key RapidAPI does not subscribe to AeroDataBox fails the check and leaves Flight status
-// reported as unavailable in /settings, with the overview pointing at it.
 func TestFlightStatusUnsubscribedKeyIsShownInSettings(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

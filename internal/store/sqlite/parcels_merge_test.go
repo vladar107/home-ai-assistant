@@ -14,8 +14,6 @@ func orderOnly(principal string) parcel.Parcel {
 	}
 }
 
-// An order-only mail after a hand-off finds the parcel that has a number by now, instead of making
-// a second one, and does not turn its carrier or link back into the shop's.
 func TestOrderMailAfterAHandOffUpdatesTheSameParcel(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -59,8 +57,6 @@ func TestOrderMailAfterAHandOffUpdatesTheSameParcel(t *testing.T) {
 	}
 }
 
-// A hand-off that reaches the numbered parcel first leaves the order's number-less parcel behind;
-// the next reading with both folds it in, keeping the card the user sees and leaving no tombstone.
 func TestHandOffFoldsTheNumberlessParcelOfTheOrder(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -93,8 +89,6 @@ func TestHandOffFoldsTheNumberlessParcelOfTheOrder(t *testing.T) {
 	}
 }
 
-// A parcel found by its source key that later gained a number and was stopped is recognised by
-// each of its identities: its number, its source key alone, and an order-only mail.
 func TestStoppedParcelIsTombstonedUnderEveryKey(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -127,8 +121,6 @@ func TestStoppedParcelIsTombstonedUnderEveryKey(t *testing.T) {
 	}
 }
 
-// A parcel that is delivered without a delivered time is stamped with the first time it was seen
-// delivered, keeps that time when the source lists it again, and so expires.
 func TestDeliveredWithoutATimeExpiresFromTheFirstSighting(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -180,8 +172,6 @@ func TestStatusOnlyMovesForwardExceptForProblems(t *testing.T) {
 	}
 }
 
-// A proposed number remembers the approval of its latest offer and how often it was offered; a
-// decision clears the approval.
 func TestProposedNumberKeepsItsApprovalAndOfferCount(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -202,9 +192,8 @@ func TestProposedNumberKeepsItsApprovalAndOfferCount(t *testing.T) {
 	}
 }
 
-// Mail can only guess between carriers whose numbers share a pattern, so a number read under either
-// is the same parcel: Home Assistant, which knows its carrier, corrects mail's guess, and mail never
-// changes the carrier Home Assistant gave it.
+// Mail can only guess between carriers whose numbers share a pattern, while Home Assistant knows
+// its carrier.
 func TestANumberSharedByTwoCarriersIsOneParcel(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)

@@ -885,8 +885,7 @@ func TestOutsideTextFromHomeAssistantIsPlainText(t *testing.T) {
 	}
 }
 
-// A shop's name that is a domain is kept with its dots: an account package's name is often only
-// that, and a sender is matched by its text.
+// An account package's name is often only the shop's domain, and a sender is matched by its text.
 func TestADomainShapedNameFromHomeAssistantIsKept(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, nil)

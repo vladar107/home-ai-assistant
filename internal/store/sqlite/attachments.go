@@ -15,11 +15,9 @@ var _ attachment.Repository = (*Store)(nil)
 
 const attachmentColumns = `id, principal_id, session_id, request_id, position, kind, file_name, mime_type, size_bytes`
 
-// qualifiedAttachmentColumns names the same columns for a join, where several are ambiguous.
 const qualifiedAttachmentColumns = `file.id, file.principal_id, file.session_id, file.request_id,
 	file.position, file.kind, file.file_name, file.mime_type, file.size_bytes`
 
-// insertAttachments records one request's attachments inside the transaction that created it.
 func insertAttachments(ctx context.Context, tx *sql.Tx, sessionID string, records []attachment.Record) error {
 	for _, record := range records {
 		if _, err := tx.ExecContext(
@@ -85,8 +83,6 @@ func (s *Store) LoadAttachment(ctx context.Context, principalID, id string) (att
 	return record, true, nil
 }
 
-// ActiveAttachmentSession returns the active session of the context's tab, so a turn sees only the
-// files its own tab holds.
 func (s *Store) ActiveAttachmentSession(ctx context.Context, principalID string) (string, bool, error) {
 	if s == nil || s.db == nil {
 		return "", false, fmt.Errorf("load active conversation session: SQLite store is not open")
@@ -113,8 +109,6 @@ func (s *Store) DeleteSessionAttachments(ctx context.Context, principalID, sessi
 	return nil
 }
 
-// PurgeClosedAttachments drops the rows of every session that is no longer active and reports the
-// sessions that remain, so the caller can reconcile what is left on disk.
 func (s *Store) PurgeClosedAttachments(ctx context.Context) ([]attachment.SessionRef, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("purge attachments: SQLite store is not open")

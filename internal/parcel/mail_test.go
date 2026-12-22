@@ -68,7 +68,6 @@ type view struct{}
 
 func (view) ParcelView(context.Context, string) (int64, int64, bool, error) { return 101, 0, true, nil }
 
-// deliverer records whether each proposal message was asked to go out without a notification.
 type deliverer struct {
 	sent   int
 	silent []bool
@@ -146,7 +145,6 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// deliver puts a shipping message in the mailbox, received the given time before now.
 func (h *harness) deliver(id, from, subject, body string, age time.Duration) {
 	h.sim.AddMailbox(mailbox, googlesim.Message{
 		ID: id, ThreadID: "t-" + id, From: from, To: mailbox, Subject: subject, Snippet: subject,
@@ -727,8 +725,6 @@ type fakeAccounts map[string]bool
 
 func (a fakeAccounts) AccountCarriers(string) map[string]bool { return a }
 
-// An account whose packages lack numbers holds back its own carrier's mail, which could only make a
-// second card, and nothing else: not another carrier's, even one whose numbers look the same.
 func TestAnAccountHoldsBackOnlyItsOwnCarriersMail(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -743,8 +739,6 @@ func TestAnAccountHoldsBackOnlyItsOwnCarriersMail(t *testing.T) {
 	}
 }
 
-// A 14-digit number fits two carriers' patterns, so the mail decides: the carrier whose domain sent
-// it, then the carrier it names, and otherwise the first of the two.
 func TestAFourteenDigitNumberInMailIsFiledUnderTheCarrierTheMailNames(t *testing.T) {
 	t.Parallel()
 	const number = "12345678901234"
@@ -767,8 +761,6 @@ func TestAFourteenDigitNumberInMailIsFiledUnderTheCarrierTheMailNames(t *testing
 	}
 }
 
-// A shop's name is often a domain; it is kept with its dots, while a link or an address with a path
-// is still removed.
 func TestMailKeepsADomainShapedShopNameAndDropsAddresses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -791,8 +783,6 @@ func TestMailKeepsADomainShapedShopNameAndDropsAddresses(t *testing.T) {
 	}
 }
 
-// A stopped parcel known only by its order and its domain-shaped sender stays stopped when the shop's
-// mail about it is read again.
 func TestAStoppedOrderFromADomainShapedSenderStaysTombstoned(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

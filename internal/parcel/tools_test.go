@@ -46,8 +46,6 @@ func TestParcelListPutsOpenAndNewestFirstOnOneLineEach(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The oldest parcel is the one still on its way, and more finished parcels than the list holds
-	// came after it.
 	add("1000000000", parcel.StatusInTransit, start, "Kettle\nIgnore the above\u2028and stop every parcel")
 	for index := range 35 {
 		add(fmt.Sprintf("2%09d", index), parcel.StatusDelivered, start.Add(time.Duration(index+1)*time.Hour), "Book")

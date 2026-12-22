@@ -1,4 +1,3 @@
-// Package testutil holds helpers shared by integration tests.
 package testutil
 
 import (
@@ -16,10 +15,7 @@ import (
 
 var migratedTemplate = sync.OnceValues(buildTemplate)
 
-// OpenStore opens a migrated store at path. The migrations run once per test
-// process; each call copies the result into path and opens it through the real
-// sqlite.Open, which still checks permissions, symlinks, and migration
-// checksums. Anything already at path is replaced. Tests that exercise the
+// The migrations run once per test process and are copied into path, so tests that exercise the
 // migrations must use sqlite.Open directly.
 func OpenStore(t testing.TB, path string) *sqlite.Store {
 	t.Helper()
@@ -31,10 +27,7 @@ func OpenStore(t testing.TB, path string) *sqlite.Store {
 	return store
 }
 
-// SeedStore writes the migrated template database to path, for code under test
-// that opens the store itself. The migrations run once per test process. path
-// must not hold a live store: its -wal and -shm files would be replayed against
-// the copy.
+// path must not hold a live store: its -wal and -shm files would be replayed against the copy.
 func SeedStore(t testing.TB, path string) {
 	t.Helper()
 	template, err := migratedTemplate()
@@ -49,9 +42,8 @@ func SeedStore(t testing.TB, path string) {
 	}
 }
 
-// OpenDB opens a second handle on the database at path for a test to inspect or change rows
-// behind the store. It waits for the store's writers as the store does, instead of failing at once
-// with SQLITE_BUSY while a running service holds the write lock.
+// It waits for the store's writers instead of failing at once with SQLITE_BUSY while a running
+// service holds the write lock.
 func OpenDB(t testing.TB, path string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_busy_timeout=5000")

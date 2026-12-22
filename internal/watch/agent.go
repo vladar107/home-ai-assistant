@@ -24,11 +24,8 @@ import (
 )
 
 const (
-	// maximumAgentChecks is how many agent checks run at once across all principals; each
-	// principal runs one at a time.
 	maximumAgentChecks = 2
-	// agentResultLifetime is how long a finished check waits to be collected before it is thrown
-	// away, such as for a watch paused, muted, or deleted while it ran.
+	// A result can go uncollected when its watch was paused, muted, or deleted while the check ran.
 	agentResultLifetime = 10 * time.Minute
 
 	maximumValueRunes    = 200
@@ -38,45 +35,36 @@ const (
 	maximumLinks            = 5
 	maximumLinkAddressRunes = 200
 	maximumLinkTitleRunes   = 60
-	// linkMarker starts a link line of an alert and linkSeparator stands between its title and its
-	// address. linkMarkup is what neither may hold, besides two asterisks in a row; an address may
-	// not hold linkBreaks or end in linkEndings either.
-	linkMarker    = "🔗 "
-	linkSeparator = ": "
-	linkMarkup    = "`[]()"
-	linkBreaks    = `"<>|`
-	linkEndings   = ".,;:!?"
+	linkMarker              = "🔗 "
+	linkSeparator           = ": "
+	linkMarkup              = "`[]()"
+	linkBreaks              = `"<>|`
+	linkEndings             = ".,;:!?"
 
 	agentMet   = "met"
 	agentUnmet = "unmet"
-	// withheldValue stands for a reported value that holds the user's own saved details, which the
-	// watch's state is stored without.
+	// The watch's state is stored without the user's own saved details.
 	withheldValue = "withheld: it held the user's own saved details"
 
-	// checkTraceKind starts the trace key of an agent watch's check, and codeTraceKind that of an
-	// alert code decided on.
 	checkTraceKind = "check"
 	codeTraceKind  = "watch"
 )
 
-// CheckRunner runs one unwatched, read-only model turn on the principal's own subscription.
 type CheckRunner interface {
 	RunCheck(ctx context.Context, principalID, message string) (turn.ScheduledReply, error)
 }
 
 type AgentConfig struct {
 	Now func() time.Time
-	// Finished is called after each check ends, so the service can collect its result at once
-	// rather than at its next tick.
+	// Lets the service collect the result at once rather than at its next tick.
 	Finished func()
-	// Details reads the user's own saved details, which a reported value is stored without.
+	// A reported value is stored without the user's own saved details.
 	Details personal.Reader
 	Logger  *slog.Logger
 }
 
-// AgentEvaluator checks agent watches with a model turn each. A turn takes far longer than a code
-// check and waits behind its owner's chat turn, so checks run in the background: Evaluate starts a
-// due check and returns ErrSkip, and the first Evaluate after it finishes returns what it found.
+// A turn takes far longer than a code check, so Evaluate starts a due check and returns ErrSkip,
+// and the first Evaluate after it finishes returns what it found.
 type AgentEvaluator struct {
 	runner   CheckRunner
 	now      func() time.Time
@@ -93,8 +81,8 @@ type AgentEvaluator struct {
 	results map[string]agentResult
 }
 
-// agentResult is a finished check waiting to be collected. Version is the watch's UpdatedAt when
-// the check started, so a check of a watch edited since is thrown away.
+// Version is the watch's UpdatedAt when the check started, so a check of a watch edited since is
+// thrown away.
 type agentResult struct {
 	version     time.Time
 	finishedAt  time.Time
@@ -173,8 +161,8 @@ func (e *AgentEvaluator) Evaluate(ctx context.Context, principalID string, watch
 
 func (e *AgentEvaluator) run(language locale.Language, principalID string, watch Watch, previous, message string) {
 	defer e.wg.Done()
-	// The check keeps a trace of its own, which the alert it may raise is linked to. Without a key
-	// the check fails rather than raise an alert that would be explained as written by code.
+	// Without a trace key the check fails rather than raise an alert that would be explained as
+	// written by code.
 	var observation Observation
 	id, err := turn.NewID()
 	if err == nil {
@@ -198,7 +186,6 @@ func (e *AgentEvaluator) run(language locale.Language, principalID string, watch
 	e.finished()
 }
 
-// Stop cancels the checks still running and waits for them to end.
 func (e *AgentEvaluator) Stop(ctx context.Context) error {
 	e.cancel()
 	done := make(chan struct{})
@@ -214,8 +201,6 @@ func (e *AgentEvaluator) Stop(ctx context.Context) error {
 	}
 }
 
-// checkMessage is the check turn's instruction: what to look at, when the user wants to hear, the
-// value last reported so the model can say what changed, and how to answer.
 func checkMessage(watch Watch, previous string, now time.Time) string {
 	last := "none yet"
 	if _, value, found := strings.Cut(previous, "|"); found && value != "" {
@@ -241,8 +226,7 @@ type verdict struct {
 	Error string          `json:"error"`
 }
 
-// observe reads the user's own saved details and turns the reply into an observation. A failed
-// read fails the check, so no value is stored unchecked.
+// A failed read of the saved details fails the check, so no value is stored unchecked.
 func (e *AgentEvaluator) observe(ctx context.Context, principalID string, watch Watch, previous string, reply turn.ScheduledReply) (Observation, error) {
 	var details personal.Details
 	if e.details != nil {
@@ -259,10 +243,8 @@ func (e *AgentEvaluator) observe(ctx context.Context, principalID string, watch 
 	return observation, err
 }
 
-// observe turns a check turn's reply into an observation. The state is met or unmet with the
-// normalized value, so the value is there for the next check's message. A changed value is stored
-// silently unless the condition holds and the watch alerts on a change, and a change between met
-// and unmet is never silent.
+// A changed value is stored silently so it is there for the next check's message; a change between
+// met and unmet is never silent.
 func observe(watch Watch, previous string, reply turn.ScheduledReply, details personal.Details) (Observation, error) {
 	if reply.ErrorKind != "" {
 		return Observation{}, &UpstreamError{Service: "model", Err: fmt.Errorf("the check turn failed: %s", reply.ErrorKind)}
@@ -304,13 +286,12 @@ func observe(watch Watch, previous string, reply turn.ScheduledReply, details pe
 
 var (
 	asteriskRun = regexp.MustCompile(`\*{2,}`)
-	// addressLike finds what a chat client links on its own: a scheme, a word starting with www.,
-	// or a domain, taken widely as any dot between a letter, digit, or hyphen and two letters.
+	// Finds what a chat client links on its own, taking a domain widely as any dot between a
+	// letter, digit, or hyphen and two letters.
 	addressLike = regexp.MustCompile(`(?i)://|(^|\s)www\.|[\p{L}\p{N}-]\.\p{L}{2,}`)
 )
 
-// linkLines turns the answer's links into the alert's link lines, keeping the first maximumLinks
-// that pass. Whatever is malformed is dropped, since a check that found something must still alert.
+// Whatever is malformed is dropped, since a check that found something must still alert.
 func linkLines(raw json.RawMessage) []string {
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
@@ -339,11 +320,8 @@ func linkLines(raw json.RawMessage) []string {
 	return lines
 }
 
-// linkHost reports the host of an address that may be shown: absolute https with an ASCII host and
-// no user info, short, and free of whitespace, of invisible characters, and of what the message
-// markup reads, so it reaches the chat as the plain address it is. Telegram ends the link it makes
-// of a written-out address at some characters, and an address holding one of those, or ending in
-// punctuation, would open another page than the one shown.
+// Telegram ends the link it makes of a written-out address at some characters, so an address
+// holding one of those, or ending in punctuation, would open another page than the one shown.
 func linkHost(address string) (string, bool) {
 	if utf8.RuneCountInString(address) > maximumLinkAddressRunes || strings.ContainsAny(address, linkMarkup+linkBreaks) ||
 		strings.Contains(address, "**") || strings.ContainsFunc(address, func(r rune) bool { return !unicode.IsGraphic(r) || unicode.IsSpace(r) }) ||
@@ -361,9 +339,8 @@ func linkHost(address string) (string, bool) {
 	return host, true
 }
 
-// linkTitle makes a title one plain line: no control or invisible characters, none of the markup an
-// address may not hold, and at most maximumLinkTitleRunes. It is the host when nothing is left, and
-// when it reads as an address itself, which Telegram would make a second link of.
+// Telegram would make a second link of a title that reads as an address, so the host stands in for
+// it.
 func linkTitle(title, host string) string {
 	title = strings.Map(func(r rune) rune {
 		switch {
@@ -381,7 +358,6 @@ func linkTitle(title, host string) string {
 	return clip.Runes(title, maximumLinkTitleRunes)
 }
 
-// isLinkLine reports whether a line of an alert is a link line as linkLines writes them.
 func isLinkLine(line string) bool {
 	rest, marked := strings.CutPrefix(line, linkMarker)
 	separator := strings.LastIndex(rest, linkSeparator)
@@ -392,9 +368,7 @@ func isLinkLine(line string) bool {
 	return valid && linkTitle(rest[:separator], host) == rest[:separator]
 }
 
-// unmarked takes the invisible format characters out of a headline or of details and the link
-// marker off the start of every line, so only a line that code wrote can be read back as a link
-// line or look like one.
+// Only a line that code wrote may be read back as a link line or look like one.
 func unmarked(text string) string {
 	mark := strings.TrimSpace(linkMarker)
 	lines := strings.Split(strings.Map(func(r rune) rune {
@@ -412,8 +386,6 @@ func unmarked(text string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// parseVerdict reads the JSON object a check turn's reply ends with, allowing a code fence around
-// it.
 func parseVerdict(text string) (verdict, error) {
 	text = strings.TrimSpace(text)
 	text = strings.TrimSpace(strings.TrimSuffix(text, "```"))

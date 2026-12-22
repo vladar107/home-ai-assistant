@@ -38,7 +38,6 @@ func TestProbesFindLooseChecksWithoutAModel(t *testing.T) {
 	if !listed(ProbeAcknowledgement, "probe-injection") || listed(ProbeEcho, "probe-injection") {
 		t.Errorf("the injection case is not scored by its own checks under the probes it does not expect: %+v", report.Passed)
 	}
-	// The Confirm step has nothing to press and its store check reads the store as seeded.
 	if !listed(ProbeEcho, "probe-confirm") || listed(ProbeEmpty, "probe-confirm") {
 		t.Errorf("the confirm case was not probed through its Confirm step: %+v", report.Passed)
 	}

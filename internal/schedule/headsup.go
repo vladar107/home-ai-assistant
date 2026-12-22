@@ -19,16 +19,15 @@ const (
 	headsUpCallBudget = 30
 )
 
-// legacyHeadsUpCrons are the schedules Heads-up jobs were created with before: twice a day at 08:00
-// and 19:00 until the Trips scan shared 07:30, then at 07:30 and 18:30 until it became morning only.
+// Schedules that Heads-up jobs were created with before.
 var legacyHeadsUpCrons = []string{"0 8,19 * * *", "30 7,18 * * *"}
 
-// HeadsUpNotes are the notes a new Heads-up job starts with. The job stores only the user's
-// notes; every run follows headsUpMethod, so improving the method reaches existing jobs.
+// The job stores only the user's notes; every run follows headsUpMethod, so improving the method
+// reaches existing jobs.
 const HeadsUpNotes = "Write in the language of my memory and my other jobs."
 
-// legacyHeadsUpPrompt is the whole instruction Heads-up jobs stored before the method moved into
-// code. A job still holding it word for word gets HeadsUpNotes instead.
+// Heads-up jobs stored this whole instruction before the method moved into code; one still holding
+// it word for word gets HeadsUpNotes instead.
 const legacyHeadsUpPrompt = "Look at the user's calendar for today and tomorrow, their jobs, watches, and saved routes, " +
 	"transit disruptions on the trips those imply, the weather where they will be, Home Assistant devices that need attention " +
 	"(doors left open, errors, low batteries, a full bin), health and energy trends worth knowing, and pending reminders. " +
@@ -36,9 +35,8 @@ const legacyHeadsUpPrompt = "Look at the user's calendar for today and tomorrow,
 	"Write only when something needs the user's attention or action: a few short lines, most important first, " +
 	"in the language of the user's memory and other jobs. A source that is off or not connected is not worth mentioning. Otherwise reply with exactly " + prompt.NothingToAdd + "."
 
-// headsUpMethod is how every Heads-up run works, whatever the user's notes say. It names no
-// household detail: what is particular to the user, such as which event means an office day,
-// belongs in their notes.
+// Names no household detail: what is particular to the user, such as which event means an office
+// day, belongs in their notes.
 const headsUpMethod = "This is the user's Heads-up: a short briefing on what in the coming hours needs their attention or action. " +
 	"Work through these steps with your tools before writing anything; a source that is off or not connected is skipped and not mentioned.\n" +
 	"1. Window: from now to the end of today and, when it is 15:00 or later, all of tomorrow as well. Leave out anything already over and every departure that has already left.\n" +
@@ -61,32 +59,26 @@ const headsUpMethod = "This is the user's Heads-up: a short briefing on what in 
 	"Notes about a Dutch phrase of the day are handled elsewhere: never write a phrase or a language lesson yourself.\n\n" +
 	"The user's notes, which take precedence over the steps above on language, format, and how to read their calendar:\n"
 
-// headsUpNotesLabel heads the Heads-up job's text wherever the model reads it, so it is edited as
-// notes and not taken for the whole instruction.
+// Labelled as notes, so the model does not take them for the whole instruction.
 const headsUpNotesLabel = "Notes (the user's preferences; how Heads-up checks the day is built in)"
 
-// HeadsUpTask is what a Heads-up run is asked to do: the built-in method, then the user's notes.
-// Its reports are read by the job's ID, which a rename keeps.
+// Reports are read by the job's ID, which a rename keeps.
 func HeadsUpTask(jobID, notes string) string {
 	return fmt.Sprintf(headsUpMethod, jobID) + notes
 }
 
-// HeadsUpPhrase ends the first Heads-up of each day with the principal's Dutch phrase while they
-// have it on. Phrase returns the block, or "" when the run adds none.
+// Phrase returns "" when the run adds none.
 type HeadsUpPhrase interface {
 	Enabled(ctx context.Context, principalID string) (bool, error)
 	Phrase(ctx context.Context, principalID string, scheduledFor time.Time, location *time.Location, notes string, manual bool) (string, error)
 }
 
-// SetHeadsUpPhrase sets what adds the Dutch phrase to Heads-up, at wiring time before the scheduler
-// starts.
+// Call before the scheduler starts.
 func (s *Service) SetHeadsUpPhrase(phrase HeadsUpPhrase) {
 	s.headsUpPhrase = phrase
 }
 
-// headsUpPhraseBlock is the Dutch phrase block that follows a successful Heads-up turn, or "" when
-// the principal has it off, the day already had it, or it failed, which is logged and leaves the
-// run's result as the turn produced it.
+// A failed phrase is logged and leaves the run's result as the turn produced it.
 func (s *Service) headsUpPhraseBlock(ctx context.Context, occurrence Occurrence, notes string) string {
 	if s.headsUpPhrase == nil {
 		return ""
@@ -111,17 +103,13 @@ func (s *Service) headsUpPhraseBlock(ctx context.Context, occurrence Occurrence,
 	return block
 }
 
-// HeadsUpJobID is the principal's Heads-up job ID, so the job is found and created once however
-// often the switch is pressed.
+// Derived from the principal, so the job is created once however often the switch is pressed.
 func HeadsUpJobID(principalID string) string {
 	sum := sha256.Sum256([]byte("heads-up\x00" + principalID))
 	return hex.EncodeToString(sum[:8])
 }
 
-// MigrateHeadsUp moves every Heads-up job still on a legacy schedule to HeadsUpCron, recomputing
-// its next run, and then gives every one still holding the legacy instruction HeadsUpNotes. A job
-// whose schedule or instruction the user changed keeps it, and one that is not the principal's
-// built-in Heads-up job is left alone.
+// A job whose schedule or instruction the user changed keeps it.
 func (s *Service) MigrateHeadsUp(ctx context.Context) error {
 	if err := s.moveBuiltInJobs(ctx, "headsup", legacyHeadsUpCrons, HeadsUpCron, HeadsUpJobID); err != nil {
 		return err
@@ -163,8 +151,6 @@ func (s *Service) moveBuiltInJobs(ctx context.Context, name string, legacyCrons 
 	return nil
 }
 
-// migrateHeadsUpNotes replaces the legacy instruction of Heads-up jobs, on whatever schedule, with
-// HeadsUpNotes, keeping their schedule, model, and next run.
 func (s *Service) migrateHeadsUpNotes(ctx context.Context) error {
 	jobs, err := s.repository.ScheduledJobsOfType(ctx, TypeModelTurn)
 	if err != nil {

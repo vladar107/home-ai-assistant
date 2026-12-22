@@ -1,7 +1,3 @@
-// Package flights is the flight status connector: for a principal whose Flight status switch is
-// on, their turns can look a flight up by its number and day, and the trips loop follows the
-// flights of their tracked trips, both through AeroDataBox on RapidAPI with one operator key for
-// the whole household and one budget of units per quota period.
 package flights
 
 import (
@@ -26,43 +22,33 @@ const (
 	// cacheLifetime lets the tool, every user's tracking, and every trip share one lookup of a
 	// flight within a few minutes.
 	cacheLifetime = 5 * time.Minute
-	// maximumCached bounds the cache; expired entries are dropped first.
 	maximumCached = 256
 
-	// Attribution is the line that names the source wherever a user reads flight data, as the
-	// free plan's terms ask; AttributionMark is what a reply must already hold to need no line.
+	// The free plan's terms ask for the source wherever a user reads flight data; a reply that
+	// already holds AttributionMark needs no line.
 	Attribution     = "Flight data: AeroDataBox (aerodatabox.com)"
 	AttributionMark = "aerodatabox.com"
 
 	pausedDayLayout = "Mon 2 Jan"
 )
 
-// Switch is each principal's Flight status switch, on by default wherever the operator configured
-// a key, since the key is the household's.
+// On by default because the key is the household's.
 var Switch = integration.Switch{Integration: Integration, Name: "Flight status", DefaultOn: true}
 
-// Telemetry counts lookups and the period's units.
 type Telemetry interface {
 	RecordFlightLookup(ctx context.Context, purpose, outcome string)
 	RecordFlightUnits(ctx context.Context, used, budget int64)
 }
 
 type Config struct {
-	// APIKey is the operator's RapidAPI key for AeroDataBox.
-	APIKey string
-	// MonthlyUnits is what one quota period may spend, and QuotaResetDay the day of the month the
-	// period starts on.
+	APIKey        string
 	MonthlyUnits  int
 	QuotaResetDay int
-	// Zone is the household's, whose today is the tool's default date.
-	Zone *time.Location
-	// BaseURL overrides the AeroDataBox address on RapidAPI; empty means the public one.
-	BaseURL string
-	// Now is the clock of the periods, the cache, and the limiter; nil means time.Now.
-	Now func() time.Time
-	// Sleep waits between requests; nil waits on a timer. Tests step a fake clock with it.
-	Sleep func(ctx context.Context, d time.Duration) error
-	// Provider replaces AeroDataBox; nil uses it. The budget is then not applied.
+	Zone          *time.Location
+	BaseURL       string
+	Now           func() time.Time
+	Sleep         func(ctx context.Context, d time.Duration) error
+	// nil uses AeroDataBox; the budget is not applied to a replacement.
 	Provider Provider
 }
 
@@ -76,13 +62,11 @@ type Service struct {
 	zone      *time.Location
 	now       func() time.Time
 
-	// refused is set when the provider refused the key; every lookup is skipped until restart.
 	refused atomic.Bool
 
 	cacheMu sync.Mutex
 	cache   map[string]cached
-	// inflight holds the lookup under way for each cache key, so callers asking for the same
-	// flight at once share one request.
+	// Callers asking for the same flight at once share one request.
 	inflight map[string]*flight
 
 	running atomic.Bool
@@ -158,7 +142,6 @@ func baseURL(value string) (*url.URL, error) {
 	return parsed, nil
 }
 
-// SetTelemetry counts lookups and units from now on.
 func (s *Service) SetTelemetry(telemetry Telemetry) { s.telemetry = telemetry }
 
 func (s *Service) Descriptor() module.Descriptor {
@@ -187,13 +170,10 @@ func (s *Service) Shutdown(context.Context) error {
 
 func (s *Service) Switch() integration.Switch { return Switch }
 
-// Enabled reports whether the principal has Flight status on.
 func (s *Service) Enabled(ctx context.Context, principalID string) (bool, error) {
 	return s.switches.Enabled(ctx, principalID, Switch)
 }
 
-// Request is one lookup: the flight's number, its local day as YYYY-MM-DD, whether that day is
-// its departure's or either end's, and whom it is for.
 type Request struct {
 	Designator  string
 	Day         string
@@ -202,8 +182,6 @@ type Request struct {
 	PrincipalID string
 }
 
-// SpentError is a lookup refused because a budget is spent: the household's, the tool's share,
-// or the asking user's. Until is when the next quota period starts.
 type SpentError struct {
 	Scope string
 	Until time.Time
@@ -220,18 +198,12 @@ func (e *SpentError) Error() string {
 	return PausedText(e.Until)
 }
 
-// ScopeUser names a user's share in a SpentError.
 const ScopeUser = "user"
 
-// PausedText is the line for a spent household allowance, which pauses every lookup until the
-// period ends.
 func PausedText(until time.Time) string {
 	return fmt.Sprintf("Flight tracking is paused until %s: the household's free flight-status allowance for this month is used up. Check the airline's app.", until.Format(pausedDayLayout))
 }
 
-// Lookup returns the legs under the flight number on the day. A malformed number, a refused key,
-// and a spent budget send nothing. A repeat within a few minutes is served from the cache,
-// whoever asks.
 func (s *Service) Lookup(ctx context.Context, request Request) ([]Leg, error) {
 	designator, ok := flightnumber.Normalize(request.Designator)
 	if !ok {
@@ -284,7 +256,6 @@ func (s *Service) Lookup(ctx context.Context, request Request) ([]Leg, error) {
 	}
 }
 
-// request sends one lookup and caches what it found.
 func (s *Service) request(ctx context.Context, request Request, designator, key string) ([]Leg, error) {
 	now := s.now()
 	legs, err := s.provider.Flights(withRequest(ctx, request.Purpose, request.PrincipalID), designator, request.Day, request.Role)
@@ -327,8 +298,6 @@ func (s *Service) request(ctx context.Context, request Request, designator, key 
 	return legs, err
 }
 
-// Unavailable says why no lookup can be made until restart, when the provider refused the
-// operator's key or the key is not subscribed to the API, and "" otherwise.
 func (s *Service) Unavailable() string {
 	if s.refused.Load() {
 		return "Flight status is unavailable: the flight status provider refused the operator's key, so nothing is looked up until the operator fixes it and restarts."
@@ -336,14 +305,11 @@ func (s *Service) Unavailable() string {
 	return ""
 }
 
-// PeriodEnd is when the quota period around the instant ends and the next begins.
 func (s *Service) PeriodEnd(at time.Time) time.Time {
 	_, end := s.budget.Period(at)
 	return end
 }
 
-// UnitsLeft is what the household budget has left in the period around now, zero once the
-// marketplace said it was used up.
 func (s *Service) UnitsLeft(ctx context.Context) (int, time.Time, error) {
 	start, end := s.budget.Period(s.now())
 	period := periodKey(start)
@@ -396,7 +362,6 @@ func (s *Service) recordUnits(ctx context.Context, used int) {
 	}
 }
 
-// ErrorClass names a failed lookup in one word for logs and metrics.
 func ErrorClass(err error) string {
 	var failure *apiError
 	var spent *SpentError
@@ -409,7 +374,6 @@ func ErrorClass(err error) string {
 	return "other"
 }
 
-// ModelText is the sentence the model or the user sees for a failed lookup.
 func ModelText(err error) string {
 	var failure *apiError
 	var spent *SpentError

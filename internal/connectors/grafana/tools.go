@@ -23,13 +23,10 @@ const (
 
 	toolTimeout = 30 * time.Second
 
-	maximumRange     = 7 * 24 * time.Hour
-	minimumRange     = time.Minute
-	defaultLogsRange = time.Hour
-	// maximumPoints bounds the samples Prometheus or Loki computes per series; a narrower step is
-	// widened to stay under it.
-	maximumPoints = 500
-	// defaultPoints is the resolution chosen when the model names no step: enough for a summary.
+	maximumRange      = 7 * 24 * time.Hour
+	minimumRange      = time.Minute
+	defaultLogsRange  = time.Hour
+	maximumPoints     = 500
 	defaultPoints     = 120
 	minimumStep       = 15 * time.Second
 	maximumQueryRunes = 2000
@@ -118,8 +115,7 @@ var (
 	durationPattern     = regexp.MustCompile(`^([0-9]+)(s|m|h|d|w)$`)
 )
 
-// Contribute offers Grafana's tools to an allowed principal, and nothing to anyone else; the broker
-// asks only while the principal has Grafana on.
+// The broker asks only while the principal has Grafana on.
 func (s *Service) Contribute(_ context.Context, principalID string) (tools.Contribution, error) {
 	if !s.Allowed(principalID) {
 		return tools.Contribution{}, nil
@@ -148,8 +144,7 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 	return tools.Result{Text: text}, nil
 }
 
-// failure turns an error into the model's text. A failed Grafana request is logged by its class;
-// an argument the tool refused is not, since nothing was sent.
+// An argument the tool refused is not logged, since nothing was sent.
 func (s *Service) failure(ctx context.Context, principalID, tool string, err error) tools.Result {
 	var apiErr *apiError
 	if errors.As(err, &apiErr) {
@@ -361,8 +356,6 @@ func (s *Service) parseEnd(value string) (time.Time, error) {
 	return end, nil
 }
 
-// window is the span a query covers. widened records that the model's step was too fine for the
-// span and was raised to keep each series under maximumPoints.
 type window struct {
 	start, end time.Time
 	step       time.Duration
@@ -375,7 +368,6 @@ func (s *Service) window(rangeValue string, end time.Time, stepValue string) (wi
 	return s.windowWithin(rangeValue, end, stepValue, maximumRange, defaultPoints)
 }
 
-// windowWithin is a window of at most longest, at about points samples when no step is named.
 func (s *Service) windowWithin(rangeValue string, end time.Time, stepValue string, longest time.Duration, points int) (window, error) {
 	span, err := parseDuration(rangeValue)
 	if err != nil || span < minimumRange || span > longest {
@@ -396,7 +388,6 @@ func (s *Service) windowWithin(rangeValue string, end time.Time, stepValue strin
 	return w, nil
 }
 
-// parseDuration accepts Prometheus-style whole-unit durations, which is what the model writes.
 func parseDuration(value string) (time.Duration, error) {
 	match := durationPattern.FindStringSubmatch(strings.TrimSpace(value))
 	if match == nil {

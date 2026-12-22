@@ -9,9 +9,8 @@ import (
 
 const sourcesTable = "event_sources"
 
-// Exporter is the event sources section of a user's export: each source's name, mode, and switch.
-// A source's token is never in it, not even as its hash, so a restored source has a token nobody
-// holds until the user presses New token for it.
+// A source's token is never exported, not even as its hash, so a restored source has a token nobody
+// holds until the user presses New token.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}

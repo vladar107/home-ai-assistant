@@ -5,31 +5,19 @@ import (
 	"time"
 )
 
-// DateStyle is a named way to write a date the user reads.
 type DateStyle uint8
 
 const (
-	// DayTime is "Mon 2 Jan 15:04", "пн 2 янв 15:04".
 	DayTime DateStyle = iota
-	// Day is "Mon 2 Jan", "пн 2 янв".
 	Day
-	// DayYear is "Mon 2 Jan 2026", "пн 2 янв 2026".
 	DayYear
-	// DayYearTime is "Mon 2 Jan 2026 15:04", "пн 2 янв 2026 15:04".
 	DayYearTime
-	// DateTime is "2 Jan 15:04", "2 янв 15:04".
 	DateTime
-	// DateYear is "2 Jan 2026", "2 янв 2026".
 	DateYear
-	// LongDate is "2 January 2026", "2 января 2026".
 	LongDate
-	// Weekday is "Monday", "понедельник".
 	Weekday
-	// WeekdayTime is "Mon 15:04", "пн 15:04".
 	WeekdayTime
-	// DayTimeZone is "Mon 2 Jan 15:04 MST", "пн 2 янв 15:04 MST".
 	DayTimeZone
-	// TimeOnLongDay is "15:04 on Monday 2 January 2026", "15:04, понедельник, 2 января 2026".
 	TimeOnLongDay
 )
 
@@ -53,7 +41,6 @@ var (
 	russianMonthsLong   = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
 )
 
-// Date writes the time, in its own zone, in a style and language.
 func Date(language Language, at time.Time, style DateStyle) string {
 	if language != Russian {
 		return at.Format(englishLayouts[style])

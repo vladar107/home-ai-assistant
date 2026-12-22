@@ -46,8 +46,8 @@ func (s *Store) CreateApprovals(ctx context.Context, records []approval.Record) 
 	return replaced, nil
 }
 
-// createApproval stores one pending record in the transaction. A record that starts its bundle
-// first expires the tab's pending records, which it adds to replaced.
+// A record that starts its bundle first expires the tab's pending records, which are added to
+// replaced.
 func createApproval(ctx context.Context, tx *sql.Tx, record approval.Record, replaced *[]approval.Record) error {
 	if record.BundleID == record.ID {
 		pending, err := queryApprovals(ctx, tx, `SELECT `+approvalColumns+` FROM approvals WHERE principal_id = ? AND thread_id = ? AND status = 'pending' AND mode = 'proposed' ORDER BY bundle_id, position`, record.PrincipalID, record.ThreadID)
@@ -100,8 +100,6 @@ func (s *Store) LoadApproval(ctx context.Context, id string) (approval.Record, b
 	return scanApproval(s.db.QueryRowContext(ctx, `SELECT `+approvalColumns+` FROM approvals WHERE id = ?`, id))
 }
 
-// ResolvedApprovals returns the principal's proposals of the tools made at or after since that the
-// user confirmed or rejected or that expired, oldest first.
 func (s *Store) ResolvedApprovals(ctx context.Context, principalID string, tools []string, since time.Time) ([]approval.Record, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("list resolved approvals: SQLite store is not open")
@@ -155,9 +153,7 @@ func (s *Store) ConfirmBundle(ctx context.Context, bundleID, principalID string,
 	return changed > 0, nil
 }
 
-// ConfirmChosen confirms the kept pending, unexpired records of the principal's bundle and rejects
-// the other pending, unexpired ones as left out, all in one transaction. It changes nothing when no
-// kept record qualifies.
+// Changes nothing when no kept record qualifies.
 func (s *Store) ConfirmChosen(ctx context.Context, bundleID, principalID string, kept []string, now time.Time) ([]string, []string, error) {
 	if s == nil || s.db == nil {
 		return nil, nil, fmt.Errorf("confirm chosen approvals: SQLite store is not open")
@@ -346,11 +342,8 @@ func (s *Store) SetApprovalShownMessage(ctx context.Context, principalID, reques
 	return nil
 }
 
-// MoveOfferedApprovals moves the principal's pending proposals that were offered outside a chat
-// turn, which have a heading and continue no conversation, from a tab that is gone to the tab that
-// replaced it, and reports how many it moved. A card already sent went with the gone tab, so its
-// message is forgotten and the sweep sends it again in the new tab; a card being sent has no
-// message yet and records the one its send makes.
+// A card already sent went with the gone tab, so its message is forgotten and the sweep sends it
+// again in the new tab.
 func (s *Store) MoveOfferedApprovals(ctx context.Context, principalID string, from, to int64) (int64, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("move offered approvals: SQLite store is not open")
@@ -708,7 +701,7 @@ func scanApprovalRow(row rowScanner) (approval.Record, error) {
 	return record, nil
 }
 
-// formatTime stores UTC RFC 3339 timestamps with a fixed width so string comparison orders them.
+// Fixed width, so string comparison orders the times.
 func formatTime(value time.Time) string {
 	return value.UTC().Format("2006-01-02T15:04:05.000Z")
 }

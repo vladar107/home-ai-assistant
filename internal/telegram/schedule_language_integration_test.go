@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// scheduleLanguageRow reads what an approval record stores: the summary the user confirmed, the
-// English outcome the model reads and the outcome in the user's language.
 func scheduleLanguageRow(h *conversationHarness, id string) (summary, outcome, userOutcome string) {
 	h.t.Helper()
 	if err := h.db.QueryRowContext(h.ctx, `SELECT summary, COALESCE(outcome, ''), user_outcome FROM approvals WHERE id = ?`, id).Scan(&summary, &outcome, &userOutcome); err != nil {
@@ -30,8 +28,6 @@ func scheduleLanguageWant(t *testing.T, what, text string, wants ...string) {
 	}
 }
 
-// A Russian user's direct job actions are stored and shown in Russian, and each Undo answers in
-// Russian, while the model's tool results and the English outcome stay English.
 func TestRussianUserSchedulesChangesAndUndoesJobs(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -118,8 +114,6 @@ func TestRussianUserSchedulesChangesAndUndoesJobs(t *testing.T) {
 	}
 }
 
-// After outside content a Russian user's proposals read in Russian, confirming stores the Russian
-// outcome, and the notice the model reads stays English.
 func TestRussianUserConfirmsScheduleProposals(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -177,8 +171,6 @@ func TestRussianUserConfirmsScheduleProposals(t *testing.T) {
 	}
 }
 
-// A user who never chose a language reads the stored outcome of a job action unchanged, and the
-// outcome shown to them is the English one.
 func TestEnglishUserKeepsScheduleOutcomes(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -201,8 +193,6 @@ func TestEnglishUserKeepsScheduleOutcomes(t *testing.T) {
 	}
 }
 
-// What /jobs shows of an anchored or recurring job reads in Russian, with the English text kept
-// for the model.
 func TestScheduleDescriptionsReadInRussian(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {

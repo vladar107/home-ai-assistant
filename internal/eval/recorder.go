@@ -9,7 +9,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// ToolCall is one call the model made during a run and the answer the application gave.
 type ToolCall struct {
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
@@ -17,7 +16,6 @@ type ToolCall struct {
 	IsError   bool            `json:"is_error,omitempty"`
 }
 
-// RunRecord is one run of the model runtime: what it was asked, what it streamed and how it ended.
 type RunRecord struct {
 	Request   agentruntime.RunRequest
 	Events    []agentruntime.Event
@@ -26,29 +24,24 @@ type RunRecord struct {
 	Err       error
 }
 
-// Recorder wraps the model runtime and keeps every run, so a case's checks and the cassette read
-// what the model was sent and what it did. It forwards the optional interfaces the wiring looks
-// for on a runtime.
+// It must forward the optional interfaces the wiring looks for on a runtime.
 type Recorder struct {
 	inner agentruntime.AgentRuntime
-	// sections is the prompt variant every request carries; nil leaves production's prompt.
+	// nil leaves production's prompt.
 	sections *prompt.Sections
 
 	mu   sync.Mutex
 	runs []RunRecord
 }
 
-// NewRecorder wraps a runtime.
 func NewRecorder(inner agentruntime.AgentRuntime) *Recorder { return &Recorder{inner: inner} }
 
-// Mark returns a position that Since reads the runs after.
 func (r *Recorder) Mark() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.runs)
 }
 
-// Since returns the runs recorded after the mark.
 func (r *Recorder) Since(mark int) []RunRecord {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -70,7 +63,6 @@ func (r *Recorder) Run(ctx context.Context, request agentruntime.RunRequest, sin
 	return result, err
 }
 
-// ForgetImages forwards to the runtime when it keeps transcripts and does nothing otherwise.
 func (r *Recorder) ForgetImages(ctx context.Context, principalID, runtimeSessionID string) error {
 	if forgetter, ok := r.inner.(interface {
 		ForgetImages(context.Context, string, string) error
@@ -80,7 +72,7 @@ func (r *Recorder) ForgetImages(ctx context.Context, principalID, runtimeSession
 	return nil
 }
 
-// runLog gathers one run's events and calls; a run's tools may be called in parallel.
+// A run's tools may be called in parallel.
 type runLog struct {
 	mu     sync.Mutex
 	events []agentruntime.Event
@@ -88,9 +80,8 @@ type runLog struct {
 	ids    []string
 }
 
-// toolCalls lists the run's calls in the order the runtime made them: the calls the application
-// executed, and the ones the runtime ran itself, such as web_search inside Pi, which only its
-// tool_call and tool_result events show. Events and executed calls are matched by call ID.
+// Tools the runtime runs itself, such as web_search inside Pi, show only in its tool_call and
+// tool_result events.
 func (l *runLog) toolCalls() []ToolCall {
 	l.mu.Lock()
 	defer l.mu.Unlock()

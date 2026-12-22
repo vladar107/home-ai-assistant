@@ -25,19 +25,15 @@ const (
 
 var assistantMailTagPattern = regexp.MustCompile(`^[a-z0-9]{2,32}$`)
 
-// AssistantMailConfig describes the household's one assistant mailbox. Tags assign each principal
-// plus tags on its address, as the operator lists them in HOME_AGENT_ASSISTANT_MAIL_TAGS: groups of
-// "principal=tag[,tag]" separated by semicolons. The first tag is the principal's current address;
-// later ones are retired tags that stay routed.
+// The first tag is the principal's current address; later ones are retired tags that stay routed.
 type AssistantMailConfig struct {
-	Enabled      bool
-	Address      string
-	DisplayName  string
-	ClientID     string
-	ClientSecret string
-	RefreshToken string
-	Tags         map[string][]string
-	// DailySendLimit is the most messages one principal may start sending per day.
+	Enabled        bool
+	Address        string
+	DisplayName    string
+	ClientID       string
+	ClientSecret   string
+	RefreshToken   string
+	Tags           map[string][]string
 	DailySendLimit int
 	PollInterval   time.Duration
 }
@@ -49,7 +45,7 @@ func defaultAssistantMailConfig() AssistantMailConfig {
 	}
 }
 
-// PrincipalForTag returns the principal a plus tag belongs to, retired tags included.
+// Retired tags still match, because they stay routed.
 func (c AssistantMailConfig) PrincipalForTag(tag string) (string, bool) {
 	for principal, tags := range c.Tags {
 		if slices.Contains(tags, tag) {
@@ -59,7 +55,6 @@ func (c AssistantMailConfig) PrincipalForTag(tag string) (string, bool) {
 	return "", false
 }
 
-// CurrentTag returns the tag a principal's address currently carries.
 func (c AssistantMailConfig) CurrentTag(principal string) (string, bool) {
 	tags := c.Tags[principal]
 	if len(tags) == 0 {
@@ -68,8 +63,7 @@ func (c AssistantMailConfig) CurrentTag(principal string) (string, bool) {
 	return tags[0], true
 }
 
-// loadAssistantMailConfig reads the mailbox settings; the display name defaults to the assistant's
-// name, so the two cannot drift.
+// The display name defaults to the assistant's name, so the two cannot drift.
 func loadAssistantMailConfig(cfg *AssistantMailConfig, assistantName string) error {
 	if value := os.Getenv("HOME_AGENT_ASSISTANT_MAIL_ENABLED"); value != "" {
 		enabled, err := strconv.ParseBool(value)
@@ -111,16 +105,13 @@ func loadAssistantMailConfig(cfg *AssistantMailConfig, assistantName string) err
 	return cfg.validate()
 }
 
-// AssistantMailClient is what authorizing the assistant's mailbox needs: its separate OAuth client
-// and the address the grant must belong to.
 type AssistantMailClient struct {
 	Address      string
 	ClientID     string
 	ClientSecret string
 }
 
-// LoadAssistantMailClient reads the mailbox's address and OAuth client from the variables the
-// application reads, without requiring the mailbox to be enabled or a refresh token to exist yet.
+// Requires neither an enabled mailbox nor a refresh token, which may not exist yet.
 func LoadAssistantMailClient() (AssistantMailClient, error) {
 	client := AssistantMailClient{
 		Address:  strings.TrimSpace(os.Getenv("HOME_AGENT_ASSISTANT_MAIL_ADDRESS")),
@@ -143,7 +134,6 @@ func LoadAssistantMailClient() (AssistantMailClient, error) {
 	return client, nil
 }
 
-// loadAssistantMailSecret reads a secret from NAME or from the file NAME_FILE, never both.
 func loadAssistantMailSecret(name string) (string, error) {
 	value := os.Getenv(name)
 	file := os.Getenv(name + "_FILE")
@@ -258,7 +248,6 @@ func validateAssistantMailAddress(address string) error {
 	return nil
 }
 
-// validateAllowlist holds each tagged principal to the Telegram allowlist.
 func (c AssistantMailConfig) validateAllowlist(allowed []string) error {
 	if !c.Enabled {
 		return nil

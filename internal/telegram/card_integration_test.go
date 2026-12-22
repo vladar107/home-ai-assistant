@@ -30,12 +30,9 @@ type sentPhoto struct {
 	data      []byte
 	status    int
 	threadID  int64
-	// silent is whether the photo was sent without a notification.
-	silent bool
+	silent    bool
 }
 
-// cardProvider stands in for a tool that renders a card: it stages bytes naming the principal for
-// the turn the broker says the call belongs to, in the harness's outbox.
 type cardProvider struct{ h *conversationHarness }
 
 func (cardProvider) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -58,7 +55,7 @@ func (p cardProvider) Execute(ctx context.Context, principalID string, _ tools.C
 
 func cardBytes(principalID string) []byte { return []byte("\x89PNG card of " + principalID) }
 
-// servePhotoUpload answers sendPhoto, whose multipart body ParseForm does not read.
+// ParseForm does not read sendPhoto's multipart body.
 func (h *conversationHarness) servePhotoUpload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		h.t.Error(err)
@@ -127,8 +124,7 @@ func (h *conversationHarness) servePhotoUpload(w http.ResponseWriter, r *http.Re
 	}
 }
 
-// retryGateFor notes a send answered with status and returns the gate it waits at, if it is a
-// success after a failure while retryGate is set. The caller holds h.mu.
+// The caller holds h.mu.
 func (h *conversationHarness) retryGateFor(status int) <-chan struct{} {
 	if status != http.StatusOK {
 		h.failed = true
@@ -140,7 +136,6 @@ func (h *conversationHarness) retryGateFor(status int) <-chan struct{} {
 	return nil
 }
 
-// waitGate waits until gate is closed, and reports false if the request or the test ended first.
 func (h *conversationHarness) waitGate(r *http.Request, gate <-chan struct{}) bool {
 	if gate == nil {
 		return true
@@ -165,7 +160,6 @@ func (h *conversationHarness) stageCard(call runtimeCall) {
 	}
 }
 
-// cardFiles lists what the outbox holds for a principal, as paths below their directory.
 func (h *conversationHarness) cardFiles(principalID string) []string {
 	h.t.Helper()
 	var names []string
@@ -184,8 +178,7 @@ func (h *conversationHarness) cardFiles(principalID string) []string {
 	return names
 }
 
-// wantNoCards checks the principal's outbox is empty, giving a delivery that marks its message
-// delivered before it removes the card a moment to finish.
+// A delivery marks its message delivered before it removes the card, so it gets a moment to finish.
 func (h *conversationHarness) wantNoCards(principalID string) {
 	h.t.Helper()
 	deadline := time.After(3 * time.Second)
@@ -461,7 +454,6 @@ func TestScheduledRunDeliversItsCardUnderTheScheduledCaption(t *testing.T) {
 	run = receive(t, h.ctx, runtime.calls)
 	h.stageCard(run)
 	run.answer <- agentruntime.RunResult{Response: report, Final: report}
-	// A run the user started keeps its sound.
 	if photo := h.nextPhoto(); photo.caption != "" || photo.replyTo != 0 || photo.silent {
 		t.Fatalf("photo = %+v, want no caption and a notification", photo)
 	}
@@ -478,8 +470,6 @@ func TestScheduledRunDeliversItsCardUnderTheScheduledCaption(t *testing.T) {
 	h.wantNoCards("alice")
 }
 
-// A scheduled report with a card, too long for one message, whose Reports tab Telegram no longer
-// has makes one new tab: the card that found the tab gone and every chunk after it land there.
 func TestAScheduledCardAndReportToAGoneTabLandInOneNewTab(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

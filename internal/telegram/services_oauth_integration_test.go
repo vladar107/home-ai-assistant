@@ -18,8 +18,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
 
-// signInNames is what the injected resolver answers: public-looking names the guard approves,
-// whose connections the dialer then routes to the loopback simulators on the requested port.
+// The guard approves public-looking names, whose connections the dialer then routes to the loopback
+// simulators.
 var signInNames = map[string]netip.Addr{
 	"mcp.example.com":  netip.MustParseAddr("93.184.215.14"),
 	"auth.example.org": netip.MustParseAddr("93.184.215.15"),
@@ -56,23 +56,16 @@ func rehostURL(t *testing.T, raw, host string) string {
 
 const signInTitle = "Board"
 
-// signInWorld is an oauth catalog entry, Board, whose MCP server and authorization server are
-// simulators reached by public-looking names, and the MCP connector the assembly builds for it,
-// which connects it by paste. The harness's Services page is built on that connector.
 type signInWorld struct {
-	t       *testing.T
-	as      *oauthsim.Simulator
-	sim     *mcpsim.Simulator
-	issuer  string
-	clock   *testClock
-	service *mcp.Service
-	// addresses are the addresses the browser ended on, whose codes and states must stay hidden.
+	t         *testing.T
+	as        *oauthsim.Simulator
+	sim       *mcpsim.Simulator
+	issuer    string
+	clock     *testClock
+	service   *mcp.Service
 	addresses []string
 }
 
-// newSignInWorld builds the simulators and returns the harness options whose catalog lists Board,
-// or the servers given, and reaches the simulators. The service is the assembly's once the
-// harness is built, and again for each harness built on the options.
 func newSignInWorld(t *testing.T, options harnessOptions, servers ...config.MCPServer) (*signInWorld, harnessOptions) {
 	t.Helper()
 	w := &signInWorld{t: t, as: oauthsim.New(t, oauthsim.WithTLS()), sim: mcpsim.NewTLS(t), clock: &testClock{now: time.Now()}}
@@ -108,7 +101,6 @@ func newSignInWorld(t *testing.T, options harnessOptions, servers ...config.MCPS
 	return w, options
 }
 
-// begin starts alice's sign-in to Board, as its Connect button does, and returns the consent link.
 func (w *signInWorld) begin(h *conversationHarness) string {
 	w.t.Helper()
 	link, err := w.service.BeginAuthorization(h.ctx, "alice", "board")
@@ -118,9 +110,8 @@ func (w *signInWorld) begin(h *conversationHarness) string {
 	return link
 }
 
-// browse plays alice's browser on the consent link and returns the address it ends on. The
-// simulator knows itself by its loopback address, so the link is opened there, and an iss naming
-// that address is put back under the pinned issuer's name.
+// The simulator knows itself by its loopback address, so the link is opened there, and an iss
+// naming that address is put back under the pinned issuer's name.
 func (w *signInWorld) browse(link string) string {
 	w.t.Helper()
 	parsed, err := url.Parse(link)
@@ -144,7 +135,6 @@ func (w *signInWorld) browse(link string) string {
 	return landed.String()
 }
 
-// advance moves the connector's clock on.
 func (w *signInWorld) advance(by time.Duration) {
 	w.clock.mu.Lock()
 	defer w.clock.mu.Unlock()
@@ -160,8 +150,6 @@ func (w *signInWorld) connected(h *conversationHarness) bool {
 	return status.Grant == mcp.GrantConnected && status.Enabled
 }
 
-// assertHidden checks the captured logs and every message sent to Telegram for the addresses,
-// their codes and states, and the simulator's marker.
 func (w *signInWorld) assertHidden(h *conversationHarness) {
 	w.t.Helper()
 	secrets := []string{oauthsim.Marker}
@@ -190,9 +178,6 @@ func (w *signInWorld) assertHidden(h *conversationHarness) {
 
 var signedInBoard = ServicesSignedInReply(signInTitle, []string{"read"}, true)
 
-// A pasted address completes the sign-in and is deleted, with the whitespace a copy brings along.
-// When its reply fails to send, Telegram delivers the update again: it is deleted again, answered
-// without a false failure, and never becomes a turn.
 func TestServicesSignInPasteConnectsAndIsDeleted(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -224,9 +209,6 @@ func TestServicesSignInPasteConnectsAndIsDeleted(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// An address copied without its scheme, or with its path percent-encoded, completes the sign-in;
-// one whose path changed case completes nothing and asks for a full copy, leaving the sign-in
-// pending.
 func TestServicesSignInPasteIsReadAsTheBrowserCopiesIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -250,9 +232,6 @@ func TestServicesSignInPasteIsReadAsTheBrowserCopiesIt(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// An address amid other text, or as a caption, completes nothing: it is deleted, kept from the
-// model, and answered with "paste only the address", and the sign-in stays pending for the address
-// sent alone.
 func TestServicesSignInAddressAmidTextIsKeptFromTheModel(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -291,9 +270,6 @@ func TestServicesSignInAddressAmidTextIsKeptFromTheModel(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// With a Google sign-in and an MCP sign-in both pending, an MCP address amid text, which Google's
-// interceptor would also take for its own, completes neither; the MCP paste completes only its
-// own, and the Google paste after it still completes Google.
 func TestServicesSignInPasteLeavesAGoogleSignInPending(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -322,8 +298,6 @@ func TestServicesSignInPasteLeavesAGoogleSignInPending(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// An address of the redirect's shape with no sign-in pending reaches no server and no model, and
-// is deleted; so is the redirect's address without a state, which is answered as incomplete.
 func TestServicesSignInAddressWithNothingPendingReachesNothing(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -354,9 +328,6 @@ func TestServicesSignInAddressWithNothingPendingReachesNothing(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// Each outcome of a paste that connects nothing has its reply: an address of an older sign-in
-// keeps the current one pending, a malformed or truncated address changes nothing, and a declined
-// consent, an expired sign-in, a dropped registration and a refused code each end the sign-in.
 func TestServicesSignInPasteOutcomes(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -409,8 +380,6 @@ func TestServicesSignInPasteOutcomes(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// Without an oauth entry nothing is a paste, so a message with the redirect's address passes on as
-// any other.
 func TestServicesWithoutOAuthEntriesLeaveRedirectAddressesAlone(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -40,8 +40,6 @@ func authorize(t *testing.T, sim *googlesim.Simulator, timeout time.Duration, br
 	return outcome{err: err, stdout: stdout.String(), stderr: stderr.String()}
 }
 
-// consent plays the operator's browser: the consent screen answers as the account with the grant,
-// and the browser follows the redirect to the command's loopback listener.
 func consent(t *testing.T, sim *googlesim.Simulator, account string, granted googlesim.Grant) func(string) {
 	return func(link string) {
 		follow(t, sim.Consent(link, account, granted), http.StatusOK)

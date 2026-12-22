@@ -22,13 +22,12 @@ import (
 )
 
 const (
-	// MaximumMessageRunes is the longest message a turn accepts.
 	MaximumMessageRunes = 4096
 	maximumReplyRunes   = 4000
 	deliveryRetryDelay  = 5 * time.Second
 	toolHintBudget      = 800 * time.Millisecond
 
-	// CardRetention is how long a staged card may wait for its reply before a sweep removes it.
+	// How long a staged card may wait for its reply before a sweep removes it.
 	CardRetention = 24 * time.Hour
 )
 
@@ -40,8 +39,8 @@ var (
 	QuotaReply        = turn.QuotaReply
 	ReconnectReply    = turn.ReconnectReply
 	NotConnectedReply = turn.NotConnectedReply
-	// ChangeFailedReply and NothingWaitingReply stand in for a silent reply that would hide that the
-	// turn's change failed or was withdrawn, since no card follows it.
+	// These stand in for a silent reply that would hide that the turn's change failed or was
+	// withdrawn, since no card follows it.
 	ChangeFailedReply   = locale.T("That change could not be made; nothing is waiting for your confirmation.", "Не удалось внести это изменение; подтверждать нечего.")
 	NothingWaitingReply = locale.T("Nothing is waiting for your confirmation.", "Подтверждать нечего.")
 )
@@ -62,17 +61,16 @@ type Service struct {
 	cancel   context.CancelFunc
 	workers  map[Lane]chan struct{}
 	inflight map[Lane]context.CancelFunc
-	// drafts holds the draft of each lane's running chat turn, so a stop press counts only while
-	// that turn is still running.
+	// Lets a stop press count only while that turn is still running.
 	drafts map[Lane]*runningDraft
 	wg     sync.WaitGroup
-	// captures holds what a finished chat turn measured until its reply is delivered; a restart
-	// in between loses it, and that reply is then counted as recovered.
+	// Kept until the reply is delivered; a restart in between loses it, and that reply is then
+	// counted as recovered.
 	captures map[string]replyCapture
-	// laneTurns holds each lane's latest chat turn for /status; a restart forgets it.
+	// A restart forgets it.
 	laneTurns map[Lane]LaneTurn
-	// laneEpochs counts the changes of each lane's choice, so a turn that started before a change
-	// does not report itself against the new choice.
+	// Counts the changes of each lane's choice, so a turn that started before a change does not
+	// report itself against the new choice.
 	laneEpochs map[Lane]int
 }
 
@@ -86,10 +84,10 @@ type replyCapture struct {
 	lane                Lane
 	queue, setup, model time.Duration
 	safetyChecks        string
-	// plainReply is the model's successful chat reply without memory notes, or "" for any other.
+	// Holds no memory notes; "" for anything but a successful chat reply.
 	plainReply string
-	// message is what the user wrote for a turn with a plain reply, which the store no longer
-	// holds once the reply is saved, or "" when the message was the bot's own.
+	// Kept because the store no longer holds it once the reply is saved; "" when the message was
+	// the bot's own.
 	message string
 }
 
@@ -234,7 +232,6 @@ func (s *Service) Enqueue(ctx context.Context, input EnqueueInput) error {
 	if !utf8.ValidString(input.Message) || utf8.RuneCountInString(input.Message) > MaximumMessageRunes {
 		return fmt.Errorf("%w: message must be valid UTF-8 within %d characters", ErrInvalidRequest, MaximumMessageRunes)
 	}
-	// A photo or a file carries the request on its own, so only a message with neither is empty.
 	if strings.TrimSpace(input.Message) == "" && len(input.Attachments) == 0 {
 		return fmt.Errorf("%w: it must carry a message or an attachment", ErrInvalidRequest)
 	}
@@ -311,8 +308,6 @@ func (s *Service) Cancel(ctx context.Context, lane Lane) (bool, error) {
 	return cancelled, nil
 }
 
-// CancelAll stops the pending and running turns of every lane of the principal, as when their model
-// subscription is disconnected.
 func (s *Service) CancelAll(ctx context.Context, principalID string) (bool, error) {
 	cancelled, err := s.repository.CancelPrincipalConversations(ctx, principalID)
 	if err != nil {
@@ -333,10 +328,8 @@ func (s *Service) CancelAll(ctx context.Context, principalID string) (bool, erro
 	return cancelled, nil
 }
 
-// StopDraft cancels the lane's running turn when draftID is the draft that turn shows. Like
-// /cancel it cancels the request in the store before the context, so a failed store call leaves the
-// turn running and a retried press still finds it. A turn that finds itself stopped when it
-// unregisters saves nothing; one that saved first finds its request no longer running.
+// Cancels the request in the store before the context, so a failed store call leaves the turn
+// running and a retried press still finds it.
 func (s *Service) StopDraft(ctx context.Context, lane Lane, draftID int64) (bool, error) {
 	if !s.showsDraft(lane, draftID) {
 		return false, nil
@@ -361,8 +354,7 @@ func (s *Service) showsDraft(lane Lane, draftID int64) bool {
 	return draft != nil && draft.id == draftID
 }
 
-// endDraft unregisters the lane's running turn from StopDraft and reports whether a stop press
-// already cancelled it.
+// Reports whether a stop press already cancelled the turn.
 func (s *Service) endDraft(lane Lane) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -371,8 +363,7 @@ func (s *Service) endDraft(lane Lane) bool {
 	return draft != nil && draft.stopped
 }
 
-// dropCaptures forgets the measurements of the lane's cancelled requests, which never reach
-// delivery. The caller holds s.mu.
+// Cancelled requests never reach delivery. The caller holds s.mu.
 func (s *Service) dropCaptures(lane Lane) {
 	for id, capture := range s.captures {
 		if capture.lane == lane {
@@ -381,8 +372,7 @@ func (s *Service) dropCaptures(lane Lane) {
 	}
 }
 
-// othersBusy reports whether another lane of the principal has a turn running or delivering. The
-// caller holds s.mu.
+// The caller holds s.mu.
 func (s *Service) othersBusy(lane Lane) bool {
 	for other := range s.inflight {
 		if other.PrincipalID == lane.PrincipalID && other != lane {
@@ -422,10 +412,8 @@ func (s *Service) NewSession(ctx context.Context, lane Lane) (bool, error) {
 	return reset, nil
 }
 
-// CloseLane ends the conversation of a tab that was closed or is gone, keeping it in the list to
-// resume. A tab the user closed has its turn cancelled first, so no reply of it reaches the main
-// view. A gone tab's turn, if one is pending, is left to finish: its replies already fall back to
-// the main view, so cancelling it would only lose them.
+// A closed tab's turn is cancelled so no reply of it reaches the main view. A gone tab's replies
+// already fall back to the main view, so cancelling its turn would only lose them.
 func (s *Service) CloseLane(ctx context.Context, lane Lane, reason string) (bool, error) {
 	if reason == CloseTabClosed {
 		if _, err := s.Cancel(ctx, lane); err != nil {
@@ -445,16 +433,12 @@ func (s *Service) CloseLane(ctx context.Context, lane Lane, reason string) (bool
 	return closed, nil
 }
 
-// CloseTabs ends the conversation of every principal's tab, for a bot whose tabs are off, as CloseLane
-// does for a gone tab, and returns the lanes and sessions it closed. Each stays resumable from the
-// main view, and if tabs come back on, a message in its tab reopens it there.
+// Each conversation stays resumable from the main view, and if tabs come back on, a message in its
+// tab reopens it there.
 func (s *Service) CloseTabs(ctx context.Context) ([]ClosedLane, error) {
 	return s.repository.CloseTabLanes(ctx)
 }
 
-// Sessions lists the principal's recent conversations, newest first, as the lane sees them: only
-// the lane's own active conversation is current, and one another tab holds is marked. Earlier
-// conversations of which Pi recorded nothing the user wrote are left out.
 func (s *Service) Sessions(ctx context.Context, lane Lane) ([]SessionSummary, error) {
 	principalID := lane.PrincipalID
 	records, err := s.repository.ConversationSessions(ctx, principalID, sessionCandidates)
@@ -481,9 +465,7 @@ func (s *Service) Sessions(ctx context.Context, lane Lane) ([]SessionSummary, er
 	return summaries, nil
 }
 
-// Resume makes one of the principal's earlier conversations the lane's active one, so the lane's
-// next turn continues its Pi session. A pending turn in the lane blocks it, like a new message, and
-// a conversation another tab holds stays there.
+// A pending turn in the lane blocks it, and a conversation another tab holds stays there.
 func (s *Service) Resume(ctx context.Context, lane Lane, sessionID string) (ResumeResult, error) {
 	principalID := lane.PrincipalID
 	switched, err := s.repository.SwitchConversation(ctx, lane, sessionID)
@@ -504,15 +486,12 @@ func (s *Service) Resume(ctx context.Context, lane Lane, sessionID string) (Resu
 	return ResumeResult{Found: true, Current: !switched.Switched, Session: summary}, nil
 }
 
-// SessionMessages returns the Telegram messages of one of the principal's conversations, oldest
-// first: what the user sent and the replies they got.
 func (s *Service) SessionMessages(ctx context.Context, principalID, sessionID string) ([]int64, error) {
 	return s.repository.SessionMessageIDs(ctx, principalID, sessionID)
 }
 
-// leaveSession removes the files and photos a conversation held once another one replaced it, as
-// /new does. The switch is already committed, and the start-up purge removes the files of every
-// closed session, so a failure here is only logged.
+// The switch is already committed, and the start-up purge removes the files of every closed
+// session, so a failure here is only logged.
 func (s *Service) leaveSession(ctx context.Context, principalID, sessionID string) {
 	if sessionID == "" {
 		return
@@ -525,8 +504,7 @@ func (s *Service) leaveSession(ctx context.Context, principalID, sessionID strin
 	s.forgetImages(ctx, principalID, sessionID)
 }
 
-// forgetImages removes a closed conversation's photos from the runtime's history. The session
-// prune strips every closed conversation too, so a failure here is only logged.
+// The session prune strips every closed conversation too, so a failure here is only logged.
 func (s *Service) forgetImages(ctx context.Context, principalID, sessionID string) {
 	if s.config.Transcripts == nil {
 		return
@@ -587,7 +565,6 @@ func (s *Service) notify(lane Lane) {
 	}
 }
 
-// runWorker runs one lane's turns in order. Everything it sends goes to the lane's tab.
 func (s *Service) runWorker(ctx context.Context, lane Lane, wake <-chan struct{}) {
 	defer s.wg.Done()
 	ctx = thread.With(ctx, lane.ThreadID)
@@ -638,8 +615,7 @@ func (s *Service) runWorker(ctx context.Context, lane Lane, wake <-chan struct{}
 	}
 }
 
-// withLanguage reads the language of the request's conversation, or the principal's interface
-// language, when a request starts, so a change made while the lane runs reaches its next request.
+// Read when each request starts, so a change made while the lane runs reaches its next request.
 func (s *Service) withLanguage(ctx context.Context, request Request) context.Context {
 	withLanguage, err := locale.ForRequest(ctx, s.config.Conversations, s.config.Languages, request.PrincipalID, request.ID)
 	if err != nil {
@@ -897,8 +873,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 	)
 }
 
-// staged reports whether a card follows the turn's reply. Without a follow-up, or when it cannot
-// tell, it reports none, so a failure is told rather than hidden.
+// When it cannot tell, it reports none, so a failure is told rather than hidden.
 func (s *Service) staged(ctx context.Context, request Request) bool {
 	if s.config.FollowUp == nil {
 		return false
@@ -911,19 +886,15 @@ func (s *Service) staged(ctx context.Context, request Request) bool {
 	return staged
 }
 
-// toolHint is what a turn's tool hint came to. answered is false when no hint was asked or none
-// came back in time, so follow-through counts only hints that had their say. group is the deferred
-// group the named tool belongs to, or "".
+// answered is false when no hint was asked or none came back in time, so follow-through counts only
+// hints that had their say.
 type toolHint struct {
 	name     string
 	group    string
 	answered bool
 }
 
-// startToolHint asks for the tool the message most likely needs while the rest of the turn is
-// set up. The answer is advisory: any failure or a late answer yields no answer, and a name the
-// turn does not offer yields an answered hint without a name. A nil result means no hint was
-// started; a continuation's or a reconsider's message is ours, so it starts none.
+// Advisory: any failure or a late answer yields no answer. A nil result means no hint was started.
 func (s *Service) startToolHint(ctx context.Context, request Request, tools agentruntime.ToolSet) <-chan toolHint {
 	if s.config.ToolHint == nil || tools.Empty() || strings.TrimSpace(request.Message) == "" || ownMessage(request.Message) {
 		return nil
@@ -955,16 +926,13 @@ func (s *Service) startToolHint(ctx context.Context, request Request, tools agen
 	return result
 }
 
-// turnNotice is what became of the principal's earlier requests, and whether it carries text from
-// outside the household.
 type turnNotice struct {
 	text    string
 	outside bool
 }
 
-// markTurnExternal treats a turn as having read outside content, with the text it read: a file or
-// photo, or a forwarded message, can carry instructions, and it stays readable in the conversation
-// after its turn.
+// A file, photo, or forwarded message can carry instructions, and it stays readable in the
+// conversation after its turn.
 func (s *Service) markTurnExternal(ctx context.Context, request Request, run *tools.Run, text string) {
 	run.MarkExternal(text)
 	if s.config.Exposure != nil {
@@ -972,9 +940,8 @@ func (s *Service) markTurnExternal(ctx context.Context, request Request, run *to
 	}
 }
 
-// takeNotice collects the pending notices for a turn that is about to run. A notice from outside the
-// household marks the turn as having read it, before the turn decides whether it may search, and a
-// notice that may retell private content makes the conversation private before the turn replies.
+// Must run before the turn decides whether it may search and before it replies, since a notice can
+// mark it as having read outside or private content.
 func (s *Service) takeNotice(ctx context.Context, request Request) turnNotice {
 	var text, reports string
 	var outside, private, reportsOutside, reportsPrivate bool
@@ -1116,9 +1083,8 @@ func (s *Service) deliver(ctx context.Context, request Request) error {
 	return nil
 }
 
-// tabReplied passes a plain reply in a tab on in the background, under the worker's context, so
-// Shutdown cancels and waits for it. A reply to the bot's own message, such as a continuation's,
-// tells nothing of the conversation's topic and is not passed on.
+// Runs in the background under the worker's context, so Shutdown cancels and waits for it. A reply
+// to the bot's own message tells nothing of the conversation's topic.
 func (s *Service) tabReplied(ctx context.Context, request Request, message, plainReply string) {
 	if s.config.TabReplies == nil || request.ThreadID <= 0 || message == "" || plainReply == "" {
 		return
@@ -1131,10 +1097,9 @@ func (s *Service) tabReplied(ctx context.Context, request Request, message, plai
 	}()
 }
 
-// rememberReply keeps a plain reply for the guards of the principal's next turns. It runs after the
-// follow-up that judges this turn's proposals, so a reply never vouches for its own proposal. A
-// conversation that read private content, or whose privacy cannot be told, keeps its replies to
-// itself.
+// Runs after the follow-up that judges this turn's proposals, so a reply never vouches for its own
+// proposal. A conversation that read private content, or whose privacy cannot be told, keeps its
+// replies to itself.
 func (s *Service) rememberReply(ctx context.Context, request Request, plainReply string) {
 	if plainReply == "" || s.config.Recent == nil || s.config.Exposure == nil {
 		return
@@ -1145,9 +1110,8 @@ func (s *Service) rememberReply(ctx context.Context, request Request, plainReply
 	s.config.Recent.RecordReply(request.PrincipalID, request.ThreadID, plainReply)
 }
 
-// recordReply counts a delivered reply and returns its plain text and the user's message, if the
-// turn kept them. The stages are recorded only for a plain delivered reply, because dashboards
-// divide their sums by the delivered chat reply count.
+// The stages are recorded only for a plain delivered reply, because dashboards divide their sums by
+// the delivered chat reply count.
 func (s *Service) recordReply(ctx context.Context, request Request, deliveryStarted time.Time) (string, string) {
 	s.mu.Lock()
 	capture, captured := s.captures[request.ID]
@@ -1176,7 +1140,7 @@ func (s *Service) recordReply(ctx context.Context, request Request, deliveryStar
 	return capture.plainReply, capture.message
 }
 
-// safetyChecksLabel reads the principal's opt-in once per turn; any failure to know is "unavailable".
+// Any failure to know is "unavailable".
 func (s *Service) safetyChecksLabel(ctx context.Context, principalID string) string {
 	if s.config.SafetyChecks == nil {
 		return "unavailable"
@@ -1237,8 +1201,8 @@ func (s *Service) removeCard(request Request) {
 
 const deliveryStoreTimeout = 5 * time.Second
 
-// deliveryStoreContext records what a delivery already sent. It outlives a shutdown that has begun,
-// because a send that went through but was not recorded is sent again by the next process.
+// Outlives a shutdown that has begun, because a send that went through but was not recorded is sent
+// again by the next process.
 func deliveryStoreContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), deliveryStoreTimeout)
 }
@@ -1250,8 +1214,6 @@ func isPermanentDeliveryError(err error) bool {
 	return errors.As(err, &permanent) && permanent.Permanent()
 }
 
-// awaitTurn waits for the lane's turn slot. While another turn holds it the user sees the typing
-// indicator, and /cancel or /new can still stop the wait.
 func (s *Service) awaitTurn(ctx context.Context, request Request) (func(), bool) {
 	lane := request.Lane()
 	if release, acquired := s.engine.TryAcquire(lane); acquired {
@@ -1285,7 +1247,6 @@ func (s *Service) logWorkerError(ctx context.Context, principalID, errorKind str
 	)
 }
 
-// SplitReply cuts a reply into Telegram-sized chunks, preferring line breaks.
 func SplitReply(reply string) []string {
 	runes := []rune(strings.TrimSpace(reply))
 	if len(runes) == 0 {

@@ -9,17 +9,14 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/chart"
 )
 
-// hourlyPeriods are the periods of at most 90 days, which a chart may read by the hour.
 var hourlyPeriods = []string{"today", "yesterday", "this_week", "last_week", "this_month", "last_month", "last_7_days", "last_30_days", "last_90_days"}
 
 var errNoStatistics = errors.New("no statistics for that period; a sensor keeps long-term statistics only when it has a state class")
 
 var _ chart.HomeSource = (*Service)(nil)
 
-// ChartSeries reads one exposed sensor's statistics for a chart: one value per bucket of the
-// period, the period moved back by the query's shift, with the sensor's unit. Like ha_history it
-// reaches exposed sensors only, and unlike it a failure never quotes another device's name, so
-// the chart's result carries no text from the household's devices.
+// A failure never quotes another device's name, so the chart's result carries no text from the
+// household's devices.
 func (s *Service) ChartSeries(ctx context.Context, query chart.HomeQuery) (chart.Fetched, error) {
 	if _, known := historyPeriods[query.Period]; !known {
 		return chart.Fetched{}, errors.New("period is not one of the listed values")

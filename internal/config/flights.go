@@ -9,16 +9,13 @@ import (
 )
 
 const (
-	// defaultFlightsMonthlyUnits leaves 60 of the free plan's 400 units for the operator's own
-	// checks and a count lost with the database.
+	// Leaves 60 of the free plan's 400 units for the operator's own checks and a count lost with
+	// the database.
 	defaultFlightsMonthlyUnits = 340
-	// maximumFlightsMonthlyUnits is far above any plan a household would buy.
+	// Far above any plan a household would buy.
 	maximumFlightsMonthlyUnits = 1_000_000
 )
 
-// FlightsConfig holds the operator's AeroDataBox key on RapidAPI, the units the assistant may spend
-// in one quota period, and the day of the month that period starts; the connector is on when a
-// key is set.
 type FlightsConfig struct {
 	APIKey        string
 	MonthlyUnits  int

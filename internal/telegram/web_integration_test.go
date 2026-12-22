@@ -16,8 +16,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/pifixture"
 )
 
-// newWebFixtureRuntime is the fixture runtime with a stand-in search extension; the fixture never
-// loads it, it only records the arguments naming it.
+// The fixture never loads the search extension; it only records the arguments naming it.
 func newWebFixtureRuntime(t *testing.T, profilesDir string) (*pi.Runtime, string) {
 	t.Helper()
 	binary, err := os.Executable()
@@ -38,7 +37,6 @@ func newWebFixtureRuntime(t *testing.T, profilesDir string) (*pi.Runtime, string
 	return runtime, extension
 }
 
-// latestReport reads what the fixture recorded for the principal's most recent turn.
 func latestReport(t *testing.T, profilesDir, principal string) pifixture.Report {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(profilesDir, principal, "sessions", "*.fixture.json"))
@@ -74,8 +72,6 @@ func extensions(report pifixture.Report) []string {
 	return named
 }
 
-// assertSearchless checks that a turn loaded no extension but the tool bridge, which carries
-// app_help on every turn.
 func assertSearchless(t *testing.T, report pifixture.Report) {
 	t.Helper()
 	for _, extension := range extensions(report) {
@@ -116,7 +112,6 @@ func assertWebTurn(t *testing.T, report pifixture.Report, extension string) {
 	if len(named) != 2 || filepath.Base(named[0]) != "bridge.ts" || named[1] != extension {
 		t.Fatalf("extensions = %v, want the bridge and then the search extension", named)
 	}
-	// A turn with tool groups lists its tools in a manifest beside the groups.
 	var manifest struct {
 		Tools []struct {
 			Name string `json:"name"`

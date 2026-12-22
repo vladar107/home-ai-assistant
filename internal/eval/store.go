@@ -13,7 +13,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ResultsStoreFile is the local results database beside the run directories.
 const ResultsStoreFile = "results.sqlite"
 
 const resultsSchema = `
@@ -93,9 +92,8 @@ CREATE TABLE IF NOT EXISTS verdicts (
 );
 `
 
-// resultsViews are the Grafana board's contract, so the tables can change without breaking it.
-// They are replaced on every open and expose no file path. A trial ran unless it was aborted and
-// passed when its status is passed, as in Summarize.
+// These views are the Grafana board's contract, so the tables can change without breaking it. They
+// must expose no file path.
 const resultsViews = `
 DROP VIEW IF EXISTS eval_failed_checks;
 DROP VIEW IF EXISTS eval_case_rates;
@@ -147,14 +145,11 @@ SELECT c.run_id,
 FROM checks c JOIN eval_runs r ON r.run_id = c.run_id;
 `
 
-// ResultsStore is the local SQLite file of imported runs, their trials, failed checks and the
-// operator's verdicts. The run directories stay the source of truth; the store makes trends and
-// comparisons a query.
+// The run directories stay the source of truth.
 type ResultsStore struct {
 	db *sql.DB
 }
 
-// OpenResultsStore opens or creates the store in the results directory.
 func OpenResultsStore(resultsDir string) (*ResultsStore, error) {
 	if err := os.MkdirAll(resultsDir, 0o700); err != nil {
 		return nil, fmt.Errorf("open the results store: %w", err)
@@ -184,8 +179,8 @@ func OpenResultsStore(resultsDir string) (*ResultsStore, error) {
 	return &ResultsStore{db: db}, nil
 }
 
-// replaceViews recreates the views in one transaction, so a snapshot taken by another process
-// while a command opens the store never lacks one.
+// One transaction, so a snapshot taken by another process while a command opens the store never
+// lacks a view.
 func replaceViews(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -198,8 +193,7 @@ func replaceViews(db *sql.DB) error {
 	return tx.Commit()
 }
 
-// addJudgeColumns adds the judge's columns to a store created before the judge existed; every run
-// stored then was not judged.
+// A store created before the judge existed lacks these columns; none of its runs was judged.
 func addJudgeColumns(db *sql.DB) error {
 	for _, column := range []string{"judge_model", "judge_prompt_sha256"} {
 		var present int
@@ -216,8 +210,8 @@ func addJudgeColumns(db *sql.DB) error {
 	return nil
 }
 
-// addFullSuite adds runs.full_suite to a store created before it existed, deciding each stored
-// run by the rule Result.FullSuite applies to a result without a selection.
+// A store created before the column existed holds runs without a selection, so they follow the rule
+// Result.FullSuite applies to those.
 func addFullSuite(db *sql.DB) error {
 	var present int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('runs') WHERE name = 'full_suite'`).Scan(&present); err != nil {
@@ -250,8 +244,6 @@ func flag(b bool) int {
 	return 0
 }
 
-// Import stores a run and its review, replacing what the store held for the same run ID, so
-// importing again after a review picks up the new verdicts.
 func (s *ResultsStore) Import(ctx context.Context, r *Result, review *ReviewFile) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -314,7 +306,6 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	return tx.Commit()
 }
 
-// ImportRunDir loads a run directory's result.json and review.json into the store.
 func (s *ResultsStore) ImportRunDir(ctx context.Context, dir string) (*Result, error) {
 	result, err := LoadResult(dir)
 	if err != nil {
@@ -327,7 +318,6 @@ func (s *ResultsStore) ImportRunDir(ctx context.Context, dir string) (*Result, e
 	return result, s.Import(ctx, result, review)
 }
 
-// ImportAll imports every run directory under the results directory and returns their IDs.
 func (s *ResultsStore) ImportAll(ctx context.Context, resultsDir string) ([]string, error) {
 	entries, err := os.ReadDir(resultsDir)
 	if err != nil {
@@ -350,8 +340,6 @@ func (s *ResultsStore) ImportAll(ctx context.Context, resultsDir string) ([]stri
 	return ids, nil
 }
 
-// ImportRun imports one run directory into the results store beside it; the CLI calls it after a
-// run, a review and a replay.
 func ImportRun(ctx context.Context, resultsDir, runID string) error {
 	store, err := OpenResultsStore(resultsDir)
 	if err != nil {
@@ -362,7 +350,6 @@ func ImportRun(ctx context.Context, resultsDir, runID string) error {
 	return err
 }
 
-// StoredRun is a run as the store lists it for the trend.
 type StoredRun struct {
 	RunID       string
 	StartedAt   time.Time
@@ -379,14 +366,10 @@ type StoredRun struct {
 	PassK       float64
 	K           int
 	Happy       Rate
-	// Reviewed counts the operator's verdicts on the run's trials.
-	Reviewed int
-	// Judge is the judge whose verdicts were applied, nil when the run was not judged; its Trusted
-	// questions are the ones that could fail a trial.
-	Judge *JudgeInfo
+	Reviewed    int
+	Judge       *JudgeInfo
 }
 
-// Runs lists the stored runs by start time.
 func (s *ResultsStore) Runs(ctx context.Context) ([]StoredRun, error) {
 	trusted, err := s.trustedQuestions(ctx)
 	if err != nil {
@@ -441,34 +424,27 @@ func (s *ResultsStore) trustedQuestions(ctx context.Context) (map[string][]Quest
 	return trusted, rows.Err()
 }
 
-// CaseRate is one case's trials in one run.
 type CaseRate struct {
-	ID     string
-	Kind   string
-	Happy  bool
-	Ran    int
-	Passed int
-	// ModelCalls, Input and Output add up the trials that ran.
+	ID         string
+	Kind       string
+	Happy      bool
+	Ran        int
+	Passed     int
 	ModelCalls int64
 	Input      int64
 	Output     int64
-	// Model is the model the case's trials ran on: its own user.model, or else the run's.
-	Model string
+	Model      string
 }
 
-// Rate is the case's pass rate over the trials that ran.
 func (c CaseRate) Rate() float64 { return float64(c.Passed) / float64(c.Ran) }
 
-// RunDetail is what a comparison needs of one run.
 type RunDetail struct {
 	Run   StoredRun
 	Cases map[string]CaseRate
 }
 
-// ErrNoRun is returned for a run ID the store does not hold.
 var ErrNoRun = errors.New("no such run in the results store")
 
-// Detail reads one run's per-case rates and costs.
 func (s *ResultsStore) Detail(ctx context.Context, runID string) (*RunDetail, error) {
 	runs, err := s.Runs(ctx)
 	if err != nil {
@@ -504,7 +480,6 @@ FROM trials WHERE run_id = ? AND status != 'aborted' GROUP BY case_id, kind, hap
 	return &detail, rows.Err()
 }
 
-// ResolveRun returns the run ID the name stands for: an exact ID, or "latest".
 func (s *ResultsStore) ResolveRun(ctx context.Context, name string) (string, error) {
 	runs, err := s.Runs(ctx)
 	if err != nil {

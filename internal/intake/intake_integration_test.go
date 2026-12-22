@@ -20,8 +20,6 @@ import (
 
 var recordIDPattern = regexp.MustCompile(`intake record ([0-9a-f]{16})`)
 
-// cleanTurn stands in for the approval service in a chat turn that has read no outside content:
-// every change is made at once, as Confirm would make it.
 type cleanTurn struct {
 	service   *intake.Service
 	acted     []string
@@ -91,8 +89,6 @@ const invoice = `{"source":"file","source_ref":"a1b2c3d4","kind":"Invoice","titl
 	`"dates":[{"label":"payment due","date":"2026-10-15"}],"amounts":[{"label":"total","value":"84.20","currency":"eur"}],` +
 	`"references":[{"label":"invoice number","value":"INV-2026-0917"}],"action_required":"Pay 84.20 EUR by 15 October."}`
 
-// A record keeps the facts read from one item, once per item: the same attachment again updates it,
-// a forwarded message is its own item each time, and a draft that cannot be kept keeps nothing.
 func TestIntakeRecordKeepsOneRecordPerItem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -159,7 +155,6 @@ func TestIntakeRecordKeepsOneRecordPerItem(t *testing.T) {
 	}
 }
 
-// Another principal's records are never listed, shown, or deleted.
 func TestIntakeRecordsAreThePrincipalsOwn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -183,8 +178,6 @@ func TestIntakeRecordsAreThePrincipalsOwn(t *testing.T) {
 	}
 }
 
-// The read tools carry outside content, so a turn that reads a record is exposed; the record tool
-// is a write, so a read-only turn has none.
 func TestIntakeToolsMarkTheirResultsAsOutsideContent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -211,9 +204,6 @@ func TestIntakeToolsMarkTheirResultsAsOutsideContent(t *testing.T) {
 	}
 }
 
-// An update shows its news line and its priority, and never reads as an action; neither does a
-// parcel record without news. A change made in chat keeps the news, and a record made in chat is an
-// action.
 func TestIntakeShowsTheUpdateOfAScannedRecord(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

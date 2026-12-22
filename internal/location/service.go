@@ -16,24 +16,17 @@ import (
 
 const moduleVersion = "0.1.0"
 
-// Describer names the place at a point, such as "Stationsplein 1, Leiden"; an empty name means
-// none is known.
 type Describer interface {
 	Describe(ctx context.Context, latitude, longitude float64) (string, error)
 }
 
-// Policy is how long a shared position stays usable.
 type Policy struct {
-	// PinTTL is how long a pin or venue lasts after it was shared.
-	PinTTL time.Duration
-	// LiveSilence ends a live share shared until the user stops it once no update came for this long.
+	PinTTL      time.Duration
 	LiveSilence time.Duration
-	// LiveGrace keeps the last position of a live share this long after it ended.
-	LiveGrace time.Duration
+	LiveGrace   time.Duration
 }
 
-// ExpiresAt is when a fix stops being usable. It is computed from the policy at read time, so a
-// changed setting applies to positions already stored.
+// Computed from the policy at read time, so a changed setting applies to positions already stored.
 func (p Policy) ExpiresAt(fix Fix) time.Time {
 	if fix.Source != SourceLive {
 		return fix.UpdatedAt.Add(p.PinTTL)
@@ -51,12 +44,9 @@ func (p Policy) ExpiresAt(fix Fix) time.Time {
 type Config struct {
 	Policy        Policy
 	PruneInterval time.Duration
-	// Describer names places; nil leaves them unnamed.
-	Describer Describer
-	// Zone is where times are shown, the household's time zone.
-	Zone *time.Location
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
+	Describer     Describer
+	Zone          *time.Location
+	Now           func() time.Time
 }
 
 type Service struct {
@@ -68,7 +58,6 @@ type Service struct {
 	now           func() time.Time
 	logger        *slog.Logger
 
-	// listener, dependents, and proposer are set at wiring time, before the service starts.
 	listener   PlaceListener
 	dependents PlaceDependents
 	proposer   Proposer
@@ -183,10 +172,9 @@ func (s *Service) pruneLoop(ctx context.Context, stopped chan<- struct{}) {
 	}
 }
 
-// Prune deletes every position that is no longer usable, and every place deleted longer ago than
-// it can be undone. A live share that ran out or was stopped sends nothing more, so its presence is
-// forgotten as well, and the next share sets it again without an arrival or a leaving. A share that
-// only fell silent keeps its presence, since its message may still move again.
+// A share that ran out or was stopped sends nothing more, so its presence is forgotten and the next
+// share sets it without an event. One that only fell silent keeps its presence, since its message
+// may still move again.
 func (s *Service) Prune(ctx context.Context) error {
 	fixes, err := s.repository.ListLocations(ctx)
 	if err != nil {
@@ -212,7 +200,6 @@ func (s *Service) Prune(ctx context.Context) error {
 	return nil
 }
 
-// Share stores a newly shared position and returns the acknowledgement for the user.
 func (s *Service) Share(ctx context.Context, fix Fix) (string, error) {
 	if err := fix.Validate(); err != nil {
 		return "", err
@@ -241,7 +228,6 @@ func (s *Service) Share(ctx context.Context, fix Fix) (string, error) {
 	}
 }
 
-// Move applies an edit of a live location message and reports whether it was stored.
 func (s *Service) Move(ctx context.Context, fix Fix) (bool, error) {
 	if err := fix.Validate(); err != nil {
 		return false, err
@@ -261,7 +247,6 @@ func (s *Service) Move(ctx context.Context, fix Fix) (bool, error) {
 	return true, nil
 }
 
-// Current is the principal's usable position, if any.
 func (s *Service) Current(ctx context.Context, principalID string) (Fix, bool, error) {
 	fix, found, err := s.repository.LoadLocation(ctx, principalID)
 	if err != nil || !found {
@@ -273,8 +258,7 @@ func (s *Service) Current(ctx context.Context, principalID string) (Fix, bool, e
 	return fix, true, nil
 }
 
-// Forget removes the principal's position and reports whether one was stored. Presence goes with
-// it, since the share it was computed from is ignored from now on.
+// Presence goes too, since the share it was computed from is ignored from now on.
 func (s *Service) Forget(ctx context.Context, principalID string) (bool, error) {
 	forgotten, err := s.repository.ForgetLocation(ctx, principalID, s.now())
 	if err != nil {
@@ -286,7 +270,6 @@ func (s *Service) Forget(ctx context.Context, principalID string) (bool, error) 
 	return forgotten, nil
 }
 
-// TurnLine tells a turn where its user is; empty when no usable position is stored.
 func (s *Service) TurnLine(ctx context.Context, principalID string) (string, error) {
 	fix, found, err := s.Current(ctx, principalID)
 	if err != nil || !found {
@@ -326,7 +309,6 @@ func (s *Service) TurnLine(ctx context.Context, principalID string) (string, err
 	return builder.String(), nil
 }
 
-// Summary is the settings line for the principal's position.
 func (s *Service) Summary(ctx context.Context, principalID string) (string, bool, error) {
 	fix, found, err := s.Current(ctx, principalID)
 	if err != nil || !found {
@@ -345,8 +327,7 @@ func (s *Service) Summary(ctx context.Context, principalID string) (string, bool
 	return text + nearSuffix(s.describe(ctx, fix)), true, nil
 }
 
-// describe names a fix's place: the venue's own address, else the describer's answer. A failed
-// lookup leaves it unnamed rather than failing the turn.
+// A failed lookup leaves the place unnamed rather than failing the turn.
 func (s *Service) describe(ctx context.Context, fix Fix) string {
 	if fix.VenueAddress != "" {
 		return oneLine(fix.VenueAddress)
@@ -362,7 +343,6 @@ func (s *Service) describe(ctx context.Context, fix Fix) string {
 	return oneLine(name)
 }
 
-// Coordinates formats a point as the "lat, lon" the tools accept.
 func Coordinates(latitude, longitude float64) string {
 	return strconv.FormatFloat(latitude, 'f', 5, 64) + ", " + strconv.FormatFloat(longitude, 'f', 5, 64)
 }

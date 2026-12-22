@@ -9,7 +9,6 @@ import (
 
 const recordsTable = "intake_records"
 
-// Exporter is the intake records section of a user's export: the facts kept from incoming content.
 // The actions a record still proposes are left out, since they belong to the approvals of the day
 // they were proposed, and so is how far the inbox check has read.
 func Exporter() export.Exporter { return exporter{} }
@@ -24,8 +23,7 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds each record whose ID and source are both new. A record of the same source already
-// here is the file's record, kept again.
+// A record of the same source already here is the file's record, kept again.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, recordsTable)
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// contributionProvider grants every principal the contribution it is given.
 type contributionProvider struct{ contribution Contribution }
 
 func (p contributionProvider) Contribute(context.Context, string) (Contribution, error) {
@@ -27,9 +26,6 @@ func deferredDefinition(name, group string, risk RiskClass) Definition {
 	return definition
 }
 
-// notesProvider offers a direct read tool, a deferred group holding a read and a write tool with
-// write guidance of its own, a deferred group of write tools alone, and a group none of its tools
-// names.
 func notesProvider() contributionProvider {
 	return contributionProvider{Contribution{
 		Guidance:      "Notes guidance.",

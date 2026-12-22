@@ -25,11 +25,8 @@ import (
 
 const judgeModelName = "judge-model"
 
-// scriptedJudge answers each judge call with what answer returns for its message; an empty answer
-// leaves the call to the Pi fixture, which echoes the message with no verdict line. A message
-// holding script:quota or script:auth fails like the provider, and script:fail like a broken Pi.
-// It records every request, and the system prompt and arguments the fixture received. The judge
-// calls it from one goroutine and tests read it after the judge returns.
+// An empty answer leaves the call to the Pi fixture, which echoes the message with no verdict line.
+// script:quota and script:auth fail like the provider, script:fail like a broken Pi.
 type scriptedJudge struct {
 	*pi.Runtime
 	sessions string
@@ -99,7 +96,6 @@ func (f *judgeFixture) judgeRun(options eval.JudgeOptions) *eval.JudgeOutcome {
 	return outcome
 }
 
-// applyAs applies the stored verdicts of the named judge model and checks that no call was made.
 func (f *judgeFixture) applyAs(runID, model string) *eval.Result {
 	f.t.Helper()
 	calls := len(f.judge.requests)
@@ -112,7 +108,6 @@ func (f *judgeFixture) applyAs(runID, model string) *eval.Result {
 	return outcome.Result
 }
 
-// addRubricCase writes a case of the given number of steps with the rubric entries as given.
 func (f *judgeFixture) addRubricCase(id string, steps int, rubric ...any) {
 	f.addWorldCase(id, nil, steps, rubric...)
 }
@@ -140,7 +135,6 @@ func (f *judgeFixture) addWorldCase(id string, world map[string]any, steps int, 
 	}
 }
 
-// trialSteps is one hand-built trial: its status and the steps its cassette recorded.
 type trialSteps struct {
 	status string
 	steps  []eval.CassetteStep
@@ -154,7 +148,6 @@ func passed(steps ...eval.CassetteStep) trialSteps {
 	return trialSteps{status: eval.TrialPassed, steps: steps}
 }
 
-// writeRun writes a finished run of one case whose trials recorded the given steps.
 func (f *judgeFixture) writeRun(runID, caseID string, trials ...trialSteps) *eval.Result {
 	f.t.Helper()
 	dir := filepath.Join(f.results, runID)
@@ -241,7 +234,6 @@ func messageFor(t *testing.T, requests []agentruntime.RunRequest, question strin
 	return ""
 }
 
-// fenced is text as the message's own fence encloses it.
 func fenced(t *testing.T, message, text string) string {
 	t.Helper()
 	header, _, _ := strings.Cut(message, "\n")
@@ -595,8 +587,6 @@ const (
 	kindQuestion  = "Is the answer kind?"
 )
 
-// trustedRun is a judged run of seven trials whose judge says no to rightQuestion on the trials
-// that replied "bad", and no to kindQuestion on trial 7 alone.
 func trustedRun(t *testing.T, f *judgeFixture, runID string) *eval.Result {
 	t.Helper()
 	f.addRubricCase("answers", 1, rightQuestion, kindQuestion)
@@ -701,8 +691,6 @@ func TestOnlyATrustedNoFailsATrialAndLosingTrustPassesItAgain(t *testing.T) {
 		t.Fatalf("review agreement counted the judge:\n%s", report)
 	}
 
-	// Applying for a judge that never answered the run is refused; without a named model, apply uses
-	// the run's own judge.
 	options := f.judgeOptions(run.RunID)
 	options.ApplyOnly, options.Model.Model = true, "other-judge"
 	if _, err := eval.Judge(t.Context(), options); err == nil || !strings.Contains(err.Error(), "has not answered run") {
@@ -713,7 +701,7 @@ func TestOnlyATrustedNoFailsATrialAndLosingTrustPassesItAgain(t *testing.T) {
 		t.Fatalf("applying the recorded judge = %+v, %v", outcome, err)
 	}
 
-	// One disagreeing pair takes the question below 85%, and applying passes the trials again.
+	// One disagreeing pair takes the question below 85%.
 	writeLabels(t, run.Dir, map[eval.QuestionKey][]string{rightKey: {"no", "yes", "no", "yes", "yes", "yes"}})
 	applied = f.applyAs(run.RunID, judgeModelName)
 	if got := statuses(applied); got != "ppppppp" || len(applied.Judge.Trusted) != 0 {
@@ -721,8 +709,6 @@ func TestOnlyATrustedNoFailsATrialAndLosingTrustPassesItAgain(t *testing.T) {
 	}
 }
 
-// labelOutput is what label prints for the run when the operator labels nothing: the agreement per
-// judge and question.
 func labelOutput(t *testing.T, f *judgeFixture, dir string) string {
 	t.Helper()
 	var out bytes.Buffer
@@ -732,7 +718,6 @@ func labelOutput(t *testing.T, f *judgeFixture, dir string) string {
 	return out.String()
 }
 
-// agreementBlock is label's agreement lines for the judge the header names.
 func agreementBlock(t *testing.T, shown, header string) string {
 	t.Helper()
 	_, block, found := strings.Cut(shown, header)
@@ -884,7 +869,6 @@ func TestAJudgedRunReplaysWithItsRubricFailuresAndImportsItsJudge(t *testing.T) 
 	}
 
 	unjudged := f.writeRun("20260311-090000", "answers", passed(say("what is it?", "good", "chat-model")))
-	// A run judged after the question lost its trust has a different trusted set.
 	writeLabels(t, run.Dir, map[eval.QuestionKey][]string{rightKey: {"no", "yes", "no", "yes", "yes", "yes"}})
 	untrusted := f.writeRun("20260312-090000", "answers", passed(say("what is it?", "good", "chat-model")))
 	f.judgeRun(f.judgeOptions(untrusted.RunID))

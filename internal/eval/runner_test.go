@@ -19,9 +19,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/pifixture"
 )
 
-// scriptedModel plays a model that makes the calls a message lists as "fixture:call <tool> <json>"
-// lines, fails like an exhausted subscription on "script:quota", and otherwise echoes through the
-// Pi fixture. Every run counts as one model call.
 type scriptedModel struct {
 	*pi.Runtime
 	runs *atomic.Int64

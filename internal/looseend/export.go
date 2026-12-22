@@ -9,9 +9,7 @@ import (
 
 const itemsTable = "loose_ends"
 
-// Exporter is the loose ends section of a user's export: every tracked item, tombstones included,
-// so a restore never brings back a deadline the user dropped. How far the scan has read is left
-// out.
+// Tombstones are included, so a restore never brings back a deadline the user dropped.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}
@@ -22,8 +20,8 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds each item whose ID and key are both new. An item with the same key already here is the
-// file's item, kept again. A chat item given a new ID takes it as its key too.
+// An item with the same key already here is the file's item, kept again. A chat item given a new ID
+// takes it as its key too.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, itemsTable)
 	if err != nil {
@@ -88,8 +86,6 @@ func rowKey(row export.Row) [4]string {
 	return [4]string{row.Text("source"), row.Text("account"), row.Text("source_ref"), row.Text("kind")}
 }
 
-// checkRow says why a stored item cannot be restored, or returns "" when every field is one the
-// service could have written.
 func checkRow(row export.Row) string {
 	if !Kind(row.Text("kind")).Valid() || !Source(row.Text("source")).Valid() || !Status(row.Text("status")).Valid() {
 		return "its kind, source, or status could not be read"

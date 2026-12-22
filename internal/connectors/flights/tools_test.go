@@ -22,8 +22,6 @@ func (h *harness) call(arguments string) (tools.Result, *tools.Run) {
 	return result, run
 }
 
-// Each fixture renders as one block per leg that opens with its status phrase, in each airport's
-// local time, and ends with the source; the run then owes the reply that source.
 func TestFlightStatusRendersEachStatusAndNamesTheSource(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -66,8 +64,6 @@ func TestFlightStatusRendersEachStatusAndNamesTheSource(t *testing.T) {
 	}
 }
 
-// A day more than a week away, a malformed number, a flight the provider does not know, and a
-// failed check each answer without data, and only the first two without a request.
 func TestFlightStatusRefusesFarDaysAndSaysWhenItFailed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

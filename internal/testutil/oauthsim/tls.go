@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// TLSHosts are the names the simulators' server certificate is valid for, besides the loopback
-// addresses. A test that routes public-looking names to a loopback simulator picks them from here.
+// The server certificate is valid for these names, so a test that routes public-looking names to a
+// loopback simulator picks them from here.
 var TLSHosts = []string{
 	"localhost",
 	"example.com", "*.example.com",
@@ -80,15 +80,10 @@ var testAuthority = sync.OnceValue(func() authority {
 	}
 })
 
-// CertificateAuthorityPEM is the PEM of the root that signs every simulator's TLS certificate, as
-// an operator's ca_file would hold it. The root is not in any system pool.
 func CertificateAuthorityPEM() []byte { return testAuthority().pem }
 
-// RootCAs is a pool holding only the simulators' root.
 func RootCAs() *x509.CertPool { return testAuthority().pool }
 
-// ServerTLSConfig is the TLS configuration a simulator serves with: one certificate for the
-// loopback addresses and TLSHosts, signed by the simulators' root.
 func ServerTLSConfig() *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{testAuthority().server}}
 }

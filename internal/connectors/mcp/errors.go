@@ -10,8 +10,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/netguard"
 )
 
-// Error is a failed exchange reduced to a class the caller can act on. Its text never carries the
-// credential, the address, or anything the server sent.
+// Its text never carries the credential, the address, or anything the server sent.
 type Error struct {
 	class string
 	text  string
@@ -19,7 +18,7 @@ type Error struct {
 
 func (e *Error) Error() string { return e.text }
 
-// Class is a stable name for the failure, fit for a metric label.
+// A stable name, fit for a metric label.
 func (e *Error) Class() string { return e.class }
 
 var (
@@ -36,26 +35,19 @@ var (
 	ErrUnsupportedVersion = &Error{"unsupported_version", "the MCP server speaks no protocol revision the client supports"}
 	ErrRedirect           = &Error{"redirect_refused", "the MCP server answered with a redirect, which is not followed"}
 	ErrClosed             = &Error{"closed", "the MCP client is closed"}
-	// ErrAddressRefused is an address the outbound guard of an oauth entry does not allow.
-	ErrAddressRefused = &Error{"ssrf_refused", "the MCP server's address is not allowed"}
-	// ErrReconnect is a grant that works again only after the user connects the server again.
-	ErrReconnect = &Error{"reconnect", "the MCP server must be connected again"}
-	// ErrNeedsMoreAccess is a grant the server asked more scopes of, within the household's
-	// maximum; a reconnect grants them.
-	ErrNeedsMoreAccess = &Error{"needs_more_access", "the MCP server needs more access than the user granted"}
-	// ErrAccessRefused is a grant refused after asking for more access too often.
-	ErrAccessRefused = &Error{"refused", "access to the MCP server is refused until it is connected again"}
-	// ErrScopeExceeded is a server that asked for more access than the household's maximum.
-	ErrScopeExceeded = &Error{"scope_exceeded", "the MCP server asks for more access than the household allows"}
-	// ErrCancelled is the caller giving up, which says nothing about the server.
+	ErrAddressRefused     = &Error{"ssrf_refused", "the MCP server's address is not allowed"}
+	ErrReconnect          = &Error{"reconnect", "the MCP server must be connected again"}
+	ErrNeedsMoreAccess    = &Error{"needs_more_access", "the MCP server needs more access than the user granted"}
+	ErrAccessRefused      = &Error{"refused", "access to the MCP server is refused until it is connected again"}
+	ErrScopeExceeded      = &Error{"scope_exceeded", "the MCP server asks for more access than the household allows"}
+	// The caller gave up, which says nothing about the server.
 	ErrCancelled = &Error{"cancelled", "the request was cancelled"}
 )
 
-// errSessionGone is a 404 to a request that carried a session ID, which the transport defines as
-// the server having ended the session. It never leaves the package.
+// The transport defines a 404 to a request with a session ID as the server having ended the
+// session. It never leaves the package.
 var errSessionGone = errors.New("mcp session gone")
 
-// ClassOf returns the class of an error from this package, or "unknown".
 func ClassOf(err error) string {
 	var classified *Error
 	if errors.As(err, &classified) {
@@ -100,9 +92,8 @@ func transportError(err error) error {
 	return ErrUnavailable
 }
 
-// grantError reduces a failure of the grant behind an authorized request to this package's
-// classes. A grant lost on refresh wraps its cause beside oauth.ErrReconnect, so reconnect is
-// looked for before the causes.
+// A grant lost on refresh wraps its cause beside oauth.ErrReconnect, so reconnect is looked for
+// before the causes.
 func grantError(err error) error {
 	switch {
 	case errors.Is(err, oauth.ErrNeedsMoreAccess):

@@ -2,8 +2,6 @@ package prompt
 
 import "testing"
 
-// A reply that is only the sentinel stays silent however the model spells or wraps it; a reply
-// with any other text is sent.
 func TestSilentToleratesTheSentinelsVariantsButNotOtherText(t *testing.T) {
 	for _, reply := range []string{
 		"[nothing-to-add]",

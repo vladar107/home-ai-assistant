@@ -7,14 +7,11 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 )
 
-// betweenPageEvents is how many events one page of a calendar is asked for.
 const betweenPageEvents = 250
 
-// RangeEvent is one event as code that compares calendars reads it. An all-day event's Start and
-// End are its first and last day, both inclusive, at midnight UTC, whatever zone the service reads
-// dates in.
+// An all-day event's Start and End are its first and last day, both inclusive, at midnight UTC
+// whatever zone the service reads dates in.
 type RangeEvent struct {
-	// Account is the address of the Google account the event was read with.
 	Account    string
 	CalendarID string
 	ID         string
@@ -23,20 +20,15 @@ type RangeEvent struct {
 	Start      time.Time
 	End        time.Time
 	AllDay     bool
-	// Description is the event's own text, written by whoever made the event.
-	Description string
-	// Organizer is the organiser's address, and OrganizerSelf whether that is the user.
+	// Written by whoever made the event.
+	Description   string
 	Organizer     string
 	OrganizerSelf bool
-	// Updated is when the event last changed, as Google reports it.
-	Updated string
+	Updated       string
 }
 
-// EventsBetween lists the principal's events between two instants, with their own Google accounts,
-// from the calendars calendar_events lists: selected ones the user can read in full, without
-// cancelled events, with recurring events as their instances. The second result is false when the
-// list is not whole: no account has Calendar on, an account or a calendar could not be read, an
-// event's times could not be read, or more than limit events exist.
+// The second result is false when the list is not whole: no account has Calendar on, something
+// could not be read, or more than limit events exist.
 func (s *Service) EventsBetween(ctx context.Context, principalID string, from, to time.Time, limit int) ([]RangeEvent, bool, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductCalendar)
 	if err != nil {

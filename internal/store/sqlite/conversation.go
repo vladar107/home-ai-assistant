@@ -21,8 +21,7 @@ var (
 	_ locale.Conversations    = (*Store)(nil)
 )
 
-// chosenLanguage is the language a new conversation starts in, its principal's interface language,
-// given the principal's ID.
+// Takes the principal's ID as its argument.
 const chosenLanguage = `COALESCE((SELECT language FROM principal_languages WHERE principal_id = ?), 'en')`
 
 func (s *Store) LaneLanguage(ctx context.Context, principalID string, threadID int64) (locale.ConversationLanguage, error) {
@@ -581,9 +580,7 @@ func (s *Store) CloseLane(ctx context.Context, lane conversation.Lane, reason st
 	return sessionID, closed, nil
 }
 
-// CloseTabLanes closes the active conversation of every principal's tab as CloseTabGone, for a bot
-// whose tabs are off, and returns the lanes and sessions it closed, by principal and tab. Like
-// CloseLane with that reason, it leaves the lanes' requests and model choices as they are.
+// Like CloseLane with CloseTabGone, it leaves the lanes' requests and model choices as they are.
 func (s *Store) CloseTabLanes(ctx context.Context) ([]conversation.ClosedLane, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("close tab conversations: SQLite store is not open")
@@ -630,9 +627,8 @@ func (s *Store) CloseTabLanes(ctx context.Context) ([]conversation.ClosedLane, e
 	return closed, nil
 }
 
-// reopenGoneTab makes the lane's most recent conversation closed as tab_gone active again, so a
-// message in a tab that was taken for deleted continues it. When another tab holds a conversation
-// of the same subject, nothing is reopened and the message starts a fresh one.
+// Lets a message in a tab that was taken for deleted continue its conversation, unless another tab
+// holds one of the same subject.
 func reopenGoneTab(ctx context.Context, tx *sql.Tx, lane conversation.Lane) (conversation.Session, bool, error) {
 	var session conversation.Session
 	var subjectTaken bool
@@ -671,8 +667,6 @@ func reopenGoneTab(ctx context.Context, tx *sql.Tx, lane conversation.Lane) (con
 	return session, true, nil
 }
 
-// laneTabSubject is what the registry records the lane's tab as serving when it is a feed or the
-// tab of an object such as a trip, and "" otherwise.
 func laneTabSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane) (string, error) {
 	if lane.ThreadID <= 0 {
 		return "", nil
@@ -689,9 +683,6 @@ func laneTabSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane) (st
 	return subject, nil
 }
 
-// newSessionSubject is the subject of a conversation that starts in the lane: an object's tab, such
-// as a trip's, starts conversations about its object, unless another tab holds one already or the
-// object is gone, and any other tab starts conversations about nothing in particular.
 func newSessionSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane, tabSubject string) (string, error) {
 	kind, id, isObject := thread.ObjectOf(tabSubject)
 	if !isObject {
@@ -715,9 +706,8 @@ func newSessionSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane, 
 	return tabSubject, nil
 }
 
-// moveSubjectConversations follows a subject to the lane's tab: the subject's active conversations
-// elsewhere lose it, so the one active conversation about it can be the lane's, and the lane's
-// active conversation takes it when it is about nothing or about what the tab served before.
+// Only one active conversation may be about a subject, so the subject's active conversations
+// elsewhere lose it.
 func moveSubjectConversations(ctx context.Context, tx *sql.Tx, lane conversation.Lane, subject, holder string) error {
 	if _, err := tx.ExecContext(
 		ctx,
@@ -743,13 +733,8 @@ func moveSubjectConversations(ctx context.Context, tx *sql.Tx, lane conversation
 	return nil
 }
 
-// routeInFeed finds the conversation a message in a feed tab belongs to. A reply to one of the
-// bot's answers returns to its conversation, and a reply to a report or an alert goes to the
-// conversation about its job or watch. A reply to anything else, the tab's root included, counts as
-// no reply. A message that replies to nothing goes to the subject of the tab's latest report or
-// alert when that arrived after the tab's last exchange, and otherwise stays in the tab's current
-// conversation. Only an explicit reply comes back as elsewhere when another tab holds its
-// conversation, so a tab is never stuck.
+// Only an explicit reply comes back as elsewhere when another tab holds its conversation, so a tab
+// is never stuck.
 func routeInFeed(ctx context.Context, tx *sql.Tx, lane conversation.Lane, replyTo int64, candidate conversation.Session) (switchOutcome, error) {
 	// Telegram numbers a tab's root message with the tab's thread ID.
 	if replyTo == lane.ThreadID {
@@ -779,14 +764,12 @@ func routeInFeed(ctx context.Context, tx *sql.Tx, lane conversation.Lane, replyT
 	return outcome, nil
 }
 
-// reportSubject is the subject of a report: the object its job was delivered to, such as the trip
-// of a check-in reminder or the project of a nudge, and its job otherwise. Its arguments come first.
+// The returned arguments must come before the query's own.
 func reportSubject() (string, []any) {
 	objects, arguments := objectDestinationMatch("report.destination")
 	return `CASE WHEN ` + objects + ` THEN report.destination ELSE ? || report.job_id END`, append(arguments, conversation.JobSubject(""))
 }
 
-// feedMessageSubject is the subject of the principal's report or alert sent as the message.
 func feedMessageSubject(ctx context.Context, tx *sql.Tx, principalID string, messageID int64) (string, bool, error) {
 	var subject string
 	reported, arguments := reportSubject()
@@ -809,9 +792,6 @@ func feedMessageSubject(ctx context.Context, tx *sql.Tx, principalID string, mes
 	return subject, true, nil
 }
 
-// latestFeedSubject is the subject of the newest report or alert sent to the lane's tab after its
-// last exchange: its newest request or delivered answer, the latest change of a conversation in it,
-// which counts a conversation's start and a switch, or its last /new.
 func latestFeedSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane) (string, bool, error) {
 	var subject string
 	reported, arguments := reportSubject()
@@ -845,9 +825,6 @@ func latestFeedSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane) 
 	return subject, true, nil
 }
 
-// switchToSubject makes the conversation about the subject the lane's active one: the one already
-// active there, the most recent earlier one switched back in, or a new one, which closes the lane's
-// current conversation as switched. One active in another tab stays there.
 func switchToSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane, subject string, candidate conversation.Session) (switchOutcome, error) {
 	var sessionID string
 	err := tx.QueryRowContext(
@@ -887,7 +864,6 @@ func switchToSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane, su
 	return switchOutcome{found: true, previous: previous.ID}, nil
 }
 
-// laneSubject is the subject of the lane's active conversation, or "".
 func laneSubject(ctx context.Context, tx *sql.Tx, lane conversation.Lane) (string, error) {
 	var subject string
 	err := tx.QueryRowContext(
@@ -918,8 +894,6 @@ func sessionSubject(ctx context.Context, tx *sql.Tx, session conversation.Sessio
 	return subject, nil
 }
 
-// loadSubjectLabel is the name a subject's job or watch went by in the last report or alert it
-// sent, or the title of an object such as a trip, or "" when none is kept.
 func loadSubjectLabel(ctx context.Context, db queryRower, principalID, subject string) (string, error) {
 	kind, id := conversation.SplitSubject(subject)
 	var query string
@@ -946,7 +920,6 @@ func loadSubjectLabel(ctx context.Context, db queryRower, principalID, subject s
 	return label, nil
 }
 
-// requestOpensSession is whether no earlier request joined the request's session.
 const requestOpensSession = `NOT EXISTS (
 		     SELECT 1 FROM conversation_requests AS earlier
 		     WHERE earlier.session_id = request.session_id AND earlier.principal_id = request.principal_id
@@ -1000,7 +973,6 @@ func loadActiveConversationSession(ctx context.Context, db queryRower, lane conv
 	return session, true, nil
 }
 
-// lanePending reports whether the lane has a turn queued, running, or waiting for delivery.
 func lanePending(ctx context.Context, db queryRower, lane conversation.Lane) (bool, error) {
 	var pending int
 	if err := db.QueryRowContext(

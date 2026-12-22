@@ -6,9 +6,8 @@ import (
 	"unicode/utf8"
 )
 
-// StreamResolver resolves tokens in streamed text deltas. It holds text from ⟦ until ⟧, so a
-// token split across deltas is resolved whole, and releases held text unchanged once it reaches
-// the length of the longest well-formed token without ⟧. It is not safe for concurrent use.
+// Held text is released unchanged once it reaches the length of the longest well-formed token
+// without ⟧. Not safe for concurrent use.
 type StreamResolver struct {
 	ctx     context.Context
 	mapper  *Mapper
@@ -17,12 +16,10 @@ type StreamResolver struct {
 	partial string
 }
 
-// Stream returns a resolver for one stream of text deltas.
 func (m *Mapper) Stream(ctx context.Context) *StreamResolver {
 	return &StreamResolver{ctx: ctx, mapper: m}
 }
 
-// Write takes the next delta and returns the text that is ready to show.
 func (s *StreamResolver) Write(chunk string) (string, error) {
 	chunk = s.partial + chunk
 	s.partial = ""
@@ -54,7 +51,6 @@ func (s *StreamResolver) Write(chunk string) (string, error) {
 	return out.String(), nil
 }
 
-// Flush returns whatever the resolver still holds, at the end of the stream.
 func (s *StreamResolver) Flush() (string, error) {
 	held := s.release() + s.partial
 	s.partial = ""
@@ -73,7 +69,6 @@ func (s *StreamResolver) release() string {
 	return held
 }
 
-// incompleteTail returns where a UTF-8 sequence cut off at the end of chunk begins, or len(chunk).
 func incompleteTail(chunk string) int {
 	for i := len(chunk) - 1; i >= 0 && i >= len(chunk)-utf8.UTFMax; i-- {
 		if utf8.RuneStart(chunk[i]) {

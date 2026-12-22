@@ -15,16 +15,13 @@ import (
 )
 
 const (
-	requestTimeout  = 20 * time.Second
-	maximumAPIBytes = 8 << 20
-	// maximumQueryErrorRunes bounds the query error passed to the model so it can fix its query.
+	requestTimeout         = 20 * time.Second
+	maximumAPIBytes        = 8 << 20
 	maximumQueryErrorRunes = 300
 )
 
-// apiError is a failed Grafana request reduced to a class; its text is safe for the model and the
-// log, since it never carries the token, the address, or the response body. A query error is the
-// one exception: it carries the data source's parse or execution message, which is about the
-// query the model wrote and is what lets it correct one.
+// Never carries the token, the address, or the response body. A query error is the one exception:
+// it keeps the data source's message, so the model can correct its query.
 type apiError struct {
 	class string
 	text  string
@@ -68,9 +65,8 @@ func newClient(base *url.URL, token string) *client {
 	}
 }
 
-// get sends one GET under the fixed base and decodes a 200 answer into into. A 400 or 422 from a
-// data source is a query error and keeps the data source's own message. The status is classified
-// before the size, so an oversized error page still reads as the failure it reports.
+// The status is classified before the size, so an oversized error page still reads as the failure
+// it reports.
 func (c *client) get(ctx context.Context, path string, query url.Values, into any) error {
 	target := *c.base
 	target.Path = path
@@ -109,8 +105,7 @@ func (c *client) get(ctx context.Context, path string, query url.Values, into an
 	return nil
 }
 
-// dataSourceMessage is the error text of a rejected query: Prometheus answers with a JSON envelope,
-// Loki with plain text.
+// Prometheus answers with a JSON envelope, Loki with plain text.
 func dataSourceMessage(payload []byte) string {
 	var envelope struct {
 		Error   string `json:"error"`

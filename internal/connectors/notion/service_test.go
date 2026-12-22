@@ -41,8 +41,6 @@ func (b *lockedBuffer) String() string {
 	return b.buffer.String()
 }
 
-// recorder is the approval service as the connector sees it. It keeps every proposal, so a test
-// can prove that a refused write records nothing.
 type recorder struct {
 	proposals []approval.Proposal
 }
@@ -61,7 +59,7 @@ func (r *recorder) ProposeAll(ctx context.Context, principalID string, proposals
 	return records, nil
 }
 
-// Act proposes, as the approval service does outside a clean chat turn.
+// The approval service also only proposes outside a clean chat turn.
 func (r *recorder) Act(ctx context.Context, principalID string, proposal approval.Proposal) (string, error) {
 	if _, err := r.Propose(ctx, principalID, proposal); err != nil {
 		return "", err
@@ -70,14 +68,12 @@ func (r *recorder) Act(ctx context.Context, principalID string, proposal approva
 }
 
 type fixture struct {
-	t         *testing.T
-	ctx       context.Context
-	sim       *notionsim.Simulator
-	service   *notion.Service
-	proposals *recorder
-	logs      *lockedBuffer
-	// now and displayNames are the clock and the principal names the service reads; a test may
-	// change them.
+	t            *testing.T
+	ctx          context.Context
+	sim          *notionsim.Simulator
+	service      *notion.Service
+	proposals    *recorder
+	logs         *lockedBuffer
 	now          *time.Time
 	displayNames map[string]string
 }
@@ -140,7 +136,6 @@ func (f *fixture) requests(path string) []notionsim.Request {
 	return matching
 }
 
-// refuse runs a write the schema must reject and proves that nothing was proposed for it.
 func (f *fixture) refuse(name, arguments, want string) {
 	f.t.Helper()
 	before := len(f.proposals.proposals)
@@ -161,7 +156,6 @@ func (f *fixture) proposal() approval.Proposal {
 	return f.proposals.proposals[len(f.proposals.proposals)-1]
 }
 
-// enableWrites adopts the connection and switches the principal's write grant on.
 func (f *fixture) enableWrites() {
 	f.t.Helper()
 	f.contribute()
@@ -501,8 +495,6 @@ func TestRowRendersWhenItsDataSourceCannotBeRead(t *testing.T) {
 	}
 }
 
-// shareMentoringTable shares a data source whose properties carry the options a proposed write is
-// checked against, together with one row of it.
 func shareMentoringTable(f *fixture) {
 	f.sim.ShareDataSource(token, notionsim.DataSource{
 		ID: "ds-mentoring", Title: "Mentoring", URL: "https://notion.so/ds-mentoring",
@@ -537,7 +529,6 @@ func TestProposedRowValuesAreCheckedAgainstTheSchemaBeforeAnythingIsRecorded(t *
 	f.refuse("notion_update_page", `{"page_id":"row-session","properties":{"Status":{"select":{"name":"Done"}}}}`,
 		`property "Status" is status; send it as {"Status":{"status":{"name":"..."}}}`)
 
-	// Clearing a property names no option, so it passes the check.
 	if cleared := f.execute("notion_update_page", `{"page_id":"row-session","properties":{"Status":{"status":null}}}`); cleared.IsError {
 		t.Fatalf("clearing a property = %+v", cleared)
 	}
@@ -657,7 +648,6 @@ func TestARejectedWriteNamesTheOptionThatNoLongerMatches(t *testing.T) {
 		t.Fatalf("rejected write = %v", err)
 	}
 
-	// A rejection the schema does not explain keeps the general sentence.
 	f.sim.SetDataSourceProperties("ds-mentoring", map[string]any{"Status": notionsim.SchemaPropertyWithOptions("status", "Not started", "In progress", "Done")})
 	f.sim.FailNext(400, "")
 	_, err = f.service.ExecuteApproved(f.ctx, record)

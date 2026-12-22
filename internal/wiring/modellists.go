@@ -9,13 +9,11 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connection"
 )
 
-// ModelLists saves the models the runtime offers a principal.
 type ModelLists interface {
 	RefreshModels(ctx context.Context, principalID string) error
 }
 
-// modelListRefresh refreshes every connected principal's model list once, in the background, so a
-// new Pi release's models can be chosen before the principal's first turn on it.
+// Lets a new Pi release's models be chosen before the principal's first turn on it.
 type modelListRefresh struct {
 	lists       ModelLists
 	connections *connection.Service

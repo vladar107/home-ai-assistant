@@ -29,7 +29,6 @@ const (
 	thanks       = "Thank you, that works for us.\nAssistant, assistant to Alice Example"
 )
 
-// recordingUnattended is the approval service's unattended entry point, keeping each record it made.
 type recordingUnattended struct {
 	approvals *approval.Service
 	mu        sync.Mutex
@@ -52,7 +51,6 @@ func (r *recordingUnattended) made() []approval.Record {
 	return slices.Clone(r.records)
 }
 
-// quietApprovals is a chat that takes every approval message and shows nothing.
 type quietApprovals struct{}
 
 func (quietApprovals) SendText(context.Context, int64, string, bool) (int64, error) { return 1, nil }
@@ -71,13 +69,10 @@ func (quietApprovals) EditDirectActions(context.Context, int64, int64, approval.
 	return nil
 }
 
-// routineHarness is a triage harness whose runs may send routine replies through the real approval
-// service, for alice, who has routine replies on.
 type routineHarness struct {
 	*harness
-	checker  *triageChecker
-	recorded *recordingUnattended
-	// confirmed counts the sends made as confirmed ones, which every routine reply follows.
+	checker   *triageChecker
+	recorded  *recordingUnattended
 	confirmed int
 	mu        sync.Mutex
 	results   []string
@@ -88,8 +83,6 @@ func newRoutineHarness(t *testing.T, configure ...func(*assistantmail.Config)) *
 	return newRoutineHarnessOver(t, func(store *sqlite.Store) approval.Repository { return store }, configure...)
 }
 
-// newRoutineHarnessOver is a routine harness whose approval service keeps its records in the
-// repository made over the store.
 func newRoutineHarnessOver(t *testing.T, repository func(*sqlite.Store) approval.Repository, configure ...func(*assistantmail.Config)) *routineHarness {
 	t.Helper()
 	recorded := &recordingUnattended{}
@@ -109,8 +102,6 @@ func newRoutineHarnessOver(t *testing.T, repository func(*sqlite.Store) approval
 	return &routineHarness{harness: h, checker: checker, recorded: recorded}
 }
 
-// restart builds the service again over the same store, as a new process would, and lets the
-// triage runs reach the new one.
 func (h *routineHarness) restart() {
 	h.t.Helper()
 	h.harness.restart()
@@ -127,8 +118,6 @@ func (h *routineHarness) restart() {
 	h.checker.broker = broker
 }
 
-// confirmSend sends an email for alice as a confirmed send does and returns the sent message's id
-// and thread.
 func (h *routineHarness) confirmSend(arguments map[string]any) googlesim.SentMessage {
 	h.t.Helper()
 	h.confirmed++
@@ -144,8 +133,6 @@ func (h *routineHarness) confirmSend(arguments map[string]any) googlesim.SentMes
 	return sent[len(sent)-1]
 }
 
-// startThread sends alice's email that starts a thread with the recipients, and returns the thread
-// and the sent message's Message-ID.
 func (h *routineHarness) startThread(subject string, to []string, cc ...string) (string, string) {
 	h.t.Helper()
 	arguments := map[string]any{"to": to, "subject": subject, "body": "Hello,\nCould you hold a table for four on Friday?\nAssistant, assistant to Alice Example"}
@@ -156,8 +143,6 @@ func (h *routineHarness) startThread(subject string, to []string, cc ...string) 
 	return sent.ThreadID, "<" + sent.ID + "@googlesim.example>"
 }
 
-// answer delivers to alice's address a message in the thread that answers the one with the
-// Message-ID, from Carol unless it names another sender.
 func (h *routineHarness) answer(threadID, messageID string, message googlesim.Message) string {
 	h.t.Helper()
 	message.ThreadID, message.InReplyTo, message.References = threadID, messageID, messageID
@@ -173,8 +158,6 @@ func (h *routineHarness) answer(threadID, messageID string, message googlesim.Me
 	return h.deliver("assistant+a1@example.com", message)
 }
 
-// replying makes each of alice's runs that asks about a message send body as a routine reply to
-// each id targets gives it, then list what listed names; every other run stays silent.
 func (h *routineHarness) replying(body string, targets func(*triageRun) []string, listed map[string]string) {
 	h.checker.answerWith(func(run *triageRun) (string, string, error) {
 		if run.principal != "alice" {
@@ -194,10 +177,8 @@ func (h *routineHarness) replying(body string, targets func(*triageRun) []string
 	})
 }
 
-// newOnes answers every new message a run asks about.
 func newOnes(run *triageRun) []string { return run.ids() }
 
-// only answers id, in the run that asks about asked.
 func only(asked, id string) func(*triageRun) []string {
 	return func(run *triageRun) []string {
 		if run.asks(asked) {
@@ -213,7 +194,6 @@ func (h *routineHarness) said() []string {
 	return slices.Clone(h.results)
 }
 
-// sentCount is how many messages the mailbox sent in all.
 func (h *routineHarness) sentCount() int { return len(h.sim.Sent()) }
 
 func (h *routineHarness) expectLogsWithout(texts ...string) {
@@ -290,8 +270,6 @@ func TestARoutineReplyIsSentRecordedAndReportedInFull(t *testing.T) {
 	h.expectLogsWithout(carol, "partner.example.net", "Thank you", tableSubject)
 }
 
-// Gmail's Authentication-Results in the form it has for mail from a Gmail address, comments and
-// all, verifies the sender.
 func TestARoutineReplyTrustsGmailsOwnDMARCPass(t *testing.T) {
 	t.Parallel()
 	const someone = "someone@gmail.com"
@@ -311,8 +289,6 @@ func TestARoutineReplyTrustsGmailsOwnDMARCPass(t *testing.T) {
 	}
 }
 
-// A reply the run wrote too long is refused, and the run's next, short one is sent; the message is
-// then not listed, since it was answered.
 func TestARoutineReplyCanBeWrittenAgainWithinTheRun(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
@@ -339,8 +315,6 @@ func TestARoutineReplyCanBeWrittenAgainWithinTheRun(t *testing.T) {
 	}
 }
 
-// Each refused routine reply sends nothing; a refused reply to a new message of the thread lists it
-// with the code's own reason, and a refusal of another message lists nothing.
 func TestARoutineReplyIsRefusedUnlessEveryRuleHolds(t *testing.T) {
 	t.Parallel()
 	const (
@@ -351,9 +325,7 @@ func TestARoutineReplyIsRefusedUnlessEveryRuleHolds(t *testing.T) {
 		group     = "I did not answer it myself: I answer by myself only when I wrote to one person in the thread."
 		invalid   = "I did not answer it myself: the reply I wrote could not be sent as it was."
 	)
-	// started opens a thread with Carol and returns it with its Message-ID.
 	started := func(h *routineHarness) (string, string) { return h.startThread(tableSubject, []string{carol}) }
-	// answered is Carol's reply in a thread the assistant started, with the changes given.
 	answered := func(change func(*googlesim.Message)) func(*routineHarness) (string, string) {
 		return func(h *routineHarness) (string, string) {
 			thread, sentID := started(h)
@@ -366,14 +338,11 @@ func TestARoutineReplyIsRefusedUnlessEveryRuleHolds(t *testing.T) {
 		}
 	}
 	for _, refusal := range []struct {
-		name      string
-		configure func(*assistantmail.Config)
-		// arrange returns the new message whose run replies, and the id the reply names.
-		arrange func(*routineHarness) (asked, target string)
-		outcome string
-		// why is the reason the notice gives the asked message, or "" for no notice.
-		why string
-		// listedByRun is what the run lists the asked message with itself.
+		name        string
+		configure   func(*assistantmail.Config)
+		arrange     func(*routineHarness) (asked, target string)
+		outcome     string
+		why         string
 		listedByRun string
 	}{
 		{name: "another principal's message", outcome: "not_ours", arrange: func(h *routineHarness) (string, string) {
@@ -551,8 +520,6 @@ func TestARoutineReplyIsRefusedUnlessEveryRuleHolds(t *testing.T) {
 	}
 }
 
-// With routine replies off, the default, a triage run is offered no routine-reply tool, and a call
-// of it sends nothing.
 func TestRoutineRepliesAreOffUntilTheUserTurnsThemOn(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
@@ -578,8 +545,6 @@ func TestRoutineRepliesAreOffUntilTheUserTurnsThemOn(t *testing.T) {
 	}
 }
 
-// The routine-reply tool is never offered outside a triage run, even with routine replies on: not to
-// a chat turn, not to a scheduled run, and not to a run scoped to it without naming it a write.
 func TestTheRoutineReplyToolIsOnlyInTriageRuns(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
@@ -619,9 +584,6 @@ func TestTheRoutineReplyToolIsOnlyInTriageRuns(t *testing.T) {
 	}
 }
 
-// A reply whose notice could not be delivered is reported in the next notice that is: a chat that
-// refuses the bot settles the mail, but the reply waits, without a notice of its own every poll,
-// until new mail brings one.
 func TestARoutineReplyIsReportedByTheNextDeliveredNotice(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
@@ -655,7 +617,6 @@ func TestARoutineReplyIsReportedByTheNextDeliveredNotice(t *testing.T) {
 	h.expectNotices()
 }
 
-// A reply whose notice failed for the moment is reported when the notice is sent again.
 func TestARoutineReplyWaitsOutAFailedNotice(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
@@ -677,8 +638,6 @@ func TestARoutineReplyWaitsOutAFailedNotice(t *testing.T) {
 
 const unsure = "  It may not have gone out; check the thread in the assistant mailbox."
 
-// A reply whose send timed out may have gone out, so the notice shows it whole as maybe sent, and
-// lists the message for the user.
 func TestARoutineReplyWhoseSendTimedOutIsReportedAsMaybeSent(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
@@ -716,16 +675,12 @@ func TestARoutineReplyWhoseSendTimedOutIsReportedAsMaybeSent(t *testing.T) {
 	}
 }
 
-// unfinished stands in for a store whose process stopped right after a reply's send, before its
-// record was finished.
 type unfinished struct{ approval.Repository }
 
 func (unfinished) FinishDirectApproval(context.Context, string, string, string, string, string, json.RawMessage, time.Time) (bool, error) {
 	return false, nil
 }
 
-// unmarked stands in for a process that stops after a reply's send, before it marks the thread's
-// mail: marking fails while stop is set.
 type unmarked struct {
 	assistantmail.Repository
 	stop *atomic.Bool
@@ -738,8 +693,6 @@ func (u unmarked) MarkNotified(ctx context.Context, principalID string, ids []st
 	return u.Repository.MarkNotified(ctx, principalID, ids, at)
 }
 
-// After a restart, a reply sent before it, or one whose record never finished, is still reported
-// once, and the new triage of its thread lists no refusal for the reply it may not send again.
 func TestARoutineReplyOutlivesARestartBeforeItsNotice(t *testing.T) {
 	t.Parallel()
 	for _, crash := range []struct {

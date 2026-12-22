@@ -14,15 +14,14 @@ import (
 	"time"
 )
 
-// Tokens are what a token response granted. They are never printed or logged.
+// Never printed or logged.
 type Tokens struct {
 	AccessToken string
-	// RefreshToken is empty when none was issued.
+	// Empty when none was issued.
 	RefreshToken string
-	// ExpiresIn is the access token's lifetime from the response, zero when it named none.
+	// Zero when the response named none.
 	ExpiresIn time.Duration
-	// Scopes are the granted scopes: the response's scope, or the requested ones when it has
-	// none.
+	// The requested scopes when the response has none.
 	Scopes []string
 }
 
@@ -30,9 +29,7 @@ func (t Tokens) String() string       { return "OAuth tokens" }
 func (t Tokens) GoString() string     { return t.String() }
 func (t Tokens) LogValue() slog.Value { return slog.StringValue(t.String()) }
 
-// Exchange trades the code from a verified paste for tokens at the token endpoint, with the PKCE
-// verifier and the resource. A grant beyond the pending authorization's maximum is revoked and
-// refused.
+// A grant beyond the pending authorization's maximum is revoked and refused.
 func Exchange(ctx context.Context, guard *Guard, pending *Pending, code string) (Tokens, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
@@ -55,9 +52,8 @@ func Exchange(ctx context.Context, guard *Guard, pending *Pending, code string) 
 	return tokens, nil
 }
 
-// readTokenResponse reads a token endpoint's answer to a code exchange or a refresh. A response
-// without scope granted requested. OAuth errors are reduced to their class, never to the server's
-// text.
+// A response without scope granted requested. OAuth errors are reduced to their class, never to the
+// server's text.
 func readTokenResponse(response *http.Response, requested []string) (Tokens, error) {
 	if unavailableStatus(response.StatusCode) {
 		discard(response)
@@ -94,11 +90,11 @@ func readTokenResponse(response *http.Response, requested []string) (Tokens, err
 	return tokens, nil
 }
 
-// maximumLifetime caps an access token's lifetime, so a huge expires_in cannot overflow.
+// A huge expires_in must not overflow.
 const maximumLifetime = 365 * 24 * time.Hour
 
-// parseExpiresIn reads expires_in as a JSON number or a numeric string with an integer value. An
-// absent, null, zero or negative one is no lifetime; a longer one than maximumLifetime is capped.
+// expires_in may be a JSON number or a numeric string; an absent, null, zero or negative one is no
+// lifetime.
 func parseExpiresIn(raw json.RawMessage) (time.Duration, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return 0, nil
@@ -125,7 +121,7 @@ func parseExpiresIn(raw json.RawMessage) (time.Duration, error) {
 	}
 }
 
-// tokenError classifies an OAuth error response (RFC 6749 section 5.2) by its error code alone.
+// Classified by the error code of RFC 6749 section 5.2 alone.
 func tokenError(status int, body []byte) error {
 	var answer struct {
 		Error string `json:"error"`
@@ -143,9 +139,8 @@ func tokenError(status int, body []byte) error {
 	}
 }
 
-// enforceMaximum refuses tokens granted beyond maximum and OfflineAccess, after revoking them at
-// revocationEndpoint, when there is one, as best effort: the refresh token and then the access
-// token, each that was issued. The first failed revocation is the ScopeError's Revocation.
+// Revocation is best effort: its first failure goes into the ScopeError, and the tokens are refused
+// either way.
 func enforceMaximum(ctx context.Context, guard *Guard, client ClientAuth, revocationEndpoint string, tokens Tokens, maximum []string) error {
 	excess := beyondMaximum(tokens.Scopes, maximum)
 	if len(excess) == 0 {

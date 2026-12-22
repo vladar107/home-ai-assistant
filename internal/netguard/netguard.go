@@ -1,7 +1,6 @@
-// Package netguard is the outbound guard for addresses that a model, a user or a remote server
-// named. It resolves every host itself and dials only public addresses, so no request or redirect
-// can be steered into the home network; an origin the operator named may also reach the home's
-// own private ranges.
+// Every host is resolved here and only public addresses are dialled, so no request or redirect can
+// be steered into the home network. An origin the operator named may also reach the home's own
+// private ranges.
 package netguard
 
 import (
@@ -28,42 +27,36 @@ var (
 	ErrTooManyRedirects = errors.New("the address redirected too many times")
 )
 
-// Resolver looks up the addresses of a host name; *net.Resolver satisfies it.
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
-// DialFunc opens a connection to an address the guard has already approved.
+// Called only with an address the guard has already approved.
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
-// Options configure a guarded transport or client. Every field is optional.
 type Options struct {
-	// Service names the client in retry logs and metrics; NewClient only.
+	// Used by NewClient only.
 	Service string
-	// Resolver and Dial replace name resolution and the final connection; nil means the system
-	// resolver and a plain dialer. The guard vets every resolved address before Dial sees it, so
-	// a test can route approved addresses to a local server without widening the guard.
+	// The guard vets every resolved address before Dial sees it, so a test can route approved
+	// addresses to a local server without widening the guard.
 	Resolver Resolver
 	Dial     DialFunc
-	// Ports are the only ports a request may name or dial; empty allows any.
+	// Empty allows any port.
 	Ports []string
-	// CheckURL vets every requested URL, each redirect hop included, after the guard's own checks.
+	// Runs after the guard's own checks, on each redirect hop too.
 	CheckURL func(*url.URL) error
-	// MaxRedirects is how many redirects NewClient follows. Zero follows none: every 3xx response,
-	// even one a client would not follow such as a 304, fails with ErrRedirect, from NewTransport's
-	// round tripper as well. A transport for a client that handles its own redirects needs more.
+	// Zero follows none: every 3xx response, even one a client would not follow such as a 304,
+	// fails with ErrRedirect. A transport for a client that handles its own redirects needs more.
 	MaxRedirects int
-	// Timeout bounds each request and its response headers; zero leaves them unbounded.
+	// Zero leaves requests unbounded.
 	Timeout time.Duration
-	// PrivateOrigins are origins such as https://mcp.example.com:8443 that may also resolve to an
-	// RFC 1918 or unique local address. Loopback, link-local and every other range stay refused.
+	// May also resolve to an RFC 1918 or unique local address; loopback, link-local and every other
+	// range stay refused.
 	PrivateOrigins []string
-	// ExtraRoots holds PEM certificates trusted beside the system roots, by this transport alone.
+	// PEM certificates trusted beside the system roots, by this transport alone.
 	ExtraRoots []byte
 }
 
-// NewClient returns a client for any method whose every connection goes through the guard, with
-// httpretry's retries and the redirect policy of opts.
 func NewClient(opts Options) (*http.Client, error) {
 	transport, err := NewTransport(opts)
 	if err != nil {
@@ -85,8 +78,7 @@ func NewClient(opts Options) (*http.Client, error) {
 	}, nil
 }
 
-// NewTransport returns the guarded round tripper alone, without retries, for a client that adds
-// its own; with MaxRedirects zero it fails every 3xx response with ErrRedirect.
+// Has no retries, for a client that adds its own.
 func NewTransport(opts Options) (http.RoundTripper, error) {
 	g, err := newGuard(opts)
 	if err != nil {
@@ -118,9 +110,7 @@ func NewTransport(opts Options) (http.RoundTripper, error) {
 	return g, nil
 }
 
-// Check vets target as a transport built with opts would vet a request to it, resolving its host
-// without connecting, so a caller can refuse an address before anything is sent to it. The answer
-// holds only for now: the transport vets every connection again when it is made.
+// The answer holds only for now: the transport vets every connection again when it is made.
 func Check(ctx context.Context, opts Options, target *url.URL) error {
 	g, err := newGuard(opts)
 	if err != nil {
@@ -163,8 +153,8 @@ func newGuard(opts Options) (*guard, error) {
 	return g, nil
 }
 
-// noRedirects fails every 3xx response, including those http.Client hands back unfollowed: a 300
-// or 304, one without a Location, and a 307 or 308 whose body cannot be sent again.
+// http.Client hands some 3xx responses back unfollowed: a 300 or 304, one without a Location, and a
+// 307 or 308 whose body cannot be sent again.
 type noRedirects struct {
 	*guard
 }
@@ -181,8 +171,6 @@ func (t noRedirects) RoundTrip(request *http.Request) (*http.Response, error) {
 	return response, nil
 }
 
-// guard refuses anything but http and https, and resolves every host itself so that each
-// connection goes only to a public address, or to a home address for an allowed origin.
 type guard struct {
 	base           *http.Transport
 	resolver       Resolver
@@ -213,8 +201,7 @@ func (g *guard) CloseIdleConnections() {
 	g.base.CloseIdleConnections()
 }
 
-// checkURL refuses what the dialer cannot see: the scheme, credentials in the address, and a port
-// outside the allowed ones.
+// Refuses what the dialer cannot see.
 func (g *guard) checkURL(target *url.URL) error {
 	if target == nil || (target.Scheme != "http" && target.Scheme != "https") || target.User != nil || target.Hostname() == "" {
 		return ErrUnsupportedURL
@@ -253,8 +240,8 @@ func (g *guard) dialContext(ctx context.Context, network, address string) (net.C
 	return nil, last
 }
 
-// resolve returns the host's addresses only when every one of them is allowed, so a name that
-// mixes public and private answers cannot be steered to the private one.
+// Every address must be allowed, so a name that mixes public and private answers cannot be steered
+// to the private one.
 func (g *guard) resolve(ctx context.Context, host string, privateAllowed bool) ([]netip.Addr, error) {
 	allowed := func(addr netip.Addr) bool {
 		return publicAddress(addr) || (privateAllowed && homeAddress(addr))
@@ -280,7 +267,6 @@ func (g *guard) resolve(ctx context.Context, host string, privateAllowed bool) (
 	return addresses, nil
 }
 
-// parseOrigin reads an operator-named origin: scheme, host and optional port, nothing else.
 func parseOrigin(raw string) (string, error) {
 	invalid := errors.New("netguard: a private origin is not a plain http or https origin")
 	parsed, err := url.Parse(raw)
@@ -295,7 +281,6 @@ func parseOrigin(raw string) (string, error) {
 	return origin, nil
 }
 
-// originOf names a URL's origin with its scheme and host in lower case and its port explicit.
 func originOf(target *url.URL) (string, error) {
 	scheme := strings.ToLower(target.Scheme)
 	host := strings.ToLower(target.Hostname())

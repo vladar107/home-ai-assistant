@@ -15,7 +15,7 @@ import (
 const (
 	promptEntryRunes   = 300
 	promptSectionRunes = 4000
-	// promptOmittedRunes keeps room for the line counting the watches left out.
+	// Keeps room for the line counting the watches left out.
 	promptOmittedRunes = 60
 )
 
@@ -23,26 +23,21 @@ const promptSectionHeading = "Watches: the user's enabled watches, oldest first.
 	"They check departures, routes, disruptions, home devices, weather, and places in code and alert the user on changes; " +
 	"use them as facts about what the user follows."
 
-// outsideOriginTag replaces the definition of a watch set up after outside content, which never
-// becomes trusted text in a chat turn's prompt.
+// The definition of a watch set up after outside content never becomes trusted text in a chat
+// turn's prompt.
 const outsideOriginTag = "(set after reading outside content; its definition is not shown)"
 
 var _ turn.Section = PromptSection{}
 
-// PromptSection is the watches section of the system prompt over the repository alone.
 type PromptSection struct {
 	repository Repository
 	logger     *slog.Logger
 }
 
-// NewPromptSection returns the section over the principal's stored watches.
 func NewPromptSection(repository Repository, logger *slog.Logger) PromptSection {
 	return PromptSection{repository: repository, logger: logger}
 }
 
-// PromptSection lists the principal's enabled watches for the system prompt, each with its id and
-// its definition as the user confirmed it. Watches are ordered by creation, so an edit keeps a
-// watch in its place.
 func (s PromptSection) PromptSection(ctx context.Context, principalID string) string {
 	watches, err := s.repository.ListWatches(ctx, principalID)
 	if err != nil {

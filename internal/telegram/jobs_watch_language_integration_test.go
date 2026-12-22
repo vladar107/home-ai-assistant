@@ -9,8 +9,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// /jobs describes a Russian user's job and watch, their schedule, window and state, in Russian, and
-// a watch tab's summary follows the same language.
 func TestJobsDescribeJobsAndWatchesInRussian(t *testing.T) {
 	t.Parallel()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true, schedules: newTestClock(t, mondayMorning), watches: &stubEvaluator{}})

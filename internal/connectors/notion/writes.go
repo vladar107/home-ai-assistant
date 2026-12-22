@@ -28,8 +28,8 @@ const (
 	maximumTitleRunes     = 500
 	summaryTextRunes      = 200
 
-	// updateTimeout covers a direct update made inside the tool call: the reads that check it, the
-	// read that keeps the values it replaces, and the write with its retry.
+	// Covers the reads that check the update, the read that keeps the replaced values, and the
+	// write with its retry.
 	updateTimeout = 45 * time.Second
 )
 
@@ -85,7 +85,6 @@ var writeDefinitions = []tools.Definition{
 			`"required":["page_id","paragraphs"],"additionalProperties":false}`),
 	}}
 
-// Proposer is the core approval service as the connector sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 	ProposeAll(context.Context, string, []approval.Proposal) ([]approval.Record, error)
@@ -123,9 +122,6 @@ type appendArguments struct {
 	Paragraphs []string `json:"paragraphs"`
 }
 
-// propose validates a write call and records it: an update is made at once in a clean turn, and
-// anything else waits for confirmation. Before that, nothing reaches Notion except the reads that
-// name the target and check the write against its schema.
 func (s *Service) propose(ctx context.Context, principalID, token string, call tools.Call) (string, error) {
 	if s.proposer == nil {
 		return "", fmt.Errorf("Notion writes are not available")
@@ -137,8 +133,6 @@ func (s *Service) propose(ctx context.Context, principalID, token string, call t
 	return s.record(ctx, principalID, token, call.Name, arguments)
 }
 
-// record checks validated write arguments against their target and acts on an update or proposes
-// any other write, returning what happened in words for the model.
 func (s *Service) record(ctx context.Context, principalID, token, tool string, arguments json.RawMessage) (string, error) {
 	if s.proposer == nil {
 		return "", fmt.Errorf("Notion writes are not available")
@@ -164,7 +158,6 @@ func (s *Service) record(ctx context.Context, principalID, token, tool string, a
 	return text, nil
 }
 
-// validateWrite checks the model's arguments and returns them re-encoded in canonical form.
 func validateWrite(call tools.Call) (json.RawMessage, error) {
 	switch call.Name {
 	case toolCreatePage:
@@ -252,8 +245,7 @@ func validateParagraphs(paragraphs []string, required bool) error {
 	return nil
 }
 
-// checkRowProperties validates proposed row values against the schema of the data source that
-// holds them. A page outside a data source carries no data source ID and has no schema to check.
+// A page outside a data source has no schema to check.
 func (s *Service) checkRowProperties(ctx context.Context, token, dataSourceID string, properties map[string]json.RawMessage) error {
 	if dataSourceID == "" || len(properties) == 0 {
 		return nil
@@ -265,9 +257,8 @@ func (s *Service) checkRowProperties(ctx context.Context, token, dataSourceID st
 	return validateAgainstSchema(dataSource.Properties, properties)
 }
 
-// dataSourceSchema retrieves the row schema of a data source. Being able to write matters more
-// than the check, so a schema that cannot be read is reported as absent and the write carries on
-// unvalidated, exactly as it did before the check existed.
+// Being able to write matters more than the check, so an unreadable schema counts as absent and the
+// write goes on unvalidated.
 func (s *Service) dataSourceSchema(ctx context.Context, token, dataSourceID string) (Object, bool) {
 	dataSource, err := s.client.DataSource(ctx, token, dataSourceID)
 	if err != nil {
@@ -287,11 +278,8 @@ var computedTypes = map[string]bool{
 	"button": true, "verification": true,
 }
 
-// validateAgainstSchema checks proposed property values against a data source's row schema and
-// names the valid alternatives, so the model corrects a wrong property or option during the same
-// turn instead of the write failing after the user has confirmed it. An option a select does not
-// already hold is refused as well, even though Notion would create it, so a typo cannot add
-// options to the user's own table.
+// Checked before proposing so the model corrects itself in the same turn. An unknown select option
+// is refused although Notion would create it, so a typo cannot add options to the user's table.
 func validateAgainstSchema(schema, properties map[string]json.RawMessage) error {
 	for _, name := range sortedKeys(properties) {
 		definition, known := schema[name]
@@ -320,9 +308,8 @@ func validateAgainstSchema(schema, properties map[string]json.RawMessage) error 
 	return nil
 }
 
-// refuseTitleProperty refuses a create that sends the title property in properties as well: the
-// title argument already fills it, and Notion rejects the doubled title only after the user has
-// confirmed.
+// The title argument already fills the title, and Notion rejects a doubled one only after the user
+// has confirmed.
 func refuseTitleProperty(schema, properties map[string]json.RawMessage) error {
 	for _, name := range sortedKeys(properties) {
 		var property struct {
@@ -336,8 +323,7 @@ func refuseTitleProperty(schema, properties map[string]json.RawMessage) error {
 	return nil
 }
 
-// validateOptions refuses an option the property does not already hold. A value explicitly set to
-// null clears the property and names no option.
+// An explicit null clears the property and names no option.
 func validateOptions(name, propertyType string, definition, value json.RawMessage) error {
 	allowed := schemaOptionNames(propertyType, definition)
 	for _, chosen := range chosenOptionNames(propertyType, value) {
@@ -352,8 +338,7 @@ func validateOptions(name, propertyType string, definition, value json.RawMessag
 	return nil
 }
 
-// chosenOptionNames lists the option names a select, status, or multi-select value names. An
-// option chosen by ID alone is left to Notion.
+// An option chosen by ID alone is left to Notion.
 func chosenOptionNames(propertyType string, value json.RawMessage) []string {
 	if string(value) == "null" {
 		return nil
@@ -386,7 +371,6 @@ func chosenOptionNames(propertyType string, value json.RawMessage) []string {
 	return names
 }
 
-// settableNames lists the properties of a schema a write may set, in name order.
 func settableNames(schema map[string]json.RawMessage) string {
 	names := make([]string, 0, len(schema))
 	for _, name := range sortedKeys(schema) {
@@ -401,8 +385,6 @@ func settableNames(schema map[string]json.RawMessage) string {
 	return strings.Join(names, ", ")
 }
 
-// valueShape is the value a property type expects, so a mismatch tells the model the shape to send
-// rather than only the type.
 func valueShape(propertyType string) string {
 	switch propertyType {
 	case "select", "status":
@@ -424,10 +406,7 @@ func valueShape(propertyType string) string {
 	}
 }
 
-// prepareProposal checks the write against the target's real schema and renders the text the user
-// confirms: the page it changes and, for every property, the value it replaces. Both need the
-// target itself, so it is read once for the two of them, and a page that is not shared fails
-// before anything is proposed.
+// The target is read before anything is proposed, so a page that is not shared fails first.
 func (s *Service) prepareProposal(ctx context.Context, token, tool string, arguments json.RawMessage) (string, approval.Intent, error) {
 	var builder strings.Builder
 	var intent approval.Intent
@@ -482,8 +461,7 @@ func (s *Service) prepareProposal(ctx context.Context, token, tool string, argum
 	return builder.String(), intent, nil
 }
 
-// pageLink renders the page as a bold link the user can open, and as a bold title alone when the
-// page has no URL or its title carries the markers a link is written with.
+// A title that carries the link markers would break the link, so it is shown bold alone.
 func pageLink(page Object) string {
 	title := objectTitle(page)
 	if page.URL == "" || strings.ContainsAny(title, "[]()*`") || strings.ContainsAny(page.URL, "()[]") {
@@ -512,8 +490,6 @@ func writeParagraphs(ctx context.Context, builder *strings.Builder, paragraphs [
 	}
 }
 
-// renderInputProperties renders the proposed property values of a page that does not exist yet,
-// which therefore has nothing they replace.
 func renderInputProperties(ctx context.Context, properties map[string]json.RawMessage) []string {
 	names := sortedKeys(properties)
 	lines := make([]string, 0, len(names))
@@ -523,8 +499,7 @@ func renderInputProperties(ctx context.Context, properties map[string]json.RawMe
 	return lines
 }
 
-// renderPropertyChanges renders each proposed value beside the value it replaces, so the user
-// confirms a change rather than a value.
+// Shows the replaced value too, so the user confirms a change rather than a value.
 func renderPropertyChanges(ctx context.Context, current, proposed map[string]json.RawMessage) []string {
 	names := sortedKeys(proposed)
 	lines := make([]string, 0, len(names))
@@ -578,7 +553,6 @@ func doneOutcome(ctx context.Context, message locale.Text, arguments ...any) app
 	return approval.Outcome{Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }
 
-// shownValue writes the one fixed word a rendered value can be in the user's language.
 func shownValue(ctx context.Context, value string) string {
 	if value == emptyValue {
 		return emptyShown.Format(ctx)
@@ -586,8 +560,7 @@ func shownValue(ctx context.Context, value string) string {
 	return value
 }
 
-// renderInputProperty renders a property value input, which may omit the "type" field, by the
-// single value key it carries.
+// A property value input may omit the "type" field.
 func renderInputProperty(raw json.RawMessage) string {
 	var value map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &value)
@@ -602,8 +575,6 @@ func renderInputProperty(raw json.RawMessage) string {
 	return clip.Runes(rendered, maximumPropertyText)
 }
 
-// currentPropertyValue renders the value a page already holds for one property, which carries its
-// own type, and nothing for a property the page does not hold.
 func currentPropertyValue(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -617,8 +588,6 @@ func currentPropertyValue(raw json.RawMessage) string {
 	return clip.Runes(renderPropertyValue(property.Type, raw), maximumPropertyText)
 }
 
-// inputPropertyType is the type a property value input names: its "type" field when the model sent
-// one, and otherwise the value key it carries.
 func inputPropertyType(value map[string]json.RawMessage) string {
 	if raw, present := value["type"]; present {
 		var propertyType string
@@ -643,13 +612,12 @@ func sortedKeys(values map[string]json.RawMessage) []string {
 	return keys
 }
 
-// PrivateOutcomes reports that a write's outcome may quote the page's table, such as the property
-// names and options of a rejected write.
+// An outcome may quote the page's table, such as the property names and options of a rejected
+// write.
 func (s *Service) PrivateOutcomes() bool { return true }
 
-// ExecuteApproved performs a confirmed proposal, or a direct update, with the principal's own token.
-// Creates and appends are never retried after an ambiguous failure; an update is retried once. A
-// direct update first keeps the values it replaces, so it can be undone.
+// Creates and appends are never retried after an ambiguous failure. A direct update first keeps the
+// values it replaces, so it can be undone.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	token, connected, err := s.token(ctx, record.PrincipalID)
 	if err != nil {
@@ -767,10 +735,8 @@ func pageReference(page Object) string {
 	return page.ID
 }
 
-// invalidCause re-checks a confirmed write Notion rejected as invalid against the target's schema,
-// so the user learns which property or option no longer matches. Notion's own message stays out of
-// the chat, so the cause comes from the schema alone and is empty when the schema still accepts
-// the write.
+// Notion's own message stays out of the chat, so the cause comes from the schema alone and is empty
+// when the schema still accepts the write.
 func (s *Service) invalidCause(ctx context.Context, token string, record approval.Record) string {
 	var err error
 	switch record.Tool {
@@ -797,8 +763,6 @@ func (s *Service) invalidCause(ctx context.Context, token string, record approva
 	return err.Error()
 }
 
-// actionError maps a Notion failure of a confirmed action to what the user is told. A failure of
-// unknown outcome on a create or append tells the user to check Notion before trying again.
 func withUndo(outcome approval.Outcome, undo json.RawMessage) approval.Outcome {
 	outcome.Undo = undo
 	return outcome

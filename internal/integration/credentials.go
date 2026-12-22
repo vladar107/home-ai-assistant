@@ -13,13 +13,8 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// Credentials is the file store for integration tokens: one
-// <root>/<principal>/<integration>.json per connection, mode 0600 inside 0700 directories. A file
-// placed there by the operator is adopted the same way as one written by the application.
-//
-// A record is either a key, a static token the user or operator supplied, or an OAuth grant. Each
-// reads only as its own kind: a record of the other kind reads as not found, so a secret of one
-// kind is never sent as the other.
+// A record of the other kind reads as not found, so a secret of one kind is never sent as the
+// other. A file the operator placed is adopted like one the application wrote.
 type Credentials struct {
 	root string
 }
@@ -38,8 +33,8 @@ type credentialFile struct {
 	AccessExpiresAt string `json:"access_expires_at,omitempty"`
 }
 
-// Grant is the secret part of an OAuth grant. RefreshToken is empty when the authorization server
-// issued none, and AccessExpiry is zero when it named no lifetime.
+// RefreshToken is empty when the authorization server issued none, and AccessExpiry is zero when it
+// named no lifetime.
 type Grant struct {
 	RefreshToken string
 	AccessToken  string
@@ -60,9 +55,8 @@ func NewCredentials(root string) (*Credentials, error) {
 	return &Credentials{root: absolute}, nil
 }
 
-// Read returns the key for the principal's integration. A missing file, or a grant record, reads
-// as not connected; a file that is not a credential record is an error so an unsafe operator
-// placement is reported rather than silently used.
+// A file that is not a credential record is an error, so an unsafe operator placement is reported
+// rather than silently used.
 func (c *Credentials) Read(principalID, integration string) (string, bool, error) {
 	record, found, err := c.read(principalID, integration)
 	if err != nil || !found || record.Kind != credentialKindKey {
@@ -71,13 +65,10 @@ func (c *Credentials) Read(principalID, integration string) (string, bool, error
 	return record.Token, true, nil
 }
 
-// Write stores token as the principal's key for the integration, replacing any earlier record.
 func (c *Credentials) Write(principalID, integration, token string) error {
 	return c.write(principalID, integration, credentialFile{Kind: credentialKindKey, Token: token})
 }
 
-// ReadGrant returns the OAuth grant for the principal's integration. A missing file, or a key
-// record, reads as not found.
 func (c *Credentials) ReadGrant(principalID, integration string) (Grant, bool, error) {
 	record, found, err := c.read(principalID, integration)
 	if err != nil || !found || record.Kind != credentialKindGrant {
@@ -92,8 +83,6 @@ func (c *Credentials) ReadGrant(principalID, integration string) (Grant, bool, e
 	return grant, true, nil
 }
 
-// WriteGrant stores grant as the principal's OAuth grant for the integration, replacing any
-// earlier record.
 func (c *Credentials) WriteGrant(principalID, integration string, grant Grant) error {
 	if strings.TrimSpace(grant.AccessToken) == "" {
 		return fmt.Errorf("%s grant has no access token", integration)

@@ -22,8 +22,6 @@ func (c fixedTripChat) ResolveActiveChat(context.Context, string) (int64, bool, 
 	return int64(c), true, nil
 }
 
-// previewServer fails the test for any sendMessage or editMessageText that does not disable link
-// previews, and answers the first request with the unparsable-entities error when refuseFirst.
 func previewServer(t *testing.T, refuseFirst bool) (*Client, func() []string) {
 	t.Helper()
 	var mu sync.Mutex

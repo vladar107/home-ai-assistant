@@ -15,13 +15,8 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// Runtime is the layer nearest the model. It hides the request's message, memory, jobs and tool
-// guidance, deferred groups' guidance included, and every tool result, behind tokens, resolves the
-// tokens in the model's tool arguments before a tool runs, and resolves them in the text the model
-// streams and returns. The user's own saved email and phone become ⟦my-email⟧ and ⟦my-phone⟧ in
-// all of that text, whether or not the rest is hidden. It fails the run when the vault or the
-// saved details cannot be read, or the vault written, so raw text never goes out in place of
-// tokens, and logs placeholder.vault.failed with the stage that failed.
+// The run fails when the vault or the saved details cannot be read, or the vault written, so raw
+// text never goes out in place of tokens.
 type Runtime struct {
 	inner   agentruntime.AgentRuntime
 	vault   Vault
@@ -30,10 +25,8 @@ type Runtime struct {
 	logger  *slog.Logger
 }
 
-// NewRuntime wraps inner, reading each run's principal's saved details from details. With hide
-// false only the user's own email and phone are hidden, but tokens are still resolved, so a token
-// already in a resumed session keeps reaching tools and users as its real value. A nil logger logs
-// nothing.
+// Tokens are resolved even with hide false, so a token already in a resumed session keeps reaching
+// tools and users as its real value.
 func NewRuntime(inner agentruntime.AgentRuntime, vault Vault, details personal.Reader, hide bool, logger *slog.Logger) *Runtime {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -41,17 +34,14 @@ func NewRuntime(inner agentruntime.AgentRuntime, vault Vault, details personal.R
 	return &Runtime{inner: inner, vault: vault, details: details, hide: hide, logger: logger}
 }
 
-// toolGuidance tells the model how to use placeholders, so it never rebuilds a value from one.
 const toolGuidance = "Email addresses and phone numbers reach you as placeholders: ⟦email-… domain⟧ or ⟦phone-…⟧. " +
 	"Earlier turns may still hold ⟦address-…⟧ placeholders; pass them on exactly as written. " +
 	"The user sees the real value wherever you write one, in your reply and in tool arguments alike. " +
 	"So when the user asks for a value that reached you as a placeholder, answer with the placeholder exactly as written, brackets included; " +
 	"never say it is hidden or that you cannot tell it. Never rewrite a placeholder as an address or number yourself."
 
-// ownGuidance tells the model which fixed tokens stand for the user's saved details and where they
-// may go, or returns "" when none are saved. It is added after hiding, which would neutralize its
-// brackets, and it names only the saved kinds, never a value, so it changes only when the user
-// saves or clears a kind.
+// Added after hiding, which would neutralize its brackets. It names only the saved kinds, never a
+// value, so it changes only when the user saves or clears a kind.
 func ownGuidance(details personal.Details) string {
 	var tokens, names []string
 	for _, kind := range []personal.Kind{personal.Email, personal.Phone, personal.Address} {
@@ -73,7 +63,6 @@ func ownGuidance(details personal.Details) string {
 		inWords(tokens), verb, inWords(names), them, them, them, them, them)
 }
 
-// inWords joins items as a list in a sentence: "a", "a and b", "a, b and c".
 func inWords(items []string) string {
 	if len(items) == 1 {
 		return items[0]
@@ -81,7 +70,7 @@ func inWords(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// webSearchTool is the runtime's own web search, which never reaches the tool executor.
+// The runtime's own web search never reaches the tool executor.
 const webSearchTool = "web_search"
 
 const (
@@ -152,7 +141,6 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 	return result, err
 }
 
-// ForgetImages forwards to the inner runtime when it keeps transcripts and does nothing otherwise.
 func (r *Runtime) ForgetImages(ctx context.Context, principalID, runtimeSessionID string) error {
 	if forgetter, ok := r.inner.(interface {
 		ForgetImages(context.Context, string, string) error
@@ -162,9 +150,8 @@ func (r *Runtime) ForgetImages(ctx context.Context, principalID, runtimeSessionI
 	return nil
 }
 
-// failure keeps the first vault error of a run, logs it, and stops the run with it. A tool
-// executor's error only reaches the model as a failed call, so the run is cancelled to fail the
-// turn instead.
+// A tool executor's error only reaches the model as a failed call, so the run is cancelled to fail
+// the turn instead.
 type failure struct {
 	cancel      context.CancelCauseFunc
 	logger      *slog.Logger
@@ -201,7 +188,6 @@ type executor struct {
 	failed *failure
 }
 
-// undecodableArguments is what the model reads for a call whose arguments are not one JSON value.
 const undecodableArguments = "The tool arguments could not be read; send them as one JSON object."
 
 func (e *executor) Execute(ctx context.Context, call agentruntime.ToolCall) (agentruntime.ToolResult, error) {
@@ -227,17 +213,12 @@ func (e *executor) Execute(ctx context.Context, call agentruntime.ToolCall) (age
 	return result, nil
 }
 
-// hiddenSearch is what the model reads for a web search whose query holds a placeholder.
 const hiddenSearch = "The search was not run: its query holds a placeholder, and hidden values cannot be searched. Search without them."
 
-// ownSearch is what the model reads for a web search whose query holds one of the user's own saved
-// details as written.
 const ownSearch = "The search was not run: its query holds the user's own email address, phone number or postal address, which never go into a web search. Search without them."
 
-// searchCheck denies a web search whose query holds a placeholder, which the search would send out
-// in place of the value, or one of the user's own saved details as written, such as the postal
-// address, which is never hidden. Both are denied before check is asked, so no card offers them;
-// other queries go to check.
+// A search would send a placeholder out in place of the value, and the postal address is never
+// hidden. Both are denied before check is asked, so no card offers them.
 func searchCheck(check agentruntime.SearchCheck, mapper *Mapper, failed *failure) agentruntime.SearchCheck {
 	return func(ctx context.Context, query string) agentruntime.SearchDecision {
 		held, err := mapper.HoldsPlaceholder(ctx, query)
@@ -254,9 +235,8 @@ func searchCheck(check agentruntime.SearchCheck, mapper *Mapper, failed *failure
 	}
 }
 
-// resolvingSink resolves the tokens in the model's streamed text and in tool call arguments. Its stream holds a token split
-// across deltas until it is whole, and releases what it holds before any other event, since a
-// token never spans two messages.
+// A token can be split across deltas but never spans two messages, so held text is released before
+// any other event.
 type resolvingSink struct {
 	inner  agentruntime.EventSink
 	mapper *Mapper

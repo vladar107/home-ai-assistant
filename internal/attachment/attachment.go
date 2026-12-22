@@ -1,7 +1,5 @@
-// Package attachment keeps the photos and files a principal sends in a conversation. Bytes live
-// on disk under the principal's own directory and never enter the database, which holds only the
-// metadata a turn needs. An image is passed to the model on the turn that carried it; any other
-// file is read through a tool, so a request that only files a document never pays for its content.
+// Bytes live on disk and never enter the database. A file that is not an image is read through a
+// tool, so a request that only files a document never pays for its content.
 package attachment
 
 import (
@@ -21,8 +19,7 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// Limits are per file and fixed rather than configured: a larger image would be refused by the model
-// and a larger file by Telegram. A conversation may hold any number of files.
+// Fixed rather than configured: the model refuses a larger image, and Telegram a larger file.
 const (
 	MaximumImageBytes = 5 << 20
 	MaximumFileBytes  = 20 << 20
@@ -39,7 +36,6 @@ const (
 	KindFile  Kind = "file"
 )
 
-// Incoming is one downloaded file on its way into a conversation.
 type Incoming struct {
 	Kind     Kind
 	FileName string
@@ -47,7 +43,6 @@ type Incoming struct {
 	Data     []byte
 }
 
-// Record is the stored metadata of one attachment; the bytes stay on disk.
 type Record struct {
 	ID          string
 	PrincipalID string
@@ -60,14 +55,11 @@ type Record struct {
 	SizeBytes   int64
 }
 
-// SessionRef names one principal's conversation session.
 type SessionRef struct {
 	PrincipalID string
 	SessionID   string
 }
 
-// Turn is what one request's attachments contribute to a turn: the images the model looks at and
-// the text describing every file it may read.
 type Turn struct {
 	Images  []agentruntime.Image
 	Summary string
@@ -112,10 +104,8 @@ func NewService(cfg Config, repository Repository, logger *slog.Logger) (*Servic
 	return &Service{root: root, repository: repository, logger: logger}, nil
 }
 
-// Stage writes one request's bytes to disk and returns the rows that describe them. The rows are
-// recorded by the transaction that enqueues the request, so a turn never starts between the
-// request becoming visible and its files being stored. When one file fails, the files already
-// written are removed, since no row will ever name them.
+// The rows are recorded by the transaction that enqueues the request, so a turn never starts
+// between the request becoming visible and its files being stored.
 func (s *Service) Stage(principalID, requestID string, files []Incoming) ([]Record, error) {
 	records, err := s.stage(principalID, requestID, files)
 	if err != nil {
@@ -164,8 +154,7 @@ func (s *Service) stage(principalID, requestID string, files []Incoming) ([]Reco
 	return records, nil
 }
 
-// Discard removes staged bytes the enqueue did not record, such as a redelivered update or one
-// refused as busy. What it cannot remove is left for Purge.
+// What it cannot remove is left for Purge.
 func (s *Service) Discard(records []Record) {
 	for _, record := range records {
 		if path, err := s.path(record); err == nil {
@@ -175,7 +164,6 @@ func (s *Service) Discard(records []Record) {
 	}
 }
 
-// Turn loads what one request's attachments contribute to its turn.
 func (s *Service) Turn(ctx context.Context, principalID, requestID string) (Turn, error) {
 	records, err := s.repository.ListRequestAttachments(ctx, principalID, requestID)
 	if err != nil {
@@ -208,7 +196,6 @@ func (s *Service) Turn(ctx context.Context, principalID, requestID string) (Turn
 	return turn, nil
 }
 
-// CloseSession removes everything a closed session held.
 func (s *Service) CloseSession(ctx context.Context, principalID, sessionID string) error {
 	records, err := s.repository.ListSessionAttachments(ctx, principalID, sessionID)
 	if err != nil {
@@ -221,9 +208,7 @@ func (s *Service) CloseSession(ctx context.Context, principalID, sessionID strin
 	return nil
 }
 
-// Purge reconciles disk with the database at start: the rows of closed sessions are deleted, and
-// every file that no longer belongs to a stored attachment is removed, including the cached text of
-// one whose bytes are gone. Bytes staged by a request that was never enqueued are collected here.
+// Also collects bytes staged by a request that was never enqueued.
 func (s *Service) Purge(ctx context.Context) error {
 	active, err := s.repository.PurgeClosedAttachments(ctx)
 	if err != nil {
@@ -275,8 +260,6 @@ func (s *Service) Purge(ctx context.Context) error {
 	return nil
 }
 
-// Describe returns the record of one of the principal's attachments without reading its bytes,
-// so a connector can name a file in a proposal without paying for its content.
 func (s *Service) Describe(ctx context.Context, principalID, attachmentID string) (Record, bool, error) {
 	if !idPattern.MatchString(attachmentID) {
 		return Record{}, false, nil
@@ -288,9 +271,7 @@ func (s *Service) Describe(ctx context.Context, principalID, attachmentID string
 	return record, true, nil
 }
 
-// Content returns the stored bytes of one of the principal's attachments with its record, so a
-// connector can file a file the user sent without reaching into this package's directory layout.
-// A missing attachment, or one belonging to another principal, reports false rather than an error.
+// Another principal's attachment reports false, just like a missing one.
 func (s *Service) Content(ctx context.Context, principalID, attachmentID string) (Record, []byte, bool, error) {
 	if !idPattern.MatchString(attachmentID) {
 		return Record{}, nil, false, nil
@@ -339,7 +320,6 @@ func (s *Service) principalDirectory(principalID string) (string, error) {
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
-// describe is the one line the model reads about a file it has not opened.
 func describe(record Record) string {
 	line := fmt.Sprintf("%s (%s, %s, id %s)", record.FileName, record.MimeType, humanSize(record.SizeBytes), record.ID)
 	if readableAsText(record.MimeType, record.FileName) || isPDF(record.MimeType, record.FileName) {
@@ -359,8 +339,7 @@ func humanSize(size int64) string {
 	}
 }
 
-// readableAsText reports whether a file is worth offering as text. The MIME type Telegram
-// reports is the sender's claim, so the extension is a fallback rather than a contradiction.
+// The MIME type is the sender's claim, so the extension is a fallback rather than a contradiction.
 func readableAsText(mimeType, fileName string) bool {
 	base := baseMIME(mimeType)
 	if strings.HasPrefix(base, "text/") {
@@ -380,7 +359,6 @@ func readableAsText(mimeType, fileName string) bool {
 	return false
 }
 
-// isPDF applies the same trust as readableAsText: the sender's claim first, the extension second.
 func isPDF(mimeType, fileName string) bool {
 	return baseMIME(mimeType) == "application/pdf" || strings.EqualFold(filepath.Ext(fileName), ".pdf")
 }

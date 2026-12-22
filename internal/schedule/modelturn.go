@@ -26,19 +26,16 @@ const (
 	maximumPromptRunes       = 10000
 )
 
-// TurnRunner is the turn engine as a scheduled model turn sees it: one isolated,
-// read-only turn on the principal's own subscription.
 type TurnRunner interface {
 	RunScheduled(ctx context.Context, principalID, turn, message string, model agentruntime.ModelEffort) (turn.ScheduledReply, error)
 }
 
 type modelTurnConfig struct {
 	Prompt string `json:"prompt"`
-	// Model is the job's own "id:effort"; without it the job runs on its default.
+	// "id:effort"; without it the job runs on its default.
 	Model string `json:"model,omitempty"`
 }
 
-// ModelTurn is the job type that asks the owner's model a stored question on a schedule.
 func (s *Service) ModelTurn(runner TurnRunner) JobType {
 	return JobType{
 		Name:            TypeModelTurn,
@@ -48,18 +45,15 @@ func (s *Service) ModelTurn(runner TurnRunner) JobType {
 	}
 }
 
-// ModelTurnConfig encodes the stored prompt of a model.turn job that runs on its default model.
 func ModelTurnConfig(prompt string) (json.RawMessage, error) {
 	return ModelTurnConfigWithModel(prompt, "")
 }
 
-// ModelTurnConfigWithModel encodes the stored prompt of a model.turn job and its own model,
-// "id:effort", or "" for its default.
+// model is "id:effort", or "" for the default.
 func ModelTurnConfigWithModel(prompt, model string) (json.RawMessage, error) {
 	return json.Marshal(modelTurnConfig{Prompt: strings.TrimSpace(prompt), Model: model})
 }
 
-// ModelTurnPrompt reads the stored prompt back for display.
 func ModelTurnPrompt(config json.RawMessage) string {
 	var decoded modelTurnConfig
 	if err := json.Unmarshal(config, &decoded); err != nil {
@@ -68,7 +62,6 @@ func ModelTurnPrompt(config json.RawMessage) string {
 	return decoded.Prompt
 }
 
-// ModelTurnModel reads the job's own model back, "" when it runs on its default.
 func ModelTurnModel(config json.RawMessage) string {
 	var decoded modelTurnConfig
 	if err := json.Unmarshal(config, &decoded); err != nil {
@@ -153,16 +146,13 @@ func (m modelTurn) Run(ctx context.Context, occurrence Occurrence) (Result, erro
 	return result, nil
 }
 
-// Where the model a job runs on comes from, as schedule_get names it.
 const (
 	modelSourceOwn     = "its own choice"
 	modelSourceHeadsUp = "Heads-up default"
 	modelSourceChat    = "chat default"
 )
 
-// jobModel is the model a model.turn job asks for and where that choice comes from: its own,
-// the Heads-up default for the Heads-up job, otherwise the chat default. The chat default may be
-// the empty pair, which leaves the choice to Pi.
+// The chat default may be the empty pair, which leaves the choice to Pi.
 func (s *Service) jobModel(principalID, jobID, own string) (agentruntime.ModelEffort, string) {
 	if own != "" {
 		if model, err := agentruntime.ParseModelEffort(own); err == nil {
@@ -175,8 +165,6 @@ func (s *Service) jobModel(principalID, jobID, own string) (agentruntime.ModelEf
 	return s.models.chat, modelSourceChat
 }
 
-// effectiveModel is the model a job's run uses: the one it asks for while the principal's
-// subscription offers it, otherwise the chat default, with the reason it fell back.
 func (s *Service) effectiveModel(ctx context.Context, principalID string, want agentruntime.ModelEffort) (agentruntime.ModelEffort, string) {
 	model, fallback, err := modelcatalog.Effective(ctx, s.models.catalog, s.models.usage, principalID, want, s.models.chat)
 	if err != nil {
@@ -185,7 +173,6 @@ func (s *Service) effectiveModel(ctx context.Context, principalID string, want a
 	return model, fallback
 }
 
-// runModel is the model a run uses; a job on the chat default leaves it to Pi.
 func (s *Service) runModel(ctx context.Context, occurrence Occurrence, own string) agentruntime.ModelEffort {
 	want, source := s.jobModel(occurrence.PrincipalID, occurrence.JobID, own)
 	if source == modelSourceChat {
@@ -198,8 +185,6 @@ func (s *Service) runModel(ctx context.Context, occurrence Occurrence, own strin
 	return model
 }
 
-// projectLine is what the project a run is routed to holds now, so a nudge can say what is next;
-// "" for a run routed elsewhere, and when the project cannot be read, which is logged.
 func (s *Service) projectLine(ctx context.Context, occurrence Occurrence) string {
 	projectID, isProject := thread.ProjectOf(occurrence.Destination)
 	if !isProject || s.projects == nil {

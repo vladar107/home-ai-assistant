@@ -19,8 +19,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// openReported plays the Gmail connector for a fake check that opened in full, still unread, every
-// message its reply reports.
 func openReported(ctx context.Context, reply string) {
 	var reported struct {
 		Messages []struct {
@@ -36,10 +34,6 @@ func openReported(ctx context.Context, reply string) {
 	}
 }
 
-// A parcel notice reported only to start tracking is news while its number starts being followed:
-// a number a card can propose gives a card and a "Worth knowing" line, and one no integration
-// tracks is followed through mail with the line and no card. A notice for a number already
-// tracked or followed sends nothing and keeps no record; with Parcels off it is no news either.
 func TestInboxCheckReportsAParcelNoticeOnlyWhenItsNumberIsNew(t *testing.T) {
 	t.Parallel()
 	t.Run("new number", func(t *testing.T) {
@@ -106,7 +100,6 @@ func TestInboxCheckReportsAParcelNoticeOnlyWhenItsNumberIsNew(t *testing.T) {
 	})
 }
 
-// The scan asks only for unread mail and puts the job's notes after the rule that mail text is data.
 func TestScanPromptAsksForUnreadMailAndEndsWithTheNotes(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, true)
@@ -147,7 +140,6 @@ func TestScanPromptAsksForUnreadMailAndEndsWithTheNotes(t *testing.T) {
 	}
 }
 
-// failingRecords fails to keep the next record while broken is set.
 type failingRecords struct {
 	*sqlite.Store
 	broken bool
@@ -161,8 +153,6 @@ func (r *failingRecords) CreateIntakeRecord(ctx context.Context, record intake.R
 	return r.Store.CreateIntakeRecord(ctx, record)
 }
 
-// A check that fails before it keeps a parcel notice's record follows nothing yet, so the next check
-// still finds the number new, follows it, and tells the user.
 func TestAParcelNoticeAFailedCheckCouldNotKeepIsToldByTheNext(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, true)
@@ -206,9 +196,7 @@ func (failingDetails) PersonalDetails(context.Context, string) (personal.Details
 }
 
 // The check's reply has its placeholders resolved, so a follow-up drawn from a mail can carry the
-// user's own saved phone. Such a follow-up is neither kept nor offered while the others are, and the
-// report counts it as left out; a check that cannot read the details keeps nothing and fails, so the
-// next check reads the mail again.
+// user's own saved phone.
 func TestInboxCheckDropsAFollowUpHoldingTheUsersOwnDetails(t *testing.T) {
 	t.Parallel()
 	f := newParcelFixture(t, true)

@@ -1,7 +1,5 @@
-// Package transit is the shared vocabulary of the train and bus services: one normalized status for
-// each planned departure, worded the same wherever it is shown, so a reply can copy it instead of
-// describing the departure in its own words; the interfaces watches, routes, and the day card ask
-// the services through; and what the services share in matching names. It imports no connector.
+// Each status is worded the same wherever it is shown, so a reply can copy it instead of describing
+// the departure in its own words. The package imports no connector.
 package transit
 
 import (
@@ -11,12 +9,11 @@ import (
 	"time"
 )
 
-// Clock is a planned departure's wall-clock time, read in Dutch local time.
+// Read in Dutch local time.
 type Clock struct {
 	Hour, Minute int
 }
 
-// ParseClock reads a time written as HH:MM.
 func ParseClock(value string) (Clock, error) {
 	parsed, err := time.Parse("15:04", strings.TrimSpace(value))
 	if err != nil {
@@ -27,12 +24,10 @@ func ParseClock(value string) (Clock, error) {
 
 func (c Clock) String() string { return fmt.Sprintf("%02d:%02d", c.Hour, c.Minute) }
 
-// On is the clock's moment on day's calendar date, in location.
 func (c Clock) On(day time.Time, location *time.Location) time.Time {
 	return time.Date(day.Year(), day.Month(), day.Day(), c.Hour, c.Minute, 0, 0, location)
 }
 
-// Status is how one planned departure is running.
 type Status int
 
 const (
@@ -41,15 +36,12 @@ const (
 	StatusChangedPlatform
 	StatusPartlyCancelled
 	StatusCancelled
-	// StatusNotInTimetable means no departure leaves at exactly the planned time; no other one is
-	// put in its place.
+	// No departure leaves at exactly the planned time; no other one is put in its place.
 	StatusNotInTimetable
-	// StatusCheckFailed means the service could not be asked, so nothing is known.
+	// The service could not be asked, so nothing is known.
 	StatusCheckFailed
 )
 
-// StatusOf picks the one status a departure has: a cancellation outranks a delay, which outranks
-// a platform change.
 func StatusOf(cancelled, partlyCancelled bool, delayMinutes int, platformChanged bool) Status {
 	switch {
 	case cancelled:
@@ -65,8 +57,7 @@ func StatusOf(cancelled, partlyCancelled bool, delayMinutes int, platformChanged
 	}
 }
 
-// Leg is one ride of a departure: the train or bus taken and, for a train trip, each one after a
-// change. Actual times and platforms are empty where the service has no live data.
+// Actual times and platforms are empty where the service has no live data.
 type Leg struct {
 	Name     string
 	From, To string
@@ -80,9 +71,7 @@ type Leg struct {
 	Cancelled, PartlyCancelled bool
 }
 
-// Departure is the result of checking one planned departure.
 type Departure struct {
-	// Planned is the departure asked about.
 	Planned  time.Time
 	From, To string
 	Status   Status
@@ -90,23 +79,22 @@ type Departure struct {
 	ActualDeparture time.Time
 	PlannedArrival  time.Time
 	ActualArrival   time.Time
-	// DelayMinutes is the larger of the departure and arrival delays, never negative.
-	DelayMinutes int
-	// Platform is the platform the departure leaves from, PlannedPlatform the one in the timetable.
+	// The larger of the departure and arrival delays, never negative.
+	DelayMinutes    int
 	Platform        string
 	PlannedPlatform string
 	PlatformChanged bool
-	// Live tells whether the service had live times for the departure.
+	// Whether the service had live times for the departure.
 	Live bool
 	Legs []Leg
-	// Note is the service's own message about the departure, or why it was not found or checked.
+	// The service's own message about the departure, or why it was not found or checked.
 	Note string
-	// Alternative marks a departure the service planned in place of the ones asked about; Planned
-	// is then its first train's planned departure.
+	// The service planned it in place of the ones asked about; Planned is then its first train's
+	// planned departure.
 	Alternative bool
 }
 
-// StatusText is the status phrase, which replies copy word for word.
+// Replies copy the phrase word for word.
 func (d Departure) StatusText() string {
 	switch d.Status {
 	case StatusDelayed:
@@ -130,8 +118,6 @@ func (d Departure) StatusText() string {
 	}
 }
 
-// DelayMinutes is how many whole minutes actual is after planned, never negative; zero when
-// either is unknown.
 func DelayMinutes(planned, actual time.Time) int {
 	if planned.IsZero() || actual.IsZero() {
 		return 0
@@ -139,7 +125,6 @@ func DelayMinutes(planned, actual time.Time) int {
 	return max(0, int(math.Round(actual.Sub(planned).Minutes())))
 }
 
-// Write renders departures one numbered line each, the status phrase first, then the legs.
 func Write(builder *strings.Builder, location *time.Location, departures []Departure) {
 	for index, item := range departures {
 		fmt.Fprintf(builder, "%d. %s — the %s from %s", index+1, item.StatusText(), item.Planned.In(location).Format("15:04"), item.From)

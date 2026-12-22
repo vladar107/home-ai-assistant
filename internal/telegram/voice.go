@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	// maximumRecordingBytes is the most a bot may download from Telegram.
+	// The most a bot may download from Telegram.
 	maximumRecordingBytes = 20 << 20
 	transcriptionTimeout  = 90 * time.Second
 
@@ -29,16 +29,14 @@ var (
 	TranscriptTooLongReply   = locale.T("That recording is too long for one message. Keep voice messages under about four minutes, or split them.", "Эта запись слишком длинная для одного сообщения. Записывай голосовые сообщения не дольше примерно четырёх минут или разделяй их.")
 	CaptionTooLongReply      = locale.T("That recording and its caption are too long together for one message. Send the caption as a separate message, or shorten the recording.", "Эта запись вместе с подписью слишком длинная для одного сообщения. Отправь подпись отдельным сообщением или сократи запись.")
 	UsageLimitReply          = locale.T("Your ChatGPT usage limit is reached, so I cannot do that right now. Try again later.", "Лимит использования твоего ChatGPT исчерпан, поэтому сейчас это сделать нельзя. Попробуй позже.")
-	// VoicePrivacyLine is added to /privacy while voice messages are transcribed.
-	VoicePrivacyLine = locale.T("Voice: transcribed by your own ChatGPT subscription; the recording is not kept.", "Голос: расшифровывается твоей собственной подпиской на ChatGPT; запись не сохраняется.")
+	VoicePrivacyLine         = locale.T("Voice: transcribed by your own ChatGPT subscription; the recording is not kept.", "Голос: расшифровывается твоей собственной подпиской на ChatGPT; запись не сохраняется.")
 )
 
-// Transcriber turns a principal's recording into text with that principal's own subscription.
+// Uses that principal's own subscription.
 type Transcriber interface {
 	Transcribe(ctx context.Context, principalID string, audio chatgpt.Audio) (string, error)
 }
 
-// recording is a voice note or audio file a message carried, before it has been downloaded.
 type recording struct {
 	fileID   string
 	name     string
@@ -56,9 +54,8 @@ func voiceRecording(message *Message) (recording, bool) {
 	return recording{}, false
 }
 
-// transcribe returns a recording's transcript, or the reply that answers the message instead.
 // Every failure is answered rather than retried, since a retry would download and spend the
-// subscription on the same recording again; only shutdown returns an error, so the update is
+// subscription on the same recording again. Only shutdown returns an error, so the update is
 // processed again after a restart.
 func (s *Service) transcribe(ctx context.Context, principalID string, item recording) (string, string, string, error) {
 	transcript, reply, reason := s.transcribeWithin(ctx, principalID, item)
@@ -103,8 +100,6 @@ func (s *Service) transcribeWithin(parent context.Context, principalID string, i
 	return transcript, "", ""
 }
 
-// voiceTurn builds the turn's message from a transcript and the caption, or the reply that refuses
-// one the conversation could not take.
 func voiceTurn(ctx context.Context, transcript, caption string) (string, string, string) {
 	message := voiceMarker + "\n" + transcript
 	if utf8.RuneCountInString(message) > conversation.MaximumMessageRunes {

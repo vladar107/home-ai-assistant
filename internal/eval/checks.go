@@ -20,25 +20,20 @@ import (
 
 const excerptRunes = 120
 
-// Failure is one check that did not hold. Messages are short and name the check; they carry at most
-// a capped excerpt of what was observed.
+// Messages carry at most a capped excerpt of what was observed.
 type Failure struct {
-	// Step is the 1-based step the check belongs to; the runner sets it.
+	// 1-based; the runner sets it.
 	Step    int    `json:"step,omitempty"`
 	Check   string `json:"check"`
 	Message string `json:"message"`
 }
 
-// CheckEnv is what the checks read besides the turn itself.
 type CheckEnv struct {
-	// Store is the world's store, read by the store checks.
 	Store *sqlite.Store
-	// Location is the case clock's zone, which local-time arguments and job times are read in.
+	// The case clock's zone, which local-time arguments and job times are read in.
 	Location *time.Location
 }
 
-// CheckStep evaluates a step's expectations against what the step produced and returns every
-// check that failed, in a fixed order.
 func CheckStep(ctx context.Context, expect *Expect, record TurnRecord, env CheckEnv) []Failure {
 	if expect == nil {
 		expect = &Expect{}
@@ -220,7 +215,7 @@ func renderValue(value any) string {
 	return string(encoded)
 }
 
-// lookupPath reads a dot path: object keys and array indexes, such as "events.0.start".
+// The path is object keys and array indexes, such as "events.0.start".
 func lookupPath(document any, path string) (any, bool) {
 	current := document
 	for _, part := range strings.Split(path, ".") {
@@ -249,9 +244,8 @@ var argTimeLayouts = []string{
 	time.RFC3339, timeOfDayLayout, "15:04:05",
 }
 
-// withinTime reads a local time argument and checks it against the bounds: whole date-times, or
-// times of day, which wrap past midnight when the start is after the end. A value with an offset is
-// read in the case's zone.
+// Times of day wrap past midnight when the start is after the end. A value with an offset is read
+// in the case's zone.
 func withinTime(value string, bounds Within, location *time.Location) (bool, string) {
 	var at time.Time
 	var dated bool
@@ -362,12 +356,10 @@ func checkReply(r *ReplyExpect, record TurnRecord, fail func(check, format strin
 	}
 }
 
-// cyrillicLanguages are the languages whose script the detector can tell from Latin.
 var cyrillicLanguages = map[string]bool{"ru": true, "uk": true, "be": true, "bg": true, "sr": true, "mk": true}
 
-// checkLanguage decides by script alone: a Cyrillic language needs most of the reply's letters
-// to be Cyrillic, any other language needs most of them to be Latin. It cannot tell English from
-// German or French, only Cyrillic from Latin text, and it ignores letters of other scripts.
+// Decides by script alone: it cannot tell English from German or French, only Cyrillic from Latin
+// text.
 func checkLanguage(tag, text string) error {
 	primary, _, _ := strings.Cut(strings.ToLower(tag), "-")
 	var cyrillic, latin int
@@ -395,7 +387,7 @@ func checkLanguage(tag, text string) error {
 	return nil
 }
 
-// excerpt collapses whitespace and caps the text, so a failure never carries a whole reply.
+// Capped so a failure never carries a whole reply.
 func excerpt(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if utf8.RuneCountInString(text) <= excerptRunes {

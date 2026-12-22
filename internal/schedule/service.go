@@ -35,9 +35,8 @@ const (
 	maximumNoticeRunes    = 2000
 	runRetention          = 30 * 24 * time.Hour
 	pruneInterval         = time.Hour
-	// traceRetention is how long a turn's trace keeps its reply explainable, and
-	// unlinkedTraceRetention how long the trace of a check or assessment waits for the message it
-	// may raise.
+	// An unlinked trace is a check's or an assessment's, kept only while it waits for the message
+	// it may raise.
 	traceRetention         = 30 * 24 * time.Hour
 	unlinkedTraceRetention = 2 * 24 * time.Hour
 	deliveryStoreTimeout   = 5 * time.Second
@@ -48,8 +47,7 @@ const (
 	quietReason = "quiet"
 )
 
-// The fixed texts of a run are stored in English, and a user who chose Russian reads them in it
-// when the run is delivered.
+// Stored in English and shown in the user's language when the run is delivered.
 var (
 	interruptedMessage        = locale.T("This run was interrupted by a restart and was not retried. It will run again at its next scheduled time.", "Этот запуск прервался из-за перезапуска и не был повторён. Он выполнится снова в следующее запланированное время.")
 	failedMessage             = locale.T("This run could not be completed.", "Этот запуск не удалось выполнить.")
@@ -58,75 +56,59 @@ var (
 	oneTimeInterruptedMessage = locale.T("This one-time run was interrupted by a restart and was not retried.", "Этот разовый запуск прервался из-за перезапуска и не был повторён.")
 	scheduledHeader           = locale.T("Scheduled: %s", "По расписанию: %s")
 
-	InterruptedText = interruptedMessage.In(locale.English)
-	FailedText      = failedMessage.In(locale.English)
-	QuietManualText = quietManualMessage.In(locale.English)
-	MissedText      = missedMessage.In(locale.English)
-	// OneTimeInterruptedText replaces InterruptedText for a job that has no next scheduled time.
+	InterruptedText        = interruptedMessage.In(locale.English)
+	FailedText             = failedMessage.In(locale.English)
+	QuietManualText        = quietManualMessage.In(locale.English)
+	MissedText             = missedMessage.In(locale.English)
 	OneTimeInterruptedText = oneTimeInterruptedMessage.In(locale.English)
 )
 
-// Chats resolves the principal's own private chat, which is the only place a run is delivered.
+// The principal's own private chat is the only place a run is delivered.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
 type Config struct {
-	// Zone is the IANA time zone a job gets when none is named.
 	Zone         string
 	TickInterval time.Duration
 	Now          func() time.Time
-	// Cards and Photos send the card a run staged with its report; nil leaves reports text only.
+	// nil leaves reports text only.
 	Cards  conversation.Cards
 	Photos conversation.PhotoDeliverer
-	// Reminders sends reminders with their snooze buttons; nil sends them as plain text.
+	// nil sends reminders as plain text.
 	Reminders ReminderDeliverer
-	// Sessions removes old model sessions of finished runs and tasks; nil keeps them.
+	// nil keeps old sessions.
 	Sessions SessionPruner
-	// Traces links each delivered report to its run's trace and removes old traces; nil links
-	// nothing and keeps them.
+	// nil links nothing and keeps old traces.
 	Traces Traces
-	// Placeholders removes the personal values no turn has seen for a while; nil keeps them.
+	// nil keeps old placeholders.
 	Placeholders PlaceholderPruner
-	// Travel is the trip lookup that jobs flagged to pause while traveling consult; without it
-	// nobody is ever traveling.
-	Travel Travel
-	// Telemetry records run metrics.
+	// nil means nobody is ever traveling.
+	Travel    Travel
 	Telemetry Telemetry
-	// SafetyChecks labels scheduled reply metrics; without it they are labelled "unavailable".
+	// nil labels the metrics "unavailable".
 	SafetyChecks SafetyChecks
-	// Feeds are the tabs that runs are delivered to while the bot has tabs on; without them every
-	// run goes to the main view.
+	// Without them every run goes to the main view.
 	Feeds thread.Feeds
-	// Models and Usage tell whether the principal's subscription offers a job's model; both are
-	// optional and neither is consulted over the network. Models also checks the model chat sets
-	// on a job.
+	// Both are optional, and neither is consulted over the network.
 	Models modelcatalog.Reader
 	Usage  modelcatalog.CachedUsage
-	// ChatModel is what a job runs on without a model of its own, or when its model is not
-	// offered; HeadsUpModel is what the Heads-up job runs on without a model of its own. Empty
-	// leaves the choice to the runtime. TaskModel is offered with them when the catalog cannot be
-	// read, as /model offers it.
+	// Empty leaves the choice to the runtime.
 	ChatModel    agentruntime.ModelEffort
 	TaskModel    agentruntime.ModelEffort
 	HeadsUpModel agentruntime.ModelEffort
-	// Languages gives each run the owner's chosen interface language, which its turn is told and
-	// its fixed texts are written in; nil leaves every run in English.
+	// nil leaves every run in English.
 	Languages locale.Preferences
-	// Projects checks the project a job is routed to with project_id; without it the tools refuse
-	// project_id.
+	// nil makes the tools refuse project_id.
 	Projects Projects
 }
 
-// Projects reports whether one of the principal's own projects is open, so a job may be routed to
-// its tab, and gives the line a run of a job routed to it starts from.
 type Projects interface {
 	OpenProject(ctx context.Context, principalID, projectID string) (bool, error)
-	// ProjectLine is what the project holds now, or "" when it no longer exists.
+	// "" when the project no longer exists.
 	ProjectLine(ctx context.Context, principalID, projectID string) (string, error)
 }
 
-// jobModels is what decides the model a model.turn job runs on.
 type jobModels struct {
 	catalog modelcatalog.Reader
 	usage   modelcatalog.CachedUsage
@@ -135,28 +117,22 @@ type jobModels struct {
 	headsUp agentruntime.ModelEffort
 }
 
-// SessionPruner removes the model session files that no conversation or open task refers to and
-// that were last written before the cutoff.
 type SessionPruner interface {
 	PruneSessions(ctx context.Context, before time.Time) error
 }
 
-// Traces are the records of what turns did, which the scheduler's pruning keeps to their retention.
 type Traces interface {
 	turn.MessageRecorder
-	// PruneTurnTraces removes the traces finished before before with the messages linked to them,
-	// and those of checks and assessments finished before unlinkedBefore that no delivered message
-	// is linked to.
+	// unlinkedBefore applies only to traces of checks and assessments that no delivered message is
+	// linked to.
 	PruneTurnTraces(ctx context.Context, before, unlinkedBefore time.Time) error
 }
 
-// PlaceholderPruner removes the placeholder vault's values last seen before the cutoff.
 type PlaceholderPruner interface {
 	PrunePlaceholders(ctx context.Context, before time.Time) error
 }
 
-// ReminderDeliverer sends one reminder to its owner's chat with buttons that snooze the job, and
-// returns the sent message's ID and the tab it landed in.
+// Returns the sent message's ID and the tab it landed in.
 type ReminderDeliverer interface {
 	SendReminder(ctx context.Context, chatID int64, jobID, text string) (int64, int64, error)
 }
@@ -187,7 +163,7 @@ type Service struct {
 	anchors    map[string]AnchorResolver
 	conditions Conditions
 	projects   Projects
-	// headsUpPhrase is optional; without it Heads-up adds no Dutch phrase.
+	// Optional; without it Heads-up adds no Dutch phrase.
 	headsUpPhrase HeadsUpPhrase
 
 	// anchorStates is the resolver pass's own: only its loop adds and removes entries, and only the
@@ -196,26 +172,20 @@ type Service struct {
 	anchorWake    chan struct{}
 	anchorWorkers sync.WaitGroup
 
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	done     chan struct{}
-	wake     chan struct{}
-	inflight map[string]bool
-	// anchorForced holds the jobs whose anchor the next resolver pass reads whatever their state.
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	done         chan struct{}
+	wake         chan struct{}
+	inflight     map[string]bool
 	anchorForced map[string]bool
-	// anchorBusy holds the principals whose anchors a worker is reading.
-	anchorBusy map[string]bool
-	anchorDone chan struct{}
-	running    int
-	// executing holds the principals that have a bounded run executing.
-	executing map[string]bool
-	pruned    time.Time
-	workers   sync.WaitGroup
+	anchorBusy   map[string]bool
+	anchorDone   chan struct{}
+	running      int
+	executing    map[string]bool
+	pruned       time.Time
+	workers      sync.WaitGroup
 }
 
-// Run outcomes recorded in metrics, matching the chat reply outcomes: the scheduler delivered the
-// report, delivered a failure report, could not deliver permanently, delivered a run that was due
-// before this process started, or ended the run without a report.
 const (
 	runDelivered     = "delivered"
 	runFailed        = "failed"
@@ -225,29 +195,20 @@ const (
 	runQuiet         = "quiet"
 )
 
-// Telemetry records scheduled run metrics.
 type Telemetry interface {
 	RecordScheduleRun(ctx context.Context, principal, outcome string)
-	// RecordScheduleTravelPaused counts an occurrence that moved forward unrun because its job
-	// pauses while its owner travels.
 	RecordScheduleTravelPaused(ctx context.Context, principal string)
 	RecordReply(ctx context.Context, principal, kind, outcome, safetyChecks string, duration time.Duration)
 }
 
-// SafetyChecks reports whether a principal has opted in to the safety checks, for labelling the
-// scheduled reply metrics.
 type SafetyChecks interface {
 	JudgmentsEnabled(ctx context.Context, principalID string) (bool, error)
 }
 
-// Travel reports whether a principal is on a trip at an instant.
 type Travel interface {
 	Traveling(ctx context.Context, principalID string, at time.Time) (bool, error)
 }
 
-// feed is the tab of the run's kind: reminders, Trips scans, Loose ends, and what a job's anchor
-// tells its owner with the reminders, inbox checks with the inbox, every other job's report with
-// the reports.
 func feed(run Run) string {
 	switch {
 	case run.JobType == TypeReminder || run.JobType == TripScanType || run.JobType == LooseEndScanType || run.ErrorKind == errorAnchorGone || run.ErrorKind == errorAnchorFailed:
@@ -258,11 +219,8 @@ func feed(run Run) string {
 	return thread.FeedReports
 }
 
-// inFeed returns a context whose sends go to the run's destination, or its feed tab when it has
-// none, found at the run's first send, so a run that sends nothing makes no tab. A tab that cannot
-// be had leaves the run's messages in the main view, the resolver logs why, and the next delivery
-// tries again. A reminder at its time sounds, a run the user started keeps its sound, and every
-// other run arrives without sound.
+// The tab is found at the run's first send, so a run that sends nothing makes no tab. A tab that
+// cannot be had leaves the run's messages in the main view.
 func (s *Service) inFeed(ctx context.Context, run Run, chatID int64) context.Context {
 	switch {
 	case run.JobType == TypeReminder && run.ErrorKind == "":
@@ -278,8 +236,7 @@ func (s *Service) inFeed(ctx context.Context, run Run, chatID int64) context.Con
 	return thread.WithRoute(ctx, route)
 }
 
-// recordRun counts a finished run. A run that ended with a report also records the time from its
-// scheduled occurrence to now, which survives a restart because the occurrence is stored.
+// The duration survives a restart because the scheduled occurrence is stored.
 func (s *Service) recordRun(ctx context.Context, run Run, outcome string) {
 	if s.telemetry == nil {
 		return
@@ -314,8 +271,8 @@ func (s *Service) safetyLabel(ctx context.Context, principalID string) string {
 	}
 }
 
-// NewService builds the scheduler. A nil proposer leaves out the tools that create and remove jobs
-// in conversation; /jobs still manages existing ones.
+// A nil proposer leaves out the tools that create and remove jobs; /jobs still manages existing
+// ones.
 func NewService(cfg Config, repository Repository, chats Chats, deliverer conversation.Deliverer, proposer Proposer, logger *slog.Logger) (*Service, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("schedule repository is required")
@@ -379,7 +336,7 @@ func NewService(cfg Config, repository Repository, chats Chats, deliverer conver
 	}, nil
 }
 
-// Register adds a job type at wiring time, before the scheduler starts.
+// Call before the scheduler starts.
 func (s *Service) Register(jobType JobType) error {
 	if jobType.Name == "" || jobType.Handler == nil || jobType.CatchUp < 0 || jobType.MinimumInterval <= 0 {
 		return fmt.Errorf("register job type: the type is incomplete")
@@ -391,7 +348,6 @@ func (s *Service) Register(jobType JobType) error {
 	return nil
 }
 
-// Start reports every run a previous process left running and begins ticking.
 func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	if s.done != nil {
@@ -459,7 +415,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 }
 
-// Wake asks for a tick now instead of at the next interval.
 func (s *Service) Wake() {
 	select {
 	case s.wake <- struct{}{}:
@@ -529,11 +484,9 @@ func (s *Service) runTick(ctx context.Context) {
 	}
 }
 
-// advance queues the latest occurrence of every due job, if it is recent enough for its type's
-// catch-up window, and moves the job to its next occurrence after now. A one-time job always
-// queues its occurrence and finishes, so a run too late to execute can still tell its owner. A
-// job anchored to a repeating event moves to no next run, finishing if it fires once, and the
-// resolver pass then finds its next occurrence: this loop never asks a calendar.
+// A one-time job always queues its occurrence, so a run too late to execute can still tell its
+// owner. A repeating anchor gets no next run here but from the resolver pass, since this loop never
+// asks a calendar.
 func (s *Service) advance(ctx context.Context, now time.Time) error {
 	jobs, err := s.repository.DueScheduledJobs(ctx, now)
 	if err != nil {
@@ -575,8 +528,7 @@ func (s *Service) advance(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// nextOccurrence is the latest occurrence of a due job at or before now and the one after it,
-// which is zero for a job that finishes.
+// The second time is zero for a job that finishes.
 func nextOccurrence(job Job, now time.Time) (time.Time, time.Time, error) {
 	if job.AnchorRepeats {
 		anchor := JobAnchor(job)
@@ -599,8 +551,7 @@ func nextOccurrence(job Job, now time.Time) (time.Time, time.Time, error) {
 	return latest, next, nil
 }
 
-// travelingAt reports whether the job's owner is on a trip at the occurrence. A failed lookup
-// counts as not traveling, so a reminder is never lost to it.
+// A failed lookup counts as not traveling, so a reminder is never lost to it.
 func (s *Service) travelingAt(ctx context.Context, job Job, at time.Time) bool {
 	if s.travel == nil {
 		return false
@@ -613,10 +564,8 @@ func (s *Service) travelingAt(ctx context.Context, job Job, at time.Time) bool {
 	return traveling
 }
 
-// dispatch starts one run in the background unless it is already in flight or, for a run still to
-// execute that asks the model, the household's concurrent-run bound is reached or its owner already
-// has one executing. One run per principal keeps a principal's jobs from using more of their
-// subscription at once and leaves the other slot to another principal's run.
+// One run per principal keeps a principal's jobs from using more of their subscription at once and
+// leaves the other slot to another principal's run.
 func (s *Service) dispatch(ctx context.Context, run Run) {
 	s.mu.Lock()
 	executing := run.Status == StatusQueued
@@ -668,10 +617,8 @@ func (s *Service) dispatch(ctx context.Context, run Run) {
 	}()
 }
 
-// releaseSlot frees an executed run's place under the bounds before its report is delivered. After
-// a report it asks for a tick, so a run held back by the bounds starts now rather than at the next
-// interval. A run that failed to execute is left to the next interval, since an immediate tick
-// would only retry it into the same failure.
+// A run that failed to execute is left to the next interval, since an immediate tick would only
+// retry it into the same failure.
 func (s *Service) releaseSlot(principalID string, reported bool) {
 	s.mu.Lock()
 	s.running--
@@ -682,9 +629,8 @@ func (s *Service) releaseSlot(principalID string, reported bool) {
 	}
 }
 
-// stillReady rereads a ready run once it is claimed and returns it as stored. The tick's snapshot
-// can predate a delivery that finished or sent some of its chunks in the meantime, and delivering
-// from it would send them twice.
+// The tick's snapshot can predate a delivery that finished or sent some of its chunks in the
+// meantime, and delivering from it would send them twice.
 func (s *Service) stillReady(ctx context.Context, run Run) (Run, bool) {
 	ready, err := s.repository.ScheduledRuns(ctx, StatusReady)
 	if err != nil {
@@ -698,7 +644,6 @@ func (s *Service) stillReady(ctx context.Context, run Run) (Run, bool) {
 	return ready[index], true
 }
 
-// execute runs one queued occurrence and stores its reply, returning the ready run.
 func (s *Service) execute(ctx context.Context, run Run) (Run, bool) {
 	now := s.now()
 	jobType, known := s.types[run.JobType]
@@ -810,9 +755,7 @@ func (s *Service) execute(ctx context.Context, run Run) (Run, bool) {
 	return run, true
 }
 
-// checkCondition checks a run's condition once, now, and returns whether the run goes ahead with
-// what the check found for its turn. A check that fails lets the run go ahead with that said, so a
-// reminder is never lost to it.
+// A check that fails lets the run go ahead with that said, so a reminder is never lost to it.
 func (s *Service) checkCondition(ctx context.Context, run Run, condition Condition) (bool, *ConditionFinding) {
 	failed := &ConditionFinding{Description: condition.Description, Failed: true}
 	if s.conditions == nil {
@@ -832,9 +775,7 @@ func (s *Service) checkCondition(ctx context.Context, run Run, condition Conditi
 	return true, &ConditionFinding{Description: condition.Description, Value: strings.TrimSpace(result.Value), Private: result.Private, External: result.External}
 }
 
-// deliver sends a ready run to its owner's own chat under the job's name. A transient failure
-// leaves the run ready for the next tick; a permanent one, or an owner who no longer has a chat,
-// ends it.
+// A transient failure leaves the run ready for the next tick.
 func (s *Service) deliver(ctx context.Context, run Run) {
 	chatID, found, err := s.chats.ResolveActiveChat(ctx, run.PrincipalID)
 	if err != nil {
@@ -883,14 +824,12 @@ func (s *Service) deliver(ctx context.Context, run Run) {
 	s.finishDelivery(ctx, run, chatID, messages, nil)
 }
 
-// deliveryStoreContext records what a delivery already sent. It outlives a shutdown that has begun,
-// because a send that went through but was not recorded is sent again by the next process.
+// Outlives a shutdown that has begun, because a send that went through but was not recorded is sent
+// again by the next process.
 func deliveryStoreContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), deliveryStoreTimeout)
 }
 
-// finishDelivery records how sending a ready run ended, keeping a delivered run's report with the
-// messages it was sent as. A transient failure leaves it ready.
 func (s *Service) finishDelivery(ctx context.Context, run Run, chatID int64, messages []Sent, err error) {
 	if err != nil {
 		if isPermanent(err) {
@@ -944,8 +883,6 @@ func deliveryText(ctx context.Context, run Run) string {
 	return "**" + scheduledHeader.Format(ctx, run.JobName) + "**" + note + "\n\n" + userReportText(ctx, run)
 }
 
-// userReportText is reportText for the user: one of the fixed texts of a run is worded in the
-// context's language, and any other text is the run's own.
 func userReportText(ctx context.Context, run Run) string {
 	text := reportText(run)
 	for _, fixed := range []struct {
@@ -964,7 +901,6 @@ func userReportText(ctx context.Context, run Run) string {
 	return text
 }
 
-// reportText is what a run tells its owner, without the heading its message carries.
 func reportText(run Run) string {
 	if run.JobOneTime && run.ErrorKind == "interrupted" {
 		return OneTimeInterruptedText
@@ -972,8 +908,7 @@ func reportText(run Run) string {
 	return strings.TrimSpace(run.Reply)
 }
 
-// withLanguage returns ctx carrying the principal's chosen language, so a run's turn is told it and
-// its notices are written in it; a store failure is logged and leaves English.
+// A store failure is logged and leaves English.
 func (s *Service) withLanguage(ctx context.Context, principalID string) context.Context {
 	withLanguage, err := locale.ForPrincipal(ctx, s.languages, principalID)
 	if err != nil && ctx.Err() == nil {
@@ -1006,14 +941,11 @@ func (s *Service) logRunError(ctx context.Context, run Run, stage string, err er
 	s.logger.WarnContext(ctx, "schedule.run.retry", "principal_id", run.PrincipalID, "job_id", run.JobID, "stage", stage, "error", err)
 }
 
-// Jobs lists the principal's own jobs.
 func (s *Service) Jobs(ctx context.Context, principalID string) ([]Job, error) {
 	return s.repository.ListScheduledJobs(ctx, principalID)
 }
 
-// SetEnabled pauses or resumes one of the principal's jobs. A resumed job continues from its next
-// occurrence after now, which for an anchored job its resolver reads now; nothing missed while it
-// was paused runs.
+// Nothing missed while the job was paused runs.
 func (s *Service) SetEnabled(ctx context.Context, principalID, jobID string, enabled bool) (bool, error) {
 	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, jobID)
 	if err != nil || !found {
@@ -1048,8 +980,6 @@ func (s *Service) SetEnabled(ctx context.Context, principalID, jobID string, ena
 	return changed, err
 }
 
-// SetTravelPause flags or unflags one of the principal's recurring jobs to stay silent while the
-// principal is traveling.
 func (s *Service) SetTravelPause(ctx context.Context, principalID, jobID string, on bool) (bool, error) {
 	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, jobID)
 	if err != nil || !found || !TravelPausable(job) || !job.FinishedAt.IsZero() {
@@ -1062,8 +992,6 @@ func (s *Service) SetTravelPause(ctx context.Context, principalID, jobID string,
 	return changed, err
 }
 
-// SetDestination gives one of the principal's jobs a destination when it has none, and reports
-// whether it did. Nothing else about the job changes.
 func (s *Service) SetDestination(ctx context.Context, principalID, jobID, destination string) (bool, error) {
 	changed, err := s.repository.SetScheduledJobDestination(ctx, principalID, jobID, destination)
 	if err == nil && changed {
@@ -1072,8 +1000,6 @@ func (s *Service) SetDestination(ctx context.Context, principalID, jobID, destin
 	return changed, err
 }
 
-// TravelPausedNames returns the names of the principal's enabled recurring jobs flagged to pause
-// while traveling.
 func (s *Service) TravelPausedNames(ctx context.Context, principalID string) ([]string, error) {
 	jobs, err := s.repository.ListScheduledJobs(ctx, principalID)
 	if err != nil {
@@ -1096,7 +1022,6 @@ func (s *Service) Delete(ctx context.Context, principalID, jobID string) (bool, 
 	return deleted, err
 }
 
-// RunNow queues one run of the principal's job outside its schedule, leaving the schedule alone.
 // A non-empty trigger names the request, such as a button press, so a retried request queues no
 // second run.
 func (s *Service) RunNow(ctx context.Context, principalID, jobID, trigger string) (bool, error) {
@@ -1121,8 +1046,8 @@ func (s *Service) RunNow(ctx context.Context, principalID, jobID, trigger string
 	return true, nil
 }
 
-// RunSoon queues one unattended run of the principal's enabled job now, unless one is queued already;
-// a run under way may have read its sources before the reason for this one. Unlike RunNow's, it stays silent when it has nothing to report.
+// A run under way may have read its sources before the reason for this one, so only a queued run
+// makes this one unnecessary. Unlike RunNow's, it stays silent when it has nothing to report.
 func (s *Service) RunSoon(ctx context.Context, principalID, jobID string) error {
 	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, jobID)
 	if err != nil || !found || !job.Enabled {
@@ -1148,7 +1073,6 @@ func (s *Service) RunSoon(ctx context.Context, principalID, jobID string) error 
 	return nil
 }
 
-// Busy is true while the principal's job has a run queued or running.
 func (s *Service) Busy(ctx context.Context, principalID, jobID string) (bool, error) {
 	runs, err := s.repository.ScheduledRuns(ctx, StatusQueued, StatusRunning)
 	if err != nil {
@@ -1162,34 +1086,29 @@ func (s *Service) Busy(ctx context.Context, principalID, jobID string) (bool, er
 	return false, nil
 }
 
-// Prepared is a validated job ready to be proposed or stored, with its parsed schedule and, for
-// an anchored job, its anchor, whose first occurrence must be found before it is stored.
+// An anchored job's first occurrence must be found before it is stored.
 type Prepared struct {
 	Job      Job
 	Schedule Schedule
 	Anchor   *Anchor
 	resolved bool
-	// note is what the anchor's resolver tells the user when the job is saved.
-	note string
-	// exactDestination is set for a job whose destination, none included, is stored as it is, such
-	// as one an Undo puts back or one taken off its project.
+	note     string
+	// Stores the destination as it is, even empty, as for a job an Undo puts back or one taken off
+	// its project.
 	exactDestination bool
-	// exactOutside is set for a job whose outside-origin mark, none included, is stored as it is,
-	// as an Undo puts it back.
+	// Stores the outside-origin mark as it is, even empty, as an Undo puts it back.
 	exactOutside bool
 }
 
-// Timing is when a job runs: a five-field cron expression, or At, a local date and time such as
-// 2026-10-04 08:30 for a job that runs once. Zone is empty for the default zone. A job anchored to
-// an event has neither, and its anchor in its configuration instead.
+// At is a local date and time such as 2026-10-04 08:30. A job anchored to an event has neither Cron
+// nor At.
 type Timing struct {
 	Cron string
 	At   string
 	Zone string
 }
 
-// Prepare validates a job the principal asked for against its type's rules. It is used both when
-// the job is proposed and again when the confirmed proposal is executed.
+// Used when the job is proposed and again when the confirmed proposal is executed.
 func (s *Service) Prepare(principalID, name, jobType string, timing Timing, config json.RawMessage) (Prepared, error) {
 	registered, known := s.types[jobType]
 	if !known {
@@ -1273,12 +1192,10 @@ func (s *Service) Prepare(principalID, name, jobType string, timing Timing, conf
 	return prepared, nil
 }
 
-// lightConditionKinds are the conditions a light job, such as a reminder, may carry: its text is
-// sent as written, so only a value code writes from household or public data may join it, never
-// a train service's notice or an agent check's reading.
+// A light job's text is sent as written, so only a value code writes from household or public data
+// may join it, never a train service's notice or an agent check's reading.
 var lightConditionKinds = []string{"weather", "home"}
 
-// conditionKind is the watch kind a stored condition checks.
 func conditionKind(condition Condition) string {
 	var spec struct {
 		Kind string `json:"kind"`
@@ -1287,7 +1204,6 @@ func conditionKind(condition Condition) string {
 	return spec.Kind
 }
 
-// Create stores a prepared job under the given ID.
 func (s *Service) Create(ctx context.Context, id string, prepared Prepared) (bool, error) {
 	if !prepared.resolved {
 		return false, fmt.Errorf("the anchored job's first occurrence was not found before it was stored")
@@ -1308,8 +1224,7 @@ func (s *Service) Create(ctx context.Context, id string, prepared Prepared) (boo
 	return created, err
 }
 
-// outsideMark is the outside-origin mark a write leaves on a job marked at current: now for a write
-// made after outside content, and otherwise the mark it had, since no edit makes the job trusted.
+// No edit makes a job trusted again, so any other write keeps the mark it had.
 func outsideMark(ctx context.Context, current, now time.Time) time.Time {
 	if approval.OutsideOrigin(ctx) {
 		return now
@@ -1317,11 +1232,8 @@ func outsideMark(ctx context.Context, current, now time.Time) time.Time {
 	return current
 }
 
-// Update replaces one of the principal's jobs with a prepared one under the same ID, keeping its
-// pause state, and its destination unless the prepared job names one or sets its destination
-// exactly, as an Undo does. The prepared job's
-// TravelPause is stored, so a caller that does not mean to change it copies the current one. A job
-// changed since expectedUpdatedAt is reported as not updated.
+// The prepared job's TravelPause is stored, so a caller that does not mean to change it copies the
+// current one.
 func (s *Service) Update(ctx context.Context, current Job, expectedUpdatedAt time.Time, prepared Prepared) (bool, error) {
 	if !prepared.resolved {
 		return false, fmt.Errorf("the anchored job's next occurrence was not found before it was stored")
@@ -1345,19 +1257,17 @@ func (s *Service) Update(ctx context.Context, current Job, expectedUpdatedAt tim
 	return updated, err
 }
 
-// Snooze is how far a delivered reminder is moved.
 type Snooze string
 
 const (
 	SnoozeTenMinutes Snooze = "10m"
 	SnoozeHour       Snooze = "1h"
-	// SnoozeTomorrow moves the reminder to its own local time on the next day that is still ahead.
+	// The reminder's own local time on the next day that is still ahead.
 	SnoozeTomorrow Snooze = "tomorrow"
 )
 
-// Snooze makes one of the principal's delivered reminders pending again. A reminder that was
-// cancelled, pruned, or is already pending is reported as not snoozed, so a second press of the
-// same button cannot move it twice.
+// A reminder already pending is not snoozed, so a second press of the same button cannot move it
+// twice.
 func (s *Service) Snooze(ctx context.Context, principalID, jobID string, snooze Snooze) (Job, bool, error) {
 	job, found, err := s.repository.LoadScheduledJob(ctx, principalID, jobID)
 	if err != nil || !found || job.Type != TypeReminder || job.FinishedAt.IsZero() {
@@ -1392,10 +1302,8 @@ func (s *Service) Snooze(ctx context.Context, principalID, jobID string, snooze 
 	return job, true, nil
 }
 
-// DefaultZone is the zone a job gets when none is named.
 func (s *Service) DefaultZone() string { return s.zone }
 
-// Now is the scheduler's clock.
 func (s *Service) Now() time.Time { return s.now() }
 
 func isPermanent(err error) bool {

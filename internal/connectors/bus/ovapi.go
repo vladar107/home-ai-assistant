@@ -17,7 +17,6 @@ const (
 	stopTypeLast    = "LAST"
 )
 
-// pass is one vehicle's call at one platform, as OVapi reports it.
 type pass struct {
 	OperatorCode          string `json:"OperatorCode"`
 	OperationDate         string `json:"OperationDate"`
@@ -41,7 +40,6 @@ type timingPoint struct {
 	Passes map[string]pass `json:"Passes"`
 }
 
-// call is a pass read in local time, with the journey key that ties its calls at other stops.
 type call struct {
 	key               string
 	pass              pass
@@ -56,7 +54,6 @@ func (c call) cancelled() bool { return strings.EqualFold(c.pass.TripStopStatus,
 
 func (c call) departureDelay() int { return delayMinutes(c.plannedDeparture, c.expectedDeparture) }
 
-// leaving is when the vehicle is expected to leave, falling back to the plan.
 func (c call) leaving() time.Time {
 	if !c.expectedDeparture.IsZero() {
 		return c.expectedDeparture
@@ -71,7 +68,6 @@ func (c call) reaching() time.Time {
 	return c.plannedArrival
 }
 
-// passes asks OVapi for every call at the given platforms, cached briefly by the code set.
 func (s *Service) passes(ctx context.Context, codes []string) (map[string]timingPoint, error) {
 	sorted := append([]string(nil), codes...)
 	sort.Strings(sorted)
@@ -88,7 +84,6 @@ func (s *Service) passes(ctx context.Context, codes []string) (map[string]timing
 	return response, nil
 }
 
-// calls reads the passes at one stop's platforms, keyed by journey.
 func (s *Service) calls(points map[string]timingPoint, group *stopGroup) map[string]call {
 	found := make(map[string]call)
 	for _, code := range group.codes {
@@ -112,7 +107,6 @@ func (s *Service) calls(points map[string]timingPoint, group *stopGroup) map[str
 	return found
 }
 
-// departuresFrom lists the calls at a stop that are still to leave at or after at, soonest first.
 func departuresFrom(calls map[string]call, at time.Time) []call {
 	var list []call
 	for _, entry := range calls {
@@ -133,7 +127,6 @@ func departuresFrom(calls map[string]call, at time.Time) []call {
 	return list
 }
 
-// directTrip is one journey that calls at the origin and, later, at the destination.
 type directTrip struct {
 	from call
 	to   call

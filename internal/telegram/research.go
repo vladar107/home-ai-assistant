@@ -33,16 +33,11 @@ var (
 	ResearchOffLine   = locale.T("Research: off. Turn it on and once a day I look through your mail, your calendar, and the web for something you would want to know that no other job has told you, at most one message a day and three a week, and quiet otherwise. You can tell me in chat what interests you. Needs a connected model subscription, which it uses.", "Исследование: выключено. Включи, и раз в день я буду просматривать твою почту, календарь и интернет в поисках того, что тебе стоило бы знать и о чём не сообщило ни одно другое задание, не больше одного сообщения в день и трёх в неделю, а в остальное время тишина. Можешь написать мне в чате, что тебе интересно. Нужна подключённая подписка на модель, которую эта функция использует.")
 )
 
-// ResearchController is the Research service as the Research switch sees it.
 type ResearchController interface {
-	// Forget removes the principal's private notes and the finds with their reactions.
 	Forget(ctx context.Context, principalID string) error
-	// CapReached reports whether a run at at must stay quiet under the cap on finds.
 	CapReached(ctx context.Context, principalID string, at time.Time) (bool, error)
 }
 
-// NewResearchSection is the page that turns the principal's daily Research run on and off. now is
-// the scheduler's clock, which Check now reads the cap at.
 func NewResearchSection(schedules ScheduleController, research ResearchController, now func() time.Time, logger *slog.Logger, telemetry Telemetry) Section {
 	if now == nil {
 		now = time.Now
@@ -165,9 +160,8 @@ func (r researchSection) act(ctx context.Context, principalID string, _ int64, a
 	}
 }
 
-// check queues one run of the principal's Research job, named by the press so a retried update
-// queues no second one, unless the cap on finds already holds, when a run could only stay quiet. A
-// run already queued or running is left to finish.
+// The press names the run, so a retried update queues no second one. Under a reached cap a run
+// could only stay quiet.
 func (r researchSection) check(ctx context.Context, principalID string) (settingsOutcome, error) {
 	capped, err := r.research.CapReached(ctx, principalID, r.now())
 	if err != nil {
@@ -192,25 +186,21 @@ func (r researchSection) check(ctx context.Context, principalID string) (setting
 	return settingsOutcome{note: ResearchCheckingNote.Format(ctx)}, nil
 }
 
-// ResearchFeedback keeps the user's reactions to the Research run's messages.
 type ResearchFeedback interface {
-	// React records the reaction on the find sent as the message and returns the class kept, ""
-	// when the reaction was removed, and false when the message is not a Research find.
+	// The class is "" when the reaction was removed; false means the message is not a Research
+	// find.
 	React(ctx context.Context, principalID string, messageID int64, emojis []string) (string, bool, error)
 }
 
-// ResearchReports finds the job report a message was sent as.
 type ResearchReports interface {
 	JobReportByMessage(ctx context.Context, principalID string, messageID int64) (schedule.Report, bool, error)
 }
 
-// ResearchFinds is the Research service as reactions see it.
 type ResearchFinds interface {
 	React(ctx context.Context, principalID, findID, class, emoji string) (bool, error)
 }
 
-// ResearchReactions records a reaction to a message of the Research job on the find it sent,
-// whose ID is the run's and so its report's.
+// A find's ID is its run's, and so its report's.
 type ResearchReactions struct {
 	Reports  ResearchReports
 	Research ResearchFinds

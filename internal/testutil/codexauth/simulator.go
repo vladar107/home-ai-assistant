@@ -1,4 +1,3 @@
-// Package codexauth simulates the provider endpoints of the openai-codex device-code login.
 package codexauth
 
 import (
@@ -20,7 +19,6 @@ const (
 	StateDenied   = "denied"
 )
 
-// Request is one recorded call: the path and the decoded JSON or form body.
 type Request struct {
 	Path string
 	Body map[string]string
@@ -53,8 +51,8 @@ func New(t *testing.T) *Simulator {
 	return s
 }
 
-// SetInterval sets the poll interval, in seconds, that later device authorizations ask for; it may
-// be zero or below a second, which the provider never asks for, so that tests poll quickly.
+// The interval may be zero or below a second, which the provider never asks for, so that tests poll
+// quickly.
 func (s *Simulator) SetInterval(seconds float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,7 +62,6 @@ func (s *Simulator) SetInterval(seconds float64) {
 func (s *Simulator) URL() string          { return s.server.URL }
 func (s *Simulator) Client() *http.Client { return s.server.Client() }
 
-// LatestUserCode returns the code of the most recently started device authorization.
 func (s *Simulator) LatestUserCode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,12 +79,10 @@ func (s *Simulator) Deny(userCode string) {
 	s.update(userCode, func(d *device) { d.state = StateDenied })
 }
 
-// SlowDownOnce makes the next poll answer slow_down before the device's real state applies.
 func (s *Simulator) SlowDownOnce(userCode string) {
 	s.update(userCode, func(d *device) { d.slowDownOnce = true })
 }
 
-// PendingAsError answers pending polls with the JSON error code instead of a bare 403.
 func (s *Simulator) PendingAsError(userCode string) {
 	s.update(userCode, func(d *device) { d.pendingAsErr = true })
 }
@@ -105,7 +100,6 @@ func AccessToken(accountID string) string {
 
 func RefreshToken(accountID string) string { return "refresh-token-" + accountID }
 
-// RotatedRefreshToken is the refresh token a refresh grant issues in place of the one it consumed.
 func RotatedRefreshToken(accountID string) string { return RefreshToken(accountID) + "-rotated" }
 
 func (s *Simulator) update(userCode string, apply func(*device)) {

@@ -24,16 +24,13 @@ import (
 )
 
 const (
-	// DefaultBudget is the number of model calls a run may spend unless the command line raises it.
-	DefaultBudget = 300
-	// DefaultPiProvider is the model provider production runs Pi with.
+	DefaultBudget     = 300
 	DefaultPiProvider = "openai-codex"
 
 	maxErrorRunes = 300
 )
 
-// DefaultResultsDir is where runs are written: ~/eval-results, outside the checkout, so cleaning
-// or recloning the repository cannot delete them.
+// It is outside the checkout, so cleaning or recloning the repository cannot delete the runs.
 func DefaultResultsDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -42,54 +39,37 @@ func DefaultResultsDir() string {
 	return filepath.Join(home, "eval-results")
 }
 
-// PiOptions says how the runner starts Pi. The zero value is production's: the `pi` binary, the
-// pinned release and provider, and no web search.
 type PiOptions struct {
-	Binary     string
-	NodeBinary string
-	Provider   string
-	// ExpectedVersion is the release Pi must report; empty means config.DefaultPiVersion.
-	ExpectedVersion string
-	// WebSearchExtension is the entry file of the vendored search extension, as production
-	// configures it; empty runs without web search.
+	Binary             string
+	NodeBinary         string
+	Provider           string
+	ExpectedVersion    string
 	WebSearchExtension string
 }
 
-// RunOptions is everything a run needs from its caller.
 type RunOptions struct {
-	// Profiles is the prepared eval profiles root. PrepareProfiles refuses the application's data
-	// directory, and the runner refuses a zero value, so there is no default root.
-	Profiles Profiles
-	CasesDir string
-	// CaseIDs and Tags select cases; both empty runs them all, and a case matches when it has any
-	// of the tags.
-	CaseIDs []string
-	Tags    []string
-	// Trials replaces every case's own trial count when positive.
-	Trials int
-	// Budget is the most model calls the run may start trials for; zero means DefaultBudget.
-	Budget int
-	// MaxUsedPercent is the quota the pre-flight tolerates already used; zero means the default.
-	MaxUsedPercent float64
-	// ScanEnvPaths and ScanDirs feed the privacy scan that runs first.
-	ScanEnvPaths []string
-	ScanDirs     []string
-	ResultsDir   string
-	Endpoints    Endpoints
-	Pi           PiOptions
-	// ChatModel is the default model and effort of a case that pins none; it is required.
+	// There is deliberately no default root: the runner refuses a zero value.
+	Profiles                           Profiles
+	CasesDir                           string
+	CaseIDs                            []string
+	Tags                               []string
+	Trials                             int
+	Budget                             int
+	MaxUsedPercent                     float64
+	ScanEnvPaths                       []string
+	ScanDirs                           []string
+	ResultsDir                         string
+	Endpoints                          Endpoints
+	Pi                                 PiOptions
 	ChatModel, TaskModel, HeadsUpModel agentruntime.ModelEffort
 	TypeSafe                           judgment.Config
 	StepTimeout, TurnTimeout           time.Duration
-	// Commit names the code under test, such as `git describe` output.
-	Commit string
-	Now    func() time.Time
-	// Out receives one progress line per trial; nil discards them.
-	Out io.Writer
-	// Wrap lets a caller put a layer around the Pi runtime, such as a test's scripted model.
-	Wrap     func(*pi.Runtime) agentruntime.AgentRuntime
-	Registry *Registry
-	// Variant is the prompt variant to try; nil runs production's prompt.
+	Commit                             string
+	Now                                func() time.Time
+	Out                                io.Writer
+	Wrap                               func(*pi.Runtime) agentruntime.AgentRuntime
+	Registry                           *Registry
+	// nil runs production's prompt.
 	Variant *Variant
 }
 
@@ -108,10 +88,7 @@ type planned struct {
 	trials int
 }
 
-// Run plays the selected cases on the eval profile and writes the run's result, report and
-// cassettes. It refuses before any model call when the profiles root is unset, the privacy scan
-// finds a household value, Pi is not the pinned release, or the quota is too high. A run that stops
-// on its budget, a quota or an authentication failure still returns its result, with Stopped set.
+// Every refusal, the privacy scan included, must come before any model call.
 func Run(ctx context.Context, opts RunOptions) (*Result, error) {
 	if opts.Profiles.Root == "" || opts.Profiles.Dir == "" || opts.Profiles.StorePath == "" {
 		return nil, errors.New("a run needs the eval profiles root (--profiles)")
@@ -223,9 +200,7 @@ func Run(ctx context.Context, opts RunOptions) (*Result, error) {
 	return r.result, nil
 }
 
-// startPi refuses before any model call when the eval profile is not logged in or Pi is not the
-// pinned release; otherwise it returns the started Pi and the eval profile's account. The caller
-// runs the quota pre-flight itself, after any other check that needs no quota.
+// The caller runs the quota pre-flight itself, after any other check that needs no quota.
 func startPi(ctx context.Context, profiles Profiles, options PiOptions, model agentruntime.ModelEffort, logger *slog.Logger) (*pi.Runtime, string, error) {
 	store, err := profiles.OpenStore(ctx)
 	if err != nil {
@@ -250,7 +225,6 @@ func startPi(ctx context.Context, profiles Profiles, options PiOptions, model ag
 	return runtime, binding.AccountID, nil
 }
 
-// loadCassette reads a trial's cassette, named relative to its run directory.
 func loadCassette(dir, relative string) (Cassette, error) {
 	var cassette Cassette
 	contents, err := os.ReadFile(filepath.Join(dir, relative))
@@ -263,8 +237,6 @@ func loadCassette(dir, relative string) (Cassette, error) {
 	return cassette, nil
 }
 
-// validateVariantTools checks the variant's tool_guidance names against the tools the planned cases'
-// worlds offer, before any model call.
 func (opts RunOptions) validateVariantTools(ctx context.Context, plan []planned, accountID string) error {
 	if opts.Variant == nil || len(opts.Variant.ToolGuidance) == 0 {
 		return nil
@@ -367,7 +339,6 @@ func (r *runner) stopBefore(ctx context.Context) (string, string) {
 	return "", ""
 }
 
-// trialModel is the model and effort a case runs on, as the world resolves them.
 func (r *runner) trialModel(c Case) (string, string) {
 	model := cmp.Or(c.User.Model, r.opts.ChatModel.Model)
 	effort := cmp.Or(c.User.Effort, r.opts.ChatModel.Effort, agentruntime.DefaultEffort)
@@ -382,8 +353,6 @@ func (r *runner) typeSafeOn(c Case) bool {
 	return !set || enabled
 }
 
-// trial plays one trial in a fresh world. A non-empty stop means the run must end: a quota or
-// authentication failure, or an interrupt.
 func (r *runner) trial(ctx context.Context, c Case, n int) (result TrialResult, stop, detail string) {
 	model, effort := r.trialModel(c)
 	result = TrialResult{N: n, TypeSafe: r.typeSafeOn(c), Model: model, Effort: effort}
@@ -484,9 +453,7 @@ func stopReason(category agentruntime.FailureCategory) string {
 	return StopAuth
 }
 
-// Fingerprint is the SHA-256 of the system prompt a request renders, without memory and jobs: the
-// fixed sections, variant or default, and the tools' guidance. It renders the prompt the way the Pi
-// runtime does.
+// It must render the prompt the way the Pi runtime does, but without memory and jobs.
 func Fingerprint(request agentruntime.RunRequest) string {
 	sum := sha256.Sum256([]byte(request.SystemPrompt()))
 	return hex.EncodeToString(sum[:])
@@ -511,26 +478,21 @@ func sortedSet(set map[string]struct{}) []string {
 	return values
 }
 
-// Cassette is everything one trial saw and did, written beside the run's report. Checks can be
-// tried on it later without a model.
 type Cassette struct {
-	RunID     string         `json:"run_id"`
-	Case      string         `json:"case"`
-	Trial     int            `json:"trial"`
-	PiVersion string         `json:"pi_version"`
-	Model     string         `json:"model"`
-	Effort    string         `json:"effort"`
-	TypeSafe  bool           `json:"typesafe"`
-	Status    string         `json:"status"`
-	Error     string         `json:"error,omitempty"`
-	Failures  []Failure      `json:"failures,omitempty"`
-	Steps     []CassetteStep `json:"steps"`
-	// Log holds the warn-and-above records the runtime logged during the trial, such as the scrubbed
-	// stderr of a Pi that exited early.
-	Log []json.RawMessage `json:"log,omitempty"`
+	RunID     string            `json:"run_id"`
+	Case      string            `json:"case"`
+	Trial     int               `json:"trial"`
+	PiVersion string            `json:"pi_version"`
+	Model     string            `json:"model"`
+	Effort    string            `json:"effort"`
+	TypeSafe  bool              `json:"typesafe"`
+	Status    string            `json:"status"`
+	Error     string            `json:"error,omitempty"`
+	Failures  []Failure         `json:"failures,omitempty"`
+	Steps     []CassetteStep    `json:"steps"`
+	Log       []json.RawMessage `json:"log,omitempty"`
 }
 
-// CassetteStep is one played step: the composed message, each model run, and what came out.
 type CassetteStep struct {
 	Index     int           `json:"index"`
 	Step      Step          `json:"step"`
@@ -541,8 +503,7 @@ type CassetteStep struct {
 	Proposals []Proposal    `json:"proposals,omitempty"`
 	Resolved  []Proposal    `json:"resolved,omitempty"`
 	Reply     string        `json:"reply"`
-	// Done holds the texts of the "Done" messages that listed the step's changes made at once; a
-	// cassette recorded before they were kept has none.
+	// Empty in a cassette recorded before these messages were kept.
 	Done       []string                 `json:"done,omitempty"`
 	Quiet      bool                     `json:"quiet,omitempty"`
 	TripNews   *TripNews                `json:"trip_news,omitempty"`
@@ -554,7 +515,6 @@ type CassetteStep struct {
 	Error      string                   `json:"error,omitempty"`
 }
 
-// CassetteRun is one run of the model runtime inside a step.
 type CassetteRun struct {
 	Fingerprint string               `json:"prompt_fingerprint"`
 	Model       string               `json:"model,omitempty"`

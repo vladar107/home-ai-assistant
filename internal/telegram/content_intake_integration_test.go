@@ -32,8 +32,6 @@ const (
 	noMail = `{"messages":[],"left":0,"through":""}`
 )
 
-// forwardInvoice sends alice's forwarded sample invoice as a PDF and has the model keep its facts
-// and propose a reminder and filing it, as the intake guidance asks. It returns the card.
 func forwardInvoice(t *testing.T, h *conversationHarness, runtime *controlledRuntime, updateID int64) sentMessage {
 	t.Helper()
 	content := []byte("%PDF-1.4 sample invoice")
@@ -85,8 +83,6 @@ func newChatIntakeHarness(t *testing.T) (*conversationHarness, *controlledRuntim
 	return h, runtime, roots[0].Roots[1].Path
 }
 
-// A forwarded PDF with a deadline is kept as a record and its follow-ups wait on one card: nothing
-// runs before Confirm, after outside content, and Confirm runs both.
 func TestForwardedInvoiceIsRecordedAndConfirmRunsItsFollowUps(t *testing.T) {
 	t.Parallel()
 	h, runtime, inbox := newChatIntakeHarness(t)
@@ -113,7 +109,6 @@ func TestForwardedInvoiceIsRecordedAndConfirmRunsItsFollowUps(t *testing.T) {
 	}
 }
 
-// Reject runs neither follow-up, and the record stays.
 func TestForwardedInvoiceRejectRunsNothing(t *testing.T) {
 	t.Parallel()
 	h, runtime, inbox := newChatIntakeHarness(t)
@@ -137,8 +132,6 @@ func TestForwardedInvoiceRejectRunsNothing(t *testing.T) {
 	}
 }
 
-// inboxHarness runs the inbox check against the model the test answers, with alice's mail
-// readable.
 type inboxHarness struct {
 	*conversationHarness
 	runtime  *controlledRuntime
@@ -169,8 +162,6 @@ func (h *inboxHarness) update() int64 {
 	return h.nextID - 1
 }
 
-// inboxMessages are unread messages in alice's mailbox beside the shared ones, for checks to open,
-// and r1, which she has already read.
 func inboxMessages() []googlesim.Message {
 	received := time.Date(2026, 9, 28, 5, 0, 0, 0, time.UTC)
 	var messages []googlesim.Message
@@ -186,8 +177,6 @@ func inboxMessages() []googlesim.Message {
 	})
 }
 
-// check presses the button that queues a check, answers the check's turn with reply after opening
-// every message it reports, as the scan asks, and returns the turn's message.
 func (h *inboxHarness) check(action, reply string) string {
 	h.t.Helper()
 	return h.checkTurn(action, func(call runtimeCall) string {
@@ -196,8 +185,6 @@ func (h *inboxHarness) check(action, reply string) string {
 	})
 }
 
-// openReported opens in full each message the reply reports, so the check's read log holds it as
-// Gmail shows it; a message the mailbox does not hold is not opened.
 func openReported(t *testing.T, call runtimeCall, reply string) {
 	t.Helper()
 	var reported struct {
@@ -218,7 +205,6 @@ func openReported(t *testing.T, call runtimeCall, reply string) {
 	}
 }
 
-// checkTurn is check with a turn that may call its tools before it answers.
 func (h *inboxHarness) checkTurn(action string, turn func(runtimeCall) string) string {
 	h.t.Helper()
 	id := schedule.InboxJobID("alice")
@@ -241,7 +227,6 @@ func (h *inboxHarness) checkTurn(action string, turn func(runtimeCall) string) s
 	return call.request.Message
 }
 
-// readsAfter is the after: of a check's message, which is where it reads mail from.
 func readsAfter(t *testing.T, message string) time.Time {
 	t.Helper()
 	match := regexp.MustCompile(`with after:(\d+)`).FindStringSubmatch(message)
@@ -255,7 +240,6 @@ func readsAfter(t *testing.T, message string) time.Time {
 	return time.Unix(seconds, 0)
 }
 
-// nextCard collects a card's messages up to the one with its buttons.
 func (h *inboxHarness) nextCard() (string, sentMessage) {
 	h.t.Helper()
 	var text []string
@@ -281,7 +265,6 @@ func (h *inboxHarness) pressCard(card sentMessage, confirm bool) string {
 	return h.nextEdit().text
 }
 
-// unoffered counts alice's pending follow-ups that wait for a card.
 func (h *inboxHarness) unoffered() int {
 	return h.countRows(`SELECT count(*) FROM intake_records, json_each(intake_records.pending_actions)
 		WHERE principal_id = 'alice' AND json_extract(json_each.value, '$.approval_id') IS NULL`)
@@ -301,9 +284,6 @@ func scanReplyOf(messages ...string) string {
 	return `{"messages":[` + strings.Join(messages, ",") + `],"left":0,"through":""}`
 }
 
-// The check stages a message's follow-ups on one card in the Inbox tab, with the summary after it.
-// While that card waits, a later check sends its summary but no card and does not record the same
-// mail again; once the card is confirmed, the next check offers what waited.
 func TestInboxCheckOffersOneCardAndWaitsBehindAnUnansweredOne(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{topics: true, watches: &stubEvaluator{}})
@@ -350,7 +330,6 @@ func TestInboxCheckOffersOneCardAndWaitsBehindAnUnansweredOne(t *testing.T) {
 	if h.countRows(`SELECT count(*) FROM scheduled_jobs WHERE job_type = ?`, schedule.TypeReminder) != 1 || h.countRows(`SELECT count(*) FROM watches WHERE kind = 'agent'`) != 1 {
 		t.Fatal("Confirm did not set the reminder and the watch")
 	}
-	// The watch the card set up gets its own tab with its summary.
 	watchTab := receive(t, h.ctx, h.tabs.created)
 	if summary := h.nextMessage(); watchTab.name != "Water bill paid" || summary.threadID != watchTab.threadID || !strings.HasPrefix(summary.text, "Water bill paid\nChecks: ") {
 		t.Fatalf("the confirmed watch's tab = %+v with summary %+v", watchTab, summary)
@@ -369,7 +348,6 @@ func TestInboxCheckOffersOneCardAndWaitsBehindAnUnansweredOne(t *testing.T) {
 	}
 }
 
-// A card carries at most ten follow-ups; the eleventh waits for the next card.
 func TestInboxCardHoldsTenFollowUps(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})
@@ -394,9 +372,6 @@ func TestInboxCardHoldsTenFollowUps(t *testing.T) {
 	}
 }
 
-// A chat proposal in the Inbox tab replaces its card, and the replaced follow-ups wait again; a
-// check never replaces the chat's card, and offers them again once it is answered. A turn that read
-// a record is outside content, so its reminder is only proposed.
 func TestChatProposalReturnsReplacedInboxFollowUpsToWaiting(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})
@@ -440,10 +415,6 @@ func TestChatProposalReturnsReplacedInboxFollowUpsToWaiting(t *testing.T) {
 	}
 }
 
-// A reply that is not the JSON asked for fails the run and records nothing; a second one in a row
-// on the same window skips it, once, rather than failing every few hours. The first check reads a
-// day back, a check with nothing actionable sends nothing, and each check reads from where the last
-// one read to, a few minutes earlier for mail indexed late.
 func TestInboxCheckFailsOnMalformedJSONSkipsAStuckWindowAndStaysQuietWithoutMail(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})
@@ -488,8 +459,6 @@ func TestInboxCheckFailsOnMalformedJSONSkipsAStuckWindowAndStaysQuietWithoutMail
 	h.expectNoMessage(50 * time.Millisecond)
 }
 
-// A scheduled inbox check that has nothing to tell makes no Inbox tab when it has none, as after
-// its tab was taken for gone; the next check with news makes the tab and reports there.
 func TestAQuietInboxCheckMakesNoTab(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{topics: true})
@@ -517,8 +486,6 @@ func TestAQuietInboxCheckMakesNoTab(t *testing.T) {
 	}
 }
 
-// A scheduled inbox report refused by an Inbox tab Telegram no longer has makes the new Inbox tab
-// and lands there, and its report records that tab; nothing reaches the main view.
 func TestAnInboxReportToAGoneTabMakesTheNewInboxTab(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{topics: true})
@@ -551,8 +518,6 @@ func TestAnInboxReportToAGoneTabMakesTheNewInboxTab(t *testing.T) {
 	h.expectNoMessage(50 * time.Millisecond)
 }
 
-// An inbox card refused by an Inbox tab Telegram no longer has lands in the new Inbox tab and is
-// recorded there, so the next check finds it waiting and offers no second card.
 func TestAnInboxCardToAGoneTabWaitsInTheNewTab(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{topics: true})
@@ -584,8 +549,6 @@ func TestAnInboxCardToAGoneTabWaitsInTheNewTab(t *testing.T) {
 	}
 }
 
-// A card shown in the Inbox tab before Telegram lost the tab is shown again in the tab that replaced
-// it.
 func TestAnInboxCardShownInAGoneTabIsShownAgainInTheNewTab(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{topics: true, approvalSweep: 20 * time.Millisecond})
@@ -612,8 +575,6 @@ func TestAnInboxCardShownInAGoneTabIsShownAgainInTheNewTab(t *testing.T) {
 	}
 }
 
-// The switch is offered only once mail can be read, and creates and deletes the principal's own
-// job; with it off there is no job to run.
 func TestInboxSwitchNeedsMailAndManagesItsJob(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -669,8 +630,6 @@ func TestInboxSwitchNeedsMailAndManagesItsJob(t *testing.T) {
 	if page = h.press(43, 101, settingsMessageID(40), "inbox:off"); !strings.Contains(page.text, localetest.English(InboxOffLine)) || h.countRows(`SELECT count(*) FROM scheduled_jobs`) != 0 {
 		t.Fatalf("page after off = %+v", page)
 	}
-	// Turning it off forgets where it read to and what waited, so turning it on again starts from
-	// the last day; the record itself stays.
 	if h.countRows(`SELECT count(*) FROM intake_scans`) != 0 || h.countRows(`SELECT count(*) FROM intake_records WHERE pending_actions != '[]'`) != 0 ||
 		h.countRows(`SELECT count(*) FROM intake_records`) != 1 {
 		t.Fatal("turning the check off kept its read position or its waiting follow-ups")
@@ -679,7 +638,6 @@ func TestInboxSwitchNeedsMailAndManagesItsJob(t *testing.T) {
 	expectNoRuntimeCall(t, runtime, 50*time.Millisecond)
 }
 
-// OfferIfIdle and a chat proposal in the same tab, at once: the chat proposal is never replaced.
 // Either the offer comes first and the chat proposal replaces it, or the offer finds it waiting.
 func TestOfferIfIdleNeverReplacesAChatProposal(t *testing.T) {
 	t.Parallel()
@@ -731,7 +689,6 @@ func TestOfferIfIdleNeverReplacesAChatProposal(t *testing.T) {
 	}
 }
 
-// A chat turn that reads a record has read outside content, so a reminder it sets is only a card.
 func TestReadingAnIntakeRecordMakesAReminderACard(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})
@@ -769,9 +726,6 @@ func (h *inboxHarness) recordID(sourceRef string) string {
 	return id
 }
 
-// With messages left, the next check reads from Gmail's own received time of the newest message
-// this one opened, not from a time the model reports. A check a week or more behind reads a week
-// back and says so.
 func TestInboxCheckReadsOnFromTheNewestMessageOpened(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})
@@ -804,9 +758,6 @@ func TestInboxCheckReadsOnFromTheNewestMessageOpened(t *testing.T) {
 	}
 }
 
-// A message with a fact it cannot read keeps the rest: a label too long is cut, a date with seconds
-// is read, and a bad date, a bad currency, and the watches it may not set are left out and counted.
-// A message without a title is left out whole.
 func TestInboxCheckKeepsWhatItCanReadOfAMessage(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{watches: &stubEvaluator{}})
@@ -838,9 +789,8 @@ func TestInboxCheckKeepsWhatItCanReadOfAMessage(t *testing.T) {
 	}
 }
 
-// A card that expired gives its follow-ups back to the next check, up to three cards; then the
-// follow-up is dropped, and the summary says so once. Each expiry edit is awaited before the next
-// check, so that it cannot come between the press and the settings page it edits.
+// Each expiry edit is awaited before the next check, so that it cannot come between the press and
+// the settings page it edits.
 func TestInboxFollowUpExpiresOnThreeCardsAndIsDropped(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{approvalSweep: 100 * time.Millisecond})
@@ -877,8 +827,6 @@ func TestInboxFollowUpExpiresOnThreeCardsAndIsDropped(t *testing.T) {
 	}
 }
 
-// After outside content, recording an item already kept with other facts, or deleting a record, is
-// only proposed; the record changes once the user confirms.
 func TestChangingOrDeletingARecordAfterOutsideContentNeedsACard(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newChatIntakeHarness(t)
@@ -930,7 +878,6 @@ func TestChangingOrDeletingARecordAfterOutsideContentNeedsACard(t *testing.T) {
 	}
 }
 
-// openMessages opens each message in full, as the check's model does before it reports one.
 func openMessages(t *testing.T, call runtimeCall, account string, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
@@ -938,16 +885,11 @@ func openMessages(t *testing.T, call runtimeCall, account string, ids ...string)
 	}
 }
 
-// update is a reported message of important news with the text, which also carries what an action
-// would, for the check to leave out.
+// It also carries what an action would, for the check to leave out.
 func update(id, title, news string) string {
 	return strings.Replace(mail(id, "notice", title, reminderAction("Read the news")), `"priority":"action"`, `"priority":"update","update":`+strconv.Quote(news), 1)
 }
 
-// Code reports only what the check opened in full this run and that was still unread then. A
-// message read before is left out quietly, as is one without the text its priority needs or with
-// no priority; one never opened, or matching nothing in the mailbox, is counted as unreadable, and
-// the next check still reads from where this one ended.
 func TestInboxCheckReportsOnlyUnreadMessagesItOpenedWithTheirPriority(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})
@@ -988,9 +930,6 @@ func TestInboxCheckReportsOnlyUnreadMessagesItOpenedWithTheirPriority(t *testing
 	h.nextMessage()
 }
 
-// News about something in motion is told under "Worth knowing" with no card, and kept with its
-// priority and text; it never brings a follow-up. A follow-up that waited from an earlier report is
-// still offered beside it.
 func TestInboxUpdatesAreToldWithoutACardWhileEarlierFollowUpsAreStillOffered(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{approvalSweep: 100 * time.Millisecond})
@@ -1030,9 +969,6 @@ func TestInboxUpdatesAreToldWithoutACardWhileEarlierFollowUpsAreStillOffered(t *
 	}
 }
 
-// The user's preferences about mail, told in chat, become the inbox job's notes through
-// schedule_update, and every check after reads them; turning the check off and on again forgets
-// them.
 func TestInboxNotesEditedInChatReachTheNextCheckAndGoWithTheSwitch(t *testing.T) {
 	t.Parallel()
 	h := newInboxHarness(t, harnessOptions{})

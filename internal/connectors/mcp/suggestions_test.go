@@ -19,8 +19,6 @@ import (
 
 const projectTool = "mcp_market_set_suggestion_project"
 
-// boardTask is a create tool shaped like a task board's: a title, a description, a project, and a
-// required priority and status.
 func boardTask(edit func(properties map[string]any, required []any) []any) mcpsim.Tool {
 	properties := map[string]any{
 		"title":       map[string]any{"type": "string"},
@@ -362,7 +360,6 @@ func TestOAuthDisconnectClearsTheProject(t *testing.T) {
 	}
 }
 
-// hookedProjects runs beforeSave, when set, right before a project is saved.
 type hookedProjects struct {
 	integration.MCPProjects
 	mu         sync.Mutex
@@ -379,7 +376,6 @@ func (h *hookedProjects) SaveMCPProject(ctx context.Context, project integration
 	return h.MCPProjects.SaveMCPProject(ctx, project)
 }
 
-// cleanChat reports every call as made in a chat turn that read nothing from outside.
 type cleanChat struct{}
 
 func (cleanChat) UserChatRequest(context.Context) (string, bool) { return "request-1", true }

@@ -1,6 +1,4 @@
-// Package chart draws time series as a PNG for a reply, computes the statistics the reply states
-// about them, and offers the chart tool that fetches the series itself, so neither hundreds of
-// points nor the arithmetic on them pass through the model.
+// Neither hundreds of points nor the arithmetic on them should pass through the model.
 package chart
 
 import (
@@ -16,11 +14,10 @@ const (
 	Height = 700
 
 	MaximumSeries = 4
-	// MaximumUnits is how many value axes a chart has: one on each side.
+	// One value axis on each side.
 	MaximumUnits = 2
 )
 
-// Kind is how a chart draws its series.
 type Kind string
 
 const (
@@ -29,25 +26,20 @@ const (
 	Bar  Kind = "bar"
 )
 
-// Series is one drawn series. Its points are in the time they are drawn at, which for a shifted
-// comparison is the time they fell plus the shift.
+// A shifted comparison's points are at the time they fell plus the shift.
 type Series struct {
 	Label string
-	// Unit decides the value axis; series with the same unit share one.
+	// Series with the same unit share a value axis.
 	Unit   string
 	Points []Point
-	// Dashed draws a comparison, such as the same series a period earlier, as a dashed line or a
-	// lighter bar.
 	Dashed bool
 }
 
-// Chart is the content of one chart image. The renderer adds no words of its own: the title and
-// labels come from the caller, and the axes show numbers and dates.
 type Chart struct {
 	Title  string
 	Kind   Kind
 	Series []Series
-	// Location is the zone the time axis is shown in; nil means UTC.
+	// Nil means UTC.
 	Location *time.Location
 }
 
@@ -57,15 +49,13 @@ var (
 	ErrValueRange  = errors.New("a value is not a number, or is too large or too small to chart")
 )
 
-// The magnitudes a value may have besides zero. Beyond them the axis arithmetic loses its
-// precision: ticks no longer step apart, or the span between them overflows.
+// Beyond these the axis arithmetic loses its precision: ticks no longer step apart, or the span
+// between them overflows.
 const (
 	MaximumMagnitude = 1e15
 	MinimumMagnitude = 1e-9
 )
 
-// Chartable reports whether a value can be drawn: zero, or a finite number whose magnitude lies
-// between MinimumMagnitude and MaximumMagnitude.
 func Chartable(value float64) bool {
 	magnitude := math.Abs(value)
 	return value == 0 || (magnitude >= MinimumMagnitude && magnitude <= MaximumMagnitude)
@@ -96,7 +86,6 @@ func (c Chart) check() error {
 	return nil
 }
 
-// units lists the distinct units in the order the series bring them; the first is the left axis.
 func (c Chart) units() []string {
 	var units []string
 	for _, series := range c.Series {
@@ -111,7 +100,6 @@ func (c Chart) units() []string {
 	return units
 }
 
-// Shift moves a series by a calendar period, to compare it with the same series earlier.
 type Shift string
 
 const (
@@ -121,23 +109,20 @@ const (
 	OneYear  Shift = "1y"
 )
 
-// Shifts are the shifts a series may take.
 var Shifts = []Shift{OneWeek, OneMonth, OneYear}
 
-// Back is the time one shift earlier.
 func (s Shift) Back(at time.Time) time.Time {
 	years, months, days := s.period()
 	return addClamped(at, -years, -months, -days)
 }
 
-// Forward is the time one shift later.
 func (s Shift) Forward(at time.Time) time.Time {
 	years, months, days := s.period()
 	return addClamped(at, years, months, days)
 }
 
-// addClamped is AddDate that keeps a day past the end of a shorter month on its last day, so the
-// 31st a month later is the 30th of the next month rather than the 1st of the one after.
+// A month after the 31st is the last day of a shorter month, where AddDate would run over into the
+// month after it.
 func addClamped(at time.Time, years, months, days int) time.Time {
 	if months == 0 && years == 0 {
 		return at.AddDate(0, 0, days)

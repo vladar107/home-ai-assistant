@@ -16,13 +16,12 @@ import (
 
 const minimumScannedLength = 4
 
-// Finding locates a household value in a case or variant file. It never holds the value.
+// It never holds the household value itself.
 type Finding struct {
 	File  string
 	Field string
 }
 
-// ReadEnvFile returns the key/value pairs of an env file; a missing file is not an error.
 func ReadEnvFile(path string) (map[string]string, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -59,9 +58,8 @@ func unquote(value string) string {
 	return value
 }
 
-// runtimeSetting reports a key that names how the application is deployed, which model runtime it
-// uses, or the grammatical gender of the assistant, not anything about the household. Its values
-// are common words ("home", a model name, "feminine") that a case may well contain.
+// These values are common words ("home", a model name, "feminine") that a case may well contain,
+// and say nothing about the household.
 func runtimeSetting(key string) bool {
 	// Scan keys values by their file and name, separated by a NUL.
 	if _, name, found := strings.Cut(key, "\x00"); found {
@@ -78,9 +76,6 @@ func runtimeSetting(key string) bool {
 	return false
 }
 
-// HouseholdValues returns the values worth hunting for in a case: at least four characters and
-// not purely a number, a boolean or a duration, plus the parts of comma or semicolon lists.
-// Runtime settings are left out.
 func HouseholdValues(env map[string]string) []string {
 	seen := map[string]struct{}{}
 	var result []string
@@ -121,9 +116,6 @@ func trivial(value string) bool {
 	return err == nil
 }
 
-// ScanFiles matches the household values case-insensitively against every string in the JSON
-// files under the given directories; a missing directory is skipped. File paths are reported
-// as given.
 func ScanFiles(values []string, directories ...string) ([]Finding, error) {
 	var findings []Finding
 	for _, directory := range directories {
@@ -183,8 +175,6 @@ func walkStrings(node any, path string, visit func(field, text string)) {
 	}
 }
 
-// Scan reads the household values from the env files that exist and scans the case and variant
-// directories. found is false when there was no env file to take values from.
 func Scan(envPaths []string, directories []string) (findings []Finding, found bool, err error) {
 	env := map[string]string{}
 	for _, path := range envPaths {

@@ -16,7 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// failingOutside is an outside service whose every call fails with text of its own.
 type failingOutside struct{}
 
 func (failingOutside) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -46,8 +45,7 @@ func (h *conversationHarness) externalSessions() int {
 	return h.countRows(`SELECT count(*) FROM conversation_sessions WHERE principal_id = 'alice' AND external_at IS NOT NULL`)
 }
 
-// A Notion page and a NAS file can hold text written by others, so reading either makes a later
-// action in the conversation wait for Confirm, as a web page does.
+// A Notion page and a NAS file can hold text written by others.
 func TestNotionAndNASReadsAreOutsideContent(t *testing.T) {
 	t.Parallel()
 	h, runtime := newOutsideTextHarness(t, harnessOptions{notion: writableNotionSimulator(t), nasRoots: nasRootsFor(t, false)})
@@ -80,8 +78,7 @@ func TestNotionAndNASReadsAreOutsideContent(t *testing.T) {
 	}
 }
 
-// An outside service's error is its text too: it reaches the model marked as untrusted, and the
-// conversation stays marked after the turn.
+// An outside service's error is its text too.
 func TestThirdPartyErrorMarksTheConversation(t *testing.T) {
 	t.Parallel()
 	h, runtime := newOutsideTextHarness(t, harnessOptions{providers: []tools.Provider{failingOutside{}}})
@@ -104,8 +101,6 @@ func TestThirdPartyErrorMarksTheConversation(t *testing.T) {
 	h.finishTurn(call, 2, "proposed")
 }
 
-// A forwarded message is someone else's text: the model is told so, its turn and conversation are
-// outside content until /new, and the flag survives the queue.
 func TestForwardedMessageIsOutsideContent(t *testing.T) {
 	t.Parallel()
 	h, runtime := newOutsideTextHarness(t, harnessOptions{})
@@ -141,7 +136,6 @@ func TestForwardedMessageIsOutsideContent(t *testing.T) {
 	h.finishTurn(call, 2, "proposed")
 }
 
-// A forwarded voice note's transcript is someone else's words as well.
 func TestForwardedVoiceNoteIsOutsideContent(t *testing.T) {
 	t.Parallel()
 	h, runtime := newOutsideTextHarness(t, harnessOptions{chatGPT: chatgptsim.New(t)})
@@ -163,8 +157,6 @@ func TestForwardedVoiceNoteIsOutsideContent(t *testing.T) {
 	}
 }
 
-// Removing an instruction in a clean turn is made at once, and Undo puts the entry back exactly as
-// it was; an entry whose ID is taken again refuses Undo.
 func TestMemoryInstructionRemovalActsAndUndoRestoresTheEntry(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -209,8 +201,6 @@ func TestMemoryInstructionRemovalActsAndUndoRestoresTheEntry(t *testing.T) {
 	}
 }
 
-// After third-party content, the household's own devices included, removing an instruction or a
-// fact is proposed, and Confirm removes them only while they still hold what the user saw.
 func TestMemoryRemovalProposesAfterThirdPartyContent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

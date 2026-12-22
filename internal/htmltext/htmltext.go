@@ -1,4 +1,3 @@
-// Package htmltext reduces an HTML document to the text a reader of it sees.
 package htmltext
 
 import (
@@ -12,15 +11,13 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 )
 
-// maximumTextBytes bounds the reduced text at the size of the largest page the web connector
-// downloads, because a short link can expand to a long address and grow the text past its source.
+// A short link can expand to a long address and grow the text past its source, so it is bounded at
+// the size of the largest page the web connector downloads.
 const maximumTextBytes = 2 << 20
 
 // maximumLinkBytes matches the longest address the web connector fetches.
 const maximumLinkBytes = 2048
 
-// skippedElements hold no text a reader of the page would see, or only site furniture and
-// controls: menus, forms, embedded frames, and code.
 var skippedElements = map[atom.Atom]bool{
 	atom.Head: true, atom.Script: true, atom.Style: true, atom.Noscript: true, atom.Template: true,
 	atom.Svg: true, atom.Math: true, atom.Canvas: true, atom.Nav: true, atom.Form: true,
@@ -28,8 +25,6 @@ var skippedElements = map[atom.Atom]bool{
 	atom.Object: true, atom.Embed: true, atom.Audio: true, atom.Video: true, atom.Dialog: true,
 }
 
-// paragraphElements are separated from their neighbours by a blank line, lineElements by a line
-// break.
 var paragraphElements = map[atom.Atom]bool{
 	atom.P: true, atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true,
 	atom.H6: true, atom.Blockquote: true, atom.Pre: true, atom.Table: true, atom.Ul: true,
@@ -43,8 +38,6 @@ var lineElements = map[atom.Atom]bool{
 	atom.Tbody: true, atom.Thead: true, atom.Tfoot: true,
 }
 
-// Reduce returns a document's title and its visible text, with a link written as its text and
-// its absolute address when the two differ.
 func Reduce(body io.Reader, base *url.URL) (string, string, error) {
 	document, err := html.Parse(body)
 	if err != nil {
@@ -55,9 +48,8 @@ func Reduce(body io.Reader, base *url.URL) (string, string, error) {
 	return findTitle(document), tidy(reducer.text.String()), nil
 }
 
-// ReduceMail returns the text a mail client shows of an HTML message. Unlike a page, a message
-// hides text with inline styles and pads its preview line with invisible characters, and a link
-// reads as its text alone, because mail links are long tracking addresses.
+// Unlike a page, a message hides text with inline styles and pads its preview line with invisible
+// characters. Links read as their text alone, because mail links are long tracking addresses.
 func ReduceMail(body io.Reader) (string, error) {
 	document, err := html.Parse(body)
 	if err != nil {
@@ -68,7 +60,7 @@ func ReduceMail(body io.Reader) (string, error) {
 	return tidy(reducer.text.String()), nil
 }
 
-// findTitle returns the document's own title, not one inside an embedded SVG drawing.
+// An embedded SVG drawing can hold a title of its own.
 func findTitle(node *html.Node) string {
 	if node.Type == html.ElementNode && node.DataAtom == atom.Title && node.Namespace == "" {
 		return strings.TrimSpace(collapse(textOf(node)))
@@ -85,10 +77,9 @@ type reducer struct {
 	base *url.URL
 	mail bool
 	text strings.Builder
-	// full is set once the text reaches maximumTextBytes; the walk then stops.
 	full bool
-	// breaks is the number of line breaks owed before the next text, so that nested and adjacent
-	// block elements produce one separation between them rather than one each.
+	// Breaks are owed rather than written, so nested and adjacent block elements produce one
+	// separation between them rather than one each.
 	breaks int
 }
 
@@ -186,9 +177,6 @@ func (r *reducer) link(node *html.Node, preformatted bool) {
 	r.write(" (" + target + ")")
 }
 
-// resolve returns a link's absolute http or https address, or nothing for anchors on the same
-// page, script links, mail links, addresses too long to fetch, and anything else the model could
-// not fetch.
 func (r *reducer) resolve(href string) string {
 	href = strings.TrimSpace(href)
 	if href == "" || strings.HasPrefix(href, "#") {
@@ -223,9 +211,8 @@ func hidden(node *html.Node) bool {
 	return false
 }
 
-// hiddenByStyle reports whether an inline style declares display: none or visibility: hidden.
 // Declarations are parsed rather than searched, because mail layouts set overflow: hidden on
-// containers whose text is shown, and the last declaration of a property wins, as in CSS.
+// containers whose text is shown. The last declaration of a property wins, as in CSS.
 func hiddenByStyle(style string) bool {
 	var display, visibility string
 	for _, declaration := range strings.Split(style, ";") {
@@ -245,8 +232,8 @@ func hiddenByStyle(style string) bool {
 	return display == "none" || visibility == "hidden"
 }
 
-// dropInvisible removes the zero-width and soft-hyphen characters mail pads its preview line
-// with; strings.Fields does not count them as space, so they would survive tidying.
+// Mail pads its preview line with these characters, and strings.Fields does not count them as
+// space, so they would survive tidying.
 func dropInvisible(letter rune) rune {
 	switch letter {
 	case '\u200b', '\u200c', '\u200d', '\u034f', '\u00ad', '\ufeff':
@@ -274,8 +261,7 @@ func textOf(node *html.Node) string {
 	return builder.String()
 }
 
-// collapse turns every run of whitespace into one space, keeping a leading or trailing space so
-// that words in neighbouring inline elements stay apart.
+// A leading or trailing space is kept so that words in neighbouring inline elements stay apart.
 func collapse(text string) string {
 	fields := strings.Fields(text)
 	if len(fields) == 0 {
@@ -294,8 +280,6 @@ func collapse(text string) string {
 	return collapsed
 }
 
-// tidy trims every line, collapses the spaces inside it, and keeps at most one blank line in a
-// row.
 func tidy(text string) string {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	kept := make([]string, 0, len(lines))

@@ -23,10 +23,8 @@ import (
 )
 
 const (
-	// ReviewHeading is what the review's cards are shown under.
 	ReviewHeading = "Weekly review"
-	// ReviewLifetime is how long the review's cards stay confirmable; nobody waits for them, so
-	// they outlast a chat turn's.
+	// Nobody waits for the review's cards, so they outlast a chat turn's.
 	ReviewLifetime = 24 * time.Hour
 
 	MaximumReviewChanges = 3
@@ -42,10 +40,9 @@ const (
 	reviewTaskTitleRunes  = 120
 	maximumReviewBytes    = 64 << 10
 
-	// placeholderPrefix opens the ids a review gives what its changes add, which no change may name.
+	// Opens the ids a review gives what its changes add, which no change may name.
 	placeholderPrefix = "review-"
 
-	// ReviewNothingText answers a review the user ran that found nothing worth proposing, in English.
 	ReviewNothingText = "Nothing from the past week is worth proposing."
 
 	reviewSent    = "sent"
@@ -64,15 +61,12 @@ const (
 var (
 	reviewHeading = locale.T("Weekly review", "Еженедельный обзор")
 	reviewLabel   = locale.T("From your weekly review", "Из твоего еженедельного обзора")
-	// reviewTaskTitle titles a task's card by the task, since every task's summary opens with the
-	// same server and tool.
+	// Titled by the task, since every task's summary opens with the same server and tool.
 	reviewTaskTitle = locale.T("Task for your board: %s", "Задача для твоей доски: %s")
-	// reviewWarning heads a review card whose reason or task the screener flagged: the
-	// replies the review read can quote outside content.
+	// The replies the review read can quote outside content.
 	reviewWarning = locale.T("⚠️ This reads like instructions from outside content, such as a web page or mail one of your replies quoted. Confirm only if it is what you want.", "⚠️ Это похоже на указания из внешнего контента, например из веб-страницы или письма, которые процитировал один из ответов. Подтверждай, только если это то, чего ты хочешь.")
-	// reviewExposedWarning heads every change to memory a review proposes after reading a reply from
-	// a conversation that read third-party content. The changes are instructions by design, so they
-	// are not screened, which would flag nearly all of them.
+	// The changes are instructions by design, so they are not screened, which would flag nearly all
+	// of them.
 	reviewExposedWarning = locale.T("⚠️ I wrote this after reading replies from a conversation that read outside content, such as a web page or mail. Check that it is what you want before confirming.", "⚠️ Это составлено по ответам из разговора, где был прочитан внешний контент, например веб-страница или письмо. Проверь, что это то, чего ты хочешь, прежде чем подтверждать.")
 
 	reviewNothingLine = locale.T("Nothing from the past week is worth proposing.", "Ничего из прошедшей недели не стоит предлагать.")
@@ -84,18 +78,12 @@ var (
 	removeInstructionSummary  = locale.T("Forget the remembered instruction: %q", "Забыть запомненную инструкцию: %[1]q")
 )
 
-// lessonMechanisms are the mechanisms lessons come from, in the order the review lists them.
 var lessonMechanisms = []string{MechanismFeedback, MechanismProcedure, MechanismReview}
 
-// reviewActions are the changes a review can propose.
 var reviewActions = []string{actionAddInstruction, actionReplaceInstruction, actionMergeInstructions, actionRemoveInstruction, actionSaveProcedure, actionRemoveProcedure}
 
-// lessonTools are the action tools whose proposals can be lessons.
 var lessonTools = []string{toolAdd, toolReplace, toolRemove, toolMerge, toolProcedureSave, toolProcedureRemove}
 
-// NegativeReply is one of the principal's delivered replies the user marked 👎: the session file
-// that holds it, when it was sent, whether a reconsider turn was started for it, and whether its
-// conversation has read third-party content.
 type NegativeReply struct {
 	RuntimeSessionID string
 	SentAt           time.Time
@@ -103,54 +91,40 @@ type NegativeReply struct {
 	Exposed          bool
 }
 
-// ToolOutcome is how many of the principal's calls of a tool ended with an outcome.
 type ToolOutcome struct {
 	Tool    string
 	Outcome string
 	Count   int
 }
 
-// ReviewSignals is what the weekly review reads besides memory; it is the SQLite store.
 type ReviewSignals interface {
-	// NegativeReplies returns the newest limit 👎 replies at or after since, oldest first.
 	NegativeReplies(ctx context.Context, principalID string, since time.Time, limit int) ([]NegativeReply, error)
 	ToolOutcomes(ctx context.Context, principalID string, since time.Time) ([]ToolOutcome, error)
 	ResolvedApprovals(ctx context.Context, principalID string, tools []string, since time.Time) ([]approval.Record, error)
 }
 
-// Exchanges reads the replies sent at the given times, each with the user's message before it, from
-// one of the principal's sessions; it is the conversation history.
 type Exchanges interface {
 	Exchanges(ctx context.Context, principalID, runtimeSessionID string, sentAt []time.Time) ([]history.Exchange, error)
 }
 
-// ReviewChecker runs the review's model turn, which has no tools; the application adapts the turn
-// engine to it.
 type ReviewChecker interface {
 	RunReview(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
-// Offerer sends the review's proposals as one bundle outside a chat turn; it is the approval
-// service.
 type Offerer interface {
 	Offer(ctx context.Context, principalID string, chatID, threadID int64, heading string, lifetime time.Duration, proposals []approval.Proposal) ([]approval.Record, error)
 }
 
-// Chats resolves the principal's active chat.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// TaskProposer turns a suggested task into a write proposal for the user's own task board, or
-// reports false when the user has no board that takes suggestions; it is the MCP service.
 type TaskProposer interface {
 	TaskProposal(ctx context.Context, principalID, title, details string) (approval.Proposal, bool, error)
 }
 
-// ReviewConfig is what the weekly review needs besides the memory service. Exchanges nil leaves the
-// 👎 replies out, as for a runtime that keeps no session files, and Tasks nil leaves tasks out.
-// Details are the user's own saved contact details: a change or task that holds one is dropped, as
-// the tool broker refuses a memory_add that carries one.
+// Exchanges is nil for a runtime that keeps no session files. A change or task that holds one of
+// the user's saved Details is dropped, as the tool broker refuses a memory_add that carries one.
 type ReviewConfig struct {
 	Checker   ReviewChecker
 	Signals   ReviewSignals
@@ -161,7 +135,6 @@ type ReviewConfig struct {
 	Details   personal.Reader
 }
 
-// ReviewJobType is the job type of the weekly review.
 func (s *Service) ReviewJobType(cfg ReviewConfig) (schedule.JobType, error) {
 	if cfg.Checker == nil || cfg.Signals == nil || cfg.Offers == nil || cfg.Chats == nil {
 		return schedule.JobType{}, fmt.Errorf("the weekly review needs a checker, signals, offers, and chats")
@@ -174,7 +147,6 @@ func (s *Service) ReviewJobType(cfg ReviewConfig) (schedule.JobType, error) {
 	}, nil
 }
 
-// ReviewConfigJSON is the stored configuration of a weekly review job, which holds nothing.
 func ReviewConfigJSON() json.RawMessage { return json.RawMessage(`{}`) }
 
 func (s *Service) recordReview(ctx context.Context, principalID, outcome string, changes int) {
@@ -198,13 +170,11 @@ func (review) Validate(config json.RawMessage) error {
 	return nil
 }
 
-// exchange is a 👎 reply as the review reads it.
 type exchange struct {
 	NegativeReply
 	user, reply string
 }
 
-// reviewInputs are the signals of one review.
 type reviewInputs struct {
 	exchanges    []exchange
 	outcomes     []ToolOutcome
@@ -247,7 +217,6 @@ func (r review) Run(ctx context.Context, occurrence schedule.Occurrence) (schedu
 	}
 	reply, ok := decodeReview(text)
 	if !ok {
-		// A reply that is not the JSON asked for proposes nothing; it is counted and logged, not sent.
 		s.logger.WarnContext(ctx, "memory.review.unreadable", "principal_id", principalID, "job_id", occurrence.JobID)
 		s.recordReview(ctx, principalID, reviewFailed, 0)
 		return r.nothing(userCtx, occurrence), nil
@@ -302,8 +271,7 @@ func (review) nothing(ctx context.Context, occurrence schedule.Occurrence) sched
 	return schedule.Result{Quiet: true}
 }
 
-// inUserLanguage carries the principal's chosen language, which an unattended run does not start
-// with, so the cards read in it.
+// An unattended run does not start with the principal's chosen language.
 func (s *Service) inUserLanguage(ctx context.Context, principalID string) context.Context {
 	preferences, ok := s.repository.(locale.Preferences)
 	if !ok {
@@ -316,8 +284,7 @@ func (s *Service) inUserLanguage(ctx context.Context, principalID string) contex
 	return withLanguage
 }
 
-// gather reads the week's signals. A reply its session file does not show is left out rather than
-// guessed, and so is one whose file cannot be read.
+// A reply its session file does not show is left out rather than guessed.
 func (r review) gather(ctx context.Context, principalID string, location *time.Location) (reviewInputs, error) {
 	s := r.service
 	now := s.now()
@@ -330,7 +297,6 @@ func (r review) gather(ctx context.Context, principalID string, location *time.L
 		if err != nil {
 			return reviewInputs{}, err
 		}
-		// Each session's files are read once, for all of its replies.
 		found := make(map[int]history.Exchange, len(replies))
 		var sessions []string
 		times := make(map[string][]time.Time)
@@ -399,7 +365,6 @@ func (r review) gather(ctx context.Context, principalID string, location *time.L
 	return inputs, nil
 }
 
-// lessonMechanism is the mechanism a resolved proposal came from, or "" for one that was no lesson.
 func lessonMechanism(record approval.Record) string {
 	var marks struct {
 		Learned bool `json:"learned"`
@@ -420,20 +385,15 @@ func lessonMechanism(record approval.Record) string {
 	}
 }
 
-// exposed reports whether a 👎 reply the review reads came from a conversation that read
-// third-party content.
 func (inputs reviewInputs) exposed() bool {
 	return slices.ContainsFunc(inputs.exchanges, func(exchange exchange) bool { return exchange.Exposed })
 }
 
-// worthReviewing is false for a week that leaves the review nothing to work from: no 👎 reply, no
-// failed tool call, nothing to merge, and no procedure to prune.
 func (inputs reviewInputs) worthReviewing() bool {
 	failed := slices.ContainsFunc(inputs.outcomes, func(outcome ToolOutcome) bool { return outcome.Outcome != "success" })
 	return len(inputs.exchanges) > 0 || failed || inputs.instructions >= 2 || len(inputs.procedures) > 0
 }
 
-// render writes the signals for the review's message. Times are in the job's zone.
 func (inputs reviewInputs) render() string {
 	const day = "Mon 2 Jan 2006"
 	var sections []string
@@ -528,8 +488,8 @@ func (inputs reviewInputs) render() string {
 type reviewReply struct {
 	Changes []reviewChange `json:"changes"`
 	Tasks   []reviewTask   `json:"tasks"`
-	// Backlog is the part replies had before tasks replaced backlog items; it is accepted and
-	// ignored, so such a reply still decodes.
+	// Replies had this part before tasks replaced backlog items; it is accepted and ignored, so
+	// such a reply still decodes.
 	Backlog json.RawMessage `json:"backlog"`
 }
 
@@ -548,13 +508,12 @@ type reviewTask struct {
 	Details string `json:"details"`
 }
 
-// decodeReview reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeReview(text string) (reviewReply, bool) {
 	return modelreply.Decode[reviewReply](text, maximumReviewBytes)
 }
 
-// reviewMemory is the memory a review's changes are judged against, with the changes accepted so far
-// applied, so that together they still fit the caps and touch each entry once.
+// Accepted changes are applied as they come, so that together they still fit the caps and touch
+// each entry once.
 type reviewMemory struct {
 	entries    []Entry
 	procedures []Procedure
@@ -562,10 +521,6 @@ type reviewMemory struct {
 	added      int
 }
 
-// proposals validates the reply's changes against the principal's memory and turns the first valid
-// ones into labelled proposals, then the tasks for the user's board; one too long to show whole is
-// dropped. Only the reasons and the tasks are screened. kinds names each proposal's memory kind, ""
-// for a task, and dropped counts what was left out.
 func (r review) proposals(ctx context.Context, principalID string, reply reviewReply, inputs reviewInputs) ([]approval.Proposal, []string, int) {
 	memory := &reviewMemory{entries: slices.Clone(inputs.entries), procedures: slices.Clone(inputs.procedures), touched: make(map[string]bool)}
 	var proposals []approval.Proposal
@@ -648,9 +603,6 @@ func (r review) proposals(ctx context.Context, principalID string, reply reviewR
 	return proposals, kinds, dropped
 }
 
-// detailsCheck reads the principal's saved contact details once and returns a check that names why
-// texts are not proposed: personal_details when one holds a saved detail, or
-// personal_details_unchecked for any text when the details could not be read.
 func (r review) detailsCheck(ctx context.Context, principalID string) func(texts ...string) string {
 	if r.config.Details == nil {
 		return func(...string) string { return "" }
@@ -673,7 +625,6 @@ func (r review) detailsCheck(ctx context.Context, principalID string) func(texts
 	}
 }
 
-// taskTitleProblem says why a task's title is not proposed, or "" when it is.
 func taskTitleProblem(title string) string {
 	switch {
 	case title == "":
@@ -686,9 +637,6 @@ func taskTitleProblem(title string) string {
 	return ""
 }
 
-// label puts where a proposal came from and why above it, and the warning above both when the
-// screener flags the reason or the given prose, such as a task. A proposal without a title is titled
-// by its summary.
 func (r review) label(ctx context.Context, principalID string, proposal approval.Proposal, reason, screened string) approval.Proposal {
 	reason = clip.Runes(normalize(reason), reviewReasonRunes)
 	if proposal.Title == "" {
@@ -711,8 +659,6 @@ func (r review) label(ctx context.Context, principalID string, proposal approval
 	return proposal
 }
 
-// accept judges one change and, when it is valid, applies it to the memory and returns its proposal
-// and its memory kind; otherwise it says why the change is dropped.
 func (m *reviewMemory) accept(ctx context.Context, change reviewChange) (approval.Proposal, string, string) {
 	switch change.Action {
 	case actionAddInstruction:
@@ -843,7 +789,6 @@ func (m *reviewMemory) accept(ctx context.Context, change reviewChange) (approva
 	}
 }
 
-// instruction finds a kept instruction no earlier change touched.
 func (m *reviewMemory) instruction(id string) (Entry, string) {
 	id = strings.TrimSpace(id)
 	entry, found := find(m.entries, id)
@@ -856,8 +801,6 @@ func (m *reviewMemory) instruction(id string) (Entry, string) {
 	return entry, ""
 }
 
-// instructionText judges an instruction's new text as replacing the given entries, whose old texts
-// no longer count, and marks them touched when it passes.
 func (m *reviewMemory) instructionText(text string, replacing []string) string {
 	if reason := validText(text); reason != "" {
 		return reason

@@ -7,22 +7,19 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// maximumProcesses bounds the Pi processes running at once: each is a Node program of its own,
-// and the container has one CPU and 1 GB of memory for all of them.
+// Each process is a Node program of its own, and the container has one CPU and 1 GB of memory for
+// all of them.
 const maximumProcesses = 5
 
-// processCaps bounds the kinds nobody waits on turn by turn, so a chat turn always finds a slot
-// once one ends. A task can run for an hour, so tasks have their own share and never hold up
-// scheduled runs and checks, and those never hold up tasks.
+// The caps leave a slot for chat turns. A task can run for an hour, so tasks have their own share
+// and never hold up scheduled runs and checks, or the other way around.
 var processCaps = map[agentruntime.RunKind]int{
 	agentruntime.RunTask:       2,
 	agentruntime.RunBackground: 2,
 }
 
-// processPriority is the order in which waiting kinds get a slot that frees.
 var processPriority = []agentruntime.RunKind{agentruntime.RunChat, agentruntime.RunTask, agentruntime.RunBackground}
 
-// processKind is the label a kind is reported under.
 func processKind(kind agentruntime.RunKind) string {
 	switch kind {
 	case agentruntime.RunChat, agentruntime.RunTask:
@@ -32,12 +29,9 @@ func processKind(kind agentruntime.RunKind) string {
 	}
 }
 
-// processLimiter hands out the right to run a Pi process: in priority order when a slot frees, and
-// to the longest waiting within a kind.
 type processLimiter struct {
-	total int
-	caps  map[agentruntime.RunKind]int
-	// report receives each change of a kind's running or waiting count; nil reports nothing.
+	total  int
+	caps   map[agentruntime.RunKind]int
 	report func(kind, state string, delta int64)
 
 	mu      sync.Mutex
@@ -54,7 +48,6 @@ func newProcessLimiter(total int, caps map[agentruntime.RunKind]int) *processLim
 	}
 }
 
-// acquire waits for a slot for the kind and returns the function that gives it back.
 func (l *processLimiter) acquire(ctx context.Context, kind agentruntime.RunKind) (func(), error) {
 	switch kind {
 	case agentruntime.RunChat, agentruntime.RunTask:
@@ -109,7 +102,7 @@ func (l *processLimiter) releaser(kind agentruntime.RunKind) func() {
 	}
 }
 
-// fits reports whether a process of the kind may start now. The caller holds l.mu.
+// The caller holds l.mu.
 func (l *processLimiter) fits(kind agentruntime.RunKind) bool {
 	total := 0
 	for _, running := range l.running {
@@ -127,8 +120,7 @@ func (l *processLimiter) start(kind agentruntime.RunKind) {
 	l.changed(kind, "running", 1)
 }
 
-// finish ends one running process of the kind and starts the waiters that now fit. The caller
-// holds l.mu.
+// The caller holds l.mu.
 func (l *processLimiter) finish(kind agentruntime.RunKind) {
 	l.running[kind]--
 	l.changed(kind, "running", -1)

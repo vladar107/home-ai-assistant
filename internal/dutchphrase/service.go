@@ -22,14 +22,10 @@ const (
 
 var heading = locale.T("🇳🇱 **Dutch phrase of the day**", "🇳🇱 **Фраза дня на нидерландском**")
 
-// Checker runs the phrase's tool-less turn on the principal's own subscription; the application
-// adapts the turn engine to it.
 type Checker interface {
 	RunPhrase(ctx context.Context, principalID, message string) (text, errorKind string, err error)
 }
 
-// Config is what the service needs. Preferences give the user's interface language, which the
-// translations and the block's labels are in.
 type Config struct {
 	Repository  Repository
 	Checker     Checker
@@ -38,7 +34,6 @@ type Config struct {
 	Now         func() time.Time
 }
 
-// Service produces a user's Dutch phrase of the day.
 type Service struct {
 	repository  Repository
 	checker     Checker
@@ -62,11 +57,8 @@ func NewService(cfg Config) (*Service, error) {
 	return &Service{repository: cfg.Repository, checker: cfg.Checker, preferences: cfg.Preferences, logger: logger, now: now}, nil
 }
 
-// Phrase returns the block that ends the principal's Heads-up scheduled for scheduledFor, whose
-// local date in location the phrase belongs to, or "" when there is nothing to add. Only the run
-// that stores the day's phrase adds it; a manual run shows the day's phrase again. A failed or
-// unreadable turn, or one whose candidates were all sent before, gives "" and is logged; an error
-// is a store failure.
+// Only the run that stores the day's phrase adds it; a manual run shows it again. A failed or
+// unreadable turn gives "", so an error is always a store failure.
 func (s *Service) Phrase(ctx context.Context, principalID string, scheduledFor time.Time, location *time.Location, notes string, manual bool) (string, error) {
 	if location == nil {
 		location = time.UTC
@@ -152,7 +144,6 @@ func (s *Service) Phrase(ctx context.Context, principalID string, scheduledFor t
 	return render(userCtx, chosen), nil
 }
 
-// again is the block of a day that already has its phrase, which only a manual run shows.
 func (s *Service) again(ctx context.Context, phrase Phrase, manual bool) string {
 	if !manual {
 		return ""
@@ -160,8 +151,7 @@ func (s *Service) again(ctx context.Context, phrase Phrase, manual bool) string 
 	return render(ctx, phrase)
 }
 
-// render writes the block from a stored phrase. The fields were checked to hold no markup, so the
-// phrase and the translations can stand inside bold and spoilers.
+// The fields were checked to hold no markup, so they can stand inside bold and spoilers.
 func render(ctx context.Context, phrase Phrase) string {
 	lines := []string{
 		heading.Format(ctx),
@@ -197,8 +187,7 @@ func (c candidate) phrase(principalID, date string) Phrase {
 	}
 }
 
-// decode reads the turn's reply, tolerating a code fence around it, and returns at most
-// maximumCandidates candidates in the model's order.
+// The model may wrap its reply in a code fence.
 func decode(text string) ([]candidate, bool) {
 	text = modelreply.Unfence(text)
 	if text == "" || len(text) > maximumReplyBytes {

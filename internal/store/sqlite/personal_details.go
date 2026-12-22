@@ -10,8 +10,6 @@ import (
 
 var _ personal.Reader = (*Store)(nil)
 
-// SetPersonalDetail validates text as the principal's detail of the kind and saves it, replacing
-// the one saved before. Invalid text returns the personal package's validation error.
 func (s *Store) SetPersonalDetail(ctx context.Context, principalID string, kind personal.Kind, text string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("set personal detail: SQLite store is not open")
@@ -29,8 +27,6 @@ func (s *Store) SetPersonalDetail(ctx context.Context, principalID string, kind 
 	return nil
 }
 
-// PersonalDetails returns the principal's saved details, with the address parsed again from the
-// text as typed.
 func (s *Store) PersonalDetails(ctx context.Context, principalID string) (personal.Details, error) {
 	if s == nil || s.db == nil {
 		return personal.Details{}, fmt.Errorf("read personal details: SQLite store is not open")
@@ -64,8 +60,6 @@ func (s *Store) PersonalDetails(ctx context.Context, principalID string) (person
 	return details, nil
 }
 
-// ClearPersonalDetail removes the principal's detail of the kind; clearing one not saved does
-// nothing.
 func (s *Store) ClearPersonalDetail(ctx context.Context, principalID string, kind personal.Kind) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("clear personal detail: SQLite store is not open")

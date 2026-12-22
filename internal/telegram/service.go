@@ -67,49 +67,32 @@ type botAPI interface {
 type ConversationController interface {
 	Enqueue(context.Context, conversation.EnqueueInput) error
 	Cancel(context.Context, conversation.Lane) (bool, error)
-	// CancelAll stops the turns of every tab of the principal.
 	CancelAll(context.Context, string) (bool, error)
-	// StopDraft cancels the lane's running turn when draftID is the one it shows and reports whether
-	// it did.
 	StopDraft(ctx context.Context, lane conversation.Lane, draftID int64) (bool, error)
 	NewSession(context.Context, conversation.Lane) (bool, error)
-	// CloseLane ends the conversation of a tab that was closed or is gone.
 	CloseLane(ctx context.Context, lane conversation.Lane, reason string) (bool, error)
-	// CloseTabs ends the conversation of every tab, for a bot whose tabs are off, and returns the
-	// lanes and sessions it closed.
 	CloseTabs(ctx context.Context) ([]conversation.ClosedLane, error)
 	Sessions(context.Context, conversation.Lane) ([]conversation.SessionSummary, error)
 	Resume(context.Context, conversation.Lane, string) (conversation.ResumeResult, error)
-	// SessionMessages returns the Telegram messages of one of the principal's conversations, oldest
-	// first.
 	SessionMessages(ctx context.Context, principalID, sessionID string) ([]int64, error)
-	// React records a reaction to one of the principal's replies and starts a reconsider turn for a
-	// first 👎.
 	React(context.Context, conversation.ReactionInput) (conversation.ReactionResult, error)
 }
 
-// TabNamer chooses a tab's name and one of icons from a conversation's first exchange, on the
-// principal's own subscription.
 type TabNamer interface {
 	NameTab(ctx context.Context, principalID, message, reply string, icons []string) (turn.TabName, error)
 }
 
-// ConnectionController is implemented by the model connection service, for the model settings
-// section.
 type ConnectionController interface {
 	Connect(context.Context, string, int64) (connection.Ceremony, error)
 	Status(context.Context, string) (connection.Status, error)
 	Disconnect(context.Context, string) (bool, error)
 }
 
-// SwitchController is one integration's per-principal switch, implemented by integration.Toggle,
-// for its on/off page in /settings.
 type SwitchController interface {
 	Enabled(context.Context, string) (bool, error)
 	SetEnabled(context.Context, string, bool) error
 }
 
-// NotionController is implemented by the Notion connector, for the Notion settings section.
 type NotionController interface {
 	Status(context.Context, string) (notion.Status, error)
 	Connect(context.Context, string, string) (notion.Status, error)
@@ -120,31 +103,21 @@ type NotionController interface {
 	ChatConnectEnabled() bool
 }
 
-// NASController is implemented by the NAS connector, for the NAS settings section.
 type NASController interface {
 	Status(context.Context, string) (nas.Status, error)
 	SetWrites(context.Context, string, bool) (nas.Status, error)
 }
 
-// ApprovalController resolves Confirm and Reject presses on proposal messages; nil ignores them.
 type ApprovalController interface {
-	// Press resolves a Confirm or Reject press; a press on another principal's proposal is not owned.
 	Press(ctx context.Context, principalID, action, approvalID string) (approval.Pressed, error)
-	// Preview starts previews of a bundle's items, posted under its proposal message; the trigger
-	// names the press so a retried update starts nothing new.
+	// The trigger names the press, so a retried update starts nothing new.
 	Preview(ctx context.Context, principalID, approvalID, trigger string, chatID, messageID int64) (approval.PreviewPressed, error)
-	// Undo reverses a direct action; a press on another principal's action is not owned.
 	Undo(ctx context.Context, principalID, recordID string) (approval.Undid, error)
-	// ProposalPlace returns where a proposal is shown, and whether it is the principal's, for a
-	// widget tap, which names no tab and whose message is not proof of where the proposal is.
+	// A widget tap names no tab, and its message is not proof of where the proposal is.
 	ProposalPlace(ctx context.Context, principalID, approvalID string) (approval.ProposalPlace, bool, error)
-	// DeferContinuation keeps a continuation until the tab's in-flight turn is delivered.
 	DeferContinuation(principalID string, threadID int64, continuation func(context.Context))
-	// PressKept resolves a Confirm that names which changes are kept, by position.
 	PressKept(ctx context.Context, principalID, approvalID string, keep []bool) (approval.Pressed, error)
-	// KeepIsCurrent reports whether such a Confirm still matches the proposal, without acting.
 	KeepIsCurrent(ctx context.Context, principalID, approvalID string, keep []bool) (bool, error)
-	// ChangeSummary returns the whole summary of one change of the principal's proposal.
 	ChangeSummary(ctx context.Context, principalID, approvalID string, number int) (string, bool, error)
 }
 
@@ -154,7 +127,6 @@ type identityResolver interface {
 }
 
 type cursorStore interface {
-	// LoadTelegramCursor returns the last update the bot committed, and whether it committed one.
 	LoadTelegramCursor(context.Context, int64) (int64, bool, error)
 	AdvanceTelegramCursor(context.Context, int64, int64) error
 }
@@ -191,14 +163,10 @@ type Service struct {
 	logger       *slog.Logger
 	telemetry    Telemetry
 
-	// conversations gives an update the language of its tab's conversation over languages.
 	conversations locale.Conversations
 
-	// freshTabs holds the tabs the user just opened, with when, until their first message.
 	freshTabs sync.Map
 
-	// longReads holds, by approval ID and change number, when the whole text of a change too long
-	// for a widget's answer was sent as a reply.
 	longReads sync.Map
 
 	mu     sync.Mutex
@@ -207,8 +175,8 @@ type Service struct {
 	ready  atomic.Bool
 }
 
-// Dependencies is everything the Telegram service uses. Client, Identities, Cursors, and Logger are
-// required; a nil Telemetry records nothing, and any other nil field leaves its feature out.
+// Client, Identities, Cursors, and Logger are required; a nil Telemetry records nothing, and any
+// other nil field leaves its feature out.
 type Dependencies struct {
 	Client     botAPI
 	Identities identityResolver
@@ -216,14 +184,13 @@ type Dependencies struct {
 	Logger     *slog.Logger
 	Telemetry  Telemetry
 
-	// Tabs holds the tab registry, the feed and trip tabs, and tab naming; without it tabs are not
-	// recorded or named and every refused tab is taken for gone.
+	// Without it tabs are not recorded or named and every refused tab is taken for gone.
 	Tabs         *Tabs
 	Conversation ConversationController
-	// Attachments keeps photos and files; nil refuses them instead of downloading them.
+	// Nil refuses photos and files instead of downloading them.
 	Attachments *attachment.Service
-	// MediaQuiet is how long to wait after a photo or a file for the next one of the same turn; zero
-	// uses the default.
+	// How long to wait after a photo or a file for the next one of the same turn; zero uses the
+	// default.
 	MediaQuiet  time.Duration
 	Approvals   ApprovalController
 	Schedules   ScheduleController
@@ -235,30 +202,22 @@ type Dependencies struct {
 	Watches     WatchController
 	Trips       TripController
 	Routes      RouteController
-	// Parcels answers the Stop tracking taps of parcel cards; nil leaves them unanswered.
-	Parcels *ParcelTaps
-	// LooseEnds answers the buttons of loose end nudges; nil leaves them unanswered.
-	LooseEnds LooseEndController
-	// Research keeps reactions to the Research run's messages; nil leaves them ignored.
-	Research ResearchFeedback
-	// Why answers /why, and a short "how do you know?" in reply to one of the bot's messages.
-	Why WhyController
-	// Exports answers /export and /restore.
+	Parcels     *ParcelTaps
+	LooseEnds   LooseEndController
+	Research    ResearchFeedback
+	Why         WhyController
 	Exports     ExportController
 	Transcriber Transcriber
-	// Model enables /model; it also needs Conversation.
+	// It also needs Conversation.
 	Model *ModelCommand
 
-	// Languages keeps each user's interface language and adds the Language page to /settings;
-	// without it everyone has English. Chats finds the chat whose menu a language change sets.
-	Languages locale.Preferences
-	Chats     activeChats
-	// Conversations gives an update the language of its tab's conversation, when it holds one,
-	// instead of the interface language.
+	// Without it everyone has English.
+	Languages     locale.Preferences
+	Chats         activeChats
 	Conversations locale.Conversations
 
-	// Sections are the /settings pages, in any order: settingsGroups places the pages, sectionOrder
-	// their app_help topics, and privacyOrder their /privacy lines.
+	// In any order: settingsGroups places the pages, sectionOrder their app_help topics, and
+	// privacyOrder their /privacy lines.
 	Sections []Section
 }
 
@@ -340,8 +299,7 @@ func inSectionOrder(sections []Section) []Section {
 	return ordered
 }
 
-// validateSections refuses a page /settings could not place or reach, and a /privacy line without
-// a place, so a new section cannot silently go missing.
+// A new section must not silently go missing from /settings or /privacy.
 func validateSections(sections []Section) error {
 	seen := make(map[string]bool, len(sections))
 	for _, section := range sections {
@@ -443,9 +401,8 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// leaveTabs closes the conversations still active in a tab, for a bot whose tabs are off, so the main
-// view is the one place they are resumed. It runs at every start with tabs off and finds nothing once
-// nothing is left in a tab. A failure is logged and left to the next start.
+// With tabs off the main view is the one place conversations are resumed. A failure is logged and
+// left to the next start.
 func (s *Service) leaveTabs(ctx context.Context) {
 	if s.conversation == nil {
 		return
@@ -548,11 +505,9 @@ func (s *Service) run(ctx context.Context, done chan<- struct{}, bot Bot, lastCo
 	}
 }
 
-// processBatch handles a batch in update order. Plain text messages that follow each other from
-// one user in one tab are merged into one update, so they get one turn, and so are photos and
-// files. retryCap is the newest update ID whose merged run was processed but whose cursor advance failed; a retry must not grow
-// that run, because the store deduplicates on the last update ID alone and a grown run would be a
-// new request for messages already answered.
+// retryCap is the newest update ID whose merged run was processed but whose cursor advance failed.
+// A retry must not grow that run, because the store deduplicates on the last update ID alone and
+// would take a grown run for a new request.
 func (s *Service) processBatch(ctx context.Context, bot Bot, updates []Update, lastCommittedUpdateID, retryCap int64) (int64, int64, string, error) {
 	slices.SortStableFunc(updates, func(left, right Update) int {
 		switch {
@@ -626,12 +581,9 @@ func (s *Service) processBatch(ctx context.Context, bot Bot, updates []Update, l
 	return nextOffset, retryCap, "", nil
 }
 
-// mergeRun returns the run of mergeable updates that starts at pending[0], and how many updates of
-// pending it consumed, counting duplicates of an update ID inside the run. A run of one is a
-// single update handled as before. A run holds only texts or only photos and files. A guarded text
-// or caption stands alone, because a secret guard only recognizes a token sent as the whole
-// message, and so does every one of a sender an intake is waiting for, so the intake is offered
-// each as it was sent.
+// A guarded text or caption stands alone, because a secret guard only recognizes a token sent as
+// the whole message. So does every message of a sender an intake is waiting for, so the intake is
+// offered each as it was sent.
 func (s *Service) mergeRun(ctx context.Context, pending []Update, retryCap int64) ([]Update, int) {
 	first := pending[0]
 	joins := mergeable
@@ -682,20 +634,16 @@ func (s *Service) mergeRun(ctx context.Context, pending []Update, retryCap int64
 	return members, consumed
 }
 
-// standsAlone reports whether an intake is waiting for the message's text or caption, or a secret
-// guard claims it. A photo or a file without a caption has nothing for either.
 func (s *Service) standsAlone(ctx context.Context, principalID string, message *Message) bool {
 	body := messageBody(message)
 	return body != "" && (s.awaitsMessage(principalID) || s.guardSecrets(ctx, principalID, body).handled)
 }
 
-// messageBody is what the sender wrote: the text, or the caption of a photo or a file.
 func messageBody(message *Message) string {
 	return cmp.Or(message.Text, message.Caption)
 }
 
-// mergingPrincipal is the authorized principal of a burst's sender, or "" when there is none or it
-// cannot be told, so the burst is not merged and each message is handled on its own.
+// "" leaves the burst unmerged, so each message is handled on its own.
 func (s *Service) mergingPrincipal(ctx context.Context, from *User) string {
 	authorization, err := s.identities.Authorize(ctx, from.ID)
 	if err != nil || !authorization.Authorized() {
@@ -704,7 +652,6 @@ func (s *Service) mergingPrincipal(ctx context.Context, from *User) string {
 	return authorization.Principal.ID
 }
 
-// awaitsMessage reports whether an intake is waiting for the principal's next message.
 func (s *Service) awaitsMessage(principalID string) bool {
 	for _, interceptor := range s.interceptors {
 		if intake, ok := interceptor.(intakeSection); ok && intake.awaiting(principalID) {
@@ -714,8 +661,7 @@ func (s *Service) awaitsMessage(principalID string) bool {
 	return false
 }
 
-// yieldOtherIntakes ends every other intake waiting for the principal's message once a press opened
-// section's intake, so the next message goes to the newest press.
+// The next message must go to the newest press.
 func (s *Service) yieldOtherIntakes(section Section, principalID string) {
 	if !waitsFor(section, principalID) {
 		return
@@ -727,8 +673,6 @@ func (s *Service) yieldOtherIntakes(section Section, principalID string) {
 	}
 }
 
-// endIntakesOnCommand ends the intakes that keep waiting after a refused message once the principal
-// sends a command.
 func (s *Service) endIntakesOnCommand(principalID string) {
 	for _, interceptor := range s.interceptors {
 		if intake, ok := interceptor.(commandEndedIntake); ok {
@@ -737,8 +681,6 @@ func (s *Service) endIntakesOnCommand(principalID string) {
 	}
 }
 
-// refuseVoice is the refusal of the first intake that will not take a voice message while it
-// waits for the principal's text.
 func (s *Service) refuseVoice(ctx context.Context, principalID string) (interception, bool) {
 	for _, interceptor := range s.interceptors {
 		if refusing, ok := interceptor.(voiceRefusingIntake); ok {
@@ -750,9 +692,7 @@ func (s *Service) refuseVoice(ctx context.Context, principalID string) (intercep
 	return interception{}, false
 }
 
-// yieldForeignSecrets ends a waiting intake that does not claim the text when a guard recognises
-// it, so one service's secret is never taken, and sent out, as another's key; the guard then
-// handles it as it would without the intake.
+// One service's secret must never be taken, and sent out, as another's key.
 func (s *Service) yieldForeignSecrets(ctx context.Context, principalID, text string) {
 	for _, interceptor := range s.interceptors {
 		intake, ok := interceptor.(intakeSection)
@@ -762,9 +702,8 @@ func (s *Service) yieldForeignSecrets(ctx context.Context, principalID, text str
 	}
 }
 
-// mergeable reports whether an update is plain text that may share a turn with its neighbours.
-// It is an allow-list: anything with another meaning, such as a command, media or a forward, does
-// not join a run of texts.
+// An allow-list: anything with another meaning, such as a command, media or a forward, must not
+// join a run of texts.
 func mergeable(update Update) bool {
 	if !newPrivateMessage(update) {
 		return false
@@ -780,7 +719,6 @@ func mergeable(update Update) bool {
 	return !strings.HasPrefix(strings.TrimSpace(message.Text), "/")
 }
 
-// newPrivateMessage reports whether an update is a well-formed new message in its sender's own chat.
 func newPrivateMessage(update Update) bool {
 	message := update.Message
 	if update.UpdateID < 0 || update.UpdateID == math.MaxInt64 || message == nil ||
@@ -792,8 +730,8 @@ func newPrivateMessage(update Update) bool {
 		validatePrivateMessage(message.From, message.Chat, message.MessageID) == ""
 }
 
-// mergeUpdates joins a run into the update of its last message, which carries the first message's
-// reply target so the turn resumes where the run began.
+// The merged update carries the first message's reply target, so the turn resumes where the run
+// began.
 func mergeUpdates(members []Update) Update {
 	var bodies []string
 	messages := make([]*Message, len(members))
@@ -822,8 +760,6 @@ type processingResult struct {
 	err         error
 }
 
-// processUpdate handles one update in the tab it came from, so every reply lands beside it. With
-// tabs off every update is in the main view.
 func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (processingResult, string, error) {
 	if bot.HasTopicsEnabled {
 		ctx = thread.With(ctx, updateThread(update))
@@ -1011,8 +947,7 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 	}, "", nil
 }
 
-// guardSecrets runs only the secret guards, for a caption or transcript that cannot be an intake
-// reply, so it never consumes a pending intake.
+// A caption or transcript cannot be an intake reply, so it must never consume a pending intake.
 func (s *Service) guardSecrets(ctx context.Context, principalID string, texts ...string) interception {
 	for _, text := range texts {
 		for _, interceptor := range s.interceptors {
@@ -1024,8 +959,7 @@ func (s *Service) guardSecrets(ctx context.Context, principalID string, texts ..
 	return interception{}
 }
 
-// interceptCaption offers a caption to the intakes waiting for the principal's message, as a text
-// message would be, so a key sent as a photo's or document's caption is consumed with its message.
+// A key sent as a photo's or document's caption must be consumed with its message.
 func (s *Service) interceptCaption(ctx context.Context, principalID, caption string) (interception, error) {
 	s.yieldForeignSecrets(ctx, principalID, caption)
 	for _, interceptor := range s.interceptors {
@@ -1040,8 +974,8 @@ func (s *Service) interceptCaption(ctx context.Context, principalID, caption str
 	return interception{}, nil
 }
 
-// processDraftStop cancels the turn whose draft the user stopped. The update names no user, and a
-// private chat's ID is its user's ID, so the chat authorizes like a sender would.
+// The update names no user, but a private chat's ID is its user's ID, so the chat authorizes like a
+// sender would.
 func (s *Service) processDraftStop(ctx context.Context, stopped *MessageGenerationStopped) (processingResult, string, error) {
 	if stopped.Chat.Type != ChatTypePrivate || stopped.Chat.ID <= 0 || stopped.DraftID == 0 {
 		return ignoredResult("non_private_chat"), "", nil
@@ -1076,10 +1010,8 @@ func (s *Service) processDraftStop(ctx context.Context, stopped *MessageGenerati
 	return result, "", nil
 }
 
-// processReaction passes a user's reaction in their own private chat on to the conversation, which
-// keeps it only for one of the principal's replies, and otherwise to Research, which keeps it only
-// for one of its finds. A reaction from a chat identity names no user and is ignored. Only the
-// class of the reaction is reported, never what it reacted to.
+// A reaction from a chat identity names no user. Only the class of the reaction is reported, never
+// what it reacted to.
 func (s *Service) processReaction(ctx context.Context, bot Bot, updateID int64, reaction *MessageReactionUpdated) (processingResult, string, error) {
 	if reaction.User == nil {
 		return ignoredResult("reaction_without_user"), "", nil
@@ -1136,8 +1068,8 @@ func (s *Service) processReaction(ctx context.Context, bot Bot, updateID int64, 
 	return result, "", nil
 }
 
-// reactionEmojis lists a reaction's emoji. A custom or paid reaction has none, so it stands as its
-// type, which still counts as a reaction.
+// A custom or paid reaction has no emoji, so it stands as its type, which still counts as a
+// reaction.
 func reactionEmojis(reactions []ReactionType) ([]string, bool) {
 	emojis := make([]string, 0, len(reactions))
 	for _, reaction := range reactions {
@@ -1153,8 +1085,6 @@ func reactionEmojis(reactions []ReactionType) ([]string, bool) {
 	return emojis, true
 }
 
-// sendMediaReply answers a message carrying something that cannot become a turn, quoting it so
-// the user sees which message was refused.
 func (s *Service) sendMediaReply(ctx context.Context, message *Message, principalID, reason, reply string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.media.refused", reason: reason, principalID: principalID}
 	if err := s.client.SendReply(ctx, message.Chat.ID, message.MessageID, reply); err != nil {
@@ -1167,9 +1097,8 @@ func (s *Service) sendMediaReply(ctx context.Context, message *Message, principa
 	return result, "", nil
 }
 
-// finishInterception removes the consumed message when the interceptor asked for it and sends the
-// reply, with any text it quotes, without replying to the message. A failed deletion is reported to
-// the user rather than retried, because the message has already been consumed.
+// A failed deletion is reported to the user rather than retried, because the message has already
+// been consumed.
 func (s *Service) finishInterception(ctx context.Context, message *Message, principalID string, result interception) (processingResult, string, error) {
 	reply := result.reply
 	if result.remove {
@@ -1194,8 +1123,6 @@ func (s *Service) finishInterception(ctx context.Context, message *Message, prin
 	return outcome, "", nil
 }
 
-// validatePrivateMessage returns the ignore reason for input that is not a well-formed message
-// from a user in their own private chat, or an empty string.
 func validatePrivateMessage(from *User, chat Chat, messageID int64) string {
 	if !validSender(from) {
 		return "malformed_sender"
@@ -1219,8 +1146,6 @@ func validatePrivateMessage(from *User, chat Chat, messageID int64) string {
 	return ""
 }
 
-// resolvePrincipal authorizes the sender and records the observed identity. It returns an ignore
-// reason for an unauthorized sender, or a failure reason with the error for a store problem.
 func (s *Service) resolvePrincipal(ctx context.Context, from *User) (identity.Authorization, string, string, error) {
 	authorizeCtx, endAuthorize := s.telemetry.StartStore(ctx, "identity_authorize")
 	authorization, err := s.identities.Authorize(authorizeCtx, from.ID)
@@ -1247,13 +1172,12 @@ func (s *Service) resolvePrincipal(ctx context.Context, from *User) (identity.Au
 
 const (
 	undoCallbackPrefix = "undo:"
-	// removedBacklogCallbackPrefix opened the buttons of /backlog, which plan 0181 removed; a press on
-	// an old /backlog message is answered and otherwise ignored.
+	// Plan 0181 removed /backlog; a press on one of its old messages is answered and otherwise
+	// ignored.
 	removedBacklogCallbackPrefix = "bl:"
 )
 
-// processCallback handles a button press on a settings message: the press is answered first, the
-// section acts, and the message is refreshed from current state so stale buttons stay harmless.
+// The message is refreshed from current state so stale buttons stay harmless.
 func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, callback *CallbackQuery) (processingResult, string, error) {
 	if callback.ID == "" || callback.Message == nil {
 		return ignoredResult("malformed_callback"), "", nil
@@ -1388,9 +1312,6 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 	return result, "", nil
 }
 
-// processApprovalPress resolves a Confirm or Reject press and replaces the proposal message with
-// its outcome; a press on another principal's proposal or without an approval service is ignored.
-// A press that ran the actions queues a turn that continues the request from their outcome.
 func (s *Service) processApprovalPress(ctx context.Context, bot Bot, updateID int64, tap press, principalID, action, approvalID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "approval." + action}
 	if s.approvals == nil {
@@ -1426,8 +1347,7 @@ func (s *Service) processApprovalPress(ctx context.Context, bot Bot, updateID in
 	return result, "", nil
 }
 
-// processUndoPress reverses a direct action and answers the press with the outcome; the approval
-// service updates the "Done" message itself.
+// The approval service updates the "Done" message itself.
 func (s *Service) processUndoPress(ctx context.Context, callback *CallbackQuery, principalID, recordID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "approval.undo"}
 	var undid approval.Undid
@@ -1450,7 +1370,6 @@ func (s *Service) processUndoPress(ctx context.Context, callback *CallbackQuery,
 	return result, "", nil
 }
 
-// ignoreUnknownPress answers a press whose data no handler accepts without touching the message.
 func (s *Service) ignoreUnknownPress(ctx context.Context, callback *CallbackQuery, principalID string) (processingResult, string, error) {
 	if err := s.client.AnswerCallback(ctx, callback.ID, ""); err != nil && !isPermanentAPIError(err) {
 		return processingResult{}, "answer_callback", err
@@ -1458,10 +1377,8 @@ func (s *Service) ignoreUnknownPress(ctx context.Context, callback *CallbackQuer
 	return processingResult{event: "telegram.update.ignored", principalID: principalID, reason: "unknown_action"}, "", nil
 }
 
-// processPreviewPress starts a preview of the pressed bundle and answers the press with what it
-// did, leaving the proposal message and its buttons as they are. The press is answered after the
-// preview starts, so the answer can say whether one was already running; a retried update gets the
-// same answer and starts nothing.
+// The press is answered after the preview starts, so the answer can say whether one was already
+// running.
 func (s *Service) processPreviewPress(ctx context.Context, trigger string, tap press, principalID, approvalID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "approval." + approval.ActionPreview}
 	var pressed approval.PreviewPressed
@@ -1484,10 +1401,9 @@ func (s *Service) processPreviewPress(ctx context.Context, trigger string, tap p
 	return result, "", nil
 }
 
-// continueConversation queues the turn after a confirmed proposal. It is queued before the message
-// edit, because a replayed press finds the bundle resolved and would not queue it again. While
-// another turn is in flight it is deferred until that turn is delivered. Failing to queue costs
-// only the automatic step: the outcome still reaches the user's next turn as a notice.
+// Queued before the message edit, because a replayed press finds the bundle resolved and would not
+// queue it again. Failing to queue costs only the automatic step: the outcome still reaches the
+// user's next turn as a notice.
 func (s *Service) continueConversation(ctx context.Context, bot Bot, updateID int64, tap press, principalID string) {
 	if s.conversation == nil {
 		return
@@ -1524,9 +1440,6 @@ func (s *Service) continueConversation(ctx context.Context, bot Bot, updateID in
 	}
 }
 
-// press is a tap on a message's controls, from a button or from a widget: the chat and the message
-// that carry the controls, how the tap is answered, the failure reason of an answer that may be
-// retried, and whether the message is a widget, which a tap in one proves.
 type press struct {
 	chatID, messageID int64
 	answer            func(ctx context.Context, text string) error
@@ -1541,8 +1454,6 @@ func (s *Service) callbackPress(callback *CallbackQuery) press {
 	}
 }
 
-// processWidgetQuery validates and authorizes a widget tap the way a button press is, and offers it
-// to each kind's handler in turn. A tap no handler takes is answered as doing nothing.
 func (s *Service) processWidgetQuery(ctx context.Context, bot Bot, updateID int64, query *WidgetQuery) (processingResult, string, error) {
 	if query.ID == "" {
 		return ignoredResult("malformed_widget_query"), "", nil
@@ -1572,20 +1483,17 @@ func (s *Service) processWidgetQuery(ctx context.Context, bot Bot, updateID int6
 	return s.ignoreWidgetTap(ctx, tap, principalID, "unknown_action")
 }
 
-// widgetHandler takes the taps of one kind of widget. It reports false, doing nothing, for data
-// that is not its own. A tap it takes it answers exactly once, within Telegram's 15 seconds, and
-// acts on only when the tap comes from the message its own stored record names, since the tap names
-// no tab and its message is not proof of where anything is.
+// A handler answers a tap it takes exactly once, within Telegram's 15 seconds. It acts only when
+// the tap comes from the message its own stored record names, since the tap names no tab and its
+// message is not proof of where anything is.
 type widgetHandler func(s *Service, ctx context.Context, bot Bot, updateID int64, tap press, principalID, data string) (own bool, result processingResult, failure string, err error)
 
-// widgetHandlers are offered a tap in turn.
 var widgetHandlers = []widgetHandler{
 	(*Service).processProposalWidgetTap,
 	(*Service).processChangesWidgetTap,
 	(*Service).processParcelWidgetTap,
 }
 
-// ignoreWidgetTap answers a tap as doing nothing and logs it as ignored for the reason.
 func (s *Service) ignoreWidgetTap(ctx context.Context, tap press, principalID, reason string) (processingResult, string, error) {
 	if err := tap.answer(ctx, WidgetIgnoredAnswer.Format(ctx)); err != nil && !isPermanentAPIError(err) {
 		return processingResult{}, tap.failure, err
@@ -1593,10 +1501,7 @@ func (s *Service) ignoreWidgetTap(ctx context.Context, tap press, principalID, r
 	return processingResult{event: "telegram.update.ignored", reason: reason, principalID: principalID}, "", nil
 }
 
-// processProposalWidgetTap handles a tap in a proposal widget as a press of the button it stands
-// for, in the tab of the proposal it names, and only from the message that shows the proposal. A
-// Confirm or Reject tap is answered before its actions run, so the answer never waits on them; a
-// Preview tap is answered as its button is.
+// A Confirm or Reject tap is answered before its actions run, so the answer never waits on them.
 func (s *Service) processProposalWidgetTap(ctx context.Context, bot Bot, updateID int64, tap press, principalID, data string) (bool, processingResult, string, error) {
 	action, approvalID, isApproval := approval.ParseCallback(data)
 	if !isApproval || s.approvals == nil {
@@ -1617,9 +1522,7 @@ func (s *Service) processProposalWidgetTap(ctx context.Context, bot Bot, updateI
 	return true, result, failure, err
 }
 
-// placeWidgetTap checks that a tap names the principal's own proposal and comes from the message
-// that shows it, and restores the proposal's tab. Otherwise the tap is answered as doing nothing,
-// and ignored reports that its result is the one to return.
+// ignored means the tap was already answered and its result is the one to return.
 func (s *Service) placeWidgetTap(ctx context.Context, bot Bot, tap press, principalID, approvalID string) (_ context.Context, ignored bool, result processingResult, failure string, err error) {
 	place, owned, err := s.approvals.ProposalPlace(ctx, principalID, approvalID)
 	if err != nil {
@@ -1642,8 +1545,8 @@ func (s *Service) placeWidgetTap(ctx context.Context, bot Bot, tap press, princi
 // widgetChatTypeSender is how Telegram may name the user's own chat with the bot.
 const widgetChatTypeSender = "sender"
 
-// widgetChat is the chat of a widget tap. Telegram may leave the chat out, and then a private
-// chat, whose ID is its user's, is named by the chat type alone.
+// Telegram may leave the chat out; then the chat type alone names a private chat, whose ID is its
+// user's.
 func widgetChat(query *WidgetQuery) Chat {
 	if query.Chat != nil {
 		chat := *query.Chat
@@ -1661,13 +1564,12 @@ func widgetChat(query *WidgetQuery) Chat {
 	return Chat{Type: query.ChatType}
 }
 
-// pressTrigger names a button press uniquely across retries of its update.
+// Retries of the same update give the same trigger.
 func pressTrigger(bot Bot, updateID int64) string {
 	return fmt.Sprintf("telegram:%d:%d", bot.ID, updateID)
 }
 
-// processJobPress acts on one of the principal's jobs and refreshes the /jobs message from current
-// state, so a button on an outdated list cannot act on anything but the principal's own job.
+// A button on an outdated list must not act on anything but the principal's own job.
 func (s *Service) processJobPress(ctx context.Context, trigger string, callback *CallbackQuery, principalID, action, jobID string, page int) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "jobs." + action}
 	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID
@@ -1784,8 +1686,6 @@ func (s *Service) handleCommand(ctx context.Context, principalID string, command
 	}
 }
 
-// helpReply lists the commands registered with Telegram and those answered only when typed, so it
-// cannot drift from either.
 func (s *Service) helpReply(ctx context.Context) string {
 	language := locale.From(ctx)
 	reply := HelpHeading.Format(ctx) + commandList(s.botCommands(language)) + commandList(menuCommands(language, typedCommands))
@@ -1803,7 +1703,6 @@ func commandList(commands []BotCommand) string {
 	return builder.String()
 }
 
-// dispatchCommand runs one command and answers it in the tab of ctx.
 func (s *Service) dispatchCommand(ctx context.Context, bot Bot, message *Message, principalID, command string) (processingResult, string, error) {
 	if command == "model" && s.conversation != nil && s.model != nil {
 		return s.processModelCommand(ctx, message, principalID, command)

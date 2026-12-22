@@ -16,9 +16,7 @@ const (
 	ErrorUnavailable ErrorClass = "unavailable"
 )
 
-// Error is a normalized NAS failure carrying only its class, so a host path never reaches a log,
-// an error chain, or the model. The model sees names relative to a root and nothing about where
-// those roots actually live.
+// Carries only its class, so a host path never reaches a log, an error chain, or the model.
 type Error struct {
 	Class ErrorClass
 }
@@ -44,8 +42,6 @@ func classify(err error) *Error {
 	}
 }
 
-// failureText is what the model reads for a failed call. It names the user's next step where
-// there is one.
 func failureText(class ErrorClass) string {
 	switch class {
 	case ErrorDenied:

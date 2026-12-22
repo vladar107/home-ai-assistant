@@ -35,8 +35,6 @@ func (w *parcelWiring) parcelOf(principalID, number string) (parcel.Parcel, bool
 	return parcel.Parcel{}, false
 }
 
-// A proposal made in chat is recorded with its approval, so while its card waits neither the mail
-// job nor the inbox check offers the number again.
 func TestAChatProposalWaitsOnItsApprovalAndBlocksAnotherOffer(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)
@@ -57,8 +55,6 @@ func TestAChatProposalWaitsOnItsApprovalAndBlocksAnotherOffer(t *testing.T) {
 	w.finishTurn(call, 1, "proposed")
 }
 
-// A user without an assigned entry of the carrier is never proposed a number, even after outside
-// content: it is followed through mail.
 func TestWithoutAnAssignedEntryEvenAForwardedNumberIsFollowedByMail(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)
@@ -73,7 +69,6 @@ func TestWithoutAnAssignedEntryEvenAForwardedNumberIsFollowedByMail(t *testing.T
 	w.finish(call, 1, 202, "followed")
 }
 
-// A number asked for again after the user stopped following it is not added, and the model is told.
 func TestAStoppedNumberAskedAgainIsNotFollowedAgain(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)
@@ -94,7 +89,6 @@ func TestAStoppedNumberAskedAgainIsNotFollowedAgain(t *testing.T) {
 	w.finish(call, 1, 202, "done")
 }
 
-// A forwarded Telegram message is outside content, so a number in it is proposed, not added.
 func TestANumberInAForwardedMessageIsProposed(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)
@@ -111,9 +105,6 @@ func TestANumberInAForwardedMessageIsProposed(t *testing.T) {
 	w.finishTurn(call, 1, "proposed")
 }
 
-// A number added through Home Assistant becomes a parcel with a card; Undo removes it from Home
-// Assistant, leaves the card in its final state and the parcel gone, and the number can be proposed
-// again.
 func TestUndoLeavesNoFrozenParcelAndTheNumberCanBeProposedAgain(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)
@@ -172,7 +163,6 @@ func TestUndoLeavesNoFrozenParcelAndTheNumberCanBeProposedAgain(t *testing.T) {
 	w.finishTurn(second, 3, "proposed")
 }
 
-// After a restore the loop's baseline sends the restored parcel a new card without a notification.
 func TestARestoredParcelGetsASilentCardFromTheBaseline(t *testing.T) {
 	t.Parallel()
 	w := newParcelWiring(t, parcelAssignments)

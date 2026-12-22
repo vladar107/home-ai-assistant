@@ -29,6 +29,7 @@
 - Use signed conventional commits, with one coherent change per commit.
 - Amend the relevant commit when correcting work that is already committed instead of adding a follow-up repair commit.
 - Match existing structure and dependencies, and avoid unrelated refactoring.
+- Write no comments except a short "why" for a non-obvious constraint, exported names included. Never leave commented-out code.
 - Run the configured formatting, module, test, vet, build, and plan checks after code changes.
 - Local development uses the operator's GoLand server. Coordinate restarts and do not start a competing Telegram poller with the same bot token.
 

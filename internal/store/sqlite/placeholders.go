@@ -16,8 +16,7 @@ const (
 	placeholderSuffixAttempts = 8
 )
 
-// PlaceholderToken returns the suffix of the principal's token for the value, allocating a new
-// random one the first time the value is seen, and marks the value seen now.
+// Marks the value seen now, which keeps it from being pruned.
 func (s *Store) PlaceholderToken(ctx context.Context, principalID, kind, value string) (string, error) {
 	if s == nil || s.db == nil {
 		return "", fmt.Errorf("allocate placeholder: SQLite store is not open")
@@ -89,8 +88,7 @@ func (s *Store) newPlaceholderSuffix() (string, error) {
 	return string(suffix), nil
 }
 
-// PlaceholderValue returns the value behind the principal's token, and marks it seen now. found is
-// false for a suffix the principal never had or whose row was pruned.
+// Marks the value seen now, which keeps it from being pruned.
 func (s *Store) PlaceholderValue(ctx context.Context, principalID, kind, suffix string) (string, bool, error) {
 	if s == nil || s.db == nil {
 		return "", false, fmt.Errorf("resolve placeholder: SQLite store is not open")
@@ -108,8 +106,6 @@ func (s *Store) PlaceholderValue(ctx context.Context, principalID, kind, suffix 
 	return value, true, nil
 }
 
-// PrunePlaceholders removes every value last seen before the instant, so its token no longer
-// resolves.
 func (s *Store) PrunePlaceholders(ctx context.Context, before time.Time) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("prune placeholders: SQLite store is not open")
@@ -120,7 +116,6 @@ func (s *Store) PrunePlaceholders(ctx context.Context, before time.Time) error {
 	return nil
 }
 
-// DeletePlaceholders removes the principal's whole vault.
 func (s *Store) DeletePlaceholders(ctx context.Context, principalID string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("delete placeholders: SQLite store is not open")

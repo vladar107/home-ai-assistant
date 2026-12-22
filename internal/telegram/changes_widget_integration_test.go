@@ -31,8 +31,6 @@ func readTap(approvalID string, number int) string {
 	return "approval:read:" + approvalID + ":" + strconv.Itoa(number)
 }
 
-// proposeChanges makes a chat turn's proposals for Alice, delivers them, and returns the widget
-// that shows them with the ID of each record.
 func (h *conversationHarness) proposeChanges(proposals ...approval.Proposal) (sentWidget, []string) {
 	h.t.Helper()
 	records, err := h.approvals.ProposeAll(h.ctx, "alice", proposals)
@@ -62,8 +60,6 @@ func (h *conversationHarness) wantNoMessage() {
 	}
 }
 
-// Two changes whose texts fit beside their titles are one changes widget carrying the texts, which
-// open with no request; the caption counts them, and no text message goes out.
 func TestChangesWidgetCarriesTheTextsThatFit(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -89,8 +85,6 @@ func (h *conversationHarness) widgetKindIs(messageID int64, kind string) bool {
 	return h.countRows(`SELECT count(*) FROM approvals WHERE message_id = ? AND widget_kind = ?`, messageID, kind) > 0
 }
 
-// Two changes whose texts do not fit are one changes widget with their titles only, and no text
-// message: the texts are read through a tap.
 func TestChangesWidgetCarriesTitlesOnlyWhenTheTextsDoNotFit(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -108,7 +102,6 @@ func TestChangesWidgetCarriesTitlesOnlyWhenTheTextsDoNotFit(t *testing.T) {
 	h.wantNoMessage()
 }
 
-// A single change is the proposal widget, and with widgets off a list is text with buttons.
 func TestChangesWidgetIsNotUsedForOneChangeOrWithWidgetsOff(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -134,8 +127,6 @@ func TestChangesWidgetIsNotUsedForOneChangeOrWithWidgetsOff(t *testing.T) {
 	}
 }
 
-// A list whose data cannot fit even with its titles at their floor is not a widget, and one
-// Telegram refuses is not either; both go out as text with buttons, and no proposal widget is tried.
 func TestChangesWidgetThatCannotBeSentGoesOutAsText(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -175,8 +166,6 @@ func TestChangesWidgetThatCannotBeSentGoesOutAsText(t *testing.T) {
 	}
 }
 
-// Ten changes with titles in a script of two-byte letters fit the data before and after they are
-// resolved, and no tap the view builds is over 64 bytes, which the fake Telegram checks.
 func TestChangesWidgetOfTenChangesFitsInAnyScript(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -214,9 +203,6 @@ func TestChangesWidgetOfTenChangesFitsInAnyScript(t *testing.T) {
 	}
 }
 
-// A tap that reads a change answers its summary as plain text, even once it is resolved. A summary
-// longer than an answer holds is answered by its beginning and sent whole once as a reply, and a
-// second tap sends no second reply.
 func TestChangesWidgetReadsAChange(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -258,8 +244,6 @@ func TestChangesWidgetReadsAChange(t *testing.T) {
 	}
 }
 
-// A read tap for another principal's proposal, from another message, or for a change the proposal
-// does not have, is answered as doing nothing.
 func TestChangesWidgetReadTapsThatNameNothingDoNothing(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -284,9 +268,6 @@ func TestChangesWidgetReadTapsThatNameNothingDoNothing(t *testing.T) {
 	}
 }
 
-// Keeping the first of two runs it and ends the other as left out; the edit shows both, the caption
-// counts both, the turn that continues the request is queued with the notice, and a replayed tap
-// acts once.
 func TestChangesWidgetConfirmKeepsTheFirstAndLeavesOutTheSecond(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -326,9 +307,6 @@ func TestChangesWidgetConfirmKeepsTheFirstAndLeavesOutTheSecond(t *testing.T) {
 	}
 }
 
-// A Confirm that names the wrong number of changes, flags other than 0 and 1, or keeps none that
-// waits is answered as changed or ignored, resolves nothing, and still edits the message to its
-// stored state with its controls.
 func TestChangesWidgetConfirmThatDoesNotMatchResolvesNothing(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -372,7 +350,6 @@ func TestChangesWidgetConfirmThatDoesNotMatchResolvesNothing(t *testing.T) {
 	h.wantStatuses(ids, "executed", "rejected/withdrawn", "executed")
 }
 
-// Reject all rejects every change, and Preview gives the controls back.
 func TestChangesWidgetRejectsAllAndPreviews(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -393,7 +370,6 @@ func TestChangesWidgetRejectsAllAndPreviews(t *testing.T) {
 	h.wantStatuses(ids, "rejected", "rejected")
 }
 
-// A button press whose data starts with approval: and is not a button's is answered and ignored.
 func TestApprovalKeepButtonPressIsIgnored(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -424,7 +400,6 @@ func TestApprovalKeepButtonPressIsIgnored(t *testing.T) {
 	h.wantNoMessage()
 }
 
-// An edit Telegram refuses for good sends the outcome as a reply, split into messages that each fit.
 func TestChangesWidgetEditRefusedForGoodRepliesTheText(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -442,8 +417,6 @@ func TestChangesWidgetEditRefusedForGoodRepliesTheText(t *testing.T) {
 	}
 }
 
-// An expired list is edited in its own shape, and a Confirm after the sweep has expired it changes
-// nothing and leaves none out.
 func TestChangesWidgetShowsExpiry(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{approvalSweep: 100 * time.Millisecond})
@@ -464,8 +437,6 @@ func TestChangesWidgetShowsExpiry(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// A failed change keeps its whole line, which is its advice when it has no outcome of its own, and a
-// done change keeps what follows its leading word.
 func TestChangesDataKeepsWhatAFailedChangeSays(t *testing.T) {
 	t.Parallel()
 	interrupted := "The assistant restarted while executing this; check whether it took effect before trying again."
@@ -483,9 +454,8 @@ func TestChangesDataKeepsWhatAFailedChangeSays(t *testing.T) {
 	}
 }
 
-// A list that fits while its changes wait may not fit once they are resolved, since the tally is
-// longer than the expiry line. The data is still updated, with the status shortened as a last
-// resort, and reported as shortened so that the text is sent.
+// The tally is longer than the expiry line, so a list that fits while its changes wait may not fit
+// once they are resolved.
 func TestChangesDataIsUpdatedWhenTheTallyDoesNotFit(t *testing.T) {
 	t.Parallel()
 	changes := func(state approval.ChangeState, warnedFrom int) []approval.Change {
@@ -520,9 +490,6 @@ func TestChangesDataIsUpdatedWhenTheTallyDoesNotFit(t *testing.T) {
 	}
 }
 
-// Outcomes too long for the data are shortened there with the titles at their floor, and the text of
-// the message, the titles with what became of each, is sent once as a reply; data already showing
-// it sends no second reply.
 func TestChangesWidgetOutcomesTooLongForTheDataAreRepliedOnce(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -554,8 +521,6 @@ func TestChangesWidgetOutcomesTooLongForTheDataAreRepliedOnce(t *testing.T) {
 	h.wantNoMessage()
 }
 
-// An outcome too long for one message is replied in as many messages as it needs when Telegram
-// refuses the edit for good.
 func TestChangesWidgetLongOutcomeRepliesAreSplit(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -582,8 +547,6 @@ func TestChangesWidgetLongOutcomeRepliesAreSplit(t *testing.T) {
 	}
 }
 
-// A keep tap continues the request in the tab of the proposal, and the list still works after
-// widgets are switched off.
 func TestChangesWidgetKeepTapContinuesInItsTabAndWorksWithWidgetsOff(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -625,8 +588,6 @@ func TestChangesWidgetKeepTapContinuesInItsTabAndWorksWithWidgetsOff(t *testing.
 	h.waitState(2, "delivered")
 }
 
-// A list whose delivery failed is recorded with the kind of what is finally sent, and a proposal
-// already partly delivered as text stays text.
 func TestChangesWidgetKindFollowsDelivery(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
@@ -669,7 +630,6 @@ func TestChangesWidgetKindFollowsDelivery(t *testing.T) {
 	}
 }
 
-// previewBook is an executor whose proposals can be previewed.
 type previewBook struct{ outcomeBook }
 
 func (previewBook) ActionTools() []string { return []string{"preview_write"} }
@@ -680,8 +640,6 @@ func (previewBook) Preview(_ context.Context, record approval.Record) (approval.
 	return approval.Preview{Name: record.Summary, Text: "Would save it."}, nil
 }
 
-// A Preview tap on a previewable list previews each change under the widget and answers; the
-// widget is not edited, and its controls, which the view gives back itself, stay on the list.
 func TestChangesWidgetPreviewsAPreviewableList(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})

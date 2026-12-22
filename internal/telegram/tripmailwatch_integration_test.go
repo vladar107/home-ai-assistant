@@ -10,9 +10,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 )
 
-// Mail naming a booking reaches the trip's tab at night through the application, from a turn
-// without tools: a rebooking arrives without sound and a cancellation with it, and each queues an
-// unattended Trips scan.
 func TestBookingMailReachesTheTripsTabAtNight(t *testing.T) {
 	t.Parallel()
 	h := newTripUpdateHarness(t, false)

@@ -44,7 +44,6 @@ type recentArguments struct {
 
 var _ tools.Provider = (*Service)(nil)
 
-// Contribute offers events_recent to a principal who keeps an event source.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	sources, err := s.repository.EventSources(ctx, principalID)
 	if err != nil || len(sources) == 0 {

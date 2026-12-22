@@ -16,7 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 )
 
-// outsideProvider stands in for a tool that reads mail or a web page.
 type outsideProvider struct{}
 
 func (outsideProvider) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -38,8 +37,6 @@ func addCall(kind, text string) agentruntime.ToolCall {
 	return memoryCall("memory_add", fmt.Sprintf(`{"kind":%q,"text":%q}`, kind, text))
 }
 
-// memoryTurn runs one chat turn in which the model makes the given tool calls and answers "ok",
-// and returns what the runtime received and what each call returned.
 func (h *conversationHarness) memoryTurn(runtime *controlledRuntime, updateID, userID int64, wantReply string, calls ...agentruntime.ToolCall) (agentruntime.RunRequest, []agentruntime.ToolResult) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, userID, "hello"))
@@ -126,7 +123,6 @@ func TestMemoryFactCarriesToTheNextSessionAndNeverToAnotherUser(t *testing.T) {
 	}
 }
 
-// After outside content an instruction is a proposal, written only once the user confirms it.
 func TestMemoryInstructionAfterOutsideContentIsWrittenOnlyAfterConfirm(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -227,7 +223,6 @@ func TestMemoryExposureLastsForTheConversationAndCoversWebSearch(t *testing.T) {
 		t.Fatalf("write in a fresh conversation = %+v", results[0])
 	}
 
-	// Another user's outside content does not reach this user's conversation.
 	h.memoryTurn(runtime, 5, 202, "ok", memoryCall("read_outside", `{}`))
 	_, results = h.memoryTurn(runtime, 6, 101, "ok\n\nRemembered: likes water", addCall("fact", "likes water"))
 	if results[0].IsError || !strings.Contains(results[0].Text, "Saved the fact") {
@@ -256,7 +251,6 @@ func TestMemoryConfirmAfterTurningMemoryOffWritesNothing(t *testing.T) {
 	}
 }
 
-// assistantScreener flags text that addresses an assistant, standing in for the safety checks.
 type assistantScreener struct {
 	mu       sync.Mutex
 	screened []string

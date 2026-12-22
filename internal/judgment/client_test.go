@@ -197,8 +197,6 @@ func TestAskRejectsInvalidAnswers(t *testing.T) {
 	}
 }
 
-// The hint question gives the request to make a tab a trip's as an example, beside the start of
-// each tool's description.
 func TestHintQuestionGivesTheTabRequestAsAnExample(t *testing.T) {
 	var got struct {
 		Questions map[string]struct {

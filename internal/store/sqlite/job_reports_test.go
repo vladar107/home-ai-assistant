@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// Reports are told once, found by their messages only by their owner, outlive their job, and are
-// pruned by age and by count.
 func TestJobReportsAreKeptPerPrincipal(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -35,7 +33,6 @@ func TestJobReportsAreKeptPerPrincipal(t *testing.T) {
 	if err := store.SaveJobReport(ctx, report("aaaaaaaaaaaaaaa1", at, 11, 12), 200); err != nil {
 		t.Fatal(err)
 	}
-	// Saving again, as a retried delivery does, adds only the new message.
 	if err := store.SaveJobReport(ctx, report("aaaaaaaaaaaaaaa1", at.Add(time.Minute), 13), 200); err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +91,6 @@ func TestJobReportsAreKeptPerPrincipal(t *testing.T) {
 	}
 }
 
-// Migration 028 adds external to reports kept before it, which stay external because their runs
-// are unknown.
 func TestMigrationJobReportExternalKeepsExistingReportsExternal(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

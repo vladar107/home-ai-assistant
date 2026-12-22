@@ -43,8 +43,6 @@ func (b *lockedBuffer) String() string {
 	return b.buffer.String()
 }
 
-// recorder is the approval service as the connector sees it, so a test can prove that a refused
-// save records no proposal at all.
 type recorder struct {
 	proposals []approval.Proposal
 }
@@ -57,7 +55,6 @@ func (r *recorder) Propose(_ context.Context, principalID string, proposal appro
 	}, nil
 }
 
-// sentFiles is the attachment store as the connector sees it.
 type sentFiles struct {
 	records map[string]attachment.Record
 	data    map[string][]byte
@@ -84,8 +81,8 @@ func (f *sentFiles) add(principalID, id, name string, content []byte) {
 	f.data[id] = content
 }
 
-// outbox is the delivery service as the connector sees it. It closes the file the way delivery
-// does, so a test would notice the connector handing over something it had already closed.
+// Closes the file the way delivery does, so a test notices a file that was handed over already
+// closed.
 type outbox struct {
 	mu        sync.Mutex
 	documents []sentDocument
@@ -137,15 +134,12 @@ type fixture struct {
 	logs      *lockedBuffer
 }
 
-// fixtureOption changes the roots newFixture gives alice.
 type fixtureOption func(*[]nas.RootPath, *fixture)
 
-// withWritableHome makes alice's home accept saves into folders that already exist.
 func withWritableHome(roots *[]nas.RootPath, _ *fixture) {
 	(*roots)[0].Writable = true
 }
 
-// withSharedRoots adds a read-only household folder and a writable household inbox.
 func withSharedRoots(roots *[]nas.RootPath, f *fixture) {
 	f.shared = f.t.TempDir()
 	*roots = append(*roots,
@@ -154,8 +148,6 @@ func withSharedRoots(roots *[]nas.RootPath, f *fixture) {
 	)
 }
 
-// newFixture builds the connector over real directories, which is what production uses: the
-// store reads mounted directories, so there is nothing to stand in for.
 func newFixture(t *testing.T, options ...fixtureOption) *fixture {
 	t.Helper()
 	ctx := t.Context()
@@ -228,7 +220,6 @@ func (f *fixture) execute(name, arguments string) tools.Result {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	// The model must never learn where the roots actually live on the NAS.
 	if strings.Contains(result.Text, f.home) || strings.Contains(result.Text, f.inbox) {
 		f.t.Fatalf("result exposes a host path: %+v", result)
 	}
@@ -282,8 +273,6 @@ func actionErrorOf(t *testing.T, err error) *approval.ActionError {
 	return actionErr
 }
 
-// Each principal sees the roots configured for them and nothing else, which is the whole of the
-// per-user boundary now that one process serves both people.
 func TestRootsAreScopedToThePrincipal(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -411,7 +400,6 @@ func TestPDFsAreReadAsTheirTextInWindows(t *testing.T) {
 	}
 }
 
-// A symlink planted inside a root must not become a way out of it.
 func TestSymlinksCannotLeaveARoot(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -486,7 +474,6 @@ func TestSavingIsOffUntilTheUserSwitchesItOn(t *testing.T) {
 	}
 }
 
-// With no folder named the file lands in the user's default; the name it was sent with is kept.
 func TestSaveDefaultsToTheUsersOwnFolder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -513,7 +500,6 @@ func TestSaveDefaultsToTheUsersOwnFolder(t *testing.T) {
 	}
 }
 
-// The user can send a document somewhere specific, and folders on the way are created with it.
 func TestSaveIntoAFolderTheUserNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -566,8 +552,6 @@ func TestSaveRefusesReadOnlyFoldersAndExistingNames(t *testing.T) {
 	}
 }
 
-// The read-only mount is the outer guarantee: a confirmed save still fails if the directory
-// itself refuses the write, whatever this package believed.
 func TestAReadOnlyDirectoryRefusesAConfirmedSave(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -626,8 +610,6 @@ func TestSaveRefusesAnAttachmentFromAnotherConversation(t *testing.T) {
 	}
 }
 
-// Sending is what the user asked for when they want the file itself, and it must not depend on
-// reading: the bytes go from the mounted directory to the chat without passing through the model.
 func TestSendingAFileDeliversItsBytesUnread(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -645,14 +627,11 @@ func TestSendingAFileDeliversItsBytesUnread(t *testing.T) {
 	if sent[0].principalID != "alice" || sent[0].name != "Payslip.pdf" || string(sent[0].data) != "%PDF-1.7 payslip" {
 		t.Fatalf("document = %+v", sent[0])
 	}
-	// The content reaches Telegram, never the model.
 	if strings.Contains(result.Text, "%PDF") {
 		t.Fatalf("the file's content reached the model: %+v", result)
 	}
 }
 
-// A file is addressed exactly as it is for reading, so every refusal that protects reading
-// protects sending too.
 func TestSendingStaysInsideTheGrant(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -677,8 +656,6 @@ func TestSendingStaysInsideTheGrant(t *testing.T) {
 	}
 }
 
-// Nothing empty and nothing over the limit leaves the NAS, and each refusal says why so the model
-// can tell the user rather than retrying.
 func TestSendingRefusesEmptyAndOversizeFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -701,7 +678,6 @@ func TestSendingRefusesEmptyAndOversizeFiles(t *testing.T) {
 	}
 }
 
-// A file that cannot be delivered must not leave the model believing the user has it.
 func TestAnUndeliverableFileIsReportedAsNotArrived(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -715,8 +691,6 @@ func TestAnUndeliverableFileIsReportedAsNotArrived(t *testing.T) {
 	}
 }
 
-// The tool is only as available as the deployment that can deliver it, and the guidance carries
-// the household's rule: a file is opened only when its content was asked for.
 func TestSendingIsAbsentWithoutADelivererAndReadingStaysGated(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

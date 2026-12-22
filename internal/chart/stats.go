@@ -6,37 +6,32 @@ import (
 	"time"
 )
 
-// outlierDeviations is how many deviations from the median make a point an outlier.
 const outlierDeviations = 3
 
-// meanDeviationScale brings the mean absolute deviation to the median absolute deviation's scale
-// for normally distributed values, so the fallback flags points about as far out.
+// Brings the mean absolute deviation to the median absolute deviation's scale for normally
+// distributed values, so the fallback flags points about as far out.
 const meanDeviationScale = 1.2533
 
-// Point is one value of a series at one time.
 type Point struct {
 	At    time.Time
 	Value float64
 }
 
-// Summary is what a reply says about one series, computed from every point fetched rather than
-// from what the chart draws.
+// Computed from every point fetched rather than from what the chart draws.
 type Summary struct {
 	Count       int
 	First, Last Point
 	Min, Max    Point
 	Mean, Total float64
-	// Median and Deviation decide the outliers. Deviation is the median absolute deviation, or,
-	// when MeanDeviation is set because more than half the points equal the median, the mean
-	// absolute deviation scaled to match it.
+	// Deviation is the median absolute deviation, or the scaled mean one when more than half the
+	// points equal the median, which sets MeanDeviation.
 	Median, Deviation float64
 	MeanDeviation     bool
 	Outliers          []Point
-	// Gaps counts the spaces between points that are more than twice the usual spacing.
+	// Counts only spaces more than twice the usual spacing.
 	Gaps int
 }
 
-// Summarize describes points ordered by time; it reports false when there are none.
 func Summarize(points []Point) (Summary, bool) {
 	if len(points) == 0 {
 		return Summary{}, false
@@ -95,8 +90,8 @@ func median(values []float64) float64 {
 	return (sorted[middle-1] + sorted[middle]) / 2
 }
 
-// gapsAfter marks each point followed by a space more than twice the median spacing, where a line
-// breaks rather than bridging missing data. Fewer than three points have no usual spacing.
+// A line breaks at a gap rather than bridging missing data. Fewer than three points have no usual
+// spacing.
 func gapsAfter(points []Point) []bool {
 	gaps := make([]bool, len(points))
 	if len(points) < 3 {
@@ -116,9 +111,8 @@ func gapsAfter(points []Point) []bool {
 	return gaps
 }
 
-// Downsample reduces points ordered by time to at most limit, by the mean of equal stretches of
-// time, so a stretch without data stays a gap. The lowest and highest points are kept as they are,
-// so the line still reaches the extremes the summary reports.
+// Means are taken over equal stretches of time, so a stretch without data stays a gap. The lowest
+// and highest points are kept, so the line still reaches the extremes the summary reports.
 func Downsample(points []Point, limit int) []Point {
 	if len(points) <= limit || limit < 3 {
 		return points

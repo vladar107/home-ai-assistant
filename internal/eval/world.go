@@ -44,21 +44,18 @@ import (
 )
 
 const (
-	// evalTelegramUserID is the synthetic Telegram identity of that principal, and so its private
-	// chat's ID. It is configuration of the world, not a household value.
+	// Synthetic, not a household value.
 	evalTelegramUserID int64 = 900001
 	botUserID          int64 = 900000
 
 	notionToken = "ntn_evalworldtoken"
 )
 
-// FixedClock is the one clock of a world: it stays where it is until the harness advances it.
 type FixedClock struct {
 	mu  sync.Mutex
 	now time.Time
 }
 
-// NewFixedClock starts a clock at the instant.
 func NewFixedClock(at time.Time) *FixedClock { return &FixedClock{now: at} }
 
 func (c *FixedClock) Now() time.Time {
@@ -67,90 +64,65 @@ func (c *FixedClock) Now() time.Time {
 	return c.now
 }
 
-// Advance moves the clock forward.
 func (c *FixedClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
 }
 
-// WorldOptions is what a world needs from its caller.
 type WorldOptions struct {
-	// Runtime runs the model: the Pi runtime in a real run, the Pi fixture in tests.
-	Runtime agentruntime.AgentRuntime
-	// SessionFiles locates the runtime's session files; nil asks the runtime.
+	Runtime      agentruntime.AgentRuntime
 	SessionFiles history.Directories
-	// ProfilesDir is the root of the model profiles; the eval principal's is <root>/eval.
-	ProfilesDir string
-	// AccountID is the model account the eval principal's connection is bound to.
-	AccountID string
-	// Provider is the model provider of that binding; empty means connection.DefaultProvider.
-	Provider string
-	// AuthBaseURL and ChatGPT replace the model provider's endpoints; empty keeps production's.
-	AuthBaseURL string
-	ChatGPT     chatgpt.Config
-	// TypeSafe reaches the safety checks and the tool hint; without an APIKey they stay off.
+	ProfilesDir  string
+	AccountID    string
+	Provider     string
+	AuthBaseURL  string
+	ChatGPT      chatgpt.Config
+	// Without an APIKey the safety checks and the tool hint stay off.
 	TypeSafe judgment.Config
-	// ChatModel, TaskModel and HeadsUpModel are the models turns run on; the case's user model
-	// and effort replace ChatModel's. A zero TaskModel and HeadsUpModel follow ChatModel.
+	// A zero TaskModel or HeadsUpModel follows ChatModel.
 	ChatModel, TaskModel, HeadsUpModel agentruntime.ModelEffort
-	// TurnTimeout and ScheduledTurnTimeout bound a chat turn and a scheduled turn; zero means
-	// production's defaults, two and five minutes.
-	TurnTimeout, ScheduledTurnTimeout time.Duration
-	// StepTimeout bounds one step; zero means five minutes.
-	StepTimeout time.Duration
-	// Dir holds the temporary store and files; empty makes a temporary directory the world removes.
-	Dir    string
-	Logger *slog.Logger
-	// Variant is the prompt variant the world's turns run under; nil runs production's prompt.
-	Variant *Variant
-	// Configure may change the wiring inputs before the build, to plug in the fake of a connector
-	// the world does not serve itself.
+	TurnTimeout, ScheduledTurnTimeout  time.Duration
+	StepTimeout                        time.Duration
+	Dir                                string
+	Logger                             *slog.Logger
+	// nil runs production's prompt.
+	Variant   *Variant
 	Configure func(*wiring.Inputs) error
 }
 
-// World is the production wiring for the eval principal over a temporary store, one clock and the
-// fakes the case seeds. Steps are played one at a time.
 type World struct {
-	Case      Case
-	Assembly  *wiring.Assembly
-	Store     *sqlite.Store
-	Chat      *Chat
-	Recorder  *Recorder
-	Clock     *FixedClock
-	Location  *time.Location
-	Dir       string
-	Google    *googlesim.Simulator
-	Calendar  *calendarsim.Simulator
-	Notion    *notionsim.Simulator
-	chatID    int64
-	db        *sql.DB
-	lifecycle wiring.Lifecycle
-	options   WorldOptions
-	ownsDir   bool
-	reporter  *reporter
-	jobIDs    map[string]string
-	closers   []func()
-	// defaultSwitches are integrations the world's own fakes switch on for the principal, below
-	// the case's user.switches.
-	defaultSwitches []string
-	// assistantMail serves the assistant's own mailbox, and assistantMailSeed holds the mail the next
-	// triage_mail step delivers.
+	Case              Case
+	Assembly          *wiring.Assembly
+	Store             *sqlite.Store
+	Chat              *Chat
+	Recorder          *Recorder
+	Clock             *FixedClock
+	Location          *time.Location
+	Dir               string
+	Google            *googlesim.Simulator
+	Calendar          *calendarsim.Simulator
+	Notion            *notionsim.Simulator
+	chatID            int64
+	db                *sql.DB
+	lifecycle         wiring.Lifecycle
+	options           WorldOptions
+	ownsDir           bool
+	reporter          *reporter
+	jobIDs            map[string]string
+	closers           []func()
+	defaultSwitches   []string
 	assistantMail     *googlesim.Simulator
 	assistantMailSeed assistantMailSection
 
-	mu      sync.Mutex
-	counter int64
-	pending []Offer
-	// lastMessage is the newest message a chat turn sent, which a thumbs_down step reacts to.
+	mu          sync.Mutex
+	counter     int64
+	pending     []Offer
 	lastMessage int64
 	scheduling  bool
-	// sendWait is how long a card or "Done" message may stay unsent once no turn is active.
-	sendWait time.Duration
+	sendWait    time.Duration
 }
 
-// NewWorld builds the world for the case and starts the model connection, the conversation
-// service and approvals. The scheduler's steps and every other background service stay stopped.
 func NewWorld(ctx context.Context, c Case, options WorldOptions) (world *World, err error) {
 	switch {
 	case options.Runtime == nil:
@@ -231,8 +203,7 @@ func NewWorld(ctx context.Context, c Case, options WorldOptions) (world *World, 
 	return w, nil
 }
 
-// chatSteps are the services a chat turn needs: the rest of the assembly's steps, the scheduler
-// among them, stay stopped.
+// The rest of the assembly's steps, the scheduler among them, must stay stopped.
 func (w *World) chatSteps() []wiring.Step {
 	wanted := []string{"model connections", "approvals", "conversation service", "reply provenance", "turn traces"}
 	var steps []wiring.Step
@@ -287,8 +258,8 @@ func (w *World) inputs(principals []identity.ConfiguredPrincipal, provider strin
 	}
 }
 
-// reporter is the part of a test the fakes use, for a harness that is not a test: a fake's failure
-// to serve is kept and reported when the world closes.
+// The harness is not a test, so a fake's failure to serve is kept and reported when the world
+// closes.
 type reporter struct {
 	mu       sync.Mutex
 	errs     []error
@@ -313,7 +284,7 @@ func (r *reporter) Cleanup(fn func()) {
 	r.cleanups = append(r.cleanups, fn)
 }
 
-// guard runs a seeding step that may stop on a fake's Fatalf.
+// A seeding step may stop on a fake's Fatalf.
 func (w *World) guard(step func() error) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -348,7 +319,6 @@ func (w *World) parseLocal(value string) (time.Time, error) {
 	return time.ParseInLocation(ClockLayout, value, w.Location)
 }
 
-// seedFakes starts the loopback fakes the case's sections need and points the inputs at them.
 func (w *World) seedFakes(in *wiring.Inputs) error {
 	var mail gmailSection
 	hasMail, err := w.section(SectionGmail, &mail)
@@ -459,8 +429,6 @@ func (w *World) calendarEvent(e calendarEvent) (calendarsim.Event, error) {
 	return event, nil
 }
 
-// seedStore applies the user and the case's sections that live in the store or in a connector's
-// own account, through the services where there is one.
 func (w *World) seedStore(ctx context.Context) error {
 	now := w.Clock.Now()
 	if w.Case.User.Language != "" {
@@ -583,7 +551,6 @@ func (w *World) addMemory(ctx context.Context, kind, text string, now time.Time,
 	})
 }
 
-// connectAccounts signs the eval principal in to the fakes through the connectors' own flows.
 func (w *World) connectAccounts(ctx context.Context) error {
 	var mail gmailSection
 	hasMail, _ := w.section(SectionGmail, &mail)
@@ -636,8 +603,7 @@ func sortedAccounts(accounts map[string]*googleAccount) []string {
 	return names
 }
 
-// seedJobs stores the case's scheduled jobs through the schedule service, so each has the next run
-// the case's clock gives it, and reports whether one is the Loose ends job.
+// Jobs go through the schedule service, so each has the next run the case's clock gives it.
 func (w *World) seedJobs(ctx context.Context) (looseEnds bool, err error) {
 	var jobs []jobSeed
 	if _, err := w.section(SectionJobs, &jobs); err != nil {
@@ -692,15 +658,10 @@ func (w *World) seedJobs(ctx context.Context) (looseEnds bool, err error) {
 	return looseEnds, nil
 }
 
-// Advance moves the world's clock forward. A job that becomes due runs when a run_job step starts
-// the scheduler.
 func (w *World) Advance(d time.Duration) { w.Clock.Advance(d) }
 
-// DB is a second handle on the world's store for checks to read.
 func (w *World) DB() *sql.DB { return w.db }
 
-// Close stops the services, closes the store and the fakes, and removes a directory the world made.
-// It reports what the fakes could not serve.
 func (w *World) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -744,7 +705,7 @@ func gmailConfig(sim *googlesim.Simulator) gmail.Config {
 	return gmail.Config{APIBaseURL: sim.URL(), HTTPClient: sim.Client()}
 }
 
-// calendarConfig leaves the calendar API unreachable until a calendar section serves it.
+// The API stays unreachable until a calendar section serves it.
 func calendarConfig(location *time.Location) calendar.Config {
 	return calendar.Config{Location: location, APIBaseURL: "http://127.0.0.1:1"}
 }

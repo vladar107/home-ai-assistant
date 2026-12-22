@@ -19,45 +19,36 @@ import (
 )
 
 const (
-	// noticeListed is how many messages one notice lists; the rest are counted.
 	noticeListed = 10
-	// noticeListBudget is the room the listed entries may take, in UTF-16 code units, leaving the
-	// rest of Telegram's 4096 for the heading and the counts.
-	noticeListBudget = 3600
-	// pendingRead bounds the routes one notice covers; more wait for the next poll.
-	pendingRead = 500
-	// maximumShownRunes caps a stranger's display name, address, or subject.
-	maximumShownRunes = 120
-	// noticesKept is how many delivered notices wait for the principal's next turn.
+	// Leaves the rest of Telegram's 4096 UTF-16 code units for the heading and the counts.
+	noticeListBudget   = 3600
+	pendingRead        = 500
+	maximumShownRunes  = 120
 	noticesKept        = 2
 	noticeStoreTimeout = 10 * time.Second
-	// abandonAfter is how many polls in a row may fail to deliver a principal's notice before its
-	// mail is settled without one.
+	// Counts polls in a row that fail to deliver a notice, after which its mail is settled without
+	// one.
 	abandonAfter = 3
 )
 
-// Notice outcomes, as counted.
 const (
-	noticeSent       = "sent"
-	noticeFailed     = "failed"
-	noticeMarkFailed = "mark_failed"
-	noticeNoChat     = "no_chat"
-	noticeBlocked    = "blocked"
-	noticeAbandoned  = "abandoned"
-	// noticeSwitchedOff settles mail whose principal turned the switch off while it was triaged.
+	noticeSent        = "sent"
+	noticeFailed      = "failed"
+	noticeMarkFailed  = "mark_failed"
+	noticeNoChat      = "no_chat"
+	noticeBlocked     = "blocked"
+	noticeAbandoned   = "abandoned"
 	noticeSwitchedOff = "switched_off"
 )
 
-// markupRunes are the characters Telegram reads as formatting in HTML or Markdown. A stranger's
-// display name or subject loses them, and any tag whole, so a notice carries no markup of its own
-// whatever parse mode shows it.
+// Telegram reads these as formatting in HTML or Markdown, so a stranger's display name or subject
+// loses them.
 const markupRunes = "<>*_~`|[]\\"
 
 var (
 	markupTag = regexp.MustCompile(`<[^<>]*>`)
 )
 
-// shownHeaders are the headers a notice or a listing reads of a message.
 var shownHeaders = []string{"From", "To", "Cc", "Subject", "Authentication-Results"}
 
 var (
@@ -84,15 +75,14 @@ var (
 	noticeRepliedUnsure  = locale.T("  It may not have gone out; check the thread in the assistant mailbox.", "  Возможно, оно не ушло; проверь переписку в почте ассистента.")
 )
 
-// shown is what a notice or a listing shows of one message, cleaned of anything a stranger could
-// use to dress it up.
+// Cleaned of anything a stranger could use to dress it up.
 type shown struct {
 	id         string
 	name       string
 	address    string
 	subject    string
 	recipients []string
-	// verified is false when the From header is missing or unreadable, or DMARC failed for it.
+	// False when the From header is missing or unreadable, or DMARC failed for it.
 	verified bool
 }
 
@@ -131,8 +121,6 @@ func shownMessage(message gmail.Message) shown {
 	return item
 }
 
-// sender is how the item names its sender: the display name with the real address, the address
-// alone, or what could be read of an unreadable From.
 func (item shown) sender() string {
 	switch {
 	case item.address != "" && item.name != "":
@@ -143,13 +131,10 @@ func (item shown) sender() string {
 	return item.name
 }
 
-// cleanText keeps a stranger's text to one line of at most maximumShownRunes, without control or
-// formatting characters or markup.
 func cleanText(text string) string {
 	return cleanLine(text, maximumShownRunes)
 }
 
-// cleanLine is cleanText with its own limit.
 func cleanLine(text string, limit int) string {
 	text = strings.Map(func(r rune) rune {
 		switch {
@@ -163,8 +148,6 @@ func cleanLine(text string, limit int) string {
 	return clip.Runes(strings.Join(strings.Fields(text), " "), limit)
 }
 
-// cleanAddress keeps an address as it was written, without whitespace, control or formatting
-// characters, or angle brackets.
 func cleanAddress(address string) string {
 	address = strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '<' || r == '>' || r == utf8.RuneError {
@@ -175,11 +158,8 @@ func cleanAddress(address string) string {
 	return clip.Runes(address, maximumShownRunes)
 }
 
-// observeSwitches reads every tagged principal's switch, keeps it for the poll, and reports whether
-// any principal with an active chat has it on; one without a chat never keeps the poller running.
-// A switch found turned on since the poller last looked, whenever that happened and however long
-// the poller was stopped or paused, marks the principal's mail from before as notified, so turning
-// it on announces nothing old.
+// A switch found turned on marks the principal's earlier mail as notified, so turning it on
+// announces nothing old. A principal without a chat never keeps the poller running.
 func (s *Service) observeSwitches(ctx context.Context) (bool, error) {
 	observed := make(map[string]SwitchState, len(s.mailbox.Tags))
 	active := false
@@ -203,13 +183,9 @@ func (s *Service) observeSwitches(ctx context.Context) (bool, error) {
 	return active, nil
 }
 
-// observeSwitch compares the principal's switch with how the poller last saw it. A switch the
-// principal turned off and on again between two polls is caught by its change time. It is on since
-// the change, or since now when the poller first sees the principal, when they never chose, or when
-// the change is dated ahead of the poller's clock.
-//
-// A principal who presses on while the switch is on by default also gets a change time, which
-// reads as turning it on: at worst that settles notices still waiting from before the press.
+// A switch turned off and on again between two polls is caught only by its change time. Pressing on
+// while it is on by default also reads as turning it on, which at worst settles notices still
+// waiting from before the press.
 func (s *Service) observeSwitch(ctx context.Context, principalID string, enabled bool) (SwitchState, error) {
 	previous, found, err := s.repository.MailSwitchState(ctx, principalID)
 	if err != nil {
@@ -242,8 +218,7 @@ func (s *Service) observeSwitch(ctx context.Context, principalID string, enabled
 	return state, nil
 }
 
-// settle marks the routes notified and returns the outcome, or mark_failed when they could not be
-// marked; a notice already sent is then sent again by the next poll.
+// When the routes cannot be marked, the next poll sends the notice again.
 func (s *Service) settle(ctx context.Context, principalID string, ids []string, outcome string) (string, error) {
 	if err := s.repository.MarkNotified(ctx, principalID, ids, s.now()); err != nil {
 		return noticeMarkFailed, err
@@ -251,14 +226,12 @@ func (s *Service) settle(ctx context.Context, principalID string, ids []string, 
 	return outcome, nil
 }
 
-// isPermanent reports whether the chat refused the notice for good, as a chat that blocked the bot
-// does, rather than for the moment.
+// A chat that blocked the bot refuses for good, not just for the moment.
 func isPermanent(err error) bool {
 	var permanent interface{ Permanent() bool }
 	return errors.As(err, &permanent) && permanent.Permanent()
 }
 
-// headers reads the headers a notice or a listing shows of one message.
 func (s *Service) headers(ctx context.Context, id string) (gmail.Message, error) {
 	var message gmail.Message
 	err := s.call(ctx, func(access string) error {
@@ -282,37 +255,28 @@ func routeIDs(routes []Route) []string {
 	return ids
 }
 
-// noticeEntry is one message a notice lists.
 type noticeEntry struct {
 	shown
 	at time.Time
-	// why is what triage found the message needs of the user, in the user's language; forced marks
-	// a message listed because its sender could not be verified, and refusal one whose routine reply
-	// code refused, whose reasons code writes.
+	// forced marks a message listed because its sender could not be verified, and refusal one whose
+	// routine reply the code refused.
 	why     string
 	forced  bool
 	refusal locale.Text
-	// body and sendID are a routine reply's whole text and its record, for an entry of the replies;
-	// uncertain marks one that may not have gone out.
+	// uncertain marks a reply that may not have gone out.
 	body      string
 	sendID    string
 	uncertain bool
 }
 
-// sectionKind says how a notice section shows its entries.
 type sectionKind uint8
 
 const (
-	// sectionNeeds lists mail that needs the user, each with its reason.
 	sectionNeeds sectionKind = iota
-	// sectionUnsorted lists mail triage could not sort, as it arrived.
 	sectionUnsorted
-	// sectionReplied lists the routine replies sent without asking, each whole.
 	sectionReplied
 )
 
-// noticeSection is one part of a notice: the messages it lists under its heading, and how many more
-// it only counts. Another kind of entry, such as a reply sent for the user, is one more section.
 type noticeSection struct {
 	kind    sectionKind
 	entries []noticeEntry
@@ -321,10 +285,9 @@ type noticeSection struct {
 
 func (section *noticeSection) count() int { return len(section.entries) + section.more }
 
-// pendingNotice is what one notice tells a principal, section by section.
 type pendingNotice struct {
 	replied, needs, unsorted noticeSection
-	// covered are the ids of every route the notice settles, listed or not.
+	// Every route the notice settles, listed or not.
 	covered []string
 }
 
@@ -332,14 +295,13 @@ func newPendingNotice() pendingNotice {
 	return pendingNotice{replied: noticeSection{kind: sectionReplied}, needs: noticeSection{kind: sectionNeeds}, unsorted: noticeSection{kind: sectionUnsorted}}
 }
 
-// sections are the notice's sections in the order it shows them: the replies first, so the room
-// one message has never leaves out a reply sent for the user to make room for mail.
+// The replies come first, so the room one message has never leaves out a reply sent for the user to
+// make room for mail.
 func (notice *pendingNotice) sections() []*noticeSection {
 	return []*noticeSection{&notice.replied, &notice.needs, &notice.unsorted}
 }
 
-// replyIDs are the records of the routine replies the notice lists, which its delivery reports; a
-// reply only counted waits for the next notice.
+// A reply that is only counted, not listed, waits for the next notice.
 func (notice *pendingNotice) replyIDs() []string {
 	ids := make([]string, 0, len(notice.replied.entries))
 	for _, entry := range notice.replied.entries {
@@ -348,7 +310,6 @@ func (notice *pendingNotice) replyIDs() []string {
 	return ids
 }
 
-// listed counts the entries the notice lists or counts.
 func (notice *pendingNotice) listed() int {
 	count := 0
 	for _, section := range notice.sections() {
@@ -357,8 +318,6 @@ func (notice *pendingNotice) listed() int {
 	return count
 }
 
-// noticeText is the notice in the context's language, as plain text. Entries that would take it
-// past one Telegram message are moved from the listed to the counted ones.
 func (s *Service) noticeText(ctx context.Context, notice *pendingNotice) string {
 	var lines []string
 	listed := false
@@ -398,9 +357,6 @@ func (s *Service) noticeText(ctx context.Context, notice *pendingNotice) string 
 	return strings.Join(lines, "\n")
 }
 
-// entryText is one listed message: its sender and subject, a mark when the sender is not
-// verified, and the reason it needs the user or, for mail triage could not sort, when it arrived. A
-// routine reply is its recipient and its whole text.
 func (s *Service) entryText(ctx context.Context, kind sectionKind, entry noticeEntry) string {
 	if kind == sectionReplied {
 		text := noticeRepliedLine.Format(ctx, entry.address)
@@ -431,7 +387,6 @@ func (s *Service) entryText(ctx context.Context, kind sectionKind, entry noticeE
 	return text
 }
 
-// replyLines are a routine reply's lines, each cleaned as a stranger's text is, without blank ones.
 func replyLines(body string) []string {
 	var lines []string
 	for _, line := range strings.Split(body, "\n") {
@@ -442,7 +397,6 @@ func replyLines(body string) []string {
 	return lines
 }
 
-// reason is why the entry needs the user: triage's own words, or the code's in the language.
 func (entry noticeEntry) reason(language locale.Language) string {
 	switch {
 	case entry.why != "":
@@ -455,7 +409,7 @@ func (entry noticeEntry) reason(language locale.Language) string {
 	return noticeNoReason.In(language)
 }
 
-// utf16Length is the text's length as Telegram counts a message: in UTF-16 code units.
+// Telegram counts a message in UTF-16 code units.
 func utf16Length(text string) int {
 	length := 0
 	for _, r := range text {
@@ -467,8 +421,6 @@ func utf16Length(text string) int {
 	return length
 }
 
-// turnNotice is what the principal's next turn is told of a delivered notice, with each listed
-// message's id so the turn can open it.
 func (s *Service) turnNotice(notice pendingNotice) string {
 	var builder strings.Builder
 	builder.WriteString("You sent the user this notice of new mail at their address on the assistant's own mailbox. " +
@@ -499,9 +451,8 @@ func (s *Service) turnNotice(notice pendingNotice) string {
 	return builder.String()
 }
 
-// Notices keeps the mail notices delivered since each principal's last turn, so that turn knows of
-// them. Their senders and subjects are strangers' text, so the application hands them to the turn
-// as outside content.
+// The senders and subjects are strangers' text, so the application hands these to the turn as
+// outside content.
 type Notices struct {
 	mu      sync.Mutex
 	pending map[string][]string
@@ -521,7 +472,6 @@ func (n *Notices) keep(principalID, text string) {
 	n.pending[principalID] = notices
 }
 
-// PendingNotice returns and forgets the notices delivered since the principal's last turn.
 func (n *Notices) PendingNotice(principalID string) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()

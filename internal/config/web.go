@@ -13,8 +13,7 @@ const maximumWeatherHomeRunes = 200
 
 type WebConfig struct {
 	Enabled bool
-	// WeatherHome is the household's place name for forecasts when the user names none; empty
-	// means the model asks.
+	// Empty means the model asks.
 	WeatherHome string
 }
 

@@ -14,8 +14,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// chatDeliverer records every text it is asked to send. A send it is given a hook for runs the
-// hook, whose error becomes the send's.
 type chatDeliverer struct {
 	mu       sync.Mutex
 	attempts []string

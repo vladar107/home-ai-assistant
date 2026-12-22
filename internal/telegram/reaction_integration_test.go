@@ -18,7 +18,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
-// react calls the turn's react tool and fails the test unless the reaction was set.
 func react(t *testing.T, call runtimeCall, emoji string) {
 	t.Helper()
 	result, err := call.request.Tools.Executor.Execute(call.ctx, agentruntime.ToolCall{Name: "react", Arguments: json.RawMessage(`{"emoji":"` + emoji + `"}`)})
@@ -27,7 +26,6 @@ func react(t *testing.T, call runtimeCall, emoji string) {
 	}
 }
 
-// A turn that only reacts sends no text, yet is delivered and still sends the proposals it made.
 func TestReactOnlyTurnSendsNothingAndStillRunsTheFollowUp(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -65,7 +63,6 @@ func TestReactOnlyTurnSendsNothingAndStillRunsTheFollowUp(t *testing.T) {
 	}
 }
 
-// A reaction can go with a reply; a later reaction replaces it, and only the curated emoji are set.
 func TestReactionWithReplySendsBoth(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -90,8 +87,6 @@ func TestReactionWithReplySendsBoth(t *testing.T) {
 	}
 }
 
-// A react-only turn that returned to an earlier conversation sends nothing, not even the line that
-// marks the return.
 func TestReactOnlyTurnInAResumedConversationSendsNothing(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -130,7 +125,6 @@ func TestReactOnlyTurnInAResumedConversationSendsNothing(t *testing.T) {
 	}
 }
 
-// The turn after Confirm and a scheduled run answer no message the user wrote, so neither can react.
 func TestContinuationAndScheduledRunsAreNotOfferedReact(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -195,7 +189,6 @@ func reactionUpdate(id, userID, messageID int64, emojis ...string) Update {
 	}}
 }
 
-// feedback returns the reaction kept for one of the principal's replies.
 func (h *conversationHarness) feedback(principalID string, messageID int64) (class, emoji string, found bool) {
 	h.t.Helper()
 	err := h.db.QueryRowContext(h.ctx, `SELECT class, emoji FROM reply_feedback WHERE principal_id = ? AND telegram_message_id = ?`, principalID, messageID).Scan(&class, &emoji)
@@ -217,8 +210,6 @@ func (h *conversationHarness) count(query string, args ...any) int {
 	return count
 }
 
-// A reaction to a delivered reply keeps its latest class and first emoji, and removing it removes
-// the feedback; none of it starts a turn or sends anything.
 func TestReactionsToRepliesAreKeptAsFeedback(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -258,9 +249,6 @@ func TestReactionsToRepliesAreKeptAsFeedback(t *testing.T) {
 	}
 }
 
-// The first 👎 on any message of a long reply starts one reconsider turn in its conversation that
-// quotes the reacted message; neither another 👎, a redelivered update, nor a later 👎 starts a
-// second, and the reconsider's message is never taken as the user's.
 func TestFirstThumbsDownStartsOneReconsiderTurn(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -319,8 +307,6 @@ func TestFirstThumbsDownStartsOneReconsiderTurn(t *testing.T) {
 	}
 }
 
-// A 👎 while a turn is pending is kept as feedback without a reconsider and sends nothing, so a 👎
-// after the turn finished still starts one.
 func TestThumbsDownWhileATurnIsPendingStartsNoReconsider(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -366,7 +352,6 @@ func TestThumbsDownWhileATurnIsPendingStartsNoReconsider(t *testing.T) {
 	}
 }
 
-// Only the principal's own reaction in their private chat to one of their replies counts.
 func TestReactionsFromElsewhereOrOnOtherMessagesDoNothing(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -397,7 +382,6 @@ func TestReactionsFromElsewhereOrOnOtherMessagesDoNothing(t *testing.T) {
 	}
 }
 
-// A 👎 on a reply from an earlier conversation returns to it, as replying to that reply does.
 func TestThumbsDownOnAnEarlierConversationReturnsToIt(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -439,9 +423,6 @@ func TestThumbsDownOnAnEarlierConversationReturnsToIt(t *testing.T) {
 	h.wantReply(101, 5, "You're welcome.")
 }
 
-// A reply of only emoji to the user's message becomes a reaction and sends no text: the first emoji
-// is set when the turn has not reacted, and the reply is dropped when it has. An emoji outside the
-// curated set and a reply with words are sent as written.
 func TestEmojiOnlyRepliesBecomeReactions(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -492,8 +473,6 @@ func TestEmojiOnlyRepliesBecomeReactions(t *testing.T) {
 	}
 }
 
-// A turn that answers one of our own messages has no user message to react to, so its emoji-only
-// reply is sent as text.
 func TestEmojiOnlyReplyToOurOwnMessageIsSent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -14,8 +14,6 @@ import (
 // slow disk and single CPU as versionTimeout.
 const modelListTimeout = time.Minute
 
-// RefreshModels asks Pi which models it offers the principal and saves them for the picker and the
-// model checks, without a prompt or a session. On an error the saved list stays as it was.
 func (r *Runtime) RefreshModels(ctx context.Context, principalID string) error {
 	agentDir, _, workDir, err := r.principalDirectories(principalID)
 	if err != nil {
@@ -87,7 +85,6 @@ func (r *Runtime) RefreshModels(ctx context.Context, principalID string) error {
 	}
 }
 
-// offeredModels are the provider's models in Pi's answer to get_available_models.
 func offeredModels(event rpcEvent, provider string) ([]json.RawMessage, error) {
 	var data struct {
 		Models []json.RawMessage `json:"models"`

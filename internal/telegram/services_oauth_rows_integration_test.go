@@ -30,15 +30,11 @@ func (h *conversationHarness) setGrant(column, value, server string) {
 	}
 }
 
-// openServices opens Services on the settings message of settingsUpdate with the press of
-// pressUpdate and returns the page.
 func (h *conversationHarness) openServices(pressUpdate, settingsUpdate int64) editedMessage {
 	h.t.Helper()
 	return h.openSettingsPage(pressUpdate, 101, settingsMessageID(settingsUpdate), "services")
 }
 
-// connectBoard presses Connect, takes the message with the sign-in button, and pastes the address
-// the browser ends on.
 func (w *signInWorld) connectBoard(h *conversationHarness, pressUpdate, pasteUpdate, settingsUpdate int64, data string) sentMessage {
 	w.t.Helper()
 	return w.connectBoardAs(h, 101, pressUpdate, pasteUpdate, settingsUpdate, data)
@@ -59,8 +55,6 @@ func (w *signInWorld) connectBoardAs(h *conversationHarness, userID, pressUpdate
 	return message
 }
 
-// Each state of an oauth row has its explanation and buttons, an orphan grant has a Disconnect
-// alone, and Connect sends the consent link as a button that the paste then completes.
 func TestServicesPageShowsOAuthRowsInEachState(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -126,8 +120,6 @@ func TestServicesPageShowsOAuthRowsInEachState(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// A grant of many long scopes is told on one clipped line, so the page stays within Telegram's
-// message limit.
 func TestServicesOAuthRowWithManyLongScopesFits(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -158,8 +150,6 @@ func TestServicesOAuthRowWithManyLongScopesFits(t *testing.T) {
 	}
 }
 
-// Disconnect says whether the service revoked the access, could not be asked to, or did not
-// confirm, and turns the service off.
 func TestServicesDisconnectOAuthTellsHowRevocationWent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -203,8 +193,6 @@ func TestServicesDisconnectOAuthTellsHowRevocationWent(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// A press binds to the one who made it: Disconnect removes and revokes only the presser's own
-// grant, and a press for a service that is not there does nothing.
 func TestServicesOAuthPressesBindToThePresser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -250,8 +238,6 @@ func TestServicesOAuthPressesBindToThePresser(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// A grant of an entry that now signs in with a key is an orphan under the entry's title: its
-// Disconnect removes the grant and leaves the key and the switch alone.
 func TestServicesOrphanGrantOfAKeyedEntryLeavesTheKey(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -283,8 +269,6 @@ func TestServicesOrphanGrantOfAKeyedEntryLeavesTheKey(t *testing.T) {
 	h.assertNothingReachedTheModel(runtime, 4)
 }
 
-// A sign-in that cannot start is told without the service's words or any address, and a Reconnect
-// starts the sign-in the same way as Connect.
 func TestServicesConnectRefusalsAreToldPlainly(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -316,8 +300,6 @@ func TestServicesConnectRefusalsAreToldPlainly(t *testing.T) {
 	w.assertHidden(h)
 }
 
-// Each class of refusal at Connect has its note, which names no address and none of the service's
-// words.
 func TestServicesConnectRefusalNotesByClass(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -362,7 +344,6 @@ func TestServicesConnectRefusalNotesByClass(t *testing.T) {
 	}
 }
 
-// /privacy names what an OAuth grant stores and where.
 func TestServicesPrivacyNamesWhatAnOAuthGrantStores(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -9,13 +9,11 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 )
 
-// maximumStepUps bounds how often a server may ask a grant for more access within
-// integration.MCPStepUpWindow, so it cannot send the user through consent in a loop.
+// Counted within integration.MCPStepUpWindow, so a server cannot send the user through consent in a
+// loop.
 const maximumStepUps = 2
 
-// Current returns the access token the grant holds without refreshing it, when the grant is usable
-// and the token has not expired; false otherwise. It is for a request not worth a refresh, such as
-// ending a session.
+// For a request not worth a refresh, such as ending a session.
 func (s *TokenSource) Current(ctx context.Context) (string, bool) {
 	if _, err := s.grant(ctx); err != nil {
 		return "", false
@@ -27,10 +25,8 @@ func (s *TokenSource) Current(ctx context.Context) (string, bool) {
 	return held.AccessToken, true
 }
 
-// Rejected records that the MCP server answered 401 to token, an access token ForceRefresh had
-// just returned: the grant asks for a reconnect, and the error is ErrReconnect. When the grant has
-// moved on since, by another refresh or a reconnect, nothing changes and the call fails as
-// ErrUnavailable.
+// When the grant has moved on since, by another refresh or a reconnect, nothing changes and the
+// call fails as ErrUnavailable.
 func (s *TokenSource) Rejected(ctx context.Context, token string) error {
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
@@ -49,15 +45,8 @@ func (s *TokenSource) Rejected(ctx context.Context, token string) error {
 	return s.markReconnect(settleCtx, "call", ErrReconnect)
 }
 
-// StepUp records an insufficient_scope challenge naming scopes, which the server answered to
-// token, for a call that then fails; no authorization runs.
-//   - When the grant no longer holds token, nothing changes and the error is ErrUnavailable.
-//   - A challenge naming only scopes the grant holds is ErrForbidden, since no reconnect cures it.
-//   - A challenge beyond the entry's maximum is a *ScopeError, and the grant is left as it is.
-//   - Otherwise the grant needs more access, ErrNeedsMoreAccess, and its row records the scopes
-//     the next reconnect asks for (ReconnectScopes). The third request for more access within
-//     integration.MCPStepUpWindow refuses the grant until the user reconnects, ErrGrantRefused.
-//     A grant that already needs more access is not counted again.
+// No reconnect cures a challenge naming only scopes the grant holds. A grant that already needs
+// more access is not counted again.
 func (s *TokenSource) StepUp(ctx context.Context, token string, scopes []string) (err error) {
 	if s.cfg.OnStepUp != nil {
 		defer func() { s.cfg.OnStepUp(ctx, ClassOf(err)) }()
@@ -115,8 +104,6 @@ func (s *TokenSource) StepUp(ctx context.Context, token string, scopes []string)
 	return result
 }
 
-// holds reports whether the credential record still holds token as its access token. A failed read
-// is logged and reports false.
 func (s *TokenSource) holds(ctx context.Context, token string) bool {
 	held, found, err := s.cfg.Credentials.ReadGrant(s.cfg.PrincipalID, s.cfg.Integration)
 	if err != nil {
@@ -126,9 +113,6 @@ func (s *TokenSource) holds(ctx context.Context, token string) bool {
 	return found && held.AccessToken == token
 }
 
-// ReconnectScopes are the scopes a reconnect of the grant asks for: the granted scopes and those
-// of the requests for more access since it was connected, or the granted scopes alone when there
-// were none.
 func ReconnectScopes(grant integration.MCPGrant) []string {
 	if grant.StepUpScopes != nil {
 		return slices.Clone(grant.StepUpScopes)

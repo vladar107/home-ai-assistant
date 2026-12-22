@@ -260,16 +260,13 @@ func insertBookings(ctx context.Context, tx *sql.Tx, item trip.Trip) error {
 	return nil
 }
 
-// MarkTripStarted records the start notice only while it is still due, so a trip postponed or
-// removed while the notice was being sent owes it again. A trip cancelled in that time still
-// records it, because its owner was told it had started.
+// A trip postponed or removed while the notice was being sent owes it again. One cancelled in that
+// time still records it, because its owner was told it had started.
 func (s *Store) MarkTripStarted(ctx context.Context, principalID, id string, at time.Time) (bool, error) {
 	return s.markTrip(ctx, `started_notified_at = ?`,
 		`started_notified_at IS NULL AND status IN ('planned', 'cancelled') AND starts_at <= ?`, principalID, id, at)
 }
 
-// MarkTripEnded records the end notice only while it is still due: the trip was announced as
-// started and has ended or was cancelled.
 func (s *Store) MarkTripEnded(ctx context.Context, principalID, id string, at time.Time) (bool, error) {
 	return s.markTrip(ctx, `ended_notified_at = ?`,
 		`ended_notified_at IS NULL AND started_notified_at IS NOT NULL AND (status = 'cancelled' OR ends_at <= ?)`, principalID, id, at)

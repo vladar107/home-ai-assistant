@@ -15,8 +15,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/task"
 )
 
-// testTasks keeps the limits beyond the test's own bound and the progress edits out of the way; a
-// test that needs a limit lowers it.
+// The limits and progress edits are kept out of the way; a test that needs a limit lowers it.
 func testTasks() *task.Config {
 	return &task.Config{Timeout: time.Minute, Grace: 10 * time.Second, ProgressInterval: time.Hour}
 }
@@ -31,8 +30,6 @@ func (h *conversationHarness) newTaskService(cfg task.Config) *task.Service {
 	return service
 }
 
-// restartTasks stops the task service and starts a new one on the same database, as a process
-// restart does.
 func (h *conversationHarness) restartTasks(cfg task.Config) {
 	h.t.Helper()
 	ctx, cancel := context.WithTimeout(h.ctx, 3*time.Second)
@@ -46,8 +43,7 @@ func (h *conversationHarness) restartTasks(cfg task.Config) {
 	}
 }
 
-// callTool runs one tool call of a model turn the way Pi does: the turn's sink hears the call
-// before the bridge executes it.
+// As with Pi, the turn's sink hears the call before the bridge executes it.
 func (h *conversationHarness) callTool(call runtimeCall, name, arguments string) agentruntime.ToolResult {
 	h.t.Helper()
 	if call.sink != nil {
@@ -62,8 +58,6 @@ func (h *conversationHarness) callTool(call runtimeCall, name, arguments string)
 	return result
 }
 
-// startTask sends a request whose chat turn hands it to task_start, and returns that turn, still
-// waiting for its answer, with the task's status message and id.
 func (h *conversationHarness) startTask(runtime *controlledRuntime, updateID int64, title, brief string) (runtimeCall, sentMessage, string) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "please do this: "+title))
@@ -79,7 +73,6 @@ func (h *conversationHarness) startTask(runtime *controlledRuntime, updateID int
 	return chat, status, strings.TrimPrefix(data[0], "tasks:cancel:")
 }
 
-// wantStatusEdit expects the next edit to be the task's status message starting with the text.
 func (h *conversationHarness) wantStatusEdit(status sentMessage, prefix string, open bool) editedMessage {
 	h.t.Helper()
 	edit := h.nextEdit()
@@ -107,8 +100,6 @@ func waitDone(t *testing.T, ctx context.Context, call runtimeCall) {
 	}
 }
 
-// The whole path: a chat turn hands a long request to a task, the chat keeps answering while it
-// runs, the report arrives as a reply to the request, and the next chat turn knows about it.
 func TestBackgroundTaskRunsBesideChatAndReportsAsReply(t *testing.T) {
 	t.Parallel()
 	amsterdam, err := time.LoadLocation("Europe/Amsterdam")
@@ -187,8 +178,6 @@ func TestBackgroundTaskRunsBesideChatAndReportsAsReply(t *testing.T) {
 	h.waitState(4, "delivered")
 }
 
-// Cancel on the status message stops the run at once and nothing is reported; /tasks shows the
-// task and its own Cancel button, and another user cannot cancel it.
 func TestBackgroundTaskCancelStopsTheRun(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -239,8 +228,6 @@ func TestBackgroundTaskCancelStopsTheRun(t *testing.T) {
 	}
 }
 
-// A restart in the middle of a run resumes the task in its own session; a task interrupted twice
-// fails and says so, and the next one in the queue resumes after a restart and delivers its report.
 func TestBackgroundTaskResumesAfterRestart(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -306,8 +293,6 @@ func TestBackgroundTaskResumesAfterRestart(t *testing.T) {
 	}
 }
 
-// A task that runs out of time is asked once for what it has, in its own session, with every tool
-// call refused, and that answer arrives marked partial.
 // Serial: asserts a 300 ms task timeout.
 func TestBackgroundTaskTimeLimitYieldsPartialReport(t *testing.T) {
 	runtime := newControlledRuntime()
@@ -343,7 +328,6 @@ func TestBackgroundTaskTimeLimitYieldsPartialReport(t *testing.T) {
 	}
 }
 
-// A task that exceeds its model call budget is stopped and asked for a partial report.
 func TestBackgroundTaskModelBudgetYieldsPartialReport(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -379,8 +363,6 @@ func TestBackgroundTaskModelBudgetYieldsPartialReport(t *testing.T) {
 	}
 }
 
-// A task has its own tool budget instead of the chat's eight calls; a run that spends it answers
-// with what it has, and that answer is marked partial.
 func TestBackgroundTaskToolBudgetYieldsPartialReport(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -412,8 +394,6 @@ func TestBackgroundTaskToolBudgetYieldsPartialReport(t *testing.T) {
 	}
 }
 
-// One task runs per user and three wait behind it; a fifth is refused. task_start stays available
-// after the chat turn's own budget is spent, and the exhausted budget points to it.
 func TestBackgroundTaskQueueAndRunningLimits(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -472,7 +452,6 @@ func TestBackgroundTaskQueueAndRunningLimits(t *testing.T) {
 	h.wantStatusEdit(statuses[1], "Working on: Task B", true)
 }
 
-// While a task runs, its status message is edited with the elapsed time and lookups so far.
 func TestBackgroundTaskStatusShowsProgress(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -507,8 +486,6 @@ func TestBackgroundTaskStatusShowsProgress(t *testing.T) {
 	}
 }
 
-// A task's report retells what it read, so the chat turn that receives it as a notice counts as
-// having read outside content: a fact it saves to memory needs Confirm.
 func TestBackgroundTaskNoticeMakesMemoryWritesNeedConfirm(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

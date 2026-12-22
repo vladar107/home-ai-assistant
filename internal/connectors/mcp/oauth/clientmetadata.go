@@ -8,10 +8,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/netguard"
 )
 
-// CheckClientMetadata is the self-check of the application's published client metadata document:
-// fetched from clientID through a guard that reaches public addresses only, its client_id must
-// equal clientID exactly and its redirect_uris must contain redirectURL. base is as for NewGuard,
-// and any private origins in it are dropped.
+// The guard reaches public addresses only, so any private origins in base are dropped.
 func CheckClientMetadata(ctx context.Context, base netguard.Options, clientID, redirectURL string) error {
 	guard, err := newPublicGuard(base)
 	if err != nil {

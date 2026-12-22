@@ -27,9 +27,6 @@ func (idleChecker) RunCheck(context.Context, string, string) (string, string, er
 	return `{"trips":[]}`, "", nil
 }
 
-// trip_list in a chat turn says the Trips scan is off exactly while Google mail or calendar can be
-// read and the principal has no enabled Trips job, and a scheduled turn never says it. The scan
-// counts as having read mail only while mail itself can be read.
 func TestTripListSaysWhenTheScanIsOff(t *testing.T) {
 	ctx := t.Context()
 	dataDir := t.TempDir()

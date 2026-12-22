@@ -24,15 +24,12 @@ import (
 
 const noteTool = "note_write"
 
-// noteBook is an executor whose notes are written at once in a clean turn and can be undone until
-// someone else changes them.
 type noteBook struct {
 	mu         sync.Mutex
 	notes      map[string]string
 	executions int
 	changed    bool
-	// outside keeps, per execution, whether it ran after outside content.
-	outside []bool
+	outside    []bool
 }
 
 func (b *noteBook) ActionTools() []string { return []string{noteTool} }
@@ -72,7 +69,6 @@ func (b *noteBook) note(name string) (string, bool) {
 	return text, found
 }
 
-// readingTools reads outside text, which can be held until released, and household text.
 type readingTools struct {
 	started chan struct{}
 	release chan struct{}
@@ -140,7 +136,6 @@ func (h *conversationHarness) directRecord(name string) (id, status, reason, req
 	return id, status, reason, requestID
 }
 
-// finishTurn answers the turn and waits until its reply is out.
 func (h *conversationHarness) finishTurn(call runtimeCall, updateID int64, reply string) {
 	h.t.Helper()
 	call.answer <- agentruntime.RunResult{Response: reply}
@@ -148,8 +143,6 @@ func (h *conversationHarness) finishTurn(call runtimeCall, updateID int64, reply
 	h.waitState(updateID, "delivered")
 }
 
-// A clean turn acts at once and acts once for a repeated call; after outside text the same tool
-// proposes. The "Done" message follows the reply, before the bundle.
 func TestActActsInACleanTurnAndTheDoneMessagePrecedesTheBundle(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -196,7 +189,6 @@ func TestActActsInACleanTurnAndTheDoneMessagePrecedesTheBundle(t *testing.T) {
 	approvalButtons(t, bundle.keyboard)
 }
 
-// Without a chat turn that answers the user's own message, Act proposes.
 func TestActProposesOutsideAUserChatTurn(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -220,7 +212,6 @@ func TestActProposesOutsideAUserChatTurn(t *testing.T) {
 	h.finishTurn(call, 1, "hi")
 }
 
-// Household text leaves ordinary direct actions alone but makes a strict one propose.
 func TestStrictActProposesAfterHouseholdText(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -234,7 +225,6 @@ func TestStrictActProposesAfterHouseholdText(t *testing.T) {
 	h.finishTurn(call, 1, "noted")
 }
 
-// An outside read marks its run when it starts, so a write made while it runs proposes.
 func TestActProposesWhileAnOutsideReadRuns(t *testing.T) {
 	t.Parallel()
 	reading := readingTools{started: make(chan struct{}), release: make(chan struct{})}
@@ -257,8 +247,6 @@ func TestActProposesWhileAnOutsideReadRuns(t *testing.T) {
 	h.finishTurn(call, 1, "proposed")
 }
 
-// A turn that carries a file proposes, and so does every later turn of its conversation; the file
-// tool itself marks its run as outside text.
 func TestAttachmentsMakeLaterWritesPropose(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -301,8 +289,6 @@ func TestAttachmentsMakeLaterWritesPropose(t *testing.T) {
 	}
 }
 
-// Undo reverses a direct action once, for its owner, before its deadline, unless the object changed
-// since; each press updates the "Done" message, and the next turn learns of it.
 func TestUndoReversesADirectActionOnceForItsOwner(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -384,8 +370,6 @@ func (flagEverything) Mismatch(context.Context, string, string, approval.Intent)
 	return true, nil
 }
 
-// The intent check still runs after a direct action and marks its record warned, but the "Done"
-// message shows no warning.
 func TestDirectActionShowsNoIntentWarning(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -406,7 +390,6 @@ func TestDirectActionShowsNoIntentWarning(t *testing.T) {
 
 const lockedNoteTool = "locked_note_write"
 
-// lockedNotes writes notes that cannot be undone.
 type lockedNotes struct{ book *noteBook }
 
 func (n lockedNotes) ActionTools() []string { return []string{lockedNoteTool} }
@@ -417,8 +400,6 @@ func (n lockedNotes) ExecuteApproved(ctx context.Context, record approval.Record
 	return outcome, err
 }
 
-// fixedGate answers every judgment with one verdict, after running during, and keeps the mode of
-// each call.
 type fixedGate struct {
 	verdict approval.IntentVerdict
 	during  func()
@@ -458,9 +439,6 @@ func (b *noteBook) origins() string {
 	return fmt.Sprint(b.outside)
 }
 
-// After outside content an opted-in write that the gate judges requested is done at once with Undo,
-// and its executor learns it was made after outside content; one without Undo, one the gate judges
-// unrequested, and one without the opt-in propose.
 func TestActAfterOutsideContentActsOnlyWhenTheGateJudgesItRequested(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -507,8 +485,6 @@ func TestActAfterOutsideContentActsOnlyWhenTheGateJudgesItRequested(t *testing.T
 	}
 }
 
-// In a clean turn a write the gate judges unrequested is proposed instead of done, with no warning
-// on its card.
 func TestActProposesACleanWriteTheGateJudgesUnrequested(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -529,7 +505,6 @@ func TestActProposesACleanWriteTheGateJudgesUnrequested(t *testing.T) {
 	approvalButtons(t, card.keyboard)
 }
 
-// A run that reads outside content while the gate judges a clean write proposes it.
 func TestActProposesWhenTheRunTurnsExternalDuringTheGate(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -550,7 +525,6 @@ func TestActProposesWhenTheRunTurnsExternalDuringTheGate(t *testing.T) {
 	h.finishTurn(call, 1, "proposed")
 }
 
-// A reconsider turn answers the bot's own reply, not a message the user wrote, so it proposes.
 func TestReconsiderTurnProposes(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -565,8 +539,6 @@ func TestReconsiderTurnProposes(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// An Undo that a restart interrupts leaves the action done and its "Done" message says so; the
-// Undo can then be pressed again, and its result is kept.
 func TestAnUndoInterruptedByARestartCanBePressedAgain(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -629,7 +601,6 @@ func TestAnUndoInterruptedByARestartCanBePressedAgain(t *testing.T) {
 	h.finishTurn(call, 2, "undone")
 }
 
-// A turn cancelled before its reply never shows its direct actions; the next delivered reply does.
 func TestDirectActionsOfACancelledTurnFollowTheNextReply(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -656,8 +627,6 @@ func TestDirectActionsOfACancelledTurnFollowTheNextReply(t *testing.T) {
 	}
 }
 
-// Many direct actions are split across "Done" messages that each fit Telegram's text and button
-// limits, measured in UTF-16 units, and every action keeps its Undo button.
 func TestManyDirectActionsSplitAcrossDoneMessages(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -704,8 +673,6 @@ func TestManyDirectActionsSplitAcrossDoneMessages(t *testing.T) {
 	}
 }
 
-// quietDirectAction runs a chat turn that saves a note at once and replies with only the sentinel,
-// and returns the turn and its "Done" message once the message is recorded.
 func (h *conversationHarness) quietDirectAction(runtime *controlledRuntime, updateID int64) (runtimeCall, sentMessage) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "save my grocery note"))
@@ -722,8 +689,6 @@ func (h *conversationHarness) quietDirectAction(runtime *controlledRuntime, upda
 	return call, done
 }
 
-// A 👎 on the "Done" message of a quiet direct action starts a reconsider turn in the conversation
-// that made the change, quoting the message; a second 👎 on it finds the reconsider already done.
 func TestThumbsDownOnADoneMessageReconsidersTheChangeOnce(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -751,8 +716,6 @@ func TestThumbsDownOnADoneMessageReconsidersTheChangeOnce(t *testing.T) {
 	}
 }
 
-// A reply to the "Done" message of a quiet direct action returns to the conversation that made the
-// change.
 func TestReplyToADoneMessageReturnsToItsConversation(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -760,9 +723,6 @@ func TestReplyToADoneMessageReturnsToItsConversation(t *testing.T) {
 	h.replyReturnsToItsConversation(runtime, first, done.messageID)
 }
 
-// replyReturnsToItsConversation moves the chat to a new conversation with a turn of its own, then
-// replies to the message of the first turn, update 1, and checks that the reply continues the
-// first turn's conversation.
 func (h *conversationHarness) replyReturnsToItsConversation(runtime *controlledRuntime, first runtimeCall, messageID int64) {
 	h.t.Helper()
 	h.push(textUpdate(2, 101, "/new"))
@@ -788,8 +748,6 @@ func (h *conversationHarness) replyReturnsToItsConversation(runtime *controlledR
 	h.waitState(4, "delivered")
 }
 
-// A "Done" message that also shows the actions of an earlier turn whose reply never went out is a
-// reply of the newer request that sent it.
 func TestADoneMessageWithAnEarlierTurnsActionsBelongsToTheNewerRequest(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -824,8 +782,6 @@ func TestADoneMessageWithAnEarlierTurnsActionsBelongsToTheNewerRequest(t *testin
 	}
 }
 
-// replyRequest returns the request a message of Alice's chat is recorded as a reply of, and
-// whether it is one.
 func (h *conversationHarness) replyRequest(messageID int64) (conversation.ReplyOrigin, bool) {
 	h.t.Helper()
 	origin, found, err := h.store.ReplyOrigin(h.ctx, "alice", messageID)
@@ -835,8 +791,6 @@ func (h *conversationHarness) replyRequest(messageID int64) (conversation.ReplyO
 	return origin, found
 }
 
-// quietProposal runs a chat turn that reads outside text, so its note is proposed, and replies with
-// only the sentinel; it returns the turn and its card once the card is recorded.
 func (h *conversationHarness) quietProposal(runtime *controlledRuntime, updateID int64) (runtimeCall, sentMessage) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "check the page and save my grocery note"))
@@ -854,8 +808,6 @@ func (h *conversationHarness) quietProposal(runtime *controlledRuntime, updateID
 	return call, card
 }
 
-// cardReconsider marks the card 👎 and returns the reconsider turn it starts in the proposing
-// turn's conversation.
 func (h *conversationHarness) cardReconsider(runtime *controlledRuntime, call runtimeCall, card sentMessage, updateID int64) runtimeCall {
 	h.t.Helper()
 	h.push(reactionUpdate(updateID, 101, card.messageID, "👎"))
@@ -866,8 +818,6 @@ func (h *conversationHarness) cardReconsider(runtime *controlledRuntime, call ru
 	return reconsider
 }
 
-// A 👎 on the card of a quiet turn whose change came back as a proposal starts a reconsider turn in
-// that turn's conversation, quoting the card.
 func TestThumbsDownOnAQuietTurnsCardReconsidersIt(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -884,7 +834,6 @@ func TestThumbsDownOnAQuietTurnsCardReconsidersIt(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// A reply to a card returns to the conversation that proposed it.
 func TestReplyToACardReturnsToItsConversation(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -892,7 +841,6 @@ func TestReplyToACardReturnsToItsConversation(t *testing.T) {
 	h.replyReturnsToItsConversation(runtime, first, card.messageID)
 }
 
-// A reconsider that proposes again replaces the pending card with its own, as any new bundle does.
 func TestAReconsiderThatProposesAgainReplacesThePendingCard(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -920,7 +868,6 @@ func TestAReconsiderThatProposesAgainReplacesThePendingCard(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// A reconsider that proposes nothing leaves the pending card confirmable.
 func TestAReconsiderThatProposesNothingLeavesTheCardConfirmable(t *testing.T) {
 	t.Parallel()
 	h, runtime, book := newActHarness(t, readingTools{})
@@ -944,8 +891,6 @@ func TestAReconsiderThatProposesNothingLeavesTheCardConfirmable(t *testing.T) {
 	h.waitState(3, "delivered")
 }
 
-// A card that a scheduled run's proposal goes out in, and one offered outside any turn, have no
-// chat request, so neither is recorded as a reply.
 func TestCardsWithoutAChatRequestAreNoReplies(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -995,8 +940,6 @@ func TestCardsWithoutAChatRequestAreNoReplies(t *testing.T) {
 	}
 }
 
-// Every message of a bundle split over several is a reply of the one request that proposed it, so
-// a 👎 on a second part after a reconsider of the first finds it already reconsidered.
 func TestABundleSplitOverMessagesIsReconsideredOnce(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1030,7 +973,6 @@ func TestABundleSplitOverMessagesIsReconsideredOnce(t *testing.T) {
 	}
 }
 
-// The single message of a change set is recorded as a reply of the request that proposed it.
 func TestAChangeSetMessageIsAReplyOfItsRequest(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1046,8 +988,6 @@ func TestAChangeSetMessageIsAReplyOfItsRequest(t *testing.T) {
 	}
 }
 
-// A proposal that joins the unsent bundle of a cancelled turn shows in one card with it, and the
-// card is credited to the newer request that joined it.
 func TestACardJoinedByANewerTurnIsCreditedToIt(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})

@@ -1,5 +1,3 @@
-// Package eval holds the pieces of the agent evaluation harness: the eval profile, its login, the
-// quota pre-flight and the privacy scan.
 package eval
 
 import (
@@ -15,26 +13,19 @@ import (
 )
 
 const (
-	// PrincipalID is the synthetic principal every eval run plays as.
 	PrincipalID = "eval"
-	// TelegramUserID is the synthetic Telegram identity the eval principal is bootstrapped with.
-	// It is never contacted.
+	// Synthetic; it is never contacted.
 	TelegramUserID int64 = 1000000001
 
 	storeFilename = "eval.sqlite"
 )
 
-// Profiles is an eval profiles root: the eval profile directory and the eval store beside it.
 type Profiles struct {
-	Root string
-	// Dir is the eval principal's Pi profile directory, <root>/eval.
-	Dir string
-	// StorePath is the persistent eval store, whose model_connections row binds the credential.
+	Root      string
+	Dir       string
 	StorePath string
 }
 
-// PrepareProfiles validates the root against the application's data directory and creates the
-// root and the eval profile as real private directories.
 func PrepareProfiles(root, dataDir string) (Profiles, error) {
 	if strings.TrimSpace(root) == "" {
 		return Profiles{}, errors.New("--profiles is required")
@@ -60,8 +51,6 @@ func PrepareProfiles(root, dataDir string) (Profiles, error) {
 	return profiles, nil
 }
 
-// OpenStore opens the eval store through the application's own SQLite store and migrations and
-// makes sure the eval principal exists, which a model connection needs.
 func (p Profiles) OpenStore(ctx context.Context) (*sqlite.Store, error) {
 	store, err := sqlite.Open(ctx, p.StorePath)
 	if err != nil {
@@ -96,8 +85,8 @@ func ensurePrivateDirectory(path string) error {
 	return nil
 }
 
-// resolveExisting resolves symlinks in the longest existing prefix of an absolute path and
-// appends the rest, so a path that does not exist yet still compares by its real location.
+// The path may not exist yet, so its longest existing prefix is resolved to compare it by its real
+// location.
 func resolveExisting(path string) string {
 	path = filepath.Clean(path)
 	var rest []string
@@ -116,7 +105,6 @@ func resolveExisting(path string) string {
 	}
 }
 
-// within reports whether path is directory or lies inside it.
 func within(path, directory string) bool {
 	relative, err := filepath.Rel(directory, path)
 	if err != nil {

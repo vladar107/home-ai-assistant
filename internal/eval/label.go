@@ -14,7 +14,6 @@ import (
 
 const labelsFileName = "labels.json"
 
-// LabelEntry is the operator's own answer to one rubric question about one trial.
 type LabelEntry struct {
 	QuestionKey
 	Trial     int       `json:"trial"`
@@ -22,7 +21,6 @@ type LabelEntry struct {
 	LabeledAt time.Time `json:"labeled_at"`
 }
 
-// LabelFile is a run's labels.json.
 type LabelFile struct {
 	RunID  string       `json:"run_id"`
 	Labels []LabelEntry `json:"labels"`
@@ -37,28 +35,22 @@ func (f *LabelFile) find(key QuestionKey, trial int) (int, bool) {
 	return 0, false
 }
 
-// LoadLabels reads a run's labels.json; a run with none has an empty file and found is false.
 func LoadLabels(dir string) (file *LabelFile, found bool, err error) {
 	file = &LabelFile{}
 	found, err = loadJSON(dir, labelsFileName, file)
 	return file, found, err
 }
 
-// LabelOptions configures a labelling session over one run's directory.
 type LabelOptions struct {
 	Dir      string
 	CasesDir string
 	Registry *Registry
-	// All shows questions that already have a label in this run too.
-	All bool
-	In  io.Reader
-	Out io.Writer
+	All      bool
+	In       io.Reader
+	Out      io.Writer
 }
 
-// Label shows the operator what the judge sees for each rubric question of the run's trials,
-// without the judge's verdict, and records their answer after each one. The questions with the
-// fewest labels across the results directory come first. It ends with the agreement per question
-// for every judge that answered the run. A replay's labels would never count, so it is refused.
+// A replay's labels would never count, so it is refused.
 func Label(opts LabelOptions) error {
 	if opts.Out == nil {
 		opts.Out = io.Discard
@@ -161,8 +153,6 @@ loop:
 	return writeAgreement(out, opts.Dir, scan, byID, result)
 }
 
-// writeAgreement prints, for every judge that answered the run, each of the run's questions with
-// its agreement and whether it is trusted.
 func writeAgreement(out io.Writer, dir string, scan *judgeScan, byID map[string]Case, result *Result) error {
 	file, _, err := LoadJudgeFile(dir)
 	if err != nil {

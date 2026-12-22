@@ -16,8 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 )
 
-// A lookup sends the key only in RapidAPI's headers, asks for no image, position, or flight plan,
-// and reads the fixture's leg; a malformed number sends nothing.
 func TestLookupSendsTheKeyInHeadersAndAsksForNothingBilledExtra(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -91,8 +89,6 @@ func TestFixturesReadAsTheirCases(t *testing.T) {
 	}
 }
 
-// A repeat within five minutes is served from the cache, whoever asks; a 204 is not found and is
-// cached too.
 func TestCacheServesARepeatAndNoContentIsNotFound(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -120,8 +116,6 @@ func TestCacheServesARepeatAndNoContentIsNotFound(t *testing.T) {
 	}
 }
 
-// Every attempt, retries included, is reserved before it goes out, and requests are spaced two
-// seconds apart.
 func TestRetriedAttemptsCostUnitsAndRequestsAreSpaced(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -138,7 +132,6 @@ func TestRetriedAttemptsCostUnitsAndRequestsAreSpaced(t *testing.T) {
 	}
 }
 
-// Concurrent lookups at the limit reserve no more than it, and only the reserved ones are sent.
 func TestConcurrentLookupsNeverReservePastTheBudget(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -166,8 +159,6 @@ func TestConcurrentLookupsNeverReservePastTheBudget(t *testing.T) {
 	}
 }
 
-// The household budget, the tool's share, and one user's share each refuse without a request, and
-// the counts survive a restart on the same database.
 func TestBudgetsRefuseWithoutARequestAndSurviveARestart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -186,7 +177,6 @@ func TestBudgetsRefuseWithoutARequestAndSurviveARestart(t *testing.T) {
 		t.Fatalf("requests = %d", h.fake.Count())
 	}
 
-	// A restart on the same database keeps every count.
 	if err := h.store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +194,6 @@ func TestBudgetsRefuseWithoutARequestAndSurviveARestart(t *testing.T) {
 		!strings.Contains(flights.ModelText(err), "tracked trips are still followed") {
 		t.Fatalf("the tool's share = %v", err)
 	}
-	// Tracking may spend the rest of the household budget, and no more.
 	for index := range 120 {
 		if _, err := h.lookup(fmt.Sprintf("EX%d", 1000+index), flights.PurposeTracking, ""); err != nil {
 			t.Fatalf("tracking lookup %d: %v", index, err)
@@ -222,7 +211,6 @@ func TestBudgetsRefuseWithoutARequestAndSurviveARestart(t *testing.T) {
 		t.Fatalf("units left = %d %v %v", left, until, err)
 	}
 
-	// The next period starts on the reset day, with every count back at zero.
 	h.clock.Set(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	if _, err := h.lookup("EX2000", flights.PurposeTracking, ""); err != nil {
 		t.Fatalf("in the next period: %v", err)
@@ -256,15 +244,12 @@ func TestPeriodsStartOnTheResetDay(t *testing.T) {
 	if !start.Equal(time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("on the reset day the period starts = %v", start)
 	}
-	// A reset day past a month's end falls on its last day.
 	start, end = flights.NewBudget(340, 31).Period(time.Date(2027, 2, 28, 12, 0, 0, 0, time.UTC))
 	if !start.Equal(time.Date(2027, 2, 28, 0, 0, 0, 0, time.UTC)) || !end.Equal(time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("short month period = %v to %v", start, end)
 	}
 }
 
-// The marketplace's own word that the quota is spent stops lookups: a remaining count below one
-// lookup after the answer, or a quota refusal, which is not retried.
 func TestTheMarketplaceQuotaStopsLookups(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -287,8 +272,6 @@ func TestTheMarketplaceQuotaStopsLookups(t *testing.T) {
 	}
 }
 
-// Each failure is one sentence for the model and the log that carries neither the key nor the
-// body; a refused key stops every later lookup until restart.
 func TestFailuresAreOneSentenceWithoutTheKeyOrBody(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -324,9 +307,8 @@ func TestFailuresAreOneSentenceWithoutTheKeyOrBody(t *testing.T) {
 	}
 }
 
-// AeroDataBox answers 402 once the plan's units are spent: lookups stop as for a spent budget.
-// RapidAPI answers 403 for a key not subscribed to the API: it is not retried, and every later
-// lookup is skipped and reported as unavailable.
+// AeroDataBox answers 402 once the plan's units are spent, and RapidAPI 403 for a key not
+// subscribed to the API.
 func TestPaymentRequiredPausesAndForbiddenStopsLookups(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -356,8 +338,6 @@ func TestPaymentRequiredPausesAndForbiddenStopsLookups(t *testing.T) {
 	}
 }
 
-// Callers asking for the same flight at once share one request; a different flight is asked
-// for on its own.
 func TestConcurrentIdenticalLookupsShareOneRequest(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -387,8 +367,6 @@ func TestConcurrentIdenticalLookupsShareOneRequest(t *testing.T) {
 	}
 }
 
-// A flight without a scheduled departure is left out of the answer, which fails only when no
-// flight in it is usable.
 func TestALegWithoutAScheduleIsSkipped(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

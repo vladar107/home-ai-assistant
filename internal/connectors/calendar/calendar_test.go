@@ -317,9 +317,6 @@ var (
 	continuationLine = regexp.MustCompile(`call again with start (\S+) `)
 )
 
-// pageThrough follows the continuation each result states until a result has none. Every result
-// must fit the declared cap and show no event starting at or after its continuation; starts maps
-// event ids to their start. It returns every event id seen and the number of calls.
 func pageThrough(t *testing.T, h *harness, arguments map[string]any, starts map[string]time.Time) (map[string]bool, int) {
 	t.Helper()
 	limit := eventsResultCap(t)

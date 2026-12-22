@@ -216,7 +216,6 @@ func checkSources(t *testing.T, sources map[string]string) []string {
 	return checkModule(fset, packages)
 }
 
-// message is a package-level locale.T or locale.N and what a call on it must satisfy.
 type message struct {
 	needed  int
 	indexed bool
@@ -310,8 +309,6 @@ func checkModule(fset *token.FileSet, packages map[string][]*ast.File) []string 
 	return problems
 }
 
-// receiverKey names the package-level message an expression refers to, as "import path.Name";
-// the key is empty for anything else, such as a local variable that shadows a message.
 func receiverKey(expr ast.Expr, importPath string, imports map[string]string, topLevel map[*ast.ValueSpec]bool) (key, label string) {
 	switch expr := expr.(type) {
 	case *ast.Ident:
@@ -331,7 +328,6 @@ func receiverKey(expr ast.Expr, importPath string, imports map[string]string, to
 	return "", ""
 }
 
-// localeName is the name the file imports this package under, empty when it does not.
 func localeName(file *ast.File, report func(token.Pos, string, ...any)) string {
 	for _, spec := range file.Imports {
 		imported, _ := strconv.Unquote(spec.Path.Value)
@@ -349,8 +345,6 @@ func localeName(file *ast.File, report func(token.Pos, string, ...any)) string {
 	return ""
 }
 
-// isLocaleCall returns "T" or "N" when the call is locale.T or locale.N, or T or N inside the
-// package itself.
 func isLocaleCall(call *ast.CallExpr, name, pkg string) string {
 	switch fun := call.Fun.(type) {
 	case *ast.SelectorExpr:
@@ -433,8 +427,6 @@ func constantString(expr ast.Expr) (string, bool) {
 	return "", false
 }
 
-// parseVerbs returns the sorted "argument:verb" pairs of a format, how many arguments it takes,
-// and whether it uses explicit indexes.
 func parseVerbs(format string) (verbs []string, needed int, indexed bool, err error) {
 	arg := 1
 	runes := []rune(format)

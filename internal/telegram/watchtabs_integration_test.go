@@ -14,7 +14,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// watchIconID is the magnifying glass among the icons the simulator offers in these tests.
 const watchIconID = "5000000000000000007"
 
 const (
@@ -22,8 +21,6 @@ const (
 	kettleCondition = "it costs less than 30 euros"
 )
 
-// watchChecks answers each watch's check with the observation set for it, or fails it, and answers
-// a watch nothing was set for with a state that triggers nothing.
 type watchChecks struct {
 	mu           sync.Mutex
 	observations map[string]watch.Observation
@@ -55,7 +52,6 @@ func (c *watchChecks) Evaluate(_ context.Context, _ string, checked watch.Watch,
 	return watch.Observation{State: "normal"}, nil
 }
 
-// triggered is a check that found what its watch waits for, in the given state.
 func triggered(state, headline string) watch.Observation {
 	return watch.Observation{State: state, Triggered: true, Headline: headline}
 }
@@ -65,8 +61,6 @@ type watchTabHarness struct {
 	checks *watchChecks
 }
 
-// newWatchTabHarness runs Alice's and Bob's chats with watches whose checks the test answers and
-// whose cycles it runs itself, with tabs on or off.
 func newWatchTabHarness(t *testing.T, topics bool) *watchTabHarness {
 	t.Helper()
 	runtime := newControlledRuntime()
@@ -82,7 +76,6 @@ func newWatchTabHarness(t *testing.T, topics bool) *watchTabHarness {
 	return &watchTabHarness{projectTabHarness: &projectTabHarness{conversationHarness: h, runtime: runtime, clock: clock}, checks: checks}
 }
 
-// kettleWatch is an agent watch that checks all day, every day, and tells of each trigger given.
 func kettleWatch(name string, triggers ...string) watch.Spec {
 	spec := agentWatch()
 	spec.Target.Name = name
@@ -91,7 +84,6 @@ func kettleWatch(name string, triggers ...string) watch.Spec {
 	return spec
 }
 
-// proposeArguments are watch_propose's arguments for kettleWatch.
 func proposeArguments(name string, triggers ...string) string {
 	return `{"kind":"agent","name":"` + name + `","check":{"instruction":"` + kettleCheck + `","condition":"` + kettleCondition +
 		`","interval_minutes":60},"triggers":["` + strings.Join(triggers, `","`) + `"]}`
@@ -106,8 +98,6 @@ func (h *watchTabHarness) storedWatch(id string) watch.Watch {
 	return stored
 }
 
-// wantWatchTab takes the next tab the bot made and checks it is the watch's, named after it,
-// recorded as fixed, and given the magnifying glass icon.
 func (h *watchTabHarness) wantWatchTab(name, watchID string) int64 {
 	h.t.Helper()
 	created := receive(h.t, h.ctx, h.tabs.created)
@@ -127,8 +117,6 @@ func (h *watchTabHarness) wantWatchTab(name, watchID string) int64 {
 	return created.threadID
 }
 
-// wantWatchSummary takes the next message and checks it is the watch's summary as the watch reads
-// now, in its tab, plain and without link previews, pinned silently and recorded.
 func (h *watchTabHarness) wantWatchSummary(threadID int64, watchID string) sentMessage {
 	h.t.Helper()
 	summary := h.nextMessage()
@@ -145,8 +133,6 @@ func (h *watchTabHarness) wantWatchSummary(threadID int64, watchID string) sentM
 	return summary
 }
 
-// wantSummaryEdit takes the next edit and checks it brings the summary up to what the watch reads
-// now.
 func (h *watchTabHarness) wantSummaryEdit(summary sentMessage, watchID string) string {
 	h.t.Helper()
 	edit, text := h.nextEdit(), watch.Summary(h.storedWatch(watchID))
@@ -156,8 +142,6 @@ func (h *watchTabHarness) wantSummaryEdit(summary sentMessage, watchID string) s
 	return text
 }
 
-// watchByTool has Alice ask for an agent watch in the main view, which is set up at once, and
-// returns its ID with the tab and the summary it got.
 func (h *watchTabHarness) watchByTool(updateID int64, name string, triggers ...string) (string, int64, sentMessage) {
 	h.t.Helper()
 	call := h.startTurn(updateID, 0, "tell me when it gets cheaper")
@@ -168,22 +152,17 @@ func (h *watchTabHarness) watchByTool(updateID int64, name string, triggers ...s
 	return id, tab, summary
 }
 
-// cycleAt moves the clock to the local time of the test's Monday and runs one watch cycle.
 func (h *watchTabHarness) cycleAt(local string) {
 	h.t.Helper()
 	h.clock.Set(h.t, "2026-09-28T"+local+":00+02:00")
 	h.watches.Cycle(h.ctx)
 }
 
-// nextAlert takes the next message, which must be a message of the watch with its buttons, and
-// waits until the watch service has kept it, as it does just after sending.
 func (h *watchTabHarness) nextAlert(watchID string) sentMessage {
 	h.t.Helper()
 	return h.nextAlerts(watchID)[watchID]
 }
 
-// nextAlerts takes one message of each watch, in whatever order one cycle sent them, and waits
-// until the watch service has kept each.
 func (h *watchTabHarness) nextAlerts(watchIDs ...string) map[string]sentMessage {
 	h.t.Helper()
 	alerts := make(map[string]sentMessage)
@@ -227,10 +206,6 @@ func (h *watchTabHarness) noWatchTab(watchID string) {
 	h.expectNoNewTab()
 }
 
-// An agent watch gets its own tab when it is set up, with its summary pinned. Every message of the
-// watch lands there: its alert, the notice that the condition ended, and the notice that it cannot
-// be checked. Another agent watch has another tab, a train watch keeps the Watches tab, and none of
-// what is watched reaches the logs.
 func TestEachAgentWatchHasATabOfItsOwn(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -293,9 +268,6 @@ func TestEachAgentWatchHasATabOfItsOwn(t *testing.T) {
 	}
 }
 
-// The summary and the tab's name follow every change to the watch: a new name renames the tab and
-// edits the summary, an Undo puts both back, a pause and a travel pause are said in the summary,
-// and a mute for today, which ends without a write, leaves it alone. A paused watch keeps its tab.
 func TestAWatchsSummaryAndTabNameFollowTheWatch(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -324,7 +296,6 @@ func TestAWatchsSummaryAndTabNameFollowTheWatch(t *testing.T) {
 	if text := h.wantSummaryEdit(summary, id); !strings.HasPrefix(text, "Kettle price\n") || strings.Contains(text, "travel") {
 		t.Fatalf("summary after Undo:\n%s", text)
 	}
-	// The "Done" message of the change loses its Undo button.
 	h.nextEdit()
 
 	h.checks.set(id, triggered("25", "The kettle costs 25 euros."))
@@ -371,9 +342,6 @@ func TestAWatchsSummaryAndTabNameFollowTheWatch(t *testing.T) {
 	h.expectNoNewTab()
 }
 
-// A removed watch's tab stays with its messages. Nothing is sent or edited there, and a
-// conversation started there is about nothing in particular. Undoing the removal brings the watch
-// back into the same tab with a fresh summary.
 func TestARemovedWatchKeepsItsTab(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -411,8 +379,6 @@ func TestARemovedWatchKeepsItsTab(t *testing.T) {
 	}
 }
 
-// A message that follows an alert still in a removed watch's tab is about that alert's watch, as a
-// reply to the alert of a removed watch is in the Watches tab.
 func TestAMessageAfterARemovedWatchsAlertIsAboutThatWatch(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -436,9 +402,6 @@ func TestAMessageAfterARemovedWatchsAlertIsAboutThatWatch(t *testing.T) {
 	}
 }
 
-// A watch that exists already gets its tab with its next message. While the tab cannot be made the
-// message goes to the Watches tab; once Telegram no longer has the tab the message that found it gone
-// makes the tab again with a fresh summary and lands there.
 func TestAWatchWhoseTabCannotBeHadFallsBackAndGetsItAgain(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -494,7 +457,6 @@ func TestAWatchWhoseTabCannotBeHadFallsBackAndGetsItAgain(t *testing.T) {
 	}
 }
 
-// With tabs off, an agent watch gets no tab or summary, and its alerts reach the main view.
 func TestAgentWatchesWithTabsOffStayInTheMainView(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, false)
@@ -515,8 +477,6 @@ func TestAgentWatchesWithTabsOffStayInTheMainView(t *testing.T) {
 	}
 }
 
-// Writing in a watch's tab is a conversation about the watch, named by its ID before its first
-// alert and by its name after it, with no "About" line for the tab's own watch.
 func TestAWatchsTabTalksAboutTheWatch(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -548,11 +508,6 @@ func TestAWatchsTabTalksAboutTheWatch(t *testing.T) {
 	}
 }
 
-// A conversation about the watch that is open in the Watches tab, started by replying to an alert
-// sent there before the watch had a tab, keeps the watch. A conversation that then starts in the
-// watch's new tab is about nothing in particular, making the tab moved nothing, and a reply to an
-// alert in the watch's tab is refused, naming the Watches tab. Once that conversation has ended,
-// the same reply is about the watch.
 func TestAWatchsTabLeavesAConversationOpenInTheWatchesTab(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -619,8 +574,6 @@ func TestAWatchsTabLeavesAConversationOpenInTheWatchesTab(t *testing.T) {
 	}
 }
 
-// A reply to the alert of another kind of watch works as before: its conversation is about that
-// watch, in the Watches tab, and neither the reply nor a pause gives the watch a tab or a summary.
 func TestAReplyToAnotherKindOfWatchStaysInTheWatchesTab(t *testing.T) {
 	t.Parallel()
 	h := newWatchTabHarness(t, true)
@@ -662,8 +615,6 @@ func TestAReplyToAnotherKindOfWatchStaysInTheWatchesTab(t *testing.T) {
 	}
 }
 
-// A restored agent watch gets a tab and a summary of its own at once, whatever the summary message
-// of the watch it was exported from.
 func TestARestoredAgentWatchGetsAFreshTab(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)

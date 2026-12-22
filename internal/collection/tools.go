@@ -33,16 +33,13 @@ const (
 	alterRename = "rename"
 	alterRemove = "remove"
 
-	// maximumAddRecords is how many records one collection_add takes, so a shopping list fits one
-	// call.
+	// Enough for a shopping list to fit one call.
 	maximumAddRecords = 20
-	// queryResultBytes is the result cap of collection_query; renderQuery stops listing records
-	// before it.
-	queryResultBytes = 64 << 10
-	queryTextBytes   = queryResultBytes - 2<<10
-	// maximumGroupLabelRunes clips a group's value, which may be a long text.
+	// renderQuery stops listing records before this cap.
+	queryResultBytes       = 64 << 10
+	queryTextBytes         = queryResultBytes - 2<<10
 	maximumGroupLabelRunes = 100
-	// actTimeout lets a change made at once run as long as one made after Confirm.
+	// Lets a change made at once run as long as one made after Confirm.
 	actTimeout = 45 * time.Second
 )
 
@@ -52,8 +49,8 @@ const guidance = "Collections: typed lists the user keeps with you, such as thin
 	"Answer counts, totals, and lists from its result instead of adding values up yourself, and query again with filters rather than reading every record. " +
 	"When the user names a Notion table, use Notion instead; collections are for lists kept here."
 
-// groupSummary names what a collection is not, since a model that sees only the summary otherwise
-// loads the group for a list the user keeps in Notion.
+// Names what a collection is not, since a model that sees only the summary otherwise loads the
+// group for a list the user keeps in Notion.
 const groupSummary = "Collections: lists the user keeps here, named in the message: add, check off, change, or remove items, ask about them, or start a new one. Not for a list in Notion."
 
 func writeGuidance() string {
@@ -182,10 +179,8 @@ var (
 	_ approval.Undoer   = (*Service)(nil)
 )
 
-// Contribute offers collection_create whenever changes can be proposed, and the other tools only
-// while the principal keeps a collection, so a user without any pays for one tool alone. That tool
-// stays direct: without a collection named in the message, a group summary drew requests for lists
-// kept elsewhere, such as in Notion.
+// A user without collections pays for one tool alone. That tool stays direct, because a group
+// summary drew requests for lists kept elsewhere, such as in Notion.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
 	collections, err := s.repository.ListCollections(ctx, principalID)
 	if err != nil {
@@ -284,8 +279,8 @@ type confirmedCreate struct {
 	Fields      []Field `json:"fields"`
 }
 
-// confirmedAlter is the collection's fields as they will be, with its last change as proposed, so
-// a collection changed before the press is not overwritten.
+// Holds the collection's last change as proposed, so a collection changed before the press is not
+// overwritten.
 type confirmedAlter struct {
 	CollectionID string    `json:"collection_id"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -309,7 +304,6 @@ type confirmedRemove struct {
 	RecordID     string `json:"record_id"`
 }
 
-// named finds the principal's collection by name; a refusal is text for the model.
 func (s *Service) named(ctx context.Context, principalID, name string) (Collection, string, error) {
 	collections, err := s.repository.ListCollections(ctx, principalID)
 	if err != nil {
@@ -324,7 +318,6 @@ func (s *Service) named(ctx context.Context, principalID, name string) (Collecti
 	return Collection{}, fmt.Sprintf("No collection is called %q. The user's collections: %s.", cleanLine(name), listNames(collections)), nil
 }
 
-// record finds a record of the collection by its id; a refusal is text for the model.
 func (s *Service) record(ctx context.Context, principalID string, collection Collection, recordID string) (Record, string, error) {
 	record, found, err := s.repository.LoadRecord(ctx, principalID, strings.TrimSpace(recordID))
 	if err != nil {
@@ -616,7 +609,6 @@ func (s *Service) proposeRemove(ctx context.Context, principalID string, call to
 	return s.act(ctx, principalID, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove a record from", TargetKind: "collection", TargetName: collection.Name}})
 }
 
-// act makes the change at once in a clean turn and proposes it otherwise.
 func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
 	return approvaltool.Act(ctx, s.proposer, s.logger, "collection.proposal.failed", principalID, proposal), nil
 }
@@ -625,9 +617,8 @@ func (s *Service) ActionTools() []string {
 	return []string{toolCreate, toolAlter, toolAdd, toolUpdate, toolRemove}
 }
 
-// ExecuteApproved makes the confirmed change. Everything is checked again against the collection
-// as it is now, and the approval's own ID names what it creates, so a second execution cannot
-// create anything twice.
+// Everything is checked again against the collection as it is now, and the approval's own ID names
+// what it creates, so a second execution cannot create anything twice.
 func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	switch record.Tool {
 	case toolCreate:
@@ -728,9 +719,6 @@ func (s *Service) executeAlter(ctx context.Context, record approval.Record) (app
 	return withUndo(doneOutcome(ctx, execChanged), undo), nil
 }
 
-// checkFieldChanges refuses fields that could not come from adding, renaming, and removing fields
-// of current as it is now: a kept field that changed its type or became required, a new field
-// under a key given out before, or a new required field in a collection that has records.
 func checkFieldChanges(current Collection, fields []Field) error {
 	for _, field := range fields {
 		index := slices.IndexFunc(current.Fields, func(existing Field) bool { return existing.Key == field.Key })
@@ -746,7 +734,6 @@ func checkFieldChanges(current Collection, fields []Field) error {
 	return nil
 }
 
-// removedKeys are the keys of before's fields that after no longer has.
 func removedKeys(before, after []Field) []string {
 	var keys []string
 	for _, field := range before {
@@ -757,7 +744,7 @@ func removedKeys(before, after []Field) []string {
 	return keys
 }
 
-// recordID names the index-th record an approval adds, the same on every execution.
+// The same on every execution, so a second one cannot add the record twice.
 func recordID(approvalID string, index int) string {
 	digest := sha256.Sum256([]byte(approvalID + ":" + strconv.Itoa(index)))
 	return hex.EncodeToString(digest[:8])
@@ -941,8 +928,6 @@ var (
 	}
 )
 
-// actionFailed keeps the English sentence for the record and the model, and the user's language
-// for the user.
 func actionFailed(ctx context.Context, reason string, message locale.Text, arguments ...any) *approval.ActionError {
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }
@@ -960,7 +945,6 @@ func withUndo(outcome approval.Outcome, undo json.RawMessage) approval.Outcome {
 	return outcome
 }
 
-// describeFieldIn is Field.Describe in the user's language; the model keeps reading Describe.
 func describeFieldIn(language locale.Language, f Field) string {
 	if language != locale.Russian {
 		return f.Describe()
@@ -987,7 +971,6 @@ func describeFieldsIn(language locale.Language, fields []Field) string {
 	return strings.Join(lines, "\n")
 }
 
-// describeValuesIn is describeValues in the user's language.
 func describeValuesIn(language locale.Language, c Collection, values map[string]json.RawMessage, location *time.Location) string {
 	if language != locale.Russian {
 		return describeValues(c, values, location)
@@ -1021,7 +1004,6 @@ func describeFields(fields []Field) string {
 	return strings.Join(lines, "\n")
 }
 
-// renderCollections is the principal's collections as the model reads them.
 func renderCollections(collections []Collection) string {
 	if len(collections) == 0 {
 		return "The user has no collections."
@@ -1037,9 +1019,8 @@ func renderCollections(collections []Collection) string {
 	return strings.Join(rendered, "\n\n")
 }
 
-// renderQuery is a query's result as the model reads it: the count, the totals, the groups, and
-// the records with their ids. Each part stops where the next line would pass the result cap, saying
-// how much it left out, so the broker never has to cut the result.
+// Each part stops before the result cap and says how much it left out, so the broker never has to
+// cut the result.
 func (s *Service) renderQuery(result Result) string {
 	var builder strings.Builder
 	fits := func(text string) bool { return builder.Len()+len(text) <= queryTextBytes }

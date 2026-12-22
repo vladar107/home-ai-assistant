@@ -27,24 +27,19 @@ var (
 	undoWatchingAgain = locale.T("Watching %s again; its earlier alerts are not kept.", "Наблюдение %s снова включено; прежние уведомления не сохраняются.")
 )
 
-// undoRefused is a refusal with the reason in English for the model and in the user's language.
 func undoRefused(ctx context.Context, reason string, user locale.Text) *approval.UndoRefusal {
 	return &approval.UndoRefusal{Reason: reason, UserReason: user.Format(ctx)}
 }
 
-// watchUndo reverses a direct watch action: UpdatedAt is when a create or an update left the
-// watch, Before the watch an update replaced, and Removed the whole watch a removal deleted.
 type watchUndo struct {
 	WatchID   string    `json:"watch_id"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 	Before    *Watch    `json:"before,omitempty"`
 	Removed   *Watch    `json:"removed,omitempty"`
-	// TravelChanged is true when the update changed the travel flag, which is then the only case an
-	// Undo restores it; an older payload lacks it and leaves the flag as it is.
+	// An older payload lacks this, and its Undo then leaves the travel flag as it is.
 	TravelChanged bool `json:"travel_changed,omitempty"`
 }
 
-// undoPayload is the payload that reverses a create, or an update of before, read back as stored.
 func (s *Service) undoPayload(ctx context.Context, principalID, watchID string, before *Watch, travelChanged bool) (json.RawMessage, error) {
 	watch, found, err := s.repository.LoadWatch(ctx, principalID, watchID)
 	if err != nil || !found {
@@ -53,10 +48,7 @@ func (s *Service) undoPayload(ctx context.Context, principalID, watchID string, 
 	return json.Marshal(watchUndo{WatchID: watchID, UpdatedAt: watch.UpdatedAt, Before: before, TravelChanged: travelChanged})
 }
 
-// Undo reverses a direct watch action: it deletes a created watch, puts back the definition an
-// update replaced, or recreates a removed watch under its own ID, whose window states and alerts
-// start fresh. A watch changed since, one that is gone, and a one-off whose date has passed are
-// refused.
+// A recreated watch keeps its ID, but its window states and alerts start fresh.
 func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.RawMessage) (approval.Outcome, error) {
 	var undo watchUndo
 	if err := json.Unmarshal(raw, &undo); err != nil || undo.WatchID == "" {
@@ -74,7 +66,6 @@ func (s *Service) Undo(ctx context.Context, record approval.Record, raw json.Raw
 	}
 }
 
-// unchanged loads the watch an Undo works on, refusing one that is gone or was changed since.
 func (s *Service) unchanged(ctx context.Context, principalID string, undo watchUndo) (Watch, error) {
 	watch, found, err := s.repository.LoadWatch(ctx, principalID, undo.WatchID)
 	if err != nil {

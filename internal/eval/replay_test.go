@@ -46,7 +46,6 @@ func TestReplayWithAChangedCheckChangesVerdictsWithoutAModel(t *testing.T) {
 	}
 	calls := f.runs.Load()
 
-	// Fix the strict check and tighten the loose one.
 	f.addCase("too-strict", "wrong-date", 1, echoes("reply:"))
 	f.addCase("too-loose", "wrong-date", 1, echoes("never said"))
 
@@ -87,7 +86,6 @@ func TestReplayWithAChangedCheckChangesVerdictsWithoutAModel(t *testing.T) {
 		t.Fatalf("replay selection = %+v, source's %+v", stored.Selection, source.Selection)
 	}
 
-	// The source run is untouched, and the replay itself can be replayed.
 	if again, err := eval.LoadResult(source.Dir); err != nil || again.Replayed || again.Summary.Overall != source.Summary.Overall {
 		t.Fatalf("source changed: %+v, %v", again, err)
 	}

@@ -13,7 +13,6 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// A turn that times out reads in Russian for a Russian user, and in English for one who never chose.
 // Serial: it has a 300 ms turn timeout.
 func TestTimedOutTurnRepliesInTheUsersLanguage(t *testing.T) {
 	runtime := newControlledRuntime()
@@ -35,7 +34,6 @@ func TestTimedOutTurnRepliesInTheUsersLanguage(t *testing.T) {
 	h.wantReply(202, 2, localetest.English(conversation.TimeoutReply))
 }
 
-// A provider's usage limit reads in Russian for a Russian user.
 func TestUsageLimitTurnRepliesInRussian(t *testing.T) {
 	t.Parallel()
 	profiles := filepath.Join(t.TempDir(), "profiles")
@@ -51,8 +49,6 @@ func TestUsageLimitTurnRepliesInRussian(t *testing.T) {
 	h.waitState(1, "delivered")
 }
 
-// A Russian user's background task card, progress and report read in Russian, while the notice the
-// model is told of the report stays English.
 func TestBackgroundTaskCardReadsInRussian(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -93,8 +89,6 @@ func TestBackgroundTaskCardReadsInRussian(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// A failed background task of a Russian user is reported in Russian, while the notice and the
-// task_result the model reads keep the English text.
 func TestFailedBackgroundTaskReachesTheModelInEnglish(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -133,7 +127,6 @@ func TestFailedBackgroundTaskReachesTheModelInEnglish(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// A Russian user's restore preview and its confirmation read in Russian.
 func TestRestorePreviewReadsInRussian(t *testing.T) {
 	t.Parallel()
 	source := newExportHarness(t)

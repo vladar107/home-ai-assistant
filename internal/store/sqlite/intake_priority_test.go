@@ -21,7 +21,6 @@ func intakeRecord(id, sourceRef, priority, update string) intake.Record {
 	}
 }
 
-// A row written before the priority columns existed reads as an action with no update.
 func TestIntakeRecordWithoutPriorityReadsAsAction(t *testing.T) {
 	t.Parallel()
 	store, ctx := openTestStore(t)
@@ -57,7 +56,6 @@ func TestIntakePriorityAndUpdateRoundTrip(t *testing.T) {
 	}
 }
 
-// intakeWithoutPriority exports as an earlier image did, before the priority columns.
 type intakeWithoutPriority struct{ export.Exporter }
 
 func (e intakeWithoutPriority) Section() export.Section {

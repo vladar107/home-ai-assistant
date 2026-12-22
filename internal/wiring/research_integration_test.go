@@ -35,9 +35,6 @@ func (r *modelRecorder) RunResearch(_ context.Context, _, _ string, model agentr
 	return turn.ScheduledReply{Text: `{"message":"","notes":""}`, External: true}, nil
 }
 
-// The Research turn runs on the Research model while the principal's subscription offers it, and
-// on the chat default when it does not, as a job's own model falls back; whether it starts external
-// reaches the engine.
 func TestResearchTurnsRunOnTheResearchModelOrFallBack(t *testing.T) {
 	t.Parallel()
 	want := agentruntime.ModelEffort{Model: "model-strong", Effort: "high"}
@@ -62,8 +59,6 @@ func TestResearchTurnsRunOnTheResearchModelOrFallBack(t *testing.T) {
 	}
 }
 
-// The Research run reads its switch from the principal's own Research job: on while the job is
-// enabled, off once it is paused, and off for a principal without one.
 func TestResearchSwitchReadsThePrincipalsJob(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

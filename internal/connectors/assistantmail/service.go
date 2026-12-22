@@ -1,7 +1,4 @@
-// Package assistantmail is the household's one assistant mailbox: a Gmail account that belongs to
-// the assistant, with a plus-tagged address for each principal. It polls the mailbox's history and
-// routes each new message to the principals it was addressed to. It reads with the mailbox's own
-// OAuth client, never with a principal's Google connection.
+// Reads with the mailbox's own OAuth client, never with a principal's Google connection.
 package assistantmail
 
 import (
@@ -32,44 +29,31 @@ const (
 	maximumJitter       = time.Minute
 )
 
-// Switch is each principal's Assistant mailbox switch, on by default for a principal the operator
-// gave a tag.
 var Switch = integration.Switch{Integration: Integration, Name: "Assistant mailbox", DefaultOn: true}
 
-// ErrUnavailable means Google rejected the mailbox's refresh token, or the token reads another
-// account than the configured address; nothing is read until the operator authorizes again and
-// restarts.
+// Nothing is read until the operator authorizes again and restarts.
 var ErrUnavailable = errors.New("the assistant mailbox is unavailable")
 
-// Telemetry counts polls, messages, failed token refreshes, and notices.
 type Telemetry interface {
 	RecordAssistantMailPoll(ctx context.Context, outcome string)
 	RecordAssistantMailMessage(ctx context.Context, result string)
 	RecordAssistantMailRefreshFailure(ctx context.Context, reason string)
-	// RecordAssistantMailNotice counts a principal's notice of new mail by outcome: sent, failed,
-	// mark_failed, no_chat, blocked, abandoned, or switched_off.
 	RecordAssistantMailNotice(ctx context.Context, outcome string)
-	// RecordAssistantMailTriage counts the threads triaged by outcome: silent, notified, fallback
-	// after a reply that could not be read, failed, or capped, listed untriaged past the daily limit.
 	RecordAssistantMailTriage(ctx context.Context, outcome string)
-	// RecordAssistantMailRoutineReply counts the routine replies triage tried, by outcome: sent,
-	// not_ours, sender, automated, group, invalid, limited, switched_off, or failed.
 	RecordAssistantMailRoutineReply(ctx context.Context, outcome string)
 }
 
-// Chats resolves the private chat of a principal who is still allowlisted and enabled, the only
-// place a notice goes.
+// The principal must still be allowlisted and enabled, and this private chat is the only place a
+// notice goes.
 type Chats interface {
 	ResolveActiveChat(ctx context.Context, principalID string) (int64, bool, error)
 }
 
-// Sender delivers a notice as plain text, so nothing in it is read as formatting.
+// Plain text, so nothing in a notice is read as formatting.
 type Sender interface {
 	SendPlainReply(ctx context.Context, chatID, replyToMessageID int64, text string) error
 }
 
-// TokenRefresher exchanges the mailbox's refresh token for an access token, with the mailbox's own
-// OAuth client.
 type TokenRefresher interface {
 	Refresh(ctx context.Context, refresh string) (google.Tokens, error)
 }
@@ -83,42 +67,35 @@ type Config struct {
 	Chats      Chats
 	Sender     Sender
 	Logger     *slog.Logger
-	// Languages gives each principal's interface language for their notices; nil writes English.
+	// Nil writes English.
 	Languages locale.Preferences
-	// Location is the household's time zone, the zone mail times are shown in; nil means UTC.
+	// Nil means UTC.
 	Location *time.Location
-	// Notices keeps each delivered notice for the principal's next turn; nil keeps none.
+	// Nil keeps none.
 	Notices *Notices
-	// Checker triages each thread's new mail, so only mail that needs the user is in a notice; nil
-	// lists every new message, untriaged.
+	// Nil lists every new message, untriaged.
 	Checker Checker
-	// Proposer records sends for the user's confirmation; nil offers no send tool.
+	// Nil offers no send tool.
 	Proposer Proposer
-	// Details reads each principal's own saved contact details, which a send's card names when the
-	// message shares them; required with Proposer.
+	// Required with Proposer.
 	Details personal.Reader
-	// Unattended records each routine reply triage sends without asking; nil offers no routine
-	// replies.
+	// Nil offers no routine replies.
 	Unattended Unattended
-	// Exposure tells a send proposal that its conversation has read outside content; nil never
-	// marks it.
-	Exposure ExposureChecker
-	// DisplayNames are the principals' full names, which the assistant signs its mail for.
+	// Nil never marks a send as proposed after outside content.
+	Exposure     ExposureChecker
 	DisplayNames map[string]string
-	// Assistant gives the assistant's Russian name and the gender of its Russian first person to
-	// the mail it writes; the zero value leaves both to the model.
+	// The zero value leaves the Russian name and gender to the model.
 	Assistant config.AssistantConfig
-	// Now is the clock of the routes, the switch states, and the cached access token; nil means
-	// time.Now.
+	// Nil means time.Now.
 	Now func() time.Time
-	// Jitter returns the extra wait before each poll; nil draws up to a minute at random.
+	// Nil draws up to a minute at random.
 	Jitter func() time.Duration
 }
 
 type Service struct {
 	mailbox   config.AssistantMailConfig
 	assistant config.AssistantConfig
-	// base is the mailbox's address as Gmail delivers to it, which tagged addresses are matched on.
+	// The address as Gmail delivers to it, which tagged addresses are matched on.
 	base       string
 	repository Repository
 	gmail      *gmail.Client
@@ -140,31 +117,26 @@ type Service struct {
 	now        func() time.Time
 	jitter     func() time.Duration
 
-	// rejected is set once Google refused the refresh token, and wrongAccount once the token turned
-	// out to read another account than the configured address; no Google call is made after either.
-	rejected     atomic.Bool
-	wrongAccount atomic.Bool
-	// accountChecked is set once a profile read confirmed the token reads the configured address.
+	// No Google call is made after either is set.
+	rejected       atomic.Bool
+	wrongAccount   atomic.Bool
 	accountChecked atomic.Bool
 
 	tokenMu sync.Mutex
 	access  string
 	expiry  time.Time
 
-	// pollMu keeps the loop and a direct Poll from running at once, and guards failures,
-	// relistAfter, and observed.
-	pollMu sync.Mutex
-	// failures counts the polls in a row that failed on each message.
+	// Keeps the loop and a direct Poll from running at once, and guards failures, relistAfter, and
+	// observed.
+	pollMu   sync.Mutex
 	failures map[string]int
-	// relistAfter is the start of the last recovery's window, listed again by the next poll; zero
-	// when there is none.
+	// The start of the last recovery's window, which the next poll lists again; zero when there is
+	// none.
 	relistAfter time.Time
-	// observed is each tagged principal's switch as the running poll found it; a principal
-	// missing from it counts as off.
+	// A principal missing from it counts as off.
 	observed map[string]SwitchState
 
-	// triageMu guards triages, the state of each principal's triage of new mail; triageWG counts the
-	// triages running.
+	// triageMu guards triages.
 	triageMu sync.Mutex
 	triages  map[string]*triageState
 	triageWG sync.WaitGroup
@@ -220,7 +192,6 @@ func NewService(cfg Config) (*Service, error) {
 	}, nil
 }
 
-// SetTelemetry counts polls, messages, and failed refreshes from now on.
 func (s *Service) SetTelemetry(telemetry Telemetry) {
 	if telemetry != nil {
 		s.telemetry = telemetry
@@ -231,8 +202,7 @@ func (s *Service) Descriptor() module.Descriptor {
 	return module.Descriptor{ID: Integration, Version: "0.1.0", Kind: module.KindConnector}
 }
 
-// Start begins polling: once after the jitter, then every poll interval plus the jitter. It
-// refuses while a loop a timed-out Shutdown left behind is still running.
+// Refuses while a loop that a timed-out Shutdown left behind is still running.
 func (s *Service) Start(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -284,13 +254,10 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// Available reports whether the mailbox can be read: false once Google rejected its refresh token
-// or the token turned out to read another account.
 func (s *Service) Available() bool {
 	return !s.rejected.Load() && !s.wrongAccount.Load()
 }
 
-// Unavailable says why the mailbox cannot be read until the operator acts, or "" while it can.
 func (s *Service) Unavailable() string {
 	switch {
 	case s.wrongAccount.Load():
@@ -323,8 +290,7 @@ func (s *Service) loop(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// accessToken returns the cached access token, refreshing it within a minute of its expiry or
-// when forced. A refresh token Google rejects makes the mailbox unavailable until restart.
+// A refresh token Google rejects makes the mailbox unavailable until restart.
 func (s *Service) accessToken(ctx context.Context, force bool) (string, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
@@ -352,8 +318,6 @@ func (s *Service) accessToken(ctx context.Context, force bool) (string, error) {
 	return s.access, nil
 }
 
-// call runs one Gmail request with the access token, refreshing the token once and repeating the
-// request when Gmail answers 401.
 func (s *Service) call(ctx context.Context, request func(access string) error) error {
 	access, err := s.accessToken(ctx, false)
 	if err != nil {
@@ -370,7 +334,6 @@ func (s *Service) call(ctx context.Context, request func(access string) error) e
 	return request(access)
 }
 
-// principals returns the principals the operator gave a tag, in order.
 func (s *Service) principals() []string {
 	principals := make([]string, 0, len(s.mailbox.Tags))
 	for principal := range s.mailbox.Tags {
@@ -380,7 +343,6 @@ func (s *Service) principals() []string {
 	return principals
 }
 
-// address returns the principal's current address on the mailbox, or false without a tag.
 func (s *Service) address(principalID string) (string, bool) {
 	tag, found := s.mailbox.CurrentTag(principalID)
 	if !found {
@@ -390,7 +352,6 @@ func (s *Service) address(principalID string) (string, bool) {
 	return local + "+" + tag + "@" + domain, true
 }
 
-// Address returns the principal's current address on the mailbox, or false without a tag.
 func (s *Service) Address(principalID string) (string, bool) { return s.address(principalID) }
 
 type noTelemetry struct{}

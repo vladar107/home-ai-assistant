@@ -20,8 +20,7 @@ var (
 	WatchPausedReply = locale.T("Paused. Resume it in /jobs.", "Приостановлено. Возобнови его в /jobs.")
 )
 
-// WatchController is implemented by the watch service; nil leaves watches out of /jobs and
-// ignores alert buttons.
+// Nil leaves watches out of /jobs and ignores alert buttons.
 type WatchController interface {
 	Watches(context.Context, string) ([]watch.Watch, error)
 	SetEnabled(context.Context, string, string, bool) (bool, error)
@@ -31,7 +30,6 @@ type WatchController interface {
 	DescribeState(context.Context, watch.Watch) string
 }
 
-// WatchAlertSender delivers watch alerts with their Mute today and Pause buttons.
 type WatchAlertSender struct {
 	Client *Client
 }
@@ -44,7 +42,6 @@ func (w WatchAlertSender) SendAlert(ctx context.Context, chatID int64, watchID, 
 	return message.MessageID, message.MessageThreadID, err
 }
 
-// parseWatchCallback accepts only the fixed alert button vocabulary.
 func parseWatchCallback(data string) (string, string, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return "", "", false
@@ -59,8 +56,7 @@ func parseWatchCallback(data string) (string, string, bool) {
 	return parts[1], parts[2], true
 }
 
-// processWatchPress mutes or pauses the principal's own watch and replaces the alert's buttons with
-// the outcome. Both actions only set state, so a retried press changes nothing more.
+// Both actions only set state, so a retried press changes nothing more.
 func (s *Service) processWatchPress(ctx context.Context, callback *CallbackQuery, principalID, action, watchID string) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "watch." + action}
 	var changed bool

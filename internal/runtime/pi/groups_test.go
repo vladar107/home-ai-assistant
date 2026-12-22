@@ -24,7 +24,6 @@ const (
 	archiveGuidance = "Restore guidance: archive_restore brings an item back."
 )
 
-// groupedProvider offers echo_tool directly and archive_restore in the deferred archive group.
 type groupedProvider struct {
 	echoProvider
 }
@@ -119,7 +118,6 @@ func TestUnattendedRunsDeclareEveryToolDirectly(t *testing.T) {
 }
 
 func TestSetWithoutGroupsRunsAsBeforeGroupsExisted(t *testing.T) {
-	// A set as the broker built it before groups: no Group on any definition and no Groups.
 	set, _ := groupedSet(t)
 	plain := agentruntime.ToolSet{
 		Definitions: []agentruntime.ToolDefinition{{Name: "echo_tool", Description: "Echo the text back.", InputSchema: json.RawMessage(echoSchema)}},

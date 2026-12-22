@@ -17,7 +17,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
 
-// runRecorder is a job handler and a chat that keep whose runs they saw.
 type runRecorder struct {
 	mu    sync.Mutex
 	ran   []string
@@ -43,8 +42,6 @@ func (r *runRecorder) SendMessageDraft(context.Context, int64, int64, string, bo
 	return nil
 }
 
-// A user taken out of the users file gets no scheduled run after the next start: the run is
-// skipped before its turn, so neither their chat nor their subscription is used.
 func TestScheduledRunSkipsAUserRemovedFromTheUsersFile(t *testing.T) {
 	ctx := t.Context()
 	alice := identity.ConfiguredPrincipal{ID: "alice", DisplayName: "Alice", TelegramUserID: 101}

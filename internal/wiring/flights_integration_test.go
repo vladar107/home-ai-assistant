@@ -26,46 +26,37 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/trip"
 )
 
-// departs is when the made-up flight EX123 is scheduled to leave Example City (XAA, Lisbon time,
-// UTC in November) for Other City (XBB, Athens time, UTC+2); it lands at 17:55 UTC.
+// EX123 leaves at 13:40 UTC from a zone at UTC in November and lands at 17:55 UTC in one at UTC+2.
 var (
 	departs = time.Date(2026, 11, 9, 13, 40, 0, 0, time.UTC)
 	arrives = time.Date(2026, 11, 9, 17, 55, 0, 0, time.UTC)
 )
 
-// fakeLeg is what the fake AeroDataBox reports for EX123 right now.
 type fakeLeg struct {
-	status   string
-	revised  time.Time
-	arrival  time.Time
-	runway   time.Time
-	gate     string
-	terminal string
-	live     bool
-	divertTo bool
-	// departureScheduled and arrivalScheduled replace the leg's schedule when set.
+	status             string
+	revised            time.Time
+	arrival            time.Time
+	runway             time.Time
+	gate               string
+	terminal           string
+	live               bool
+	divertTo           bool
 	departureScheduled time.Time
 	arrivalScheduled   time.Time
 	arrivalRunway      time.Time
 }
 
-// flightProvider stands in for AeroDataBox at its HTTP boundary: it answers lookups of EX123 for
-// its origin-local day, or for its arrival's day when asked for either end, from the current
-// fakeLeg, can fail or hang, and counts what it was asked.
 type flightProvider struct {
-	t      *testing.T
-	server *httptest.Server
-	mu     sync.Mutex
-	leg    fakeLeg
-	// others are more legs under the number on the day, answered before leg.
-	others []fakeLeg
-	fail   bool
-	hang   bool
-	asked  []string
-	// now is the fixture's clock, which times each request.
-	now   func() time.Time
-	times []time.Time
-	// arrived hears of each request as it arrives, when set.
+	t       *testing.T
+	server  *httptest.Server
+	mu      sync.Mutex
+	leg     fakeLeg
+	others  []fakeLeg
+	fail    bool
+	hang    bool
+	asked   []string
+	now     func() time.Time
+	times   []time.Time
 	arrived chan struct{}
 }
 
@@ -134,7 +125,6 @@ func (p *flightProvider) requests() []string {
 	return slices.Clone(p.asked)
 }
 
-// offsets are when each request came, as minutes from the departure.
 func (p *flightProvider) offsets() []int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -229,7 +219,6 @@ type tabMessage struct {
 	urgent                    bool
 }
 
-// tabSender records what reaches each trip's tab.
 type tabSender struct {
 	mu   sync.Mutex
 	sent []tabMessage
@@ -244,7 +233,6 @@ func (s *tabSender) Send(ctx context.Context, principalID, tripID, text string) 
 
 func (s *tabSender) TripTab(context.Context, string, string) (int64, error) { return 0, nil }
 
-// flightTexts are the flight messages sent so far, without trip notices.
 func (s *tabSender) flightTexts(principalID string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -257,7 +245,6 @@ func (s *tabSender) flightTexts(principalID string) []string {
 	return texts
 }
 
-// urgent says which of the principal's flight messages were sent with sound.
 func (s *tabSender) urgent(principalID string) []bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -270,16 +257,13 @@ func (s *tabSender) urgent(principalID string) []bool {
 	return urgent
 }
 
-// tripLanguage writes every message in the user's language as the 0146 rewrite would: each line
-// marked, its numbers kept. While hold is set it waits until released or the rewrite gives up.
 type tripLanguage struct {
 	mu      sync.Mutex
 	hold    chan struct{}
 	waiting chan struct{}
 	once    sync.Once
-	// sample is the user's latest message, none when empty.
-	sample string
-	calls  int
+	sample  string
+	calls   int
 }
 
 func (l *tripLanguage) LatestMessage(context.Context, string, int64, bool) (string, bool, error) {
@@ -321,16 +305,15 @@ func (l *tripLanguage) RewriteAlertLike(ctx context.Context, _, _, text string) 
 }
 
 type flightFixture struct {
-	t        *testing.T
-	ctx      context.Context
-	clock    *flightClock
-	provider *flightProvider
-	store    *sqlite.Store
-	path     string
-	sender   *tabSender
-	scan     *scanSwitch
-	language *tripLanguage
-	// tripLanguage puts the flight messages in the user's language.
+	t            *testing.T
+	ctx          context.Context
+	clock        *flightClock
+	provider     *flightProvider
+	store        *sqlite.Store
+	path         string
+	sender       *tabSender
+	scan         *scanSwitch
+	language     *tripLanguage
 	tripLanguage *trip.Language
 	switches     *integration.Switches
 	service      *flights.Service
@@ -385,8 +368,6 @@ func newFlightFixture(t *testing.T, monthly, resetDay int) *flightFixture {
 	return f
 }
 
-// addTrip plans a trip to Other City for the principal with one flight booking of EX123 at the
-// stored instant, in the trip's zone.
 func (f *flightFixture) addTrip(principalID, id string, booked time.Time) {
 	f.t.Helper()
 	created := f.clock.Now()
@@ -400,7 +381,6 @@ func (f *flightFixture) addTrip(principalID, id string, booked time.Time) {
 	}
 }
 
-// at runs one loop cycle at the instant and waits for its lookup and messages.
 func (f *flightFixture) at(instant time.Time) {
 	f.t.Helper()
 	f.clock.Set(instant)
@@ -412,8 +392,6 @@ func (f *flightFixture) at(instant time.Time) {
 	}
 }
 
-// walk runs the cycles every five minutes from one instant to another, both included, calling
-// step first at each.
 func (f *flightFixture) walk(from, to time.Time, step func(time.Time)) {
 	f.t.Helper()
 	for at := from; !at.After(to); at = at.Add(5 * time.Minute) {
@@ -436,10 +414,7 @@ func stripped(texts []string) []string {
 	return out
 }
 
-// A leg is looked up thirteen times from its match to twenty minutes after it lands, never outside
-// its window: the match, D−6h (D−12h falls at night at the origin), D−3h, every quarter hour from
-// D−2h to D−15, D+30, and A+20; the baseline of an on-time flight is silent, and a 45-minute delay is told once, in
-// the tab's language with the source line untranslated after it.
+// D−12h falls at night at the origin, so that slot is skipped.
 func TestFlightTrackingFollowsALegOnItsSlotsAndTellsADelayOnce(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -489,9 +464,6 @@ func TestFlightTrackingFollowsALegOnItsSlotsAndTellsADelayOnce(t *testing.T) {
 	}
 }
 
-// Each change is told once on the slot that finds it: a gate going B7, B12, B7, B12 gives three
-// lines, then a possible cancellation, a return to on time, and a diversion, which alone arrives
-// with sound.
 func TestFlightTrackingTellsEachChangeOnce(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -525,13 +497,11 @@ func TestFlightTrackingTellsEachChangeOnce(t *testing.T) {
 	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, want) {
 		t.Fatalf("messages =\n%q\nwant\n%q", got, want)
 	}
-	// Only the diversion sounds.
 	if urgent := f.sender.urgent("alice"); !slices.Equal(urgent, []bool{false, false, false, false, true}) {
 		t.Fatalf("urgent = %v", urgent)
 	}
 }
 
-// A cancellation is told at once and ends the tracking of the leg.
 func TestFlightTrackingStopsAfterACancellation(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -543,9 +513,8 @@ func TestFlightTrackingStopsAfterACancellation(t *testing.T) {
 	}
 }
 
-// An outbound booking typed as its local time in the trip's zone, the destination's, is two hours
-// off as an instant, and still matches its leg on the first lookup; one stored as a true instant
-// matches too. Two users on one flight, stepped to the same slot, cost one lookup.
+// A booking typed as local time in the destination's zone is two hours off as an instant, and must
+// still match its leg.
 func TestFlightTrackingMatchesBookingsInEitherZoneAndSharesLookups(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	typed := time.Date(2026, 11, 9, 13, 40, 0, 0, athens(t))
@@ -564,7 +533,6 @@ func TestFlightTrackingMatchesBookingsInEitherZoneAndSharesLookups(t *testing.T)
 	}
 }
 
-// Nothing is looked up for an owner whose Trips scan is off or who turned Flight status off.
 func TestFlightTrackingNeedsTheScanAndTheSwitch(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -579,8 +547,6 @@ func TestFlightTrackingNeedsTheScanAndTheSwitch(t *testing.T) {
 	}
 }
 
-// A leg the provider has no live data for is looked up a day and three hours ahead only, and says
-// so once.
 func TestFlightTrackingLooksAScheduleOnlyLegUpTwice(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.provider.set(func(leg *fakeLeg) { leg.live = false })
@@ -591,8 +557,6 @@ func TestFlightTrackingLooksAScheduleOnlyLegUpTwice(t *testing.T) {
 	}
 }
 
-// A failed lookup from three hours before departure, with the last successful one 45 minutes or
-// more old, gives one line, and failures after it none.
 func TestFlightTrackingSaysOnceWhenItCannotCheck(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -604,8 +568,6 @@ func TestFlightTrackingSaysOnceWhenItCannotCheck(t *testing.T) {
 	}
 }
 
-// A spent allowance pauses every lookup until the period turns, tells each user with a flight in
-// the window once, and the tracking resumes once it has turned.
 func TestFlightTrackingPausesWhenTheAllowanceIsSpent(t *testing.T) {
 	// The period turns at 00:00 UTC on the 9th, the day the flight leaves.
 	f := newFlightFixture(t, 340, 9)
@@ -636,9 +598,6 @@ func TestFlightTrackingPausesWhenTheAllowanceIsSpent(t *testing.T) {
 	}
 }
 
-// When the budget left cannot cover the slots still ahead, the quarter hours D−105, D−75, and D−45
-// go first, then D−12h, D−6h, D+30, D−2h, D−90, and D−30; the match, D−3h, D−60, D−15, and A+20
-// are kept.
 func TestFlightTrackingDropsSlotsWhenTheBudgetIsShort(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	start, _ := flights.NewBudget(340, 1).Period(departs)
@@ -653,7 +612,6 @@ func TestFlightTrackingDropsSlotsWhenTheBudgetIsShort(t *testing.T) {
 	}
 }
 
-// A rewrite that hangs holds up no lookup, and shutdown during a lookup returns promptly.
 func TestFlightTrackingIsNotHeldUpByARewriteOrAShutdown(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -673,10 +631,9 @@ func TestFlightTrackingIsNotHeldUpByARewriteOrAShutdown(t *testing.T) {
 	f.loop.Cycle(stopping)
 	<-arrived
 	<-waiting
-	// The message about the delay is stuck in its rewrite, its lookup stored, when the loop that
-	// ran it is told to stop: it is still sent.
+	// The loop is told to stop while the delay message is stuck in its rewrite with its lookup
+	// stored: the message must still be sent.
 	stop()
-	// The next slot's lookup runs all the same, and its own message waits behind the first.
 	f.provider.set(func(leg *fakeLeg) { leg.revised = departs.Add(90 * time.Minute) })
 	f.clock.Set(departs.Add(-3 * time.Hour))
 	f.loop.Cycle(f.ctx)
@@ -715,7 +672,6 @@ func TestFlightTrackingIsNotHeldUpByARewriteOrAShutdown(t *testing.T) {
 	}
 }
 
-// A cancellation the match finds is told and kept in the sent log, as one a later slot finds is.
 func TestFlightTrackingRecordsACancellationFoundAtTheMatch(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.provider.set(func(leg *fakeLeg) { leg.status = "Canceled" })
@@ -730,8 +686,6 @@ func TestFlightTrackingRecordsACancellationFoundAtTheMatch(t *testing.T) {
 	}
 }
 
-// A lookup without a gate between two with one compares the gate with the one last told: the same
-// gate says nothing, another one names the gate last told.
 func TestFlightTrackingComparesAReturningGateWithTheLastOneTold(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -754,8 +708,6 @@ func TestFlightTrackingComparesAReturningGateWithTheLastOneTold(t *testing.T) {
 	}
 }
 
-// An expected arrival that keeps moving later costs at most one more lookup after A+20 min, and
-// the leg ends by twelve hours after its scheduled arrival.
 func TestFlightTrackingEndsALegWhoseArrivalKeepsMoving(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -774,8 +726,8 @@ func TestFlightTrackingEndsALegWhoseArrivalKeepsMoving(t *testing.T) {
 	}
 }
 
-// A gate the provider has at the match is not told then, a day ahead; it is told on the first
-// lookup within twelve hours of departure, D−6h, since D−12h falls at night at the origin.
+// D−12h falls at night at the origin, so D−6h is the first lookup within twelve hours of
+// departure.
 func TestFlightTrackingTellsAFirstGateWithinTwelveHours(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.provider.set(func(leg *fakeLeg) { leg.gate = "B7" })
@@ -790,9 +742,7 @@ func TestFlightTrackingTellsAFirstGateWithinTwelveHours(t *testing.T) {
 	}
 }
 
-// A leg the provider reports as landed before it left, with a landing time from the day before, is
-// still followed as one that has not left: its gate and its delay are told, it is looked up on
-// every slot to D−15, and it ends only after A+20.
+// The provider can report a leg as landed before it left, with a landing time from the day before.
 func TestFlightTrackingDoesNotTakeALandingBeforeDepartureAtItsWord(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.provider.set(func(leg *fakeLeg) {
@@ -816,8 +766,7 @@ func TestFlightTrackingDoesNotTakeALandingBeforeDepartureAtItsWord(t *testing.T)
 	}
 }
 
-// A runway departure time still ahead of the lookup is not a departure: the delay and the gate are
-// told. Once the leg really leaves, it ends after A+20 as before.
+// A runway departure time still ahead of the lookup is not a departure.
 func TestFlightTrackingIgnoresARunwayTimeAhead(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -841,8 +790,6 @@ func TestFlightTrackingIgnoresARunwayTimeAhead(t *testing.T) {
 	}
 }
 
-// Another flight under the same number from the same origin later that day, answered first and
-// cancelled, is not taken for the stored leg.
 func TestFlightTrackingFollowsTheStoredLegAmongTwo(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.provider.mu.Lock()
@@ -859,7 +806,6 @@ func TestFlightTrackingFollowsTheStoredLegAmongTwo(t *testing.T) {
 	}
 }
 
-// An evening flight's D−12h falls in the day at its origin and is looked up too.
 func TestFlightTrackingLooksAnEveningFlightUpTwelveHoursAhead(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	evening := departs.Add(6 * time.Hour)
@@ -871,8 +817,6 @@ func TestFlightTrackingLooksAnEveningFlightUpTwelveHoursAhead(t *testing.T) {
 	}
 }
 
-// From two hours before departure a lookup runs every quarter hour: a gate the provider has from
-// D−80 is told at D−75, and a cancellation from D−40 at D−30, with sound, which the gate is not.
 func TestFlightTrackingTellsAGateAndACancellationWithinAQuarterHour(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -900,8 +844,6 @@ func TestFlightTrackingTellsAGateAndACancellationWithinAQuarterHour(t *testing.T
 	}
 }
 
-// Lookups failing from D−100 after a success at D−105 say the flight could not be checked once
-// the last success is 45 minutes old, at D−60, and once only.
 func TestFlightTrackingSaysItCannotCheckByTime(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
@@ -918,8 +860,6 @@ func TestFlightTrackingSaysItCannotCheckByTime(t *testing.T) {
 	}
 }
 
-// A short budget drops the quarter hours D−105, D−75, and D−45 first, then D−12h, D−6h, D+30, D−2h,
-// D−90, and D−30, and keeps the match, D−3h, D−60, D−15, and A+20.
 func TestFlightTrackingDropsSlotsInOrder(t *testing.T) {
 	landed := int(arrives.Add(20 * time.Minute).Sub(departs).Minutes())
 	for _, tc := range []struct {
@@ -943,11 +883,8 @@ func TestFlightTrackingDropsSlotsInOrder(t *testing.T) {
 	}
 }
 
-// russianDelay is the delay and gate message of EX123 at D−3h in Russian.
 const russianDelay = "EX123 Example City → Other City: вылет задерживается на 45 мин, теперь в 14:25 (было 13:40).\nEX123: выход B7, терминал 1."
 
-// delayAndGate makes the provider report a 45-minute delay and gate B7 from D−3h, and walks the leg
-// to D−3h.
 func (f *flightFixture) delayAndGate() {
 	f.t.Helper()
 	f.walk(departs.Add(-38*time.Hour), departs.Add(-3*time.Hour), func(at time.Time) {
@@ -957,8 +894,6 @@ func (f *flightFixture) delayAndGate() {
 	})
 }
 
-// A user whose latest message is mostly Cyrillic, however short, gets every line in Russian with no
-// rewrite; the source line stays English and last, and the sent log keeps the English text.
 func TestFlightMessagesFollowACyrillicSampleWithoutARewrite(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.language.setSample("Когда вылет?")
@@ -984,7 +919,6 @@ func TestFlightMessagesFollowACyrillicSampleWithoutARewrite(t *testing.T) {
 	}
 }
 
-// A user who never wrote gets the language they chose, Russian or English, with no rewrite.
 func TestFlightMessagesWithoutASampleFollowTheChosenLanguage(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.language.setSample("")
@@ -1006,8 +940,6 @@ func TestFlightMessagesWithoutASampleFollowTheChosenLanguage(t *testing.T) {
 	}
 }
 
-// A Latin-script sample gets the rewrite; one that hangs past its limit sends the chosen language's
-// text instead of the English one.
 func TestFlightMessagesFallBackToTheChosenLanguageWhenTheRewriteHangs(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	if err := f.store.SaveLanguage(f.ctx, "alice", locale.Russian); err != nil {
@@ -1027,8 +959,7 @@ func TestFlightMessagesFallBackToTheChosenLanguageWhenTheRewriteHangs(t *testing
 	}
 }
 
-// The pause line follows the same rule as the flight lines, while the flight tool's refusal stays
-// English for the model.
+// The flight tool's refusal stays English because the model reads it.
 func TestFlightPauseLineFollowsTheUsersLanguage(t *testing.T) {
 	f := newFlightFixture(t, 340, 9)
 	start, _ := flights.NewBudget(340, 9).Period(departs.Add(-38 * time.Hour))

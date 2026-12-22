@@ -50,24 +50,19 @@ var (
 	}
 )
 
-// looseEndIDPattern is the shape of the IDs the loose ends service gives its items; a press with
-// any other is not one of a nudge's buttons.
 var looseEndIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// LooseEndController is the loose ends service as the nudge buttons and the Loose ends page see it.
 type LooseEndController interface {
 	Close(ctx context.Context, principalID, id string, status looseend.Status) (looseend.Item, bool, error)
 	Snooze(ctx context.Context, principalID, id string) (looseend.Item, bool, error)
 	CanSnooze(item looseend.Item) bool
-	// Location is the zone due dates are shown in.
 	Location() *time.Location
 	StartScan(ctx context.Context, principalID string) (looseend.ScanState, error)
 	ResetScan(ctx context.Context, principalID string) error
 }
 
-// LooseEndNudger sends a principal's due loose ends as one plain-text message, a line and a row of
-// buttons per item, in the caller's context: the scheduler puts a run's sends in its feed tab and
-// its owner's language.
+// Sent in the caller's context, because the scheduler puts a run's sends in its feed tab and its
+// owner's language.
 type LooseEndNudger struct {
 	Client    *Client
 	Chats     TripChats
@@ -92,10 +87,7 @@ func (n LooseEndNudger) Nudge(ctx context.Context, principalID string, items []l
 	return text, schedule.Sent{MessageID: message.MessageID, ThreadID: message.MessageThreadID}, nil
 }
 
-// render writes the heading and a line per item, numbered with its buttons when there are several,
-// and the item's buttons: Tomorrow only while the item is not due today. A sent promise's line says
-// when the user wrote again in its thread. A pressed button's callback names its line, so the press
-// edits that line alone.
+// A button's callback names its line, so the press edits that line alone.
 func (n LooseEndNudger) render(ctx context.Context, items []looseend.DueItem) (string, InlineKeyboard) {
 	lines := []string{looseEndsHeading.Format(ctx)}
 	keyboard := make(InlineKeyboard, 0, len(items))
@@ -151,7 +143,6 @@ type looseEndPress struct {
 	id     string
 }
 
-// parseLooseEndCallback accepts only the fixed vocabulary of nudge buttons.
 func parseLooseEndCallback(data string) (looseEndPress, bool) {
 	if len(data) > maximumCallbackDataBytes {
 		return looseEndPress{}, false
@@ -172,9 +163,6 @@ func parseLooseEndCallback(data string) (looseEndPress, bool) {
 	return looseEndPress{action: parts[1], line: line, id: parts[3]}, true
 }
 
-// processLooseEndPress changes the principal's own item and edits its line to the outcome. The
-// item's buttons go, except that Tomorrow pressed on the due day leaves Done and Drop; an item that
-// is no longer open, or is not the principal's, is said to be so.
 func (s *Service) processLooseEndPress(ctx context.Context, callback *CallbackQuery, principalID string, press looseEndPress) (processingResult, string, error) {
 	result := processingResult{event: "telegram.callback.handled", principalID: principalID, command: "looseend." + press.action}
 	var item looseend.Item
@@ -223,7 +211,6 @@ func (s *Service) processLooseEndPress(ctx context.Context, callback *CallbackQu
 	return result, "", nil
 }
 
-// looseEndNumber is the number a numbered nudge shows its line with, "" for a nudge of one item.
 func looseEndNumber(message *Message, line int) string {
 	lines := strings.Split(message.Text, "\n")
 	if line >= len(lines) {
@@ -237,8 +224,6 @@ func looseEndNumber(message *Message, line int) string {
 	return ""
 }
 
-// looseEndKeyboard is the message's buttons with the item's row replaced by row, or left out when
-// row is empty.
 func looseEndKeyboard(message *Message, id string, row []InlineButton) InlineKeyboard {
 	if message.ReplyMarkup == nil {
 		return nil
@@ -271,8 +256,6 @@ var (
 	LooseEndsOffLine   = locale.T("Loose ends: off. Turn it on and every morning I look for deadlines nobody asked you about in your connected Google mail and calendar, such as a free-cancellation window or a trial that ends, keep the dated promises you make in chat, and tell you only when one is near. What I already keep stays while it is off. Needs a connected model subscription, which it uses.", "Незакрытые дела: выключено. Включи, и каждое утро я буду искать в подключённой почте и календаре Google сроки, о которых никто не спрашивал, например бесплатную отмену или конец пробного периода, следить за обещаниями со сроком, которые ты даёшь в чате, и напоминать, только когда срок близко. То, за чем я уже слежу, сохраняется, пока функция выключена. Нужна подключённая подписка на модель, которую эта функция использует.")
 )
 
-// NewLooseEndsSection is the page that turns the principal's Loose ends on and off: the switch the
-// tools read, and the daily job that nudges and scans.
 func NewLooseEndsSection(schedules ScheduleController, toggle SwitchController, looseEnds LooseEndController, logger *slog.Logger, telemetry Telemetry) Section {
 	return looseEndsSection{schedules: schedules, toggle: toggle, looseEnds: looseEnds, logger: logger, telemetry: telemetryOrNoop(telemetry)}
 }
@@ -361,8 +344,6 @@ func (l looseEndsSection) act(ctx context.Context, principalID string, _ int64, 
 	}
 }
 
-// ensureJob creates the principal's Loose ends job, or enables it when it is paused, and returns a
-// note when it cannot be created.
 func (l looseEndsSection) ensureJob(ctx context.Context, principalID string) (string, error) {
 	id := schedule.LooseEndsJobID(principalID)
 	jobs, err := l.schedules.Jobs(ctx, principalID)
@@ -392,8 +373,7 @@ func (l looseEndsSection) ensureJob(ctx context.Context, principalID string) (st
 	return "", nil
 }
 
-// check queues one run of the principal's Loose ends job, named by the press so a retried update
-// queues no second one. A run already queued or running is left to finish.
+// The press names the run, so a retried update queues no second one.
 func (l looseEndsSection) check(ctx context.Context, principalID string) (settingsOutcome, error) {
 	logger := l.telemetry.ContextLogger(ctx, l.logger)
 	return queueJobRun(ctx, l.schedules, logger, principalID, schedule.LooseEndsJobID(principalID), "looseends.check.queued", LooseEndsBusyNote, LooseEndsCheckingNote)

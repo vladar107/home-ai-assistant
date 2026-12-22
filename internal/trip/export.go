@@ -11,8 +11,7 @@ const (
 	bookingsTable = "trip_bookings"
 )
 
-// Exporter is the trips section of a user's export: each trip with its bookings. A trip's summary
-// message belongs to one chat's tab, so it is left out.
+// A trip's summary message belongs to one chat's tab, so it is left out.
 func Exporter() export.Exporter { return exporter{} }
 
 type exporter struct{}
@@ -26,8 +25,8 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(string, export.Row) bool { return true }
 
-// Plan adds each new trip with its bookings, which come only with their trip. A booking whose
-// reference another of the principal's trips already holds is left out of the restored trip.
+// A booking whose reference another of the principal's trips already holds is left out of the
+// restored trip.
 func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, tripsTable)
 	if err != nil {
@@ -156,7 +155,6 @@ func (exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables e
 	return nil
 }
 
-// tripDraft reads a stored trip and its bookings in the form normalizeDraft checks.
 func tripDraft(row export.Row, bookings []export.Row) (Draft, string) {
 	starts, startsOK := row.Time("starts_at")
 	ends, endsOK := row.Time("ends_at")

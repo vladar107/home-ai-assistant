@@ -12,22 +12,16 @@ import (
 	"time"
 )
 
-// ReplayOptions says which run to re-score and against which cases.
 type ReplayOptions struct {
-	ResultsDir string
-	// SourceRunID is the run whose cassettes are replayed.
+	ResultsDir  string
 	SourceRunID string
 	CasesDir    string
 	Registry    *Registry
 	Now         func() time.Time
 }
 
-// Replay re-scores a run's cassettes with the cases' current checks and writes the outcome as a
-// new run marked replayed and linked to its source. It starts no model and no Pi: a trial is only
-// as good as its recorded turn, so a replay tries a new or fixed check, never a prompt. Store
-// checks need the world's store, which a cassette does not hold, so a trial keeps the store
-// verdicts it had when the case still expects them. A judged run's verdicts are applied again
-// under the current trust, so its rubric failures stay.
+// Store checks need the world's store, which a cassette does not hold, so a trial keeps the store
+// verdicts it had when the case still expects them.
 func Replay(ctx context.Context, opts ReplayOptions) (*Result, error) {
 	resultsDir := cmp.Or(opts.ResultsDir, DefaultResultsDir())
 	now := opts.Now
@@ -96,9 +90,7 @@ func Replay(ctx context.Context, opts ReplayOptions) (*Result, error) {
 	return &replayed, nil
 }
 
-// replayJudge copies the source's verdicts and labels and, when the source was judged, re-applies
-// that judge's verdicts under the current trust, without a model. A replay's labels and verdicts
-// never count toward agreement, so its pairs are not counted twice.
+// A replay's labels and verdicts never count toward agreement, so its pairs are not counted twice.
 func replayJudge(source, replayed *Result, resultsDir string, byID map[string]Case) error {
 	file, judged, err := LoadJudgeFile(source.Dir)
 	if err != nil {
@@ -131,7 +123,6 @@ func replayJudge(source, replayed *Result, resultsDir string, byID map[string]Ca
 	return nil
 }
 
-// newRunID is the timestamp run IDs use, made unique among the results directory's runs.
 func newRunID(resultsDir string, at time.Time) string {
 	id := at.UTC().Format("20060102-150405")
 	for n := 2; ; n++ {
@@ -142,9 +133,6 @@ func newRunID(resultsDir string, at time.Time) string {
 	}
 }
 
-// replayTrial scores one trial's cassette against the case's current expectations. A trial that
-// never produced a verdict, or whose cassette cannot be matched to the case, keeps or reports its
-// error.
 func replayTrial(ctx context.Context, sourceDir, targetDir string, c Case, caseID string, trial TrialResult) TrialResult {
 	if trial.Status == TrialError || trial.Status == TrialAborted || trial.Cassette == "" {
 		return trial
@@ -206,7 +194,6 @@ func replayTrial(ctx context.Context, sourceDir, targetDir string, c Case, caseI
 	return trial
 }
 
-// turnRecord is the part of a cassette step the checks read.
 func turnRecord(step CassetteStep) TurnRecord {
 	return TurnRecord{
 		Kind: step.Kind, Message: step.Message, Reply: step.Reply, Quiet: step.Quiet, Proposals: step.Proposals,

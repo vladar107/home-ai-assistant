@@ -168,8 +168,6 @@ func TestExecuteTracesEachToolCallUnderTheTurnSpan(t *testing.T) {
 	}
 }
 
-// A call's source label is kept in the call log under the runtime's call id, cleaned to one short
-// line, and never reaches the log line or the span of the call.
 func TestSourceLabelsStayInTheCallLog(t *testing.T) {
 	t.Parallel()
 	reader := sdkmetric.NewManualReader()
@@ -234,8 +232,6 @@ func TestSourceLabelsStayInTheCallLog(t *testing.T) {
 	}
 }
 
-// metricTotal sums a counter's value, or a histogram's sample count, over the points whose
-// attributes include every wanted label.
 func metricTotal(t *testing.T, reader sdkmetric.Reader, name string, want map[string]string) int64 {
 	t.Helper()
 	var collected metricdata.ResourceMetrics

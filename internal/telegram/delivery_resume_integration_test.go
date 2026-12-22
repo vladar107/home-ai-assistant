@@ -9,11 +9,9 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// longReport splits into three chunks, one per letter.
+// It splits into three chunks, one per letter.
 var longReport = strings.Join([]string{strings.Repeat("a", 3000), strings.Repeat("b", 3000), strings.Repeat("c", 3000)}, "\n\n")
 
-// wantChunks expects the next sends to hold the chunks of longReport with the given letters, in
-// order, and returns their statuses.
 func (h *conversationHarness) wantChunks(letters ...string) []int {
 	h.t.Helper()
 	var statuses []int
@@ -50,7 +48,6 @@ func TestScheduledReportResumesWithTheChunkThatFailed(t *testing.T) {
 		t.Fatalf("send statuses = %v", statuses)
 	}
 	h.waitRun(job.ID, schedule.StatusDelivered)
-	// The report names every chunk it was sent as, the one sent before the failure too.
 	if count := h.countRows(`SELECT count(*) FROM job_report_messages WHERE report_id = ?`, run.ID); count != 3 {
 		t.Fatalf("report kept %d messages, want 3", count)
 	}

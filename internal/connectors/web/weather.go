@@ -22,30 +22,25 @@ const (
 	defaultForecastDays = 3
 	maximumForecastDays = 7
 	maximumAPIBytes     = 1 << 20
-	// maximumHourlyDaysAhead is how far past today Open-Meteo's hourly forecast reaches.
+	// How far past today Open-Meteo's hourly forecast reaches.
 	maximumHourlyDaysAhead = 15
-	// geocodingCandidates leaves room to pick among same-named places; qualifiedCandidates, the
-	// most Open-Meteo answers, is asked for when a qualifier names the country or region, so a
-	// smaller namesake there is among them.
+	// geocodingCandidates leaves room to pick among same-named places. qualifiedCandidates, the
+	// most Open-Meteo answers, keeps a smaller namesake in a named region among them.
 	geocodingCandidates = 10
 	qualifiedCandidates = 100
-	// maximumGeocodeTries bounds the names one location is looked up by, such as the parts of a
-	// street address; each name costs one request, or nine when the language retry runs.
+	// Each name costs one request, or nine when the language retry runs.
 	maximumGeocodeTries = 4
-	// strongPopulation is the population from which a settlement of the very name asked for, or
-	// the first of its answer, is taken as the place meant, with no retry in other languages.
+	// From this population a settlement of the very name, or the first of its answer, is taken as
+	// the place meant without a language retry.
 	strongPopulation = 100_000
-	// lookupTimeout bounds the name's language retry, and separately a qualifier's whole lookup,
-	// English and retry together. In the usual case they fit inside the tool's timeout after the
-	// English request; when they do not, the tool's deadline cuts them off and the call fails.
+	// Bounds the name's language retry, and separately a qualifier's whole lookup, English and
+	// retry together.
 	lookupTimeout = 5 * time.Second
-	// geocodeLifetime is how long a geocoding answer is reused, so a name's extra lookups are paid
-	// once a day.
+	// A name's extra lookups are paid once a day.
 	geocodeLifetime = 24 * time.Hour
-	// maximumGeocodeEntries bounds the remembered answers, since the names come from the model.
+	// Bounded because the names come from the model.
 	maximumGeocodeEntries = 1000
-	// maximumFoundInBytes bounds the list of namesakes a refusal names.
-	maximumFoundInBytes = 300
+	maximumFoundInBytes   = 300
 
 	currentFields = "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
 	dailyFields   = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"
@@ -57,8 +52,7 @@ const (
 
 var errWeatherMalformed = errors.New("the weather service returned an unexpected response")
 
-// retryLanguages are the languages a name is looked up in again when English finds no strong
-// match, such as a city written in its own language.
+// Asked when English finds no strong match, such as for a city written in its own language.
 var retryLanguages = []string{"de", "fr", "es", "it", "pt", "nl", "pl", "ru"}
 
 type weatherRequest struct {
@@ -85,7 +79,7 @@ type place struct {
 	// Population is absent, and so zero, for many small places.
 	Population  int64  `json:"population"`
 	FeatureCode string `json:"feature_code"`
-	// leading marks the first candidate of its answer.
+	// Marks the first candidate of its answer.
 	leading bool
 }
 
@@ -124,7 +118,7 @@ type forecast struct {
 	} `json:"hourly"`
 }
 
-// hourWindow is the inclusive range of local hours an hourly forecast covers on one day.
+// Hours are local and the range is inclusive.
 type hourWindow struct {
 	date     time.Time
 	from, to int
@@ -209,7 +203,6 @@ func (s *Service) weatherForecast(ctx context.Context, principalID string, reque
 	return tools.Result{Text: text}
 }
 
-// parseHourWindow validates the hourly inputs; it reports false when no date asks for them.
 func parseHourWindow(request weatherRequest) (hourWindow, bool, error) {
 	if request.Date == "" {
 		if request.FromHour != nil || request.ToHour != nil {
@@ -237,9 +230,8 @@ func parseHourWindow(request weatherRequest) (hourWindow, bool, error) {
 	return window, true, nil
 }
 
-// checkHourlyDate bounds the date by today in the place's own calendar. A place without a known
-// zone, such as one given by coordinates, is taken to be near home, so the household's calendar
-// stands in for it.
+// A place without a known zone, such as one given by coordinates, is taken to be near home, so the
+// household's calendar stands in for it.
 func (s *Service) checkHourlyDate(found place, date time.Time) error {
 	zone := s.location
 	if found.Timezone != "" {
@@ -269,20 +261,17 @@ func placeQuery(found place) url.Values {
 	}
 }
 
-// placeRequest names a weather place: coordinates with the label they go by, or else a name.
 type placeRequest struct {
 	name                string
 	latitude, longitude *float64
-	// label names coordinates; empty means the user's own location.
+	// Names the coordinates; empty means the user's own location.
 	label string
-	// offerCoordinates lets a refusal suggest coordinates, for the tools that take them.
+	// Set only for the tools that take coordinates.
 	offerCoordinates bool
 }
 
-// resolvedPlace is a weather place and the short name it goes by: the label given with its
-// coordinates, the saved place's name, or the geocoded name. Its place.Name names it in full for a
-// result's text. incomplete marks a geocoded place that is no strong match, chosen while a language
-// of the retry failed, so another place may have been meant.
+// incomplete marks a place that is no strong match, chosen while a retry language failed, so
+// another place may have been meant.
 type resolvedPlace struct {
 	place
 	shown      string
@@ -290,7 +279,6 @@ type resolvedPlace struct {
 	incomplete bool
 }
 
-// checkNote asks the model to check a place an incomplete lookup chose, or is empty.
 func (r resolvedPlace) checkNote() string {
 	if !r.incomplete {
 		return ""
@@ -298,14 +286,12 @@ func (r resolvedPlace) checkNote() string {
 	return fmt.Sprintf("The place lookup was incomplete, so %s was used; check that it is the place meant.", placeName(r.place))
 }
 
-// placeRefusal is why a place could not be resolved as given, worded for the model.
+// The text is worded for the model.
 type placeRefusal struct{ text string }
 
 func (r *placeRefusal) Error() string { return r.text }
 
-// resolvePlace finds a place the same way for every weather tool: coordinates as given, one of the
-// principal's saved places, or else geocoded. A *placeRefusal is told to the model; any other
-// error is the weather service failing.
+// A *placeRefusal is told to the model; any other error is the weather service failing.
 func (s *Service) resolvePlace(ctx context.Context, principalID string, request placeRequest) (resolvedPlace, error) {
 	if request.latitude != nil && request.longitude != nil {
 		label := request.label
@@ -351,16 +337,12 @@ func (s *Service) resolvePlace(ctx context.Context, principalID string, request 
 	return found, nil
 }
 
-// sentence makes a refusal's text a sentence of its own.
 func sentence(text string) string {
 	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
-// geocode finds a place by name. Open-Meteo matches the place name alone, so a qualifier after the
-// first comma ("Zwolle, Netherlands", "Bergen, Limburg") is matched against the candidates' country
-// and region instead of being sent along. When the name before the first comma finds nothing, as with
-// a street address, each later part is tried in turn with its postcode stripped. A qualifier that
-// matches no candidate is a *placeRefusal.
+// Open-Meteo matches the place name alone, so a qualifier after the first comma is matched against
+// the candidates' country and region instead of being sent along.
 func (s *Service) geocode(ctx context.Context, principalID, query string) (resolvedPlace, bool, error) {
 	parts := strings.Split(query, ",")
 	qualifier := parts[1:]
@@ -392,8 +374,8 @@ func (s *Service) geocode(ctx context.Context, principalID, query string) (resol
 	}, true, nil
 }
 
-// candidateCount asks for more candidates when a qualifier will pick among them, so a namesake in
-// the region named is among them; Open-Meteo answers at most 100.
+// A qualifier needs more candidates, so a namesake in the region named is among them; Open-Meteo
+// answers at most 100.
 func candidateCount(qualifier []string) int {
 	if strings.TrimSpace(strings.Join(qualifier, "")) != "" {
 		return qualifiedCandidates
@@ -401,8 +383,7 @@ func candidateCount(qualifier []string) int {
 	return geocodingCandidates
 }
 
-// stripPostcode drops the leading tokens of an address part that contain a digit, and a short
-// all-caps token right after one ("1098 NJ"), leaving the town name.
+// The short all-caps token after digits is the rest of a Dutch postcode, as in "1098 NJ".
 func stripPostcode(part string) string {
 	fields := strings.Fields(part)
 	for len(fields) > 0 && strings.ContainsFunc(fields[0], unicode.IsDigit) {
@@ -415,10 +396,8 @@ func stripPostcode(part string) string {
 	return strings.Join(fields, " ")
 }
 
-// nameAnswers are what the geocoder said for one name: the English answer first, then each retry
-// language's candidates of that very name, since a looser match in another language, even a city
-// it puts first, is mostly a different place. retried tells whether the retry ran, and incomplete
-// whether one of its languages failed or ran out of time, with failure the last such error.
+// Retry languages keep only candidates of the very name, since a looser match in another language
+// is mostly a different place.
 type nameAnswers struct {
 	name       string
 	count      int
@@ -428,9 +407,8 @@ type nameAnswers struct {
 	failure    error
 }
 
-// lookupName asks for a name in English, then for its base name when the name finds nothing.
-// Unless English found a strong match or the name is a street address, it asks again in each of
-// retryLanguages at once, since Open-Meteo matches a name only in the language it is asked in.
+// Open-Meteo matches a name only in the language it is asked in, so without a strong English match
+// the name is asked again in each retry language.
 func (s *Service) lookupName(ctx context.Context, principalID, name string, count int) (nameAnswers, error) {
 	english, err := s.geocodeName(ctx, name, "en", count)
 	if err != nil {
@@ -449,7 +427,6 @@ func (s *Service) lookupName(ctx context.Context, principalID, name string, coun
 	return answers, s.retryName(ctx, principalID, &answers)
 }
 
-// retryName adds the language retry's answers for the name, once.
 func (s *Service) retryName(ctx context.Context, principalID string, answers *nameAnswers) error {
 	if answers.retried {
 		return nil
@@ -471,17 +448,15 @@ func (s *Service) retryName(ctx context.Context, principalID string, answers *na
 	return nil
 }
 
-// languageAnswers are the retry's answers in the order of retryLanguages, nil where a language
-// failed, with how many failed and the last failure.
+// answers follow the order of retryLanguages, nil where a language failed.
 type languageAnswers struct {
 	answers [][]place
 	failed  int
 	failure error
 }
 
-// askLanguages asks for a name in each of retryLanguages at once under lookupTimeout. Running out
-// of that limit is a failure of the languages still waiting; ctx itself ending is an error, so a
-// tool past its own deadline never takes a partial answer for a whole one.
+// Running out of lookupTimeout only fails the languages still waiting. ctx itself ending is an
+// error, so a tool past its own deadline never takes a partial answer for a whole one.
 func (s *Service) askLanguages(ctx context.Context, name string, count int) (languageAnswers, error) {
 	retryCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
@@ -507,9 +482,7 @@ func (s *Service) askLanguages(ctx context.Context, name string, count int) (lan
 	return asked, nil
 }
 
-// geocodeName asks Open-Meteo for a name in one language, or answers from what it said within the
-// last geocodeLifetime. Answers are kept by language, candidate count, and name; a longer answer
-// serves a shorter request, as its first candidates.
+// A longer cached answer serves a shorter request, as its first candidates.
 func (s *Service) geocodeName(ctx context.Context, name, language string, count int) ([]place, error) {
 	key := func(count int) string {
 		return language + "\x00" + strconv.Itoa(count) + "\x00" + strings.ToLower(name)
@@ -551,8 +524,7 @@ func (s *Service) cachedGeocode(key string) ([]place, bool) {
 	return entry.results, true
 }
 
-// storeGeocode keeps an answer, making room by dropping expired answers and then the one that
-// expires first, since the names come from the model.
+// Bounded because the names come from the model.
 func (s *Service) storeGeocode(key string, results []place) {
 	s.geocodeMu.Lock()
 	defer s.geocodeMu.Unlock()
@@ -576,7 +548,7 @@ func (s *Service) storeGeocode(key string, results []place) {
 	s.geocoded[key] = geocodeEntry{results: results, expires: now.Add(geocodeLifetime)}
 }
 
-// baseName drops a parenthesised or dashed suffix, as in "Zwolle (Overijssel)" or "Zwolle - Centrum".
+// Drops a suffix as in "Zwolle (Overijssel)" or "Zwolle - Centrum".
 func baseName(name string) string {
 	if before, _, found := strings.Cut(name, "("); found {
 		name = before
@@ -587,22 +559,18 @@ func baseName(name string) string {
 	return strings.TrimSpace(name)
 }
 
-// sameName compares names without regard to case, surrounding space, or the suffix baseName drops;
-// accents count.
+// Accents count.
 func sameName(a, b string) bool {
 	return strings.EqualFold(baseName(a), baseName(b))
 }
 
-// settlement reports whether a candidate is a populated place rather than a country, a region, a
-// mountain, or another feature.
+// GeoNames feature codes that start with PPL are populated places.
 func (p place) settlement() bool {
 	return strings.HasPrefix(p.FeatureCode, "PPL")
 }
 
-// strongMatch is a candidate that is plainly the place meant: a city of the very name asked for,
-// or the city the geocoder puts first, which is how English answers a native name it knows by
-// another, such as Praha with Prague. Retry answers keep only candidates of the very name, so a
-// city another language puts first under another name never counts.
+// The city the geocoder puts first counts under another name too, since English answers a native
+// name such as Praha with Prague.
 func strongMatch(candidate place, name string) bool {
 	return candidate.settlement() && candidate.Population >= strongPopulation &&
 		(candidate.leading || sameName(candidate.Name, name))
@@ -612,15 +580,14 @@ func anyFound(lists [][]place) bool {
 	return slices.ContainsFunc(lists, func(list []place) bool { return len(list) > 0 })
 }
 
-// countryAliases are short forms of a country's name that the geocoder resolves as a country in no
-// language, so a qualifier written with them would otherwise be refused.
+// The geocoder resolves these short forms as a country in no language, so a qualifier written with
+// them would otherwise be refused.
 var countryAliases = map[string]string{
 	"UK": "GB", "U.K.": "GB", "GREAT BRITAIN": "GB", "BRITAIN": "GB",
 	"USA": "US", "U.S.": "US", "U.S.A.": "US", "US": "US", "AMERICA": "US",
 }
 
-// area is a country, by its code, or a first-level region, by its GeoNames id, or by its name where
-// the geocoder gave no id.
+// A region is known by its GeoNames id, or by its name where the geocoder gave no id.
 type area struct {
 	countryCode string
 	regionID    int64
@@ -638,8 +605,7 @@ func (a area) holds(candidate place) bool {
 	}
 }
 
-// sameAreaName compares a country's or region's names without regard to case or a leading "The",
-// so "Netherlands" names "The Netherlands".
+// A leading "The" is ignored, so "Netherlands" names "The Netherlands".
 func sameAreaName(a, b string) bool {
 	trim := func(name string) string {
 		name = strings.TrimSpace(name)
@@ -651,9 +617,6 @@ func sameAreaName(a, b string) bool {
 	return strings.EqualFold(trim(a), trim(b))
 }
 
-// areaNamed finds the area a qualifier part names from what is already known: a short form of a
-// country, or the first candidate whose country code, country, or region the part names, in the
-// language that candidate came in.
 func areaNamed(part string, lists [][]place) (area, bool) {
 	if code, found := countryAliases[strings.ToUpper(part)]; found {
 		return area{countryCode: code}, true
@@ -671,7 +634,6 @@ func areaNamed(part string, lists [][]place) (area, bool) {
 	return area{}, false
 }
 
-// narrowTo keeps the candidates in every area in turn, or reports false when an area holds none.
 func narrowTo(areas []area, lists [][]place) ([][]place, bool) {
 	for _, within := range areas {
 		lists = keepCandidates(lists, within.holds)
@@ -682,8 +644,6 @@ func narrowTo(areas []area, lists [][]place) ([][]place, bool) {
 	return lists, true
 }
 
-// narrowByNames narrows to the areas the parts name among the candidates, or reports false when a
-// part names none of them or names one that holds no candidate.
 func narrowByNames(parts []string, lists [][]place) ([][]place, bool) {
 	areas := make([]area, 0, len(parts))
 	for _, part := range parts {
@@ -696,14 +656,9 @@ func narrowByNames(parts []string, lists [][]place) ([][]place, bool) {
 	return narrowTo(areas, lists)
 }
 
-// pickPlace chooses among a name's answers, narrowed to the qualifier's country or region. Each
-// qualifier part is taken for a country code or a region id and narrows the candidates of every
-// answer to those in it, in turn, so "Bergen, Limburg, Netherlands" keeps the Bergen in Limburg.
-// Comparing codes and ids rather than names lets a qualifier in one language pick a candidate found
-// in another. When a part names no area the candidates show, or the areas hold none of them, the
-// retry languages are asked for the name, whose answers name regions in their own language; a
-// part still unknown is then looked up as a country or a first-level region. Every part must name
-// an area that holds the place, or the qualifier is refused rather than ignored.
+// Codes and ids are compared rather than names, so a qualifier in one language can pick a candidate
+// found in another. Every part must name an area that holds the place, or the qualifier is refused
+// rather than ignored.
 func (s *Service) pickPlace(ctx context.Context, principalID string, answers *nameAnswers, qualifier []string) (place, error) {
 	var parts []string
 	for _, part := range qualifier {
@@ -743,8 +698,8 @@ func (s *Service) pickPlace(ctx context.Context, principalID string, answers *na
 	return choosePlace(answers.name, lists), nil
 }
 
-// qualifierRefusal refuses a qualifier that matches nothing, unless the retry that could have found
-// the place there failed, which is the weather service failing instead.
+// When the retry that could have found the place failed, that is the weather service failing, not a
+// refusal.
 func (a *nameAnswers) qualifierRefusal(parts []string) error {
 	if a.incomplete {
 		return a.failure
@@ -753,13 +708,8 @@ func (a *nameAnswers) qualifierRefusal(parts []string) error {
 		a.name, clip.Bytes(strings.Join(parts, ", "), 100), foundIn(a.name, a.lists))}
 }
 
-// choosePlace picks among a name's answers, English first. A strong match in English stands; else
-// the most populous strong match among the language retry's answers; else the English answer
-// stands as the geocoder ranks it: a settlement it puts first stands, whatever its name; after a
-// country or a region, its first settlement; after another feature, its first settlement of the
-// name asked for, else that feature, so an island asked by its own name is itself. When English
-// found nothing, the most populous of the retry's candidates of the name stands in for it,
-// settlements first.
+// After a country or region the English answer's first settlement stands, but another feature
+// stands unless a settlement has the name asked for, so an island asked by its own name is itself.
 func choosePlace(name string, lists [][]place) place {
 	english, retried := lists[0], lists[1:]
 	for _, candidate := range english {
@@ -816,12 +766,8 @@ func keepCandidates(lists [][]place, keep func(place) bool) [][]place {
 	return kept
 }
 
-// lookupArea is the country or first-level region a qualifier names: the first answer for it in
-// English when that is one of that very name, else the first such answer among the retry
-// languages, which know names such as "Deutschland" that English does not. Only the first answer
-// is read, so few are asked for, and the retry shares the English request's five seconds. A
-// qualifier that names a town, or an area of another name such as Romania for Roma, is no area; a
-// lookup that failed is an error, not a refusal.
+// The retry languages know names such as "Deutschland" that English does not. A town, or an area of
+// another name such as Romania for Roma, is no area.
 func (s *Service) lookupArea(ctx context.Context, principalID, qualifier string) (area, bool, error) {
 	lookupCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
@@ -853,7 +799,6 @@ func (s *Service) lookupArea(ctx context.Context, principalID, qualifier string)
 	return area{}, false, nil
 }
 
-// area reports whether a geocoding answer is a country or a first-level region.
 func (p place) area() bool {
 	return p.CountryCode != "" && (p.country() || p.FeatureCode == "ADM1")
 }
@@ -865,14 +810,12 @@ func (p place) asArea() area {
 	return area{countryCode: p.CountryCode, regionID: p.ID, region: p.Name}
 }
 
-// country reports whether a geocoding answer is a country, which GeoNames codes PCL and PCLI,
-// PCLD, and the like.
+// GeoNames codes countries as PCL, PCLI, PCLD, and the like.
 func (p place) country() bool {
 	return strings.HasPrefix(p.FeatureCode, "PCL")
 }
 
-// foundIn names where a name's namesakes lie, as region and country, once each, so the model can
-// name the one it means; without a namesake of the very name, it names where the candidates lie.
+// Lets the model name the namesake it means.
 func foundIn(name string, lists [][]place) string {
 	namesakes := keepCandidates(lists, func(candidate place) bool { return sameName(candidate.Name, name) })
 	if !anyFound(namesakes) {
@@ -1115,7 +1058,7 @@ func clockTime(value string) string {
 	return parsed.Format("15:04")
 }
 
-// weatherCodes are the WMO weather interpretation codes Open-Meteo reports.
+// WMO weather interpretation codes, as Open-Meteo reports them.
 var weatherCodes = map[int]string{
 	0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
 	45: "fog", 48: "freezing fog",

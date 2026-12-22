@@ -18,9 +18,8 @@ const (
 	dailyLeftOutRemark = "(Some of your replies that day came after outside content and are not in this note; find them with conversation_search.)"
 )
 
-// PromptSection is the principal's daily notes of the last 7 local days before today for the
-// system prompt, or "" when memory is off or there are none. The text depends only on the date
-// and the notes, so it stays the same, and cacheable, for every turn of a day.
+// Depends only on the date and the notes, so the system prompt stays cacheable for every turn of a
+// day.
 func (s *Service) PromptSection(ctx context.Context, principalID string) string {
 	if s.dailyNotes == nil {
 		return ""
@@ -65,13 +64,13 @@ func (s *Service) warnDailySection(ctx context.Context, principalID string, err 
 	}
 }
 
-// today is the local date as a UTC midnight, so days are counted without daylight saving shifts.
+// A UTC midnight, so days are counted without daylight saving shifts.
 func (s *Service) today() time.Time {
 	year, month, day := s.now().In(s.location).Date()
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
-// renderDailyNote quotes the note's lines, so none can pass for a heading or a [system] line.
+// Quoted, so no line can pass for a heading or a [system] line.
 func renderDailyNote(note DailyNote) string {
 	text := dailyDate(note.Day) + ":\n" + quote(note.Note)
 	if note.LeftOut > 0 {

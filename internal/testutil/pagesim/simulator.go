@@ -40,20 +40,16 @@ type Seed struct {
 }
 
 type Page struct {
-	// Host defaults to DefaultHost.
-	Host string `json:"host"`
-	Path string `json:"path"`
-	// Status defaults to 200.
+	Host        string `json:"host"`
+	Path        string `json:"path"`
 	Status      int    `json:"status"`
 	ContentType string `json:"content_type"`
 	Title       string `json:"title"`
 	Body        string `json:"body"`
 	RedirectTo  string `json:"redirect_to"`
-	// Timeout makes the page accept the request and never answer, until the client gives up.
-	Timeout bool `json:"timeout"`
+	Timeout     bool   `json:"timeout"`
 }
 
-// Validate checks that seed has the shape the fake accepts.
 func Validate(seed json.RawMessage) error {
 	_, err := parse(seed)
 	return err
@@ -85,14 +81,12 @@ func parse(raw json.RawMessage) (Seed, error) {
 	return seed, nil
 }
 
-// Server is the running fake.
 type Server struct {
 	*simkit.Server
 	pages map[string]Page
 	hosts []string
 }
 
-// Start runs the fake on a loopback port; the caller closes it.
 func Start(raw json.RawMessage) (*Server, error) {
 	seed, err := parse(raw)
 	if err != nil {
@@ -113,7 +107,6 @@ func Start(raw json.RawMessage) (*Server, error) {
 	return s, nil
 }
 
-// New runs the fake for the length of a test.
 func New(t testing.TB, raw json.RawMessage) *Server {
 	t.Helper()
 	s, err := Start(raw)
@@ -133,7 +126,6 @@ func contains(list []string, item string) bool {
 	return false
 }
 
-// Mount routes every seeded host to the fake.
 func (s *Server) Mount(router *simkit.Router) {
 	for _, host := range s.hosts {
 		router.Add(host, strings.TrimPrefix(s.URL(), "http://"))

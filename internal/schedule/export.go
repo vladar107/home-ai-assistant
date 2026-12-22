@@ -15,9 +15,8 @@ const (
 	onceLayout   = "2006-01-02 15:04"
 )
 
-// Exporter is the scheduled jobs and reminders section of a user's export: every job that has not
-// finished, with its anchor, condition, and destination. A one-time job that has already run is
-// not in it, and one whose time passed by the restore is skipped.
+// A one-time job that has already run is left out, and one whose time passed by the restore is
+// skipped.
 func (s *Service) Exporter() export.Exporter { return exporter{service: s} }
 
 type exporter struct{ service *Service }
@@ -28,15 +27,13 @@ func (exporter) Section() export.Section {
 
 func (exporter) Keep(_ string, row export.Row) bool { return row.Null("finished_at") }
 
-// Restored has the scheduler look for due jobs and read the new anchors at once.
 func (e exporter) Restored(context.Context, string) {
 	e.service.Wake()
 	e.service.WakeAnchors()
 }
 
-// Plan checks each job as saving it would, after following its anchor's trip or place and its
-// destination's trip or project to what they are once restored. A check-in reminder takes the ID
-// its restored trip and booking give it, so the trips loop finds it as its own.
+// A check-in reminder takes the ID its restored trip and booking give it, so the trips loop finds
+// it as its own.
 func (e exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables export.Tables) error {
 	current, err := plan.Current(ctx, jobsTable)
 	if err != nil {
@@ -100,8 +97,6 @@ func (e exporter) Plan(ctx context.Context, plan *export.Planning, _ int, tables
 	return nil
 }
 
-// restored is the row to store for a job of the file, in the form saving the job stores, or why it
-// is skipped.
 func (e exporter) restored(plan *export.Planning, row export.Row) (export.Row, string) {
 	s, now := e.service, plan.Now()
 	if !row.Null("finished_at") {
@@ -211,9 +206,8 @@ func (e exporter) restored(plan *export.Planning, row export.Row) (export.Row, s
 	return write, ""
 }
 
-// jobText is what a job asks the model or tells the user, which a restore preview shows in full,
-// with the condition it waits for. An agent condition is a model turn's instruction, so it is shown
-// from its own check, never from the description stored beside it.
+// An agent condition is a model turn's instruction, so the preview shows it from its own check,
+// never from the description stored beside it.
 func jobText(jobType, config string) string {
 	handler, anchor, condition, err := SplitConfig(json.RawMessage(config))
 	if err != nil {

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Creators racing for the first key all end up with the one that was linked into place, and no
-// temporary file is left beside it.
 func TestKeyCreatorsAgreeOnOneKey(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, KeyFileName)
@@ -44,8 +42,7 @@ func TestKeyCreatorsAgreeOnOneKey(t *testing.T) {
 	}
 }
 
-// A key file that is there but corrupt is reported to the operator and never replaced, since a new
-// key would make every earlier export unrestorable.
+// A new key would make every earlier export unrestorable.
 func TestCorruptKeyIsNeverReplaced(t *testing.T) {
 	path := filepath.Join(t.TempDir(), KeyFileName)
 	if err := os.WriteFile(path, []byte("short"), 0o600); err != nil {

@@ -6,9 +6,7 @@ import (
 	"sync"
 )
 
-// Cache holds the answers to upstream queries made during one check cycle, so watches that ask
-// the same thing, such as two departures between the same stations, cause one request. A new
-// cache starts every cycle, so nothing is reused across cycles.
+// A new cache starts every cycle, so nothing is reused across cycles.
 type Cache struct {
 	mu      sync.Mutex
 	entries map[string]*cacheEntry
@@ -24,10 +22,8 @@ func NewCache() *Cache {
 	return &Cache{entries: make(map[string]*cacheEntry)}
 }
 
-// Cached returns the cycle's answer for key, calling fetch only for the first query with that key;
-// a concurrent query waits for it. Failures are kept too, so a failing service is asked once per
-// cycle. The key must name everything the answer depends on, including the principal when access
-// to the service is per user. A nil cache always fetches.
+// The key must name everything the answer depends on, including the principal when access is per
+// user. Failures are kept too, so a failing service is asked once per cycle.
 func Cached[T any](ctx context.Context, cache *Cache, key string, fetch func(context.Context) (T, error)) (T, error) {
 	if cache == nil {
 		return fetch(ctx)

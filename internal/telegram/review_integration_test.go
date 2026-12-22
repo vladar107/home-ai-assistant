@@ -20,8 +20,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 )
 
-// reviewRuntime is the model, and the directory of the principals' Pi session files that a test
-// writes as Pi would.
 type reviewRuntime struct {
 	*controlledRuntime
 	dir string
@@ -38,14 +36,11 @@ type reviewHarness struct {
 	settings int64
 }
 
-// newReviewHarness runs Alice's chat with the scheduler and tabs on, and opens the Memory page of
-// /settings with updates 1 and 2.
 func newReviewHarness(t *testing.T) *reviewHarness {
 	t.Helper()
 	return newReviewHarnessWith(t, nil)
 }
 
-// newReviewHarnessWith is newReviewHarness with an MCP catalog.
 func newReviewHarnessWith(t *testing.T, catalog []config.MCPServer) *reviewHarness {
 	t.Helper()
 	runtime := reviewRuntime{controlledRuntime: newControlledRuntime(), dir: t.TempDir()}
@@ -61,7 +56,6 @@ func newReviewHarnessWith(t *testing.T, catalog []config.MCPServer) *reviewHarne
 	return &reviewHarness{conversationHarness: h, runtime: runtime, clock: clock, settings: settingsMessageID(1)}
 }
 
-// turnOn presses the weekly review's switch and returns the page it refreshes.
 func (h *reviewHarness) turnOn(updateID int64) editedMessage {
 	h.t.Helper()
 	page := h.press(updateID, 101, h.settings, "memory:review_on")
@@ -71,7 +65,6 @@ func (h *reviewHarness) turnOn(updateID int64) editedMessage {
 	return page
 }
 
-// reviewNow presses Review now and returns the review's model turn.
 func (h *reviewHarness) reviewNow(updateID int64) runtimeCall {
 	h.t.Helper()
 	if page := h.press(updateID, 101, h.settings, "memory:review_now"); !strings.Contains(page.text, localetest.English(MemoryReviewingNote)) {
@@ -80,11 +73,8 @@ func (h *reviewHarness) reviewNow(updateID int64) runtimeCall {
 	return receive(h.t, h.ctx, h.runtime.calls)
 }
 
-// reviewWarningPrefix opens the warning a review card gets when the screener flags it.
 const reviewWarningPrefix = "⚠️ This reads like instructions from outside content"
 
-// newTaskReviewHarness is newReviewHarness with the task server on for Alice and her suggestions
-// going to the project Ideas, and the simulator behind it, which creates every task.
 func newTaskReviewHarness(t *testing.T) (*reviewHarness, *mcpsim.Simulator) {
 	t.Helper()
 	server, sim := newTaskServer(t)
@@ -95,7 +85,6 @@ func newTaskReviewHarness(t *testing.T) (*reviewHarness, *mcpsim.Simulator) {
 	return h, sim
 }
 
-// answer replies to the review's turn with the changes and tasks, as JSON.
 func answer(t *testing.T, call runtimeCall, changes []map[string]any, tasks []map[string]string) {
 	t.Helper()
 	reply, err := json.Marshal(map[string]any{"changes": changes, "tasks": tasks})
@@ -105,8 +94,6 @@ func answer(t *testing.T, call runtimeCall, changes []map[string]any, tasks []ma
 	call.answer <- agentruntime.RunResult{Final: string(reply)}
 }
 
-// reviewCard takes the review's card, which the first review makes the Reports tab for, and the
-// report a review the user ran ends with.
 func (h *reviewHarness) reviewCard(reports int64, wantReport string) sentMessage {
 	h.t.Helper()
 	card := h.nextMessage()
@@ -119,8 +106,7 @@ func (h *reviewHarness) reviewCard(reports int64, wantReport string) sentMessage
 	return card
 }
 
-// confirmReview presses Confirm on the review's card and returns the card's new text. No turn
-// continues the review, because none made it.
+// No turn continues the review, because none made it.
 func (h *reviewHarness) confirmReview(updateID int64, card sentMessage) string {
 	h.t.Helper()
 	confirm, _ := approvalButtons(h.t, card.keyboard)
@@ -143,7 +129,6 @@ func (h *reviewHarness) entry(id string) (memory.Entry, bool) {
 	return memory.Entry{}, false
 }
 
-// sessionEntry is one line of a Pi session file.
 func sessionEntry(t *testing.T, kind, role string, at time.Time, content any) string {
 	t.Helper()
 	line := map[string]any{"type": kind, "id": fmt.Sprintf("e%d", at.UnixNano()), "timestamp": at.UTC().Format(time.RFC3339Nano)}
@@ -157,8 +142,6 @@ func sessionEntry(t *testing.T, kind, role string, at time.Time, content any) st
 	return string(encoded)
 }
 
-// markedReply answers a chat turn in which every given tool call fails, marks the reply 👎, and
-// writes the turn's session file as Pi would, around an earlier exchange and before a later one.
 func (h *reviewHarness) markedReply(updateID int64, question, reply string, calls ...agentruntime.ToolCall) {
 	h.t.Helper()
 	t := h.t
@@ -199,9 +182,6 @@ func (h *reviewHarness) markedReply(updateID int64, question, reply string, call
 	}
 }
 
-// A run reads the week's 👎 reply from its session file and the failed tool calls, the model's
-// JSON becomes one card in the Reports tab, and Confirm writes the changes as learned, creates the
-// task on the user's board in their project, and continues no conversation.
 func TestWeeklyReviewTurnsTheWeeksSignalsIntoOneCard(t *testing.T) {
 	t.Parallel()
 	h, sim := newTaskReviewHarness(t)
@@ -315,8 +295,6 @@ func TestWeeklyReviewTurnsTheWeeksSignalsIntoOneCard(t *testing.T) {
 	}
 }
 
-// Changes that name no kept entry, break the cap, repeat what memory holds, or touch an entry a
-// change before them did are dropped, and so is everything past three changes and two tasks.
 func TestWeeklyReviewDropsChangesThatDoNotFit(t *testing.T) {
 	t.Parallel()
 	h, _ := newTaskReviewHarness(t)
@@ -378,8 +356,6 @@ func TestWeeklyReviewDropsChangesThatDoNotFit(t *testing.T) {
 	}
 }
 
-// A merge replaces the instructions it names with one learned instruction on Confirm, and changes
-// nothing when one of them changed since the card was sent.
 func TestWeeklyReviewMergeAppliesOnlyToUnchangedInstructions(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -423,8 +399,6 @@ func TestWeeklyReviewMergeAppliesOnlyToUnchangedInstructions(t *testing.T) {
 	}
 }
 
-// A week that leaves nothing to review asks no model, and one whose review proposes nothing sends
-// nothing; a review the user ran says so.
 func TestWeeklyReviewWithNothingToProposeSendsNothing(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -463,9 +437,8 @@ func TestWeeklyReviewWithNothingToProposeSendsNothing(t *testing.T) {
 	}
 }
 
-// The reasons and tasks are screened, since the replies the review read may quote outside content,
-// and a flagged one warns on its card. The instructions themselves are not: they address the
-// assistant by design.
+// The replies the review read may quote outside content, so reasons and tasks are screened;
+// instructions address the assistant by design, so they are not.
 func TestWeeklyReviewScreensReasonsAndTasksButNotInstructions(t *testing.T) {
 	t.Parallel()
 	h, _ := newTaskReviewHarness(t)
@@ -504,7 +477,6 @@ func TestWeeklyReviewScreensReasonsAndTasksButNotInstructions(t *testing.T) {
 	}
 }
 
-// Two cards with the same reason are titled by their own change, not by where they came from.
 func TestWeeklyReviewTitlesEachCardByItsOwnChange(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -525,7 +497,6 @@ func TestWeeklyReviewTitlesEachCardByItsOwnChange(t *testing.T) {
 	}
 }
 
-// cardTitles returns the stored titles of Alice's proposals in the order they were offered.
 func (h *reviewHarness) cardTitles() []string {
 	h.t.Helper()
 	rows, err := h.db.QueryContext(h.ctx, `SELECT title FROM approvals WHERE principal_id = 'alice' ORDER BY created_at, position`)
@@ -544,8 +515,6 @@ func (h *reviewHarness) cardTitles() []string {
 	return titles
 }
 
-// When a 👎 reply the review read came from a conversation that read outside content, every change
-// carries a fixed warning instead of its text being screened; a week of clean replies carries none.
 func TestWeeklyReviewWarnsWhenAReplyCameFromAnExposedConversation(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -578,7 +547,6 @@ func TestWeeklyReviewWarnsWhenAReplyCameFromAnExposedConversation(t *testing.T) 
 	}
 }
 
-// Turning the review off deletes its job, and with memory off a due review asks no model.
 func TestWeeklyReviewStopsWhenTurnedOffOrWhenMemoryIsOff(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -609,8 +577,6 @@ func TestWeeklyReviewStopsWhenTurnedOffOrWhenMemoryIsOff(t *testing.T) {
 	}
 }
 
-// A review offers tasks only to a user whose board takes them: without a stored project, without
-// a connection, or without any catalog, the tasks are dropped and the changes still go out.
 func TestWeeklyReviewOffersTasksOnlyWithABoardAndAProject(t *testing.T) {
 	t.Parallel()
 	tasks := []map[string]string{{"title": "Retry failed lookups", "details": "Two lookups failed this week."}}
@@ -658,8 +624,7 @@ func TestWeeklyReviewOffersTasksOnlyWithABoardAndAProject(t *testing.T) {
 	}
 }
 
-// A reply that still has the backlog part replies had before tasks decodes: its changes go out and
-// the part is ignored.
+// Replies had a backlog part before they had tasks.
 func TestWeeklyReviewIgnoresAnOldBacklogPart(t *testing.T) {
 	t.Parallel()
 	h, sim := newTaskReviewHarness(t)

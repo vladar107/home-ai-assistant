@@ -17,17 +17,16 @@ import (
 	"time"
 )
 
-// The worker is this same binary started again with workerVariable set; it is recognised in init,
-// so the service and every test binary that links this package can parse PDFs without any hook in
-// their main functions. The variable is an internal marker, not a setting.
+// The worker is this same binary, recognised in init, so the service and every test binary can
+// parse PDFs without a hook in main. The variable is an internal marker, not a setting.
 const (
 	workerVariable = "PDFTEXT_WORKER"
 	workerValue    = "1"
 )
 
 const (
-	// workerMemory is the most memory the worker's Go runtime may hold, on top of what it holds
-	// when it starts; workerHeapGoal is where the collector starts working hard to stay below it.
+	// workerMemory is on top of what the worker's Go runtime holds when it starts; workerHeapGoal
+	// is where the collector starts working hard to stay below it.
 	workerMemory   = 384 << 20
 	workerHeapGoal = 256 << 20
 	workerStack    = 64 << 20
@@ -35,11 +34,10 @@ const (
 	workerTimeout  = 30 * time.Second
 	// workerReplyBytes allows for the JSON escaping of the longest text the worker may return.
 	workerReplyBytes = 2*MaximumTextBytes + 4<<10
-	// workerOverMemory is the exit status of a worker its watchdog stopped.
 	workerOverMemory = 3
 )
 
-// turn lets one worker run at a time, so concurrent readers cannot multiply the memory bound.
+// One worker runs at a time, so concurrent readers cannot multiply the memory bound.
 var turn = make(chan struct{}, 1)
 
 type reply struct {
@@ -111,8 +109,8 @@ func delegate(ctx context.Context, data []byte) (string, error) {
 	return "", fmt.Errorf("pdftext: the worker answered with an unknown refusal %q", answer.Refusal)
 }
 
-// self names the running binary. On Linux /proc/self/exe still starts it after the file on disk
-// has been replaced by a rebuild or an upgrade.
+// On Linux /proc/self/exe still starts this binary after the file on disk has been replaced by a
+// rebuild or an upgrade.
 func self() (string, error) {
 	if runtime.GOOS == "linux" {
 		if _, err := os.Stat("/proc/self/exe"); err == nil {
@@ -122,8 +120,8 @@ func self() (string, error) {
 	return os.Executable()
 }
 
-// cappedBuffer keeps at most limit bytes and swallows the rest, so a runaway worker can neither
-// grow the service's memory nor stall on a full pipe.
+// Swallows what is past the limit, so a runaway worker can neither grow the service's memory nor
+// stall on a full pipe.
 type cappedBuffer struct {
 	buffer     bytes.Buffer
 	limit      int
@@ -145,7 +143,6 @@ func init() {
 	}
 }
 
-// serve is the worker: it limits itself, reads one PDF from input, and writes one reply.
 func serve(input io.Reader, output io.Writer) int {
 	if err := limit(); err != nil {
 		fmt.Fprintln(os.Stderr, "pdftext: limit the worker:", err)
@@ -191,8 +188,7 @@ func limit() error {
 	return nil
 }
 
-// lower sets a resource limit without trying to raise one already below it, which an
-// unprivileged process may not do.
+// An unprivileged process may not raise a limit that is already below the wanted one.
 func lower(resource int, wanted *syscall.Rlimit) error {
 	var current syscall.Rlimit
 	if err := syscall.Getrlimit(resource, &current); err != nil {
@@ -203,8 +199,8 @@ func lower(resource int, wanted *syscall.Rlimit) error {
 	return syscall.Setrlimit(resource, wanted)
 }
 
-// watch stops the worker once the Go runtime holds more than ceiling bytes. It is the only memory
-// bound on systems without kernel limits for it, such as macOS, and a second line on Linux.
+// The only memory bound on systems without kernel limits for it, such as macOS, and a second line
+// on Linux.
 func watch(ceiling uint64) {
 	for range time.Tick(5 * time.Millisecond) {
 		if committed() > ceiling {

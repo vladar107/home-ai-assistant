@@ -9,36 +9,26 @@ import (
 
 var numberPattern = regexp.MustCompile(`^[A-Z0-9]{8,35}$`)
 
-// NormalizeNumber upper-cases a tracking number and strips spaces and hyphens. It reports false
-// when what remains is not 8 to 35 letters and digits.
 func NormalizeNumber(value string) (string, bool) {
 	value = strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(value))
 	return value, numberPattern.MatchString(value)
 }
 
-// Carrier is one carrier, or the online shop whose own deliveries have an order page instead of a
-// tracking page.
 type Carrier struct {
 	ID   string
 	Name string
-	// Domains are the sender domains of its mail; a subdomain matches too.
+	// A subdomain matches too.
 	Domains []string
-	// Patterns recognise its numbers, which several carriers can share; they only suggest a carrier.
-	Patterns []*regexp.Regexp
-	// LinkTemplate is the tracking page with {number} for the normalised number. Empty means the
-	// carrier has no link.
+	// Several carriers can share a number, so a match only suggests a carrier.
+	Patterns     []*regexp.Regexp
 	LinkTemplate string
-	// PostcodeLinkTemplate is the tracking page that also takes the recipient's postcode, with
-	// {number} and {postcode}, so it opens without asking for it. It is used only for a postcode of
-	// PostcodePattern's shape, since the template belongs to one country.
+	// Used only for a postcode of PostcodePattern's shape, since the template belongs to one
+	// country.
 	PostcodeLinkTemplate string
 	PostcodePattern      *regexp.Regexp
-	// OrderLinkTemplate is the order page with {order} for the order reference, for the shop.
-	OrderLinkTemplate string
+	OrderLinkTemplate    string
 }
 
-// Link is the carrier's tracking page for the number, or "" when it has no template or the number
-// is not a normalised one.
 func (c Carrier) Link(number string) string {
 	if normalised, ok := NormalizeNumber(number); c.LinkTemplate == "" || !ok || normalised != number {
 		return ""
@@ -46,8 +36,6 @@ func (c Carrier) Link(number string) string {
 	return strings.ReplaceAll(c.LinkTemplate, "{number}", url.PathEscape(number))
 }
 
-// LinkFor is the carrier's tracking page for the number and the recipient's postcode. Without a
-// postcode template, or for a postcode that is not of its shape, it is Link.
 func (c Carrier) LinkFor(number, postcode string) string {
 	postcode = strings.ToUpper(strings.Join(strings.Fields(postcode), ""))
 	normalised, ok := NormalizeNumber(number)
@@ -57,8 +45,6 @@ func (c Carrier) LinkFor(number, postcode string) string {
 	return fillLink(c.PostcodeLinkTemplate, map[string]string{"{number}": number, "{postcode}": postcode})
 }
 
-// fillLink puts the values into the template, escaped for the path before its query and for the
-// query after it.
 func fillLink(template string, values map[string]string) string {
 	path, query, hasQuery := strings.Cut(template, "?")
 	var pathValues, queryValues []string
@@ -73,10 +59,6 @@ func fillLink(template string, values map[string]string) string {
 	return filled
 }
 
-// OrderLink is the shop's order page for the order reference, on the marketplace the sender's
-// address belongs to, such as an address at amazon.de. It is "" when the carrier has no template,
-// the sender is not one of its domains, or the reference holds anything but letters, digits, and
-// hyphens. {host} in the template is the marketplace's domain.
 func (c Carrier) OrderLink(order, sender string) string {
 	if c.OrderLinkTemplate == "" || order == "" || strings.Trim(order, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 		return ""
@@ -94,17 +76,13 @@ func (c Carrier) OrderLink(order, sender string) string {
 	return ""
 }
 
-// Carriers is a list of carriers.
 type Carriers []Carrier
 
-// ShopID is the online shop's entry in the default list.
 const ShopID = "amazon"
 
-// dutchPostcode is a Dutch postcode with the space between its digits and letters removed.
 var dutchPostcode = regexp.MustCompile(`^[0-9]{4}[A-Z]{2}$`)
 
-// DefaultCarriers is the list the assistant knows. A template is left empty where the carrier's
-// public tracking address is not certain.
+// A template is left empty where the carrier's public tracking address is not certain.
 func DefaultCarriers() Carriers {
 	return Carriers{
 		{
@@ -155,7 +133,6 @@ func DefaultCarriers() Carriers {
 	}
 }
 
-// ByID returns the carrier with the ID.
 func (c Carriers) ByID(id string) (Carrier, bool) {
 	for _, carrier := range c {
 		if carrier.ID == id {
@@ -165,7 +142,6 @@ func (c Carriers) ByID(id string) (Carrier, bool) {
 	return Carrier{}, false
 }
 
-// BySender returns the carrier whose domain the address, or a bare domain, belongs to.
 func (c Carriers) BySender(address string) (Carrier, bool) {
 	domain := strings.ToLower(strings.TrimSpace(address))
 	if at := strings.LastIndex(domain, "@"); at >= 0 {
@@ -182,7 +158,6 @@ func (c Carriers) BySender(address string) (Carrier, bool) {
 	return Carrier{}, false
 }
 
-// Detect returns the carriers whose number patterns match the normalised number.
 func (c Carriers) Detect(number string) []Carrier {
 	var found []Carrier
 	for _, carrier := range c {
@@ -196,9 +171,7 @@ func (c Carriers) Detect(number string) []Carrier {
 	return found
 }
 
-// Settle is the carrier a number is stored under. A number whose pattern several carriers share
-// keeps the named carrier when it is one of them and otherwise goes to the first of them, so a
-// parcel with such a number always stands under a carrier of that set, and never under "other".
+// A number several carriers can share always stands under one of them, never under "other".
 func (c Carriers) Settle(carrier, number string) string {
 	detected := c.Detect(number)
 	if len(detected) < 2 || slices.ContainsFunc(detected, func(found Carrier) bool { return found.ID == carrier }) {
@@ -207,10 +180,8 @@ func (c Carriers) Settle(carrier, number string) string {
 	return detected[0].ID
 }
 
-// Twins returns the carriers a number of the carrier can stand under. A number whose pattern
-// several carriers share is the same parcel whichever of them a source names, since mail can only
-// guess between them: it stands under each of them, the carrier first. Otherwise it is the carrier
-// alone.
+// Mail can only guess between carriers that share a number's pattern, so such a number is the same
+// parcel whichever of them a source names.
 func (c Carriers) Twins(carrier, number string) []string {
 	detected := c.Detect(number)
 	if len(detected) < 2 {
@@ -225,7 +196,6 @@ func (c Carriers) Twins(carrier, number string) []string {
 	return twins
 }
 
-// Domains returns every sender domain of the list, for the mail job's query.
 func (c Carriers) Domains() []string {
 	var domains []string
 	for _, carrier := range c {

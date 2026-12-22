@@ -94,9 +94,6 @@ func newIntentChecker(t *testing.T, stub *typeSafeStub, enabled bool) (*judgment
 	return judgment.NewIntentChecker(client, stubOptIn(enabled), registry, registry), registry
 }
 
-// intentProposal runs one Notion append proposal through the real approval delivery and returns
-// the message text the user saw and whether the record was marked warned. The check never changes
-// the stored summary.
 func intentProposal(t *testing.T, stub *typeSafeStub, enabled bool, messages ...string) (string, bool) {
 	t.Helper()
 	return intentProposalWith(t, stub, enabled, nil, messages...)
@@ -213,7 +210,6 @@ func TestIntentCheckSeesTheAssistantQuestionButNeverTheTurnsOwnReply(t *testing.
 	h.wantReply(101, 4, "Shall I remember that you take it without sugar?\n\nRemembered: likes tea")
 	h.waitState(4, "delivered")
 
-	// After outside content the write becomes a proposal, judged before this turn's reply is kept.
 	h.push(textUpdate(5, 101, "yes"))
 	call = receive(t, h.ctx, runtime.calls)
 	for _, toolCall := range []agentruntime.ToolCall{memoryCall("read_outside", `{}`), addCall("fact", "takes tea without sugar")} {
@@ -289,8 +285,6 @@ func TestIntentCheckWarnsWithoutRequestWhenSuspicious(t *testing.T) {
 	}
 }
 
-// After outside content the intent gate reads a one-time job as the message it sends the user, so a
-// plain request for a timed message can match it, and the job is scheduled at once.
 func TestTheGateReadsAOneTimeJobAsAMessageToTheUser(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -23,10 +23,9 @@ const (
 	defaultHistoryPageSize = 100
 )
 
-// history is a mailbox's messageAdded changes, numbered by a history id that only grows.
 type history struct {
 	last uint64
-	// expired is the oldest start id Gmail still answers for.
+	// The oldest start id Gmail still answers for.
 	expired uint64
 	records []historyRecord
 }
@@ -36,7 +35,6 @@ type historyRecord struct {
 	message string
 }
 
-// SentMessage is a message sent through the Gmail API, as the client handed it over.
 type SentMessage struct {
 	Account  string
 	ID       string
@@ -44,7 +42,7 @@ type SentMessage struct {
 	Raw      []byte
 }
 
-// historyOf returns the mailbox's history; s.mu is held.
+// s.mu must be held.
 func (s *Simulator) historyOf(account string) *history {
 	h, found := s.histories[account]
 	if !found {
@@ -54,22 +52,19 @@ func (s *Simulator) historyOf(account string) *history {
 	return h
 }
 
-// addHistory records that the message was added to the mailbox; s.mu is held.
+// s.mu must be held.
 func (s *Simulator) addHistory(account, messageID string) {
 	h := s.historyOf(account)
 	h.last++
 	h.records = append(h.records, historyRecord{id: h.last, message: messageID})
 }
 
-// SetHistoryPageSize sets how many changes a history page holds, Gmail's 100 by default.
 func (s *Simulator) SetHistoryPageSize(size int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.historyPageSize = size
 }
 
-// ExpireHistoryBefore makes a history read of the mailbox from a start id older than historyID
-// answer 404, as Gmail does once it no longer keeps those changes.
 func (s *Simulator) ExpireHistoryBefore(mailbox, historyID string) {
 	s.t.Helper()
 	id, err := strconv.ParseUint(historyID, 10, 64)
@@ -81,15 +76,13 @@ func (s *Simulator) ExpireHistoryBefore(mailbox, historyID string) {
 	s.historyOf(mailbox).expired = id
 }
 
-// SlowSends makes every send go out and answer only after the delay, so a client that gives up
-// sooner cannot tell whether it was sent; 0 answers at once again.
+// A client that gives up before the delay cannot tell whether the message was sent.
 func (s *Simulator) SlowSends(delay time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.slowSends = delay
 }
 
-// FailSends makes every send answer the status; 0 lets sends succeed again.
 func (s *Simulator) FailSends(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,10 +100,6 @@ func (s *Simulator) Sent() []SentMessage {
 	return sent
 }
 
-// DeliverTo delivers the message the way Gmail delivers mail sent to recipient: a plus-addressed
-// recipient lands in the base mailbox, with Delivered-To carrying the tag. To defaults to the
-// recipient, Labels to INBOX (SPAM files it as spam), Received to now, the ids to new ones, and
-// the thread to the one whose message it replies to. It returns the message's id.
 func (s *Simulator) DeliverTo(recipient string, message Message) string {
 	if message.Received.IsZero() {
 		message.Received = s.clock()
@@ -130,9 +119,6 @@ func (s *Simulator) DeliverTo(recipient string, message Message) string {
 	return message.ID
 }
 
-// DeliverRaw delivers a whole message as Gmail stored it, such as SampleDelivery, to the mailbox
-// its first Delivered-To names, and serves its headers as they are. Labels default to INBOX; the
-// received time is read from its newest Received header. It returns the message's id.
 func (s *Simulator) DeliverRaw(raw []byte, labels ...string) string {
 	s.t.Helper()
 	message, err := parseMessage(raw)
@@ -152,8 +138,7 @@ func (s *Simulator) DeliverRaw(raw []byte, labels ...string) string {
 	return message.ID
 }
 
-// identify fills what Gmail assigns: the id, a Message-ID when the message has none, the thread
-// of the message it replies to or a new one, and the INBOX label; s.mu is held.
+// s.mu must be held.
 func (s *Simulator) identify(mailbox string, message *Message) {
 	s.counter++
 	if message.ID == "" {
@@ -179,7 +164,7 @@ func (s *Simulator) identify(mailbox string, message *Message) {
 	}
 }
 
-// store adds the message to the mailbox and its history; s.mu is held.
+// s.mu must be held.
 func (s *Simulator) store(mailbox string, message Message) {
 	s.mailboxes[mailbox] = append(s.mailboxes[mailbox], message)
 	s.addHistory(mailbox, message.ID)
@@ -243,10 +228,8 @@ func (s *Simulator) serveSend(w http.ResponseWriter, r *http.Request, account st
 	writeJSON(w, http.StatusOK, map[string]any{"id": message.ID, "threadId": message.ThreadID, "labelIds": message.Labels})
 }
 
-// sendThread is the thread a sent message joins, following Gmail: the named thread only when the
-// message's In-Reply-To or References points into it and its subject matches without Re: and
-// Fwd: prefixes, else a new one, given as "". known is false for a thread the mailbox lacks; s.mu
-// is held.
+// Gmail joins the named thread only when In-Reply-To or References points into it and the subject
+// matches without Re: and Fwd: prefixes. s.mu must be held.
 func (s *Simulator) sendThread(account, threadID string, message Message) (thread string, known bool) {
 	if threadID == "" {
 		return "", true
@@ -281,8 +264,7 @@ func baseSubject(subject string) string {
 	}
 }
 
-// RepeatInHistory adds another messageAdded record for a message already in the mailbox, as Gmail
-// sometimes reports one message in more than one history record.
+// Gmail sometimes reports one message in more than one history record.
 func (s *Simulator) RepeatInHistory(mailbox, messageID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -360,8 +342,6 @@ func (s *Simulator) serveProfile(w http.ResponseWriter, account string) {
 	})
 }
 
-// parseMessage reads an RFC 5322 message into the simulator's message, keeping its header block
-// in order and spelling.
 func parseMessage(raw []byte) (Message, error) {
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	head, body, _ := strings.Cut(text, "\n\n")
@@ -417,8 +397,7 @@ func decodeTransfer(body, encoding string) string {
 	return body
 }
 
-// receivedTime is when the newest Received header says the message arrived, which Gmail keeps as
-// its internal date, or the Date header when there is none; zero when neither parses.
+// Gmail keeps the time of the newest Received header as its internal date.
 func receivedTime(headers []Header) time.Time {
 	for _, header := range headers {
 		if !strings.EqualFold(header.Name, "Received") {
@@ -441,7 +420,6 @@ func receivedTime(headers []Header) time.Time {
 	return time.Time{}
 }
 
-// baseAddress is the mailbox a plus-addressed recipient belongs to.
 func baseAddress(recipient string) string {
 	address := plainAddress(recipient)
 	local, domain, found := strings.Cut(address, "@")

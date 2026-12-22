@@ -12,29 +12,21 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/transit"
 )
 
-// Repository stores routes, always scoped to their principal.
 type Repository interface {
-	// CreateRoute stores a new route unless one with its ID exists, refusing with ErrTooManyRoutes
-	// at limit and ErrNameTaken for a name the principal already uses.
 	CreateRoute(ctx context.Context, route Route, limit int) (bool, error)
 	ListRoutes(ctx context.Context, principalID string) ([]Route, error)
 	LoadRoute(ctx context.Context, principalID, routeID string) (Route, bool, error)
-	// UpdateRoute replaces the route's spec only while it was last changed at expectedUpdatedAt,
-	// refusing with ErrNameTaken for a name another of the principal's routes uses.
 	UpdateRoute(ctx context.Context, route Route, expectedUpdatedAt time.Time) (bool, error)
 	DeleteRoute(ctx context.Context, principalID, routeID string) (bool, error)
-	// DeleteUnchangedRoute deletes the route only while it was last changed at updatedAt.
 	DeleteUnchangedRoute(ctx context.Context, principalID, routeID string, updatedAt time.Time) (bool, error)
 }
 
-// Proposer is the core approval service as the routes service sees it.
 type Proposer interface {
 	Propose(context.Context, string, approval.Proposal) (approval.Record, error)
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
 type Config struct {
-	// Location is the household's time zone, for today and the arrival target.
 	Location *time.Location
 	// Trains and Buses check train and bus legs; nil leaves that kind of leg out.
 	Trains transit.Departures
@@ -52,8 +44,8 @@ type Service struct {
 	logger     *slog.Logger
 }
 
-// NewService builds the routes service. A nil proposer leaves out the tools that save, change, and
-// remove routes; /jobs still deletes them.
+// A nil proposer leaves out the tools that save, change, and remove routes; /jobs still deletes
+// them.
 func NewService(cfg Config, repository Repository, proposer Proposer, logger *slog.Logger) (*Service, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("routes repository is required")
@@ -79,12 +71,10 @@ func NewService(cfg Config, repository Repository, proposer Proposer, logger *sl
 	}, nil
 }
 
-// Routes lists the principal's routes, oldest first.
 func (s *Service) Routes(ctx context.Context, principalID string) ([]Route, error) {
 	return s.repository.ListRoutes(ctx, principalID)
 }
 
-// Delete removes one of the principal's routes; false means it no longer exists.
 func (s *Service) Delete(ctx context.Context, principalID, routeID string) (bool, error) {
 	deleted, err := s.repository.DeleteRoute(ctx, principalID, routeID)
 	if err == nil && deleted {
@@ -93,8 +83,6 @@ func (s *Service) Delete(ctx context.Context, principalID, routeID string) (bool
 	return deleted, err
 }
 
-// Find returns the principal's route called name, ignoring case; a name that matches none is a
-// *SelectionError that lists the principal's routes.
 func (s *Service) Find(ctx context.Context, principalID, name string) (Route, error) {
 	route, refusal, err := s.named(ctx, principalID, name)
 	if err != nil {
@@ -106,14 +94,12 @@ func (s *Service) Find(ctx context.Context, principalID, name string) (Route, er
 	return route, nil
 }
 
-// SelectionError is a route that could not be chosen, worded for the model or the user.
 type SelectionError struct {
 	Text string
 }
 
 func (e *SelectionError) Error() string { return e.Text }
 
-// Verdict is whether a checked route still meets its arrival target.
 type Verdict int
 
 const (
@@ -123,53 +109,37 @@ const (
 	VerdictUnknown
 )
 
-// LegResult is one leg of a checked route. Start and End are when the leg begins and ends along
-// the route, zero where they cannot be worked out.
+// Start and End are zero where they cannot be worked out.
 type LegResult struct {
 	Leg Leg
-	// Departures are the leg's fixed departures as checked, for a train or bus leg, followed by the
-	// alternatives the train service planned when none of them can be taken, each marked
-	// Alternative.
+	// The leg's fixed departures come first; alternatives follow only when none of those can be
+	// taken.
 	Departures []transit.Departure
-	// Taken indexes the departure the route uses, which may be an alternative, or is -1.
+	// Indexes Departures, or is -1 when the route uses none.
 	Taken      int
 	Start, End time.Time
-	// Failed reports that a departure of the leg could not be checked.
-	Failed bool
-	// Disabled reports that the leg's service refused because the owner switched it off, so none
-	// of its departures was checked.
-	Disabled bool
-	// Status is the leg's normalized status phrase, which replies copy word for word.
+	Failed     bool
+	Disabled   bool
+	// Replies copy this phrase word for word.
 	Status string
-	// SavedStatus is why none of the saved departures can be taken when the leg continues on an
-	// alternative instead: no usable departure or connection missed. It is empty otherwise.
+	// Empty unless the leg continues on an alternative.
 	SavedStatus string
-	// Replace are the saved train departures that are not in the timetable, each with the nearest
-	// real one.
-	Replace []Replacement
-	Note    string
+	Replace     []Replacement
+	Note        string
 }
 
-// Replacement is a saved departure the train service does not run, with the first departure it
-// plans at or after it.
 type Replacement struct {
 	Planned time.Time
-	// Checked reports that the alternatives asked cover Planned. Nearest is then the first of them
-	// at or after Planned, when Found.
+	// Checked reports that the alternatives asked cover Planned; Nearest is set only when Found.
 	Checked bool
 	Nearest transit.Departure
 	Found   bool
 }
 
-// Unusable reports that no departure of a train or bus leg can be taken, not even an alternative:
-// all are cancelled or gone, or the ones that run leave before the route gets there.
 func (l LegResult) Unusable() bool { return l.Status == statusNoUsable || l.Status == statusMissed }
 
-// SavedUnusable reports that none of the leg's saved departures can be taken, whether or not it
-// continues on an alternative.
 func (l LegResult) SavedUnusable() bool { return l.Unusable() || l.SavedStatus != "" }
 
-// Saved are the leg's own fixed departures as checked, without the alternatives.
 func (l LegResult) Saved() []transit.Departure {
 	end := len(l.Departures)
 	for end > 0 && l.Departures[end-1].Alternative {
@@ -178,21 +148,18 @@ func (l LegResult) Saved() []transit.Departure {
 	return l.Departures[:end]
 }
 
-// Result is one route checked for one day.
 type Result struct {
 	Route Route
 	// Date is local midnight of the day checked.
 	Date time.Time
 	Legs []LegResult
-	// Leave is when to set off for the first leg, and Arrival when the last one ends; zero when
-	// unknown.
+	// Zero when unknown.
 	Leave, Arrival time.Time
-	// Target is the arrival target on Date, zero without one.
+	// Zero when the route has no arrival target.
 	Target  time.Time
 	Verdict Verdict
-	// Reason says why the arrival could not be worked out.
-	Reason string
-	// FailedLegs are the 1-based numbers of the legs that failed to check.
+	Reason  string
+	// Leg numbers are 1-based.
 	FailedLegs []int
 }
 
@@ -203,23 +170,17 @@ const (
 	statusNoUsable   = "no usable departure"
 	statusMissed     = "connection missed"
 
-	// maximumAlternatives is how many trips a leg asks the train service for in place of its saved
-	// departures.
 	maximumAlternatives = 3
 )
 
-// Check checks the principal's route called name, or with no name the one whose weekdays include
-// date's, on the calendar day date has in its own zone; a zero date means today here. Train and
-// bus legs are checked through their fixed departures and timed in order through the walk and bike
-// legs, with no buffer added. A saved train departure that is not in the timetable is named with
-// the nearest real one.
+// date is taken as the calendar day it has in its own zone, and a zero date means today. No buffer
+// is added between legs.
 func (s *Service) Check(ctx context.Context, principalID, name string, date time.Time) (Result, error) {
 	return s.checkRoute(ctx, principalID, name, date, true)
 }
 
-// CheckForWatch is Check for a watch that checks every few minutes: it asks for alternatives only
-// when a leg cannot go on, and leaves out the nearest real departure of one not in the timetable,
-// which costs a trip plan on each check and is for the user reading route_check.
+// Naming the nearest real departure costs a trip plan on each check, too much for a watch that
+// checks every few minutes.
 func (s *Service) CheckForWatch(ctx context.Context, principalID, name string, date time.Time) (Result, error) {
 	return s.checkRoute(ctx, principalID, name, date, false)
 }
@@ -381,9 +342,8 @@ func listNames(routes []Route) string {
 	return strings.Join(names, ", ")
 }
 
-// checkLeg checks a train or bus leg's fixed departures. A service that is not set up, turned
-// off, or refusing the leg makes each departure a failed check, so the other legs still answer;
-// disabled reports that the refusal was the owner's switch.
+// A service that is off or refuses the leg makes each departure a failed check, so the other legs
+// still answer.
 func (s *Service) checkLeg(ctx context.Context, principalID string, leg Leg, day time.Time) ([]transit.Departure, bool, string, error) {
 	if len(leg.Departures) == 0 {
 		return nil, false, "No fixed departures are saved for this leg.", nil
@@ -429,11 +389,6 @@ func (s *Service) checkLeg(ctx context.Context, principalID string, leg Leg, day
 	return failed, disabled, "", nil
 }
 
-// alternatives asks the train service, at most once for the leg, for the trips it plans in place
-// of the saved departures. When none of them can be taken, the leg continues on the first
-// alternative that runs from ready, or from the first saved departure when ready is unknown. With
-// replacements, a saved departure not in the timetable is named with the first alternative at or
-// after it.
 func (s *Service) alternatives(ctx context.Context, principalID string, item *LegResult, ready time.Time, replacements bool) error {
 	planner, ok := s.trains.(transit.Alternatives)
 	if !ok {
@@ -495,8 +450,6 @@ func (s *Service) alternatives(ctx context.Context, principalID string, item *Le
 	return nil
 }
 
-// take picks the first departure that runs and leaves no earlier than ready, when ready is known,
-// and names the leg's status: the taken departure's, or why none can be taken.
 func take(departures []transit.Departure, ready time.Time) (int, string) {
 	usable, failed := 0, 0
 	for index, departure := range departures {

@@ -10,7 +10,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// ReminderID is the ID of a booking's check-in reminder, derived so that syncing is idempotent.
+// Derived so that syncing is idempotent.
 func ReminderID(tripID, bookingID string) string {
 	sum := sha256.Sum256([]byte("trip-reminder\x00" + tripID + "\x00" + bookingID))
 	return hex.EncodeToString(sum[:8])
@@ -20,7 +20,6 @@ type scheduleReminders struct {
 	schedules *schedule.Service
 }
 
-// NewScheduleReminders keeps check-in reminders as one-time reminder.text jobs.
 func NewScheduleReminders(schedules *schedule.Service) Reminders {
 	return scheduleReminders{schedules: schedules}
 }

@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// jobModelCatalog offers the harness's chat, task, and Heads-up models, and a model whose minimal
-// level runs as low.
 const jobModelCatalog = `{"openai-codex":{"models":[
  {"id":"gpt-test","name":"Test","reasoning":true,"contextWindow":200000,"thinkingLevelMap":{"off":null}},
  {"id":"gpt-6.1-sol","name":"Sol","reasoning":true,"contextWindow":1000000,"thinkingLevelMap":{"off":null,"minimal":null,"xhigh":"xhigh"}},
@@ -49,7 +47,6 @@ func (h *conversationHarness) createJobWithModel(id, name, prompt, model string)
 	return job
 }
 
-// runJobModel runs the job once by hand and returns the model and effort its turn ran on.
 func (h *conversationHarness) runJobModel(runtime *controlledRuntime, jobID string) agentruntime.ModelEffort {
 	h.t.Helper()
 	if queued, err := h.scheduler.RunNow(h.ctx, "alice", jobID, ""); err != nil || !queued {
@@ -62,9 +59,6 @@ func (h *conversationHarness) runJobModel(runtime *controlledRuntime, jobID stri
 	return agentruntime.ModelEffort{Model: run.request.Model, Effort: run.request.Effort}
 }
 
-// A job runs on its own model, the Heads-up job without one on the Heads-up default, and every
-// other job on the chat default; a model the catalog no longer offers falls back to the chat
-// default.
 func TestScheduledRunsUseTheJobModel(t *testing.T) {
 	t.Parallel()
 	h, runtime := newJobModelHarness(t)
@@ -90,7 +84,6 @@ func TestScheduledRunsUseTheJobModel(t *testing.T) {
 	}
 }
 
-// The Heads-up job falls back to the chat default when the catalog does not offer its default.
 func TestHeadsUpFallsBackWhenItsDefaultIsNotOffered(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -111,8 +104,6 @@ func TestHeadsUpFallsBackWhenItsDefaultIsNotOffered(t *testing.T) {
 	}
 }
 
-// A proposed job with its own model shows the model on the proposal, previews on it, and is stored
-// with the level the model runs once confirmed, and its runs use it.
 func TestProposedJobModelGoesThroughConfirm(t *testing.T) {
 	t.Parallel()
 	h, runtime := newJobModelHarness(t, outsideProvider{})
@@ -164,8 +155,6 @@ func TestProposedJobModelGoesThroughConfirm(t *testing.T) {
 	}
 }
 
-// Chat sets a job's model only to one the catalog offers, stored on the level the model runs, and
-// schedule_get names the model each job runs on and where it comes from. Undo restores the default.
 func TestScheduleUpdateChecksTheJobModel(t *testing.T) {
 	t.Parallel()
 	h, runtime := newJobModelHarness(t)

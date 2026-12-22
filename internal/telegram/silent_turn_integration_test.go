@@ -16,7 +16,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
-// settle is how long a test waits to see that nothing more follows a delivered turn.
 const settle = 300 * time.Millisecond
 
 func newSilentTurnHarness(t *testing.T) (*conversationHarness, *controlledRuntime) {
@@ -30,8 +29,6 @@ func newSilentTurnHarness(t *testing.T) (*conversationHarness, *controlledRuntim
 	return h, runtime
 }
 
-// failWrite makes a write call of the turn that fails, as a write to a page the integration
-// cannot find does.
 func (h *conversationHarness) failWrite(call runtimeCall) {
 	h.t.Helper()
 	result := executeTool(h.t, call.ctx, call.request.Tools, "notion_append_blocks", `{"page_id":"page-missing","paragraphs":["Bread"]}`)
@@ -40,8 +37,6 @@ func (h *conversationHarness) failWrite(call runtimeCall) {
 	}
 }
 
-// A turn that only proposes lets the card speak: its silent reply sends the card alone, even after
-// a write that failed before the proposal was staged.
 func TestASilentProposalTurnSendsOnlyTheCard(t *testing.T) {
 	t.Parallel()
 	h, runtime := newSilentTurnHarness(t)
@@ -61,8 +56,6 @@ func TestASilentProposalTurnSendsOnlyTheCard(t *testing.T) {
 	h.expectNoMessage(settle)
 }
 
-// A silent reply cannot hide a failed write: a turn that left no card answers with the failed
-// change's reply, in chat, after a successful reaction, and when continuing after a confirmation.
 func TestASilentReplyAfterAFailedWriteSaysTheChangeFailed(t *testing.T) {
 	t.Parallel()
 	h, runtime := newSilentTurnHarness(t)
@@ -95,7 +88,6 @@ func TestASilentReplyAfterAFailedWriteSaysTheChangeFailed(t *testing.T) {
 	h.expectNoMessage(settle)
 }
 
-// A turn that withdrew everything it proposed tells the user nothing waits instead of going silent.
 func TestASilentReplyAfterWithdrawingEveryProposalSaysNothingWaits(t *testing.T) {
 	t.Parallel()
 	h, runtime := newSilentTurnHarness(t)
@@ -114,8 +106,6 @@ func TestASilentReplyAfterWithdrawingEveryProposalSaysNothingWaits(t *testing.T)
 	h.expectNoMessage(settle)
 }
 
-// actingNotes offers note_write as a write tool that acts at once in a clean turn; a note named
-// "broken" fails when it runs.
 type actingNotes struct{ approvals *approval.Service }
 
 func (p *actingNotes) Contribute(context.Context, string) (tools.Contribution, error) {
@@ -140,8 +130,6 @@ func (b *brokenNotes) ExecuteApproved(ctx context.Context, record approval.Recor
 	return b.noteBook.ExecuteApproved(ctx, record)
 }
 
-// A direct action that failed leaves no "Done" message, so the silent reply becomes the failed
-// change's reply, once; one that succeeded is shown by its message and stays silent.
 func TestASilentReplyAfterAFailedDirectActionSaysTheChangeFailedOnce(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

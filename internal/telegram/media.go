@@ -15,13 +15,12 @@ import (
 )
 
 const (
-	// defaultMediaQuiet is how long the poller waits after a photo or a file for the next one.
 	defaultMediaQuiet = 3 * time.Second
-	// maximumMediaQuiets bounds that wait, since every other update waits with it.
+	// The wait is bounded because every other update waits with it.
 	maximumMediaQuiets = 3
 
-	// maximumRunBytes bounds the files of one turn, which are held in memory until it is stored. It
-	// fits an album of ten files of the largest size.
+	// The files of one turn are held in memory until it is stored. This fits an album of ten files
+	// of the largest size.
 	maximumRunBytes = 10 * attachment.MaximumFileBytes
 
 	maximumSkippedNameRunes = 60
@@ -33,8 +32,7 @@ var (
 	fileTooLargeReply  = locale.T("That file is too large for me to hold; files must stay under 20 MB.", "Этот файл слишком большой, я не могу его сохранить; файлы должны быть меньше 20 МБ.")
 )
 
-// inlineImageTypes are the picture formats worth sending to the model as an image. Any other
-// image type is kept as a file the model can be told about but cannot look at.
+// Any other image type is kept as a file the model can be told about but cannot look at.
 var inlineImageTypes = map[string]struct{}{
 	"image/jpeg": {},
 	"image/png":  {},
@@ -42,7 +40,6 @@ var inlineImageTypes = map[string]struct{}{
 	"image/webp": {},
 }
 
-// media is one attachment a message carried, before it has been downloaded.
 type media struct {
 	fileID   string
 	kind     attachment.Kind
@@ -58,8 +55,6 @@ func (m media) limit() int64 {
 	return attachment.MaximumFileBytes
 }
 
-// classifyMedia reports what a message carried: the files that can be downloaded, or the reason
-// the message holds something this application cannot pass to a model at all.
 func classifyMedia(message *Message) ([]media, string) {
 	switch {
 	case message.Voice != nil, message.Audio != nil:
@@ -85,8 +80,8 @@ func classifyMedia(message *Message) ([]media, string) {
 	return nil, ""
 }
 
-// largestPhoto picks the best rendition the size limit allows. Telegram lists renditions from
-// smallest to largest and may omit the size, which is then discovered by the download itself.
+// Telegram lists renditions from smallest to largest and may omit the size, which is then
+// discovered by the download itself.
 func largestPhoto(sizes []PhotoSize) *PhotoSize {
 	var chosen *PhotoSize
 	for index := range sizes {
@@ -121,9 +116,8 @@ func documentMedia(document *MediaFile) media {
 	return media{fileID: document.FileID, kind: kind, name: name, mimeType: mimeType, size: document.FileSize}
 }
 
-// joinsMedia reports whether an update carries only a photo or a file and may share a turn with the
-// ones sent next to it. A video joins too, so the one in an album does not split it. A caption
-// that starts with "/" stands alone, since /restore is read from one.
+// A video joins too, so the one in an album does not split it. A caption that starts with "/"
+// stands alone, since /restore is read from one.
 func joinsMedia(update Update) bool {
 	if !newPrivateMessage(update) {
 		return false
@@ -137,7 +131,6 @@ func joinsMedia(update Update) bool {
 		!strings.HasPrefix(strings.TrimSpace(message.Caption), "/")
 }
 
-// mediaBytes is the declared size of what a message carries and would be downloaded.
 func mediaBytes(message *Message) int64 {
 	var total int64
 	items, _ := classifyMedia(message)
@@ -149,9 +142,8 @@ func mediaBytes(message *Message) int64 {
 	return total
 }
 
-// settleMedia waits for the rest of an album, which Telegram delivers as one message per photo and
-// may split between batches. While the batch ends in a photo or a file of an authorized user, it is
-// fetched again from the same offset, which confirms nothing, until no more arrives.
+// Telegram delivers an album as one message per photo and may split it between batches. Fetching
+// again from the same offset confirms nothing.
 func (s *Service) settleMedia(ctx context.Context, offset int64, updates []Update) []Update {
 	if s.conversation == nil || s.attachments == nil {
 		return updates
@@ -187,9 +179,7 @@ func newestUpdate(updates []Update) (Update, bool) {
 	}), true
 }
 
-// fetchMedia downloads what the messages of one turn carried. It returns the files, a reply about
-// those this application refuses to hold, or an error for a failure that should be retried with
-// the update.
+// An error is a failure that should be retried with the update.
 func (s *Service) fetchMedia(ctx context.Context, messages []*Message) ([]attachment.Incoming, string, error) {
 	if s.attachments == nil {
 		return nil, UnsupportedAttachmentReply.Format(ctx), nil
@@ -224,7 +214,6 @@ func (s *Service) fetchMedia(ctx context.Context, messages []*Message) ([]attach
 	return files, strings.Join(refusals, "\n"), nil
 }
 
-// fetchFile downloads one file, or returns the reply that refuses it.
 func (s *Service) fetchFile(ctx context.Context, item media) (attachment.Incoming, string, error) {
 	if item.fileID == "" {
 		return attachment.Incoming{}, AttachmentUnavailableText.Format(ctx), nil
@@ -258,8 +247,7 @@ func (s *Service) fetchFile(ctx context.Context, item media) (attachment.Incomin
 	}, "", nil
 }
 
-// fileName prefers the name the sender gave. A photo has none, so the download path supplies its
-// extension.
+// A photo has no name, so the download path supplies its extension.
 func fileName(item media, filePath string) string {
 	if item.kind != attachment.KindImage || item.name != "photo.jpg" {
 		return item.name
@@ -270,7 +258,6 @@ func fileName(item media, filePath string) string {
 	return item.name
 }
 
-// attachmentTooLargeReply names the limit the file passed, in the units the sender thinks in.
 func attachmentTooLargeReply(ctx context.Context, item media) string {
 	if item.kind == attachment.KindImage {
 		return imageTooLargeReply.Format(ctx)
@@ -278,7 +265,6 @@ func attachmentTooLargeReply(ctx context.Context, item media) string {
 	return fileTooLargeReply.Format(ctx)
 }
 
-// unsupportedMediaReply answers a message carrying something no model reachable here can read.
 func unsupportedMediaReply(ctx context.Context, reason string) string {
 	switch reason {
 	case "audio":

@@ -11,18 +11,12 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// maximumMatchEvents bounds one calendar's events read while looking for a match.
 const maximumMatchEvents = 50
 
 var _ schedule.AnchorResolver = (*Service)(nil)
 
-// ResolveAnchor finds the event of a calendar anchor in the principal's own calendars, with the
-// principal's own Google accounts, and only reads them. A calendar_event anchor's event is
-// returned wherever it now is, and schedule.ErrAnchorGone once it is cancelled or deleted. A
-// calendar_match anchor's is the first timed event within schedule.AnchorMatchHorizon whose title
-// contains the anchor's and whose run, its start plus the offset, comes after the given instant;
-// a zero occurrence when none does, never the occurrence exclude names, which it last ran for.
-// Calendar switched off fails the call.
+// Returns a zero occurrence when no event matches, and never the one exclude names, because the
+// anchor last ran for it.
 func (s *Service) ResolveAnchor(ctx context.Context, principalID string, anchor schedule.Anchor, after time.Time, exclude string) (schedule.AnchorOccurrence, error) {
 	accounts, err := s.grants.Accounts(ctx, principalID, google.ProductCalendar)
 	if err != nil {

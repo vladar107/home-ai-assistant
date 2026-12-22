@@ -10,8 +10,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
-// Turning daily notes on creates their job, turning them off deletes it and keeps the notes, and
-// with memory off the buttons do nothing.
 func TestDailyNotesSwitchCreatesAndDeletesTheJobAndKeepsTheNotes(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -59,8 +57,6 @@ func TestDailyNotesSwitchCreatesAndDeletesTheJobAndKeepsTheNotes(t *testing.T) {
 	}
 }
 
-// Turning daily notes on again after the job was paused in /jobs creates it anew, so the run covers
-// nothing said while it was paused.
 func TestDailyNotesTurnedOnAfterAPauseStartFresh(t *testing.T) {
 	t.Parallel()
 	h := newReviewHarness(t)
@@ -86,8 +82,6 @@ func TestDailyNotesTurnedOnAfterAPauseStartFresh(t *testing.T) {
 	}
 }
 
-// A user who holds only daily notes still reaches Forget everything in /memory, and it deletes
-// them.
 func TestMemoryWithOnlyDailyNotesOffersForgetEverything(t *testing.T) {
 	t.Parallel()
 	h := newMemoryHarness(t, newControlledRuntime())

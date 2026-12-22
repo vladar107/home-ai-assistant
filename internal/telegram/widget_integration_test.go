@@ -28,13 +28,10 @@ import (
 type sentWidget struct {
 	chatID, messageID, threadID int64
 	html, caption, data         string
-	// rawCaption is the caption as it was sent, with the parse mode it was sent in, and silent
-	// whether it was sent without a notification.
-	rawCaption, parseMode string
-	silent                bool
+	rawCaption, parseMode       string
+	silent                      bool
 }
 
-// widgetEdit is an edit of a widget message: its caption, as the user reads it, or its data.
 type widgetEdit struct {
 	method            string
 	chatID, messageID int64
@@ -43,23 +40,16 @@ type widgetEdit struct {
 
 type widgetAnswer struct{ id, data string }
 
-// widgetSimulator stands for the widget messages the bot sent: their captions and data, the
-// answers to taps, and the failures a test asks for.
 type widgetSimulator struct {
-	ids      map[int64]bool
-	captions map[int64]string
-	data     map[int64]string
-	// sendStatus refuses sendWidget, editStatus editMessageCaption and editMessageWidgetData, and
-	// answerStatus answerWidgetQuery when set.
+	ids                                  map[int64]bool
+	captions                             map[int64]string
+	data                                 map[int64]string
 	sendStatus, editStatus, answerStatus int
-	// sendAttempts counts the sendWidget calls, and textEdits the text edits of widget messages,
-	// which Telegram refuses.
-	sendAttempts, textEdits int
-	// answerGate holds Telegram's reply to an answer until it is closed.
-	answerGate chan struct{}
-	sent       chan sentWidget
-	edits      chan widgetEdit
-	answers    chan widgetAnswer
+	sendAttempts, textEdits              int
+	answerGate                           chan struct{}
+	sent                                 chan sentWidget
+	edits                                chan widgetEdit
+	answers                              chan widgetAnswer
 }
 
 func newWidgetSimulator() widgetSimulator {
@@ -74,7 +64,6 @@ func writeRefusal(w http.ResponseWriter, status int, description string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": status, "description": description})
 }
 
-// refuseWidgetText answers a text edit of a widget message the way Telegram does.
 func (h *conversationHarness) refuseWidgetText(w http.ResponseWriter, messageID int64) bool {
 	h.mu.Lock()
 	widget := h.widgets.ids[messageID]
@@ -90,7 +79,6 @@ func (h *conversationHarness) refuseWidgetText(w http.ResponseWriter, messageID 
 	return true
 }
 
-// shownCaption is a caption as the user reads it.
 func shownCaption(caption, parseMode string) string {
 	if parseMode == "HTML" {
 		return captionText(caption)
@@ -98,7 +86,7 @@ func shownCaption(caption, parseMode string) string {
 	return caption
 }
 
-// serveWidgetMethod answers the widget methods; a nil result means the answer was already written.
+// A nil result means the answer was already written.
 func (h *conversationHarness) serveWidgetMethod(w http.ResponseWriter, r *http.Request) (any, bool) {
 	method := filepath.Base(r.URL.Path)
 	switch method {
@@ -192,7 +180,7 @@ func (h *conversationHarness) serveWidgetMethod(w http.ResponseWriter, r *http.R
 
 func widgetQueryID(updateID int64) string { return fmt.Sprintf("wq-%d", updateID) }
 
-// widgetTap is a tap in a widget, which names no tab and carries no message.
+// A tap in a widget names no tab and carries no message.
 func widgetTap(updateID, userID, messageID int64, data string) Update {
 	return Update{UpdateID: updateID, WidgetQuery: &WidgetQuery{
 		ID: widgetQueryID(updateID), From: &User{ID: userID, FirstName: "Test"}, Chat: &Chat{ID: userID, Type: ChatTypePrivate},
@@ -200,8 +188,8 @@ func widgetTap(updateID, userID, messageID int64, data string) Update {
 	}}
 }
 
-// nextWidget takes the next widget the bot sent, once the approval service recorded it, so a tap
-// never comes before the service knows its message.
+// Waits until the approval service recorded the widget, so a tap never comes before the service
+// knows its message.
 func (h *conversationHarness) nextWidget() sentWidget {
 	h.t.Helper()
 	widget := receive(h.t, h.ctx, h.widgets.sent)
@@ -227,8 +215,6 @@ func (h *conversationHarness) nextWidgetEdit(method string, messageID int64) wid
 	return edit
 }
 
-// wantOutcome expects the caption and then the data of a widget to show an outcome: a caption of one
-// line, and the status apart from the text, with no actions left.
 func (h *conversationHarness) wantOutcome(messageID int64, status string) (widgetEdit, widgetData) {
 	h.t.Helper()
 	caption := h.nextWidgetEdit("editMessageCaption", messageID)
@@ -239,7 +225,6 @@ func (h *conversationHarness) wantOutcome(messageID int64, status string) (widge
 	return caption, data
 }
 
-// widgetTextEdits counts the text edits of widget messages, each of which Telegram refused.
 func (h *conversationHarness) widgetTextEdits() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -253,13 +238,11 @@ func (h *conversationHarness) wantNoWidgetTextEdit() {
 	}
 }
 
-// widgetFlagged reports whether the records shown in a message say it is a widget.
 func (h *conversationHarness) widgetFlagged(messageID int64) bool {
 	h.t.Helper()
 	return h.countRows(`SELECT count(*) FROM approvals WHERE message_id = ? AND widget_kind = 'proposal'`, messageID) > 0
 }
 
-// waitUntil polls until done holds.
 func (h *conversationHarness) waitUntil(what string, done func() bool) {
 	h.t.Helper()
 	ticker := time.NewTicker(5 * time.Millisecond)
@@ -295,7 +278,6 @@ func decodeWidget(t *testing.T, raw string) widgetData {
 	return data
 }
 
-// widgetActions returns the data of a widget's Confirm, Reject, and Preview actions.
 func widgetActions(t *testing.T, raw string) (confirm, reject, preview string) {
 	t.Helper()
 	data := decodeWidget(t, raw)
@@ -307,8 +289,6 @@ func widgetActions(t *testing.T, raw string) (confirm, reject, preview string) {
 	return data.Actions[0].Data, data.Actions[1].Data, data.Actions[2].Data
 }
 
-// proposeJob runs one chat turn of Alice's, in a tab when threadID is set, that proposes a weekly
-// job after reading outside content.
 func (h *conversationHarness) proposeJob(runtime *controlledRuntime, updateID, threadID int64, name, prompt string) {
 	h.t.Helper()
 	update := textUpdate(updateID, 101, "set up a weekly job")
@@ -345,9 +325,8 @@ func newWidgetHarness(t *testing.T, runtime *controlledRuntime, options harnessO
 
 var updateWidgets = flag.Bool("update", false, "rewrite the golden widget templates in testdata/widgets")
 
-// Every kind's composed template is pinned in testdata/widgets, so a change to what a widget runs is
-// a diff a reviewer reads, and fits Telegram's limits. Run go test ./internal/telegram -run
-// TestWidgetTemplates -update after an intended change.
+// The golden files make a change to what a widget runs a diff a reviewer reads; after an intended
+// change run go test ./internal/telegram -run TestWidgetTemplates -update.
 func TestWidgetTemplatesMatchTheirGoldenFilesAndFitTelegramsLimits(t *testing.T) {
 	t.Parallel()
 	for kind, template := range widgetTemplates {
@@ -387,8 +366,6 @@ func TestWidgetTemplatesMatchTheirGoldenFilesAndFitTelegramsLimits(t *testing.T)
 	}
 }
 
-// The switch in /settings decides how proposals are sent, and only that: a widget already in the
-// chat is still handled after it is switched off. A Confirm tap is answered before the actions run.
 func TestWidgetSwitchDecidesHowProposalsAreSent(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -458,9 +435,6 @@ func TestWidgetSwitchDecidesHowProposalsAreSent(t *testing.T) {
 	}
 }
 
-// The Widgets page replaced the Confirmations page: a press of the old page's button on a settings
-// message already in the chat shows the overview, app_help answers on widgets and no longer on
-// confirmations, and /privacy names widgets while they are on.
 func TestWidgetsSettingsPageReplacesConfirmations(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -494,8 +468,6 @@ func TestWidgetsSettingsPageReplacesConfirmations(t *testing.T) {
 	h.wantReply(101, 6, "They show proposals.")
 }
 
-// Preview and Reject work from the widget as their buttons do, and a tap on someone else's proposal
-// is answered without touching it.
 func TestWidgetPreviewsAndRejects(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -549,8 +521,6 @@ func TestWidgetPreviewsAndRejects(t *testing.T) {
 	}
 }
 
-// A tap names no tab, so it runs in the tab the proposal was made in, and the conversation goes on
-// there.
 func TestWidgetTapContinuesInTheProposalsTab(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -575,8 +545,6 @@ func TestWidgetTapContinuesInTheProposalsTab(t *testing.T) {
 	h.waitState(2, "delivered")
 }
 
-// A button press and a later tap on the same proposal act once: the tap only shows the outcome
-// again, which changes nothing and sends nothing.
 func TestButtonPressThenWidgetTapActOnce(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -605,10 +573,6 @@ func TestButtonPressThenWidgetTapActOnce(t *testing.T) {
 	}
 }
 
-// A proposal is a widget only when its whole text fits the widget's data with its actions, counted
-// in bytes, so a shorter text in a script that takes several bytes a character gets buttons too. An
-// answer Telegram refuses does not stop the tap. A widget Telegram refuses is sent with buttons and
-// recorded as a text message, whose edits are text edits.
 func TestWidgetIsSentOnlyWhenItsTextFitsWhole(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -692,8 +656,6 @@ func TestWidgetIsSentOnlyWhenItsTextFitsWhole(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// proposeReports runs one chat turn of Alice's that proposes a weekly job for each prompt, named
-// Report and its number.
 func (h *conversationHarness) proposeReports(runtime *controlledRuntime, updateID int64, prompts ...string) {
 	h.t.Helper()
 	h.push(textUpdate(updateID, 101, "set up weekly reports"))
@@ -713,9 +675,6 @@ func (h *conversationHarness) proposeReports(runtime *controlledRuntime, updateI
 	h.waitState(updateID, "delivered")
 }
 
-// The model withdraws part of a changes widget's list: the widget keeps its controls for the rest,
-// and loses them once nothing is left. A long change carries no text in the data, only its title,
-// and no reply is sent.
 func TestChangesWidgetShowsWithdrawals(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -777,19 +736,14 @@ func TestChangesWidgetShowsWithdrawals(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// A record of the proposal kind with several changes, as a message sent before the changes widget
-// is, is still edited in the proposal view's shape: the widget keeps its actions for the rest, and
-// loses them once nothing is left. A withdrawal that makes the text too long for the data shortens
-// it there, keeps the status whole, and sends the whole text as a reply. No edit tries the widget's
-// text first.
 func TestProposalKindRecordOfSeveralChangesKeepsItsShape(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
 	h := newWidgetHarness(t, runtime, harnessOptions{})
 	h.setWidgets("alice", true)
 
-	// A probe pair, as a proposal widget shows it, gives the size of the data around the second
-	// text, which is then grown until the data just fits.
+	// The probe pair gives the size of the data around the second text, which is then grown until
+	// the data just fits.
 	h.proposeReports(runtime, 1, "Summarise report one.", "Summarise report two.")
 	probe := h.nextWidget()
 	h.exec(`UPDATE approvals SET widget_kind = 'proposal' WHERE message_id = ?`, probe.messageID)
@@ -876,8 +830,6 @@ func TestWidgetShowsExpiry(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// A widget's data is decided on its encoded bytes: a text in any script is shortened in the middle
-// to fit with its status whole, and a status too long alone is shortened instead with no text.
 func TestWidgetDataKeepsTextInAnyScript(t *testing.T) {
 	t.Parallel()
 	actions := []widgetAction{{Label: "Confirm", Data: "approval:confirm:0000000000000000"}}
@@ -906,8 +858,6 @@ func TestWidgetDataKeepsTextInAnyScript(t *testing.T) {
 	}
 }
 
-// A tap acts only on the message its proposal is shown in, and is taken from a chat Telegram names
-// by its type alone.
 func TestWidgetTapMustComeFromTheProposalsMessage(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -937,9 +887,6 @@ func TestWidgetTapMustComeFromTheProposalsMessage(t *testing.T) {
 	h.continueTurn(runtime, 3)
 }
 
-// A tap is offered to each kind's handler in turn: one whose data no handler takes is answered as
-// doing nothing and logged as ignored, and a proposal tap that is not for the message it came from
-// keeps its own reason.
 func TestWidgetTapNoHandlerTakesIsAnsweredAsDoingNothing(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -978,8 +925,6 @@ func TestWidgetTapNoHandlerTakesIsAnsweredAsDoingNothing(t *testing.T) {
 
 const outcomeTool = "outcome_write"
 
-// outcomeBook is an executor whose actions end as their arguments say: with the outcome given, and
-// failed when asked to.
 type outcomeBook struct{}
 
 func (outcomeBook) ActionTools() []string { return []string{outcomeTool} }
@@ -1007,8 +952,6 @@ func outcomeProposal(t *testing.T, summary, outcome string, fail bool) approval.
 	return approval.Proposal{Tool: outcomeTool, Arguments: arguments, Summary: summary}
 }
 
-// newOfferHarness runs the application with Alice's proposals as widgets and outcomeBook as an
-// executor, for bundles offered outside a chat turn.
 func newOfferHarness(t *testing.T, options harnessOptions) *conversationHarness {
 	t.Helper()
 	h := newConversationHarnessWithOptions(t, newControlledRuntime(), options)
@@ -1021,8 +964,6 @@ func newOfferHarness(t *testing.T, options harnessOptions) *conversationHarness 
 	return h
 }
 
-// offerWidget offers proposals to Alice under the heading, as a scheduled review does, and returns
-// their records and the widget that shows them.
 func (h *conversationHarness) offerWidget(lifetime time.Duration, proposals ...approval.Proposal) ([]approval.Record, sentWidget) {
 	h.t.Helper()
 	records, err := h.approvals.Offer(h.ctx, "alice", 101, 0, "Weekly review", lifetime, proposals)
@@ -1032,10 +973,6 @@ func (h *conversationHarness) offerWidget(lifetime time.Duration, proposals ...a
 	return records, h.nextWidget()
 }
 
-// The caption is one line the approval service builds from the records: under an offered bundle's
-// heading, a single proposal's first line or the number of changes, and once resolved what became of
-// them, as one word or as counts when they ended differently. The data holds the whole text with the
-// status apart.
 func TestWidgetCaptionNamesTheProposalInOneLine(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -1077,8 +1014,6 @@ func TestWidgetCaptionNamesTheProposalInOneLine(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// A proposal the intent check judges unrequested shows no warning: its caption names it unmarked,
-// and its widget text is the summary alone.
 func TestWidgetShowsNoIntentWarning(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -1098,8 +1033,6 @@ func TestWidgetShowsNoIntentWarning(t *testing.T) {
 	}
 }
 
-// An outcome too long for the data shortens the text there and keeps the status whole, and the whole
-// text is sent as a reply once: an edit that leaves the data as it was sends nothing again.
 func TestWidgetOutcomeTooLongForTheData(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -1139,7 +1072,6 @@ func (h *conversationHarness) widgetData(messageID int64) string {
 	return h.widgets.data[messageID]
 }
 
-// A widget Telegram no longer lets the bot edit still gets its outcome, as a reply.
 func TestWidgetEditFailureOnATapRepliesTheOutcome(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{})
@@ -1156,8 +1088,6 @@ func TestWidgetEditFailureOnATapRepliesTheOutcome(t *testing.T) {
 	h.wantNoWidgetTextEdit()
 }
 
-// A delivery that fails clears the widget flag with the message, and the resend that sends a widget
-// sets it.
 func TestWidgetFlagFollowsDelivery(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{approvalSweep: 50 * time.Millisecond})
@@ -1189,7 +1119,6 @@ func TestWidgetFlagFollowsDelivery(t *testing.T) {
 	}
 }
 
-// The "Done" message of a direct action has buttons of its own and is never recorded as a widget.
 func TestDirectActionMessageIsNotAWidget(t *testing.T) {
 	t.Parallel()
 	h, runtime, _ := newActHarness(t, readingTools{})
@@ -1209,9 +1138,6 @@ func TestDirectActionMessageIsNotAWidget(t *testing.T) {
 	}
 }
 
-// A flagged widget expires without a text edit; one whose records predate the flag is found by
-// Telegram's refusal of the text edit and still shows its outcome, in its text, which is all its
-// older template draws.
 func TestUnflaggedWidgetIsEditedThroughTheRefusedTextEdit(t *testing.T) {
 	t.Parallel()
 	h := newOfferHarness(t, harnessOptions{approvalSweep: 100 * time.Millisecond})

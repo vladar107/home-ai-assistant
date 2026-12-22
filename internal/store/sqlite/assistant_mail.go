@@ -402,8 +402,8 @@ func (s *Store) FirstThreadRoute(ctx context.Context, threadID string) (assistan
 	return route, true, nil
 }
 
-// StartRoutineReply relies on the store's immediate transactions, as StartSend does, so the counts
-// and the inserts of concurrent starts are serialized.
+// Relies on the store's immediate transactions, as StartSend does, so the counts and the inserts of
+// concurrent starts are serialized.
 func (s *Store) StartRoutineReply(ctx context.Context, start assistantmail.RoutineStart) (assistantmail.RoutineVerdict, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

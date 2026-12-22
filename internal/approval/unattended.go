@@ -12,19 +12,15 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 )
 
-// UnattendedTool is the one tool ActUnattended makes: the assistant mailbox's routine reply.
 const UnattendedTool = "assistant_mail_reply_routine"
 
-// UnattendedRequest starts the request ID of an unattended action, which no chat request has; a
-// repository leaves such records out of the "Done" messages, since the caller reports them itself.
+// No chat request ID starts with this; repositories leave such records out of the "Done" messages,
+// since the caller reports them itself.
 const UnattendedRequest = "unattended:"
 
-// ActUnattended makes at once, without asking, the action an unattended run decided on, and records
-// it as a direct action that cannot be undone. It is a deliberate, narrow exception to the rule that
-// unattended or externally exposed runs only propose: it takes only UnattendedTool, whose own code
-// enforces whom it may answer and how often, and runs it through the executor the caller passes,
-// never one registered for confirmations. The record keeps the whole action in its arguments, so
-// every autonomous email can be audited. It returns the finished record, done or failed.
+// A deliberate, narrow exception to the rule that unattended or externally exposed runs only
+// propose: it takes only UnattendedTool, whose own code enforces whom it may answer and how often.
+// The record keeps the whole action, so every autonomous email can be audited.
 func (s *Service) ActUnattended(ctx context.Context, principalID string, proposal Proposal, executor Executor) (Record, error) {
 	if proposal.Tool != UnattendedTool || executor == nil || !slices.Contains(executor.ActionTools(), proposal.Tool) {
 		return Record{}, fmt.Errorf("approval: %q cannot act without asking", proposal.Tool)

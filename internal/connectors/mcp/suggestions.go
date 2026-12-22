@@ -25,8 +25,7 @@ const (
 	maximumProjectNameRunes = 200
 )
 
-// Texts the model reads about the target project; like the others, they never carry what the
-// server said.
+// The model reads these; they never carry what the server said.
 const (
 	textProjectArguments = "project_id and project_name must each be a single line of text, the ID at most 256 characters and the name at most 200."
 	textProjectNotSet    = "The project could not be stored."
@@ -43,8 +42,8 @@ var (
 
 var errSuggestionNeedTitle = errors.New("a task suggestion needs a title")
 
-// Why a task suggestion was not proposed, from the earliest step to the latest; the reason logged
-// is that of the server that got furthest.
+// Ordered from the earliest step to the latest; the reason logged is that of the server that got
+// furthest.
 const (
 	skipNoMapping = iota
 	skipNotAllowed
@@ -56,15 +55,13 @@ const (
 
 var skipReasons = []string{"no_mapping", "not_allowed", "off", "not_connected", "mapping_invalid", "no_project"}
 
-// projectArguments are the project tool's arguments, and what its record stores.
+// Also what the tool's record stores.
 type projectArguments struct {
 	ProjectID   string `json:"project_id"`
 	ProjectName string `json:"project_name"`
 }
 
-// projectTool is the name of the built-in tool that stores the principal's target project for the
-// server's suggestions, or "" for a server without suggestions. Catalog validation keeps it apart
-// from every offered remote tool.
+// Catalog validation keeps this name apart from every offered remote tool.
 func (p *provider) projectTool() string {
 	if p.server.Suggestions == nil {
 		return ""
@@ -72,8 +69,6 @@ func (p *provider) projectTool() string {
 	return toolNamePrefix + p.server.Name + "_" + config.MCPSuggestionProjectTool
 }
 
-// suggests reports whether the principal's list holds the server's suggestions mapping, so the
-// project tool can be offered and suggestions proposed.
 func (p *provider) suggests(mapped []mappedTool) bool {
 	if p.server.Suggestions == nil || p.service.proposer == nil || p.service.projects == nil {
 		return false
@@ -99,17 +94,13 @@ func (p *provider) projectDefinition() tools.Definition {
 	}
 }
 
-// suggestionTarget is the tool the server's suggestions map onto, and whether its schema requires
-// the details argument, which is left out when empty otherwise.
 type suggestionTarget struct {
 	tool            mappedTool
 	detailsRequired bool
 }
 
-// suggestionTool returns the tool the server's suggestions map onto in a mapped list, or why the
-// mapping does not hold against that tool's live input schema: the title, details, and project
-// arguments must exist as strings, every constant must exist with a type its value has where the
-// schema gives one, and every other required argument must have a constant.
+// Checked against the tool's live input schema: every mapped argument must exist with a fitting
+// type, and every other required argument must have a constant.
 func suggestionTool(server config.MCPServer, mapped []mappedTool) (suggestionTarget, string) {
 	mapping := server.Suggestions
 	index := slices.IndexFunc(mapped, func(tool mappedTool) bool { return tool.remote == mapping.Tool })
@@ -151,8 +142,8 @@ func suggestionTool(server config.MCPServer, mapped []mappedTool) (suggestionTar
 	return suggestionTarget{tool: tool, detailsRequired: slices.Contains(schema.Required, mapping.Details)}, ""
 }
 
-// propertyTypes are the types a property's schema names, and whether it names any; a property that
-// is no object, or whose type is neither a name nor a list of names, names an empty list.
+// A property that is no object, or whose type is neither a name nor a list of names, names an empty
+// list.
 func propertyTypes(property json.RawMessage) ([]string, bool) {
 	var described map[string]json.RawMessage
 	if json.Unmarshal(property, &described) != nil {
@@ -181,9 +172,8 @@ func constantFits(property json.RawMessage, kind string) bool {
 	return slices.Contains(types, kind) || (kind == "integer" && slices.Contains(types, "number"))
 }
 
-// checkSuggestions logs, once until it holds again, that a list just loaded for the key breaks
-// the server's suggestions mapping. The line names the server and the reason, never what the
-// server sent nor whose list it is. The caller holds the entry's lock.
+// Logged once until the mapping holds again, never with what the server sent nor whose list it is.
+// The caller holds the entry's lock.
 func (s *Service) checkSuggestions(ctx context.Context, key sessionKey, server config.MCPServer, mapped []mappedTool) {
 	if server.Suggestions == nil {
 		return
@@ -202,7 +192,6 @@ func (s *Service) checkSuggestions(ctx context.Context, key sessionKey, server c
 	}
 }
 
-// cachedList is the list cached for the key, or nil when none was listed.
 func (s *Service) cachedList(key sessionKey) []mappedTool {
 	s.mu.Lock()
 	entry := s.lists[key]
@@ -218,8 +207,7 @@ func (s *Service) cachedList(key sessionKey) []mappedTool {
 	return entry.mapped
 }
 
-// setProject stores the project the principal named for the server's suggestions the way a place is
-// saved: at once in a clean chat turn, and as a proposal for the user's confirmation otherwise.
+// Stored at once in a clean chat turn, and as a proposal for the user's confirmation otherwise.
 func (p *provider) setProject(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
 	s := p.service
 	key := listKey(principalID, p.server)
@@ -266,8 +254,6 @@ func validProject(arguments projectArguments) (projectArguments, bool) {
 	return projectArguments{ProjectID: id, ProjectName: name}, ok
 }
 
-// ValidProject trims a target project's ID and name and reports whether both are single lines of
-// text without control or format characters, within the stored lengths.
 func ValidProject(id, name string) (string, string, bool) {
 	id, name = strings.TrimSpace(id), strings.TrimSpace(name)
 	for _, value := range []struct {
@@ -284,9 +270,8 @@ func ValidProject(id, name string) (string, string, bool) {
 	return id, name, true
 }
 
-// storeProject runs a confirmed or direct project choice. It fails closed when the principal may no
-// longer use the server or their connection is not usable, so a disconnect in between leaves no
-// project behind.
+// Fails closed when the principal may no longer use the server or their connection is not usable,
+// so a disconnect in between leaves no project behind.
 func (p *provider) storeProject(ctx context.Context, record approval.Record) (approval.Outcome, error) {
 	s := p.service
 	principalID := record.PrincipalID
@@ -330,7 +315,6 @@ func (p *provider) storeProject(ctx context.Context, record approval.Record) (ap
 	return approval.Outcome{Text: textProjectSet, UserText: userProjectSet.Format(ctx, p.server.Title, stored.ProjectName)}, nil
 }
 
-// clearProject forgets the principal's target project for the server, as their connection goes.
 func (s *Service) clearProject(ctx context.Context, principalID, server string) error {
 	if s.projects == nil {
 		return nil
@@ -339,11 +323,8 @@ func (s *Service) clearProject(ctx context.Context, principalID, server string) 
 	return err
 }
 
-// TaskProposal builds the write proposal for a task suggestion with the title and details, for the
-// first catalog server, in catalog order, whose suggestions mapping holds against its live schema,
-// that the principal may use, has turned on and has a usable connection to, and that holds their
-// target project. Its arguments are the mapping's, with its constants and that project, and it is
-// replayed on Confirm as a chat write is. It reports false, and logs why, when no server qualifies.
+// The first server in catalog order that qualifies wins, with its mapping checked against its live
+// schema.
 func (s *Service) TaskProposal(ctx context.Context, principalID, title, details string) (approval.Proposal, bool, error) {
 	title, details = strings.TrimSpace(title), strings.TrimSpace(details)
 	if title == "" {
@@ -367,8 +348,6 @@ func (s *Service) TaskProposal(ctx context.Context, principalID, title, details 
 	return approval.Proposal{}, false, nil
 }
 
-// SuggestTask records TaskProposal's proposal for the principal's confirmation, and reports whether
-// there was one.
 func (s *Service) SuggestTask(ctx context.Context, principalID, title, details string) (bool, error) {
 	proposal, found, err := s.TaskProposal(ctx, principalID, title, details)
 	if err != nil || !found {
@@ -381,8 +360,7 @@ func (s *Service) SuggestTask(ctx context.Context, principalID, title, details s
 	return true, nil
 }
 
-// taskProposal is TaskProposal for one server; skipped is -1 once a proposal is built, and why the
-// server was passed over otherwise.
+// skipped is -1 once a proposal is built.
 func (p *provider) taskProposal(ctx context.Context, principalID, title, details string) (approval.Proposal, int, error) {
 	s := p.service
 	if !p.server.Allows(principalID) {
@@ -437,8 +415,6 @@ func (p *provider) taskProposal(ctx context.Context, principalID, title, details
 	}, -1, nil
 }
 
-// suggestionArguments is the call's object: the title, details, and project, then the constants in
-// name order. Empty details are left out unless the schema requires them.
 func (p *provider) suggestionArguments(title, details, projectID string, detailsRequired bool) (json.RawMessage, error) {
 	mapping := p.server.Suggestions
 	type member struct {
@@ -480,8 +456,6 @@ func (p *provider) suggestionArguments(title, details, projectID string, details
 	return object.Bytes(), nil
 }
 
-// ClearProject forgets the principal's target project for the server, and reports whether there
-// was one. The principal must be one the server's list allows.
 func (s *Service) ClearProject(ctx context.Context, principalID, server string) (bool, error) {
 	if _, err := s.allowed(principalID, server); err != nil {
 		return false, err

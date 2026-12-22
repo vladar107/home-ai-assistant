@@ -52,8 +52,6 @@ var (
 
 var planNamePattern = regexp.MustCompile(`^[a-z0-9_ -]{1,24}$`)
 
-// statusReply is the fixed status line plus, when /model is on, the model in use here, the task
-// model, the last turn, and the principal's own subscription usage.
 func (s *Service) statusReply(ctx context.Context, principalID string) (string, error) {
 	m := s.model
 	if m == nil {

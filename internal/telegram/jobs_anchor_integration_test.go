@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// /jobs shows a job anchored to a place it waits to arrive at, rather than its far-off next run.
 func TestJobsCommandShowsAPlaceJobWaitingForArrival(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()

@@ -15,23 +15,18 @@ import (
 )
 
 const (
-	// toolOutcomeRetention is how long the weekly review's tool outcome counts are kept.
 	toolOutcomeRetention = 30 * 24 * time.Hour
-	// toolOutcomeBuffer is how many outcomes wait for the writer before a call's outcome is dropped.
-	toolOutcomeBuffer = 256
+	toolOutcomeBuffer    = 256
 )
 
-// toolOutcome is one call's outcome waiting to be counted.
 type toolOutcome struct {
 	principal, tool, outcome string
 	at                       time.Time
 }
 
-// toolOutcomeLog counts each tool call's outcome in the store for the weekly review. A call only
-// hands its outcome to one writer goroutine, so a busy database never holds a call up; when the
-// writer falls behind, outcomes are dropped and the next write logs how many. The writer prunes
-// counts past their retention on the first outcome of each day. It keeps the wall clock, as the
-// replies and reactions the review reads beside it do.
+// One writer goroutine takes the outcomes, so a busy database never holds a call up; when it falls
+// behind, outcomes are dropped. It keeps the wall clock, as the replies and reactions the review
+// reads beside it do.
 type toolOutcomeLog struct {
 	store    *sqlite.Store
 	logger   *slog.Logger
@@ -41,7 +36,7 @@ type toolOutcomeLog struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
-	// pruned is the UTC day of the last prune; only the writer reads and writes it.
+	// A UTC day; only the writer reads and writes it.
 	pruned string
 }
 
@@ -57,7 +52,6 @@ func (l *toolOutcomeLog) RecordToolOutcome(_ context.Context, principal, tool, o
 	}
 }
 
-// Start begins the writer.
 func (l *toolOutcomeLog) Start(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -70,7 +64,6 @@ func (l *toolOutcomeLog) Start(ctx context.Context) error {
 	return nil
 }
 
-// Shutdown stops the writer once it has written the outcomes already waiting.
 func (l *toolOutcomeLog) Shutdown(ctx context.Context) error {
 	l.mu.Lock()
 	cancel, done := l.cancel, l.done
@@ -128,7 +121,6 @@ func (l *toolOutcomeLog) reportDropped(ctx context.Context) {
 	}
 }
 
-// reviewChecker runs the weekly review's turn on the chat default model.
 type reviewChecker struct {
 	engine *turn.Engine
 	model  agentruntime.ModelEffort
@@ -139,8 +131,7 @@ func (c reviewChecker) RunReview(ctx context.Context, principalID, message strin
 	return reply.Text, reply.ErrorKind, err
 }
 
-// reviewTasks proposes the weekly review's tasks through the MCP connector, which is built after
-// the review; without a catalog, no user has a board to take them.
+// The MCP connector is built after the review, so it is read through the assembly.
 type reviewTasks struct{ a *Assembly }
 
 func (t reviewTasks) TaskProposal(ctx context.Context, principalID, title, details string) (approval.Proposal, bool, error) {

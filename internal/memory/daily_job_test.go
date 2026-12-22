@@ -21,7 +21,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 )
 
-// The runs happen at 03:00 UTC on 28 October 2026, so they cover 25, 26, and 27 October.
 var dailyNow = time.Date(2026, 10, 28, 3, 0, 0, 0, time.UTC)
 
 type sessionDirectories map[string]string
@@ -51,13 +50,10 @@ func assistant(at, text string) entry {
 
 type reply struct{ text, errorKind string }
 
-// scriptedChecker is the model boundary: it records each turn's message and answers with the
-// scripted replies in order, then with a plain note.
 type scriptedChecker struct {
 	messages []string
 	replies  []reply
-	// during runs inside each turn, before it answers.
-	during func()
+	during   func()
 }
 
 func (c *scriptedChecker) RunReview(_ context.Context, _, message string) (string, string, error) {
@@ -134,8 +130,6 @@ func newDailyFixture(t *testing.T) *dailyFixture {
 	}
 }
 
-// conversation stores one of the principal's chat conversations last active at lastActive and
-// marked as having read outside content at exposedAt ("" for never), and writes its session file.
 func (f *dailyFixture) conversation(principal, lastActive, exposedAt string, entries ...entry) {
 	f.t.Helper()
 	f.count++
@@ -169,7 +163,6 @@ func (f *dailyFixture) conversation(principal, lastActive, exposedAt string, ent
 	}
 }
 
-// chat stores a short clean exchange of alice's on the given day of October 2026.
 func (f *dailyFixture) chat(day int, text string) {
 	f.t.Helper()
 	at := func(clock string) string { return fmt.Sprintf("2026-10-%02dT%s.000Z", day, clock) }
@@ -388,10 +381,8 @@ func TestDailyNotesCoverNoDayBeforeTheyWereTurnedOn(t *testing.T) {
 	}
 	f.conversation("alice", "2026-10-26T21:01:00.000Z", "",
 		user("2026-10-26T21:00:00.000Z", "an evening question on the 26th"), assistant("2026-10-26T21:01:00.000Z", "Noted."))
-	// A reply left out before daily notes were turned on is not counted either.
 	f.conversation("alice", "2026-10-26T15:01:00.000Z", "2026-10-26T15:00:30.000Z",
 		user("2026-10-26T15:00:00.000Z", "check my mail"), assistant("2026-10-26T15:01:00.000Z", "A message from the school."))
-	// Turned on in the evening of the 26th: what was said before then that day is not covered.
 	f.jobs["alice"] = time.Date(2026, 10, 26, 20, 0, 0, 0, time.UTC)
 
 	f.run(f.reader)
@@ -586,7 +577,6 @@ func TestDailyNotesTakeNoSettings(t *testing.T) {
 	}
 }
 
-// failingJobs is a job list that cannot be read, as a store failure would leave it.
 type failingJobs struct{}
 
 func (failingJobs) Jobs(context.Context, string) ([]schedule.Job, error) {

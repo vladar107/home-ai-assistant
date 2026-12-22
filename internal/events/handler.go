@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// MaximumBodyBytes bounds a posted event's body.
 const MaximumBodyBytes = 16 << 10
 
 type HTTPTelemetry interface {
@@ -36,9 +35,8 @@ type errorResponse struct {
 	Error string `json:"error"`
 }
 
-// Register mounts POST /api/events on mux. The bearer token is the boundary: it names one source,
-// whose owner alone receives the event, and is checked against that owner's allowlisting on every
-// request. Requests are logged by source ID alone, never with the token or the body.
+// The bearer token is the boundary, checked against the owner's allowlisting on every request.
+// Requests are logged by source ID alone, never with the token or the body.
 func Register(mux *http.ServeMux, service *Service, telemetry HTTPTelemetry) {
 	mux.HandleFunc("POST /api/events", func(w http.ResponseWriter, r *http.Request) {
 		ctx, end := telemetry.StartHTTP(r.Context(), "events_post")
@@ -97,7 +95,7 @@ func Register(mux *http.ServeMux, service *Service, telemetry HTTPTelemetry) {
 	})
 }
 
-// bearerToken reads the token of an Authorization header, whose scheme is case-insensitive.
+// The scheme is case-insensitive.
 func bearerToken(header string) (string, bool) {
 	scheme, token, found := strings.Cut(strings.TrimSpace(header), " ")
 	if !found || !strings.EqualFold(scheme, "Bearer") {
@@ -107,7 +105,6 @@ func bearerToken(header string) (string, bool) {
 	return token, token != ""
 }
 
-// readInput reads and validates the body within the size limit and the handler's read deadline.
 func readInput(w http.ResponseWriter, r *http.Request) (Input, string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaximumBodyBytes))
 	if err != nil {
@@ -143,8 +140,6 @@ func readInput(w http.ResponseWriter, r *http.Request) (Input, string) {
 	return input, ""
 }
 
-// hasControl reports a control character, such as NUL, in text; lines and tabs may break a
-// multi-line text.
 func hasControl(text string, multiline bool) bool {
 	return strings.ContainsFunc(text, func(r rune) bool {
 		if multiline && (r == '\n' || r == '\r' || r == '\t') {
@@ -154,8 +149,8 @@ func hasControl(text string, multiline bool) bool {
 	})
 }
 
-// writeError replies with an error and closes the connection after it, so the server neither
-// waits for a body the handler did not read nor keeps a client it refused.
+// Closing the connection keeps the server from waiting for a body the handler did not read and from
+// keeping a client it refused.
 func writeError(w http.ResponseWriter, end func(string, int), statusCode int, code string) {
 	w.Header().Set("Connection", "close")
 	writeJSON(w, statusCode, errorResponse{Error: code})

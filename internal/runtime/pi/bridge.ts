@@ -1,9 +1,3 @@
-// Tool bridge extension written by the Home Agent application for one conversation turn.
-// It registers exactly the tools listed in the turn's tools.json and forwards every call to the
-// application over the loopback address and bearer token found in the process environment.
-// A chat turn with tool groups registers the grouped tools deferred, and a load_tools tool that
-// declares a group's tools when the model asks for it. The application writes every text the
-// model reads; this extension only decides which one applies.
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -46,7 +40,6 @@ export default function (pi: ExtensionAPI) {
 		throw new Error("tool bridge environment is incomplete");
 	}
 	const parsed = JSON.parse(readFileSync(toolsPath, "utf8")) as BridgeTool[] | BridgeManifest;
-	// A turn without groups lists its tools alone.
 	const manifest: BridgeManifest | undefined = Array.isArray(parsed) ? undefined : parsed;
 	const tools = Array.isArray(parsed) ? parsed : parsed.tools;
 	for (const tool of tools) {

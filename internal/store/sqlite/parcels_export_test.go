@@ -11,8 +11,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 )
 
-// A restore never brings back a parcel the user stopped: the file's parcel is skipped when the
-// account holds a tombstone for any of its keys.
 func TestParcelRestoreSkipsAStoppedParcel(t *testing.T) {
 	t.Parallel()
 	source, ctx := openTestStore(t)

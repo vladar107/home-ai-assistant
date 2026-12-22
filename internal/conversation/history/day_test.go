@@ -82,9 +82,8 @@ func newDayFixture(t *testing.T) (*dayFixture, *history.Service) {
 	return &dayFixture{t: t, db: db, directories: directories}, reader
 }
 
-// conversation stores a chat conversation last active at lastActive, marked at the given times
-// ("" for none), and writes its Pi session file. Its outside content mark is set with the
-// third-party one, as reading content from outside the household does.
+// The outside content mark is set with the third-party one, as reading content from outside the
+// household does.
 func (f *dayFixture) conversation(principal, lastActive, exposedAt, privateAt string, entries ...entry) string {
 	f.t.Helper()
 	f.count++
@@ -126,8 +125,8 @@ func (f *dayFixture) sessionFile(principal, runtimeID string, entries ...entry) 
 
 func system(text string) string { return prompt.Marker + " " + text }
 
-// The day is 25 October 2026 in Amsterdam, when clocks go back: it runs from 22:00 UTC the day
-// before to 23:00 UTC, 25 hours.
+// Clocks go back in Amsterdam on 25 October 2026, so the day runs 25 hours, from 22:00 UTC the day
+// before to 23:00 UTC.
 func TestDayKeepsTheUsersTextAndTheRepliesBeforeEachConversationsMark(t *testing.T) {
 	t.Parallel()
 	f, reader := newDayFixture(t)

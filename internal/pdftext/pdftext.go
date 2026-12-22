@@ -1,6 +1,4 @@
-// Package pdftext turns a PDF into plain text for the model to read. It is the one place the
-// application parses PDFs, so every reader shares the same limits and refusals, and replacing the
-// library touches nothing else.
+// The one place the application parses PDFs, so every reader shares the same limits and refusals.
 package pdftext
 
 import (
@@ -27,15 +25,8 @@ var (
 	ErrMalformed = errors.New("the PDF cannot be parsed")
 )
 
-// Extract returns the plain text of a PDF held in memory, page by page with a blank line between
-// pages. When the document is longer than MaximumPages pages or MaximumTextBytes of text, the text
-// stops on a whole rune at the limit and ends with one line saying where it stopped, so a reader
-// knows the rest of the document exists.
-//
-// The library has no limits of its own: a small file can inflate into gigabytes of content, and
-// its parser cannot be interrupted. So the PDF is parsed in a worker process with hard memory and
-// CPU limits, one document at a time, and the worker is killed as soon as ctx ends. A document
-// that exceeds the limits is refused as ErrMalformed.
+// The library has no limits and cannot be interrupted, and a small file can inflate into gigabytes,
+// so the PDF is parsed in a worker process with hard memory and CPU limits.
 func Extract(ctx context.Context, data []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -111,17 +102,14 @@ func extract(data []byte) (text string, err error) {
 	return text, nil
 }
 
-// encrypted recognises the library's refusals of an encrypted document, which it reports only as
-// text apart from the wrong-password case.
+// The library reports an encrypted document only as text, apart from the wrong-password case.
 func encrypted(err error) bool {
 	return errors.Is(err, pdf.ErrInvalidPassword) || strings.Contains(strings.ToLower(err.Error()), "encrypt")
 }
 
 var ligatures = strings.NewReplacer("\ufb00", "ff", "\ufb01", "fi", "\ufb02", "fl", "\ufb03", "ffi", "\ufb04", "ffl")
 
-// normalize makes one page's text valid UTF-8 without control characters, collapses the spaces in
-// every line, and keeps at most one blank line in a row,
-// since PDF text operators produce runs of empty lines.
+// PDF text operators produce runs of empty lines.
 func normalize(text string) string {
 	text = strings.ToValidUTF8(text, "")
 	text = strings.ReplaceAll(text, "\r\n", "\n")

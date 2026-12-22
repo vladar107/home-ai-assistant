@@ -27,8 +27,8 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
-// meteoNames are the public addresses the guarded web client resolves the simulated Open-Meteo
-// hosts to; the dial hook then routes them to the local server.
+// The guarded web client accepts only public addresses, so the dial hook routes these to the local
+// server.
 var meteoNames = map[string][]netip.Addr{
 	"geocoding.test": {netip.MustParseAddr("93.184.215.15")},
 	"forecast.test":  {netip.MustParseAddr("93.184.215.17")},
@@ -44,8 +44,6 @@ func (meteoResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Add
 	return addresses, nil
 }
 
-// meteo is a simulated Open-Meteo: one geocoded town and a 15-minute precipitation forecast the
-// test sets, in slots from the quarter hour of the request.
 type meteo struct {
 	mu       sync.Mutex
 	clock    func() time.Time
@@ -124,7 +122,6 @@ func newWeatherEngine(t *testing.T) *weatherEngine {
 	return &weatherEngine{engine: e, meteo: m, weather: evaluator}
 }
 
-// webForecasts is the wiring's adapter of the web connector, repeated here.
 type webForecasts struct{ web *web.Service }
 
 func (f webForecasts) WeatherEnabled(ctx context.Context, principalID string) (bool, error) {
@@ -172,8 +169,6 @@ func weatherSpec() watch.Spec {
 	}
 }
 
-// A weather watch alerts once when rain comes within its window, stays silent while it is still
-// expected, and clears once when it no longer is; one forecast serves a whole check interval.
 func TestWeatherWatchAlertsWhenRainEntersTheWindowAndClearsWhenItLeaves(t *testing.T) {
 	e := newWeatherEngine(t)
 	e.create("alice", watchID, weatherSpec())
@@ -197,7 +192,6 @@ func TestWeatherWatchAlertsWhenRainEntersTheWindowAndClearsWhenItLeaves(t *testi
 	}
 }
 
-// A weather watch is proposed with its place found once, and the place watch kind is refused.
 func TestWeatherWatchIsProposedForAFoundPlaceAndPlaceWatchesAreRefused(t *testing.T) {
 	e := newWeatherEngine(t)
 	proposer := &fakeProposer{}
@@ -228,7 +222,6 @@ func TestWeatherWatchIsProposedForAFoundPlaceAndPlaceWatchesAreRefused(t *testin
 	}
 }
 
-// recordingDeliverer keeps every scheduled message.
 type recordingDeliverer struct {
 	mu   sync.Mutex
 	sent []string
@@ -252,8 +245,6 @@ func (d *recordingDeliverer) messages() []string {
 	return append([]string(nil), d.sent...)
 }
 
-// actingScheduler stands in for the approval service of a clean chat turn: it makes each change
-// at once through the scheduler's executor.
 type actingScheduler struct {
 	scheduler *schedule.Service
 	acted     int
@@ -269,9 +260,6 @@ func (p *actingScheduler) Act(ctx context.Context, principalID string, proposal 
 	return outcome.Text, err
 }
 
-// A job's weather condition is checked once when it is due: unmet, the run is skipped without a
-// message; met, the reminder names when the rain starts; and a failed check still sends it with a
-// note. Conditions that cannot be checked at one instant are refused.
 func TestJobConditionsSkipRunOrNoteTheirValue(t *testing.T) {
 	e := newWeatherEngine(t)
 	e.clock.Set(t, "2026-09-28 07:00")
@@ -359,8 +347,6 @@ func TestJobConditionsSkipRunOrNoteTheirValue(t *testing.T) {
 	}
 }
 
-// recordingTurns answers every scheduled turn with a fixed report and keeps the messages it was
-// given.
 type recordingTurns struct {
 	mu       sync.Mutex
 	messages []string
@@ -379,7 +365,6 @@ func (r *recordingTurns) taken() []string {
 	return append([]string(nil), r.messages...)
 }
 
-// checkTurns answers every agent check with a met verdict read from outside, private content.
 type checkTurns struct{}
 
 func (checkTurns) RunCheck(context.Context, string, string) (turn.ScheduledReply, error) {
@@ -389,8 +374,6 @@ func (checkTurns) RunCheck(context.Context, string, string) (turn.ScheduledReply
 	}, nil
 }
 
-// A model.turn job's condition reaches its turn as quoted, untrusted data, and an agent condition
-// that read outside, private content makes its report outside and private too.
 func TestJobConditionValuesReachTheTurnAsUntrustedData(t *testing.T) {
 	e := newWeatherEngine(t)
 	e.clock.Set(t, "2026-09-28 07:00")
@@ -480,7 +463,6 @@ func TestJobConditionValuesReachTheTurnAsUntrustedData(t *testing.T) {
 	}
 }
 
-// shortForecasts ends its forecast an hour ahead, as a forecast that stops early does.
 type shortForecasts struct{ now func() time.Time }
 
 func (shortForecasts) WeatherEnabled(context.Context, string) (bool, error) { return true, nil }
@@ -496,8 +478,6 @@ func (f shortForecasts) Precipitation(context.Context, string, float64, float64)
 	return slots, nil
 }
 
-// The whole of the longest window is read from one forecast, and a forecast that stops short of
-// the window fails the check instead of reporting it dry.
 func TestWeatherCoversTheWholeWindowOrFails(t *testing.T) {
 	e := newWeatherEngine(t)
 	e.clock.Set(t, "2026-09-28 10:05")

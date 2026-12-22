@@ -13,7 +13,6 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 )
 
-// removedExecutor stands for a feature an older version ran, such as the backlog's writes.
 type removedExecutor struct{}
 
 func (removedExecutor) ActionTools() []string { return []string{"backlog_add", "backlog_update"} }
@@ -22,8 +21,6 @@ func (removedExecutor) ExecuteApproved(context.Context, approval.Record) (approv
 	panic("a removed tool ran")
 }
 
-// A proposal still pending for a tool the upgrade removed fails cleanly on Confirm: the new version
-// has no executor for it, so nothing runs and the card says nothing was written.
 func TestConfirmOfAProposalForARemovedToolFailsCleanly(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

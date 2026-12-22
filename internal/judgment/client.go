@@ -30,13 +30,11 @@ const (
 	outcomeCancelled = "cancelled"
 )
 
-// Recorder receives one measurement per completed request.
 type Recorder interface {
 	RecordJudgment(ctx context.Context, purpose, outcome string, duration time.Duration)
 	RecordJudgmentDecision(ctx context.Context, principal, purpose, result string)
 }
 
-// recordDecision counts what a completed judgment concluded for the principal.
 func (c *Client) recordDecision(ctx context.Context, principalID, purpose, result string) {
 	if c.telemetry == nil {
 		return
@@ -44,14 +42,12 @@ func (c *Client) recordDecision(ctx context.Context, principalID, purpose, resul
 	c.telemetry.RecordJudgmentDecision(ctx, principalID, purpose, result)
 }
 
-// Question is one typed question in a request.
 type Question struct {
 	Type         string `json:"type"`
 	Instructions string `json:"instructions"`
 	Criteria     any    `json:"criteria"`
 }
 
-// Noul asks for a yes/no probability between 0 and 1.
 func Noul(instructions, yes, no string) Question {
 	return Question{
 		Type:         "noul",
@@ -60,7 +56,6 @@ func Noul(instructions, yes, no string) Question {
 	}
 }
 
-// Choice asks for one option from a set, each with a description.
 func Choice(instructions string, options map[string]string) Question {
 	return Question{Type: "choice", Instructions: instructions, Criteria: options}
 }
@@ -128,7 +123,6 @@ type response struct {
 	Answers map[string]answer `json:"answers"`
 }
 
-// Answers holds the typed answers to one request.
 type Answers struct {
 	model   string
 	answers map[string]answer
@@ -152,9 +146,7 @@ func (a Answers) Choice(id string) (option string, confidence float64, ok bool) 
 	return found.Choice, found.Confidence, true
 }
 
-// Ask sends redacted state and questions to TypeSafe. The default HTTP client retries transient
-// failures through the shared retry transport, within the caller's timeout; callers own that
-// timeout and treat any error as "no judgment".
+// Callers own the timeout, which retries count against, and treat any error as "no judgment".
 func (c *Client) Ask(ctx context.Context, purpose string, state map[string]Redacted, questions map[string]Question) (Answers, error) {
 	started := time.Now()
 	answers, err := c.ask(ctx, state, questions)
