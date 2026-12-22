@@ -6,6 +6,7 @@ package history
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,10 +26,10 @@ import (
 const (
 	// maximumSessions bounds how many of a principal's conversations a search scans or a read can
 	// reach, newest first.
-	maximumSessions  = 200
+	maximumSessions = 200
+	// maximumFileBytes and maximumLineBytes do not count the bytes of photos, which are never held
+	// in memory. A longer entry is skipped.
 	maximumFileBytes = 32 << 20
-	// maximumLineBytes skips an entry larger than this, such as a message carrying a big photo,
-	// rather than holding it in memory.
 	maximumLineBytes = 4 << 20
 	titleRunes       = 60
 )
@@ -249,8 +250,9 @@ func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessio
 	}
 	defer file.Close()
 
-	reader := bufio.NewReader(io.LimitReader(file, maximumFileBytes))
+	reader := bufio.NewReader(file)
 	header := true
+	read := 0
 	for {
 		line, err := readLine(reader)
 		if errors.Is(err, io.EOF) {
@@ -258,6 +260,9 @@ func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessio
 		}
 		if err != nil {
 			return false, fmt.Errorf("read Pi session file: %w", err)
+		}
+		if read += len(line); read > maximumFileBytes {
+			return true, nil
 		}
 		if line == nil {
 			continue
@@ -286,17 +291,38 @@ func (s *Service) readFile(ctx context.Context, principalID, path, runtimeSessio
 	}
 }
 
-// readLine returns the next line, or nil for a line longer than maximumLineBytes, which is skipped.
+// imageData opens the bytes of an image block. Quotes inside a JSON string are escaped, so it never
+// matches text a message quotes.
+var imageData = []byte(`"data":"`)
+
+// readLine returns the next line without the image bytes it carries, or nil for one that is still
+// longer than maximumLineBytes, which is skipped.
 func readLine(reader *bufio.Reader) ([]byte, error) {
 	var line []byte
-	oversized := false
+	oversized, inData, escaped := false, false, false
 	for {
 		chunk, err := reader.ReadSlice('\n')
-		if !oversized {
-			if len(line)+len(chunk) > maximumLineBytes {
+		for len(chunk) > 0 && !oversized {
+			if inData {
+				end := 0
+				for ; end < len(chunk) && (escaped || chunk[end] != '"'); end++ {
+					escaped = !escaped && chunk[end] == '\\'
+				}
+				inData = end == len(chunk)
+				chunk = chunk[end:]
+				continue
+			}
+			// The marker may straddle two chunks.
+			from := max(len(line)-len(imageData)+1, 0)
+			kept := len(line)
+			line = append(line, chunk...)
+			if at := bytes.Index(line[from:], imageData); at >= 0 {
+				inData = true
+				line = line[:from+at+len(imageData)]
+			}
+			chunk = chunk[len(line)-kept:]
+			if len(line) > maximumLineBytes {
 				oversized, line = true, nil
-			} else {
-				line = append(line, chunk...)
 			}
 		}
 		switch {

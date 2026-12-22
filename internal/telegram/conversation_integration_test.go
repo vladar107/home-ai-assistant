@@ -82,6 +82,9 @@ import (
 // passing run nothing and keeps a loaded CI runner from failing at whatever step crosses it.
 const integrationTimeout = 60 * time.Second
 
+// testMediaQuiet is how long the poller under test waits for more photos and files.
+const testMediaQuiet = 20 * time.Millisecond
+
 const (
 	recoverySessionID        = "11111111-1111-4111-8111-111111111111"
 	recoveryRuntimeSessionID = "22222222-2222-4222-8222-222222222222"
@@ -339,33 +342,35 @@ type conversationHarness struct {
 	credentialsDir string
 	sent           []string
 	updates        chan []Update
-	messages       chan sentMessage
-	documents      chan sentDocument
-	photos         chan sentPhoto
-	outbox         *outbox.Box
-	outboxDir      string
-	photoStatuses  []int
-	photoReason    string
-	edits          chan editedMessage
-	deletes        chan deletedMessage
-	answers        chan callbackAnswer
-	offsets        chan int64
-	registrations  chan commandRegistration
-	turns          chan turnOutcome
-	logs           *lockedBuffer
-	mu             sync.Mutex
-	sentCount      int64
-	sendStatuses   []int
-	sendReason     string
-	sendGate       <-chan struct{}
-	commandStatus  int
-	editStatus     int
-	editReason     string
-	deleteStatus   int
-	drafts         []draftRequest
-	chatActions    []time.Time
-	actionStatus   int
-	draftStatus    int
+	// unconfirmed are the updates handed out and not yet confirmed by a later offset.
+	unconfirmed   []Update
+	messages      chan sentMessage
+	documents     chan sentDocument
+	photos        chan sentPhoto
+	outbox        *outbox.Box
+	outboxDir     string
+	photoStatuses []int
+	photoReason   string
+	edits         chan editedMessage
+	deletes       chan deletedMessage
+	answers       chan callbackAnswer
+	offsets       chan int64
+	registrations chan commandRegistration
+	turns         chan turnOutcome
+	logs          *lockedBuffer
+	mu            sync.Mutex
+	sentCount     int64
+	sendStatuses  []int
+	sendReason    string
+	sendGate      <-chan struct{}
+	commandStatus int
+	editStatus    int
+	editReason    string
+	deleteStatus  int
+	drafts        []draftRequest
+	chatActions   []time.Time
+	actionStatus  int
+	draftStatus   int
 	// indicatorFailures counts the typing and draft failures the conversation reported, by method.
 	indicatorFailures map[string]int
 	reactions         []setReaction
@@ -701,7 +706,7 @@ func (h *conversationHarness) telegramService(identities *identity.Service, logg
 	asm := h.assembly
 	deps := Dependencies{
 		Client: h.client, Identities: identities, Cursors: h.store, Logger: logger, Tabs: h.tabSet,
-		Conversation: asm.Conversation, Attachments: asm.Attachments, Approvals: asm.Approvals, Schedules: asm.Scheduler,
+		Conversation: asm.Conversation, Attachments: asm.Attachments, MediaQuiet: testMediaQuiet, Approvals: asm.Approvals, Schedules: asm.Scheduler,
 		Trips: asm.Trips, Routes: asm.Routes, Memory: asm.Memory, Collections: asm.Collections, Projects: asm.Projects, Why: asm.Why, Exports: asm.Exports, Transcriber: asm.ChatGPT,
 	}
 	if asm.Locations != nil {
@@ -857,11 +862,11 @@ func (h *conversationHarness) serveHTTP(w http.ResponseWriter, r *http.Request) 
 		case <-r.Context().Done():
 			return
 		}
-		select {
-		case result = <-h.updates:
-		case <-r.Context().Done():
+		updates, open := h.nextUpdates(r.Context(), offset)
+		if !open {
 			return
 		}
+		result = updates
 	case "sendMessage":
 		chatID, err := strconv.ParseInt(r.Form.Get("chat_id"), 10, 64)
 		if err != nil {
@@ -1153,6 +1158,34 @@ func (h *conversationHarness) serveDocumentUpload(w http.ResponseWriter, r *http
 	if err := json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}); err != nil && r.Context().Err() == nil {
 		h.t.Error(err)
 	}
+}
+
+// nextUpdates is what getUpdates returns for an offset, as Telegram does: every update from the
+// offset on that was handed out before, at once, and otherwise what arrives next. Each pushed batch
+// arrives with its own request, so that a test decides where Telegram splits a burst.
+func (h *conversationHarness) nextUpdates(ctx context.Context, offset int64) ([]Update, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.unconfirmed = slices.DeleteFunc(h.unconfirmed, func(update Update) bool { return update.UpdateID < offset })
+	if len(h.unconfirmed) > 0 {
+		select {
+		case arrived := <-h.updates:
+			h.unconfirmed = append(h.unconfirmed, arrived...)
+		default:
+		}
+		return slices.Clone(h.unconfirmed), true
+	}
+	h.mu.Unlock()
+	var arrived []Update
+	open := true
+	select {
+	case arrived = <-h.updates:
+	case <-ctx.Done():
+		open = false
+	}
+	h.mu.Lock()
+	h.unconfirmed = slices.Clone(arrived)
+	return arrived, open
 }
 
 // serveFileDownload answers the bot file route, which returns bytes rather than a JSON envelope.

@@ -417,7 +417,7 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 	scanErrors := make(chan error, 1)
 	done := make(chan struct{})
 	defer close(done)
-	go scanEvents(stdout, events, scanErrors, done)
+	go scanEvents(stdout, eventLimit(request.Images), events, scanErrors, done)
 	waitResult := make(chan error, 1)
 	go func() {
 		waitResult <- cmd.Wait()
@@ -767,10 +767,20 @@ func unfinishedOutcome(ctx context.Context) string {
 	return "failed"
 }
 
-func scanEvents(reader io.Reader, events chan<- rpcEvent, scanErrors chan<- error, done <-chan struct{}) {
+// eventLimit is the longest event a turn may emit. Pi repeats the prompt's images, which it may
+// re-encode, in the events that carry the user's message.
+func eventLimit(images []agentruntime.Image) int {
+	limit := maximumEventBytes
+	for _, image := range images {
+		limit += 2 * base64.StdEncoding.EncodedLen(len(image.Data))
+	}
+	return limit
+}
+
+func scanEvents(reader io.Reader, limit int, events chan<- rpcEvent, scanErrors chan<- error, done <-chan struct{}) {
 	defer close(events)
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64*1024), maximumEventBytes)
+	scanner.Buffer(make([]byte, 64*1024), limit)
 	for scanner.Scan() {
 		var event rpcEvent
 		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {

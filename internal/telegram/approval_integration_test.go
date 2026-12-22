@@ -343,7 +343,9 @@ func TestNotionProposalsExpireFailSafelyAndDoNotSurviveRestart(t *testing.T) {
 		t.Fatalf("expired approval = %s/%s", status, reason)
 	}
 
-	// A restart expires a pending proposal instead of leaving it confirmable.
+	// A restart expires a pending proposal instead of leaving it confirmable. The press is confirmed
+	// first, or Telegram would hand it over again.
+	h.waitOffset(5)
 	h.stop()
 	h.start()
 	pending := h.proposeTurn(runtime, 7, "notion_create_page", `{"parent_type":"page","parent_id":"page-groceries","title":"Survivor"}`)

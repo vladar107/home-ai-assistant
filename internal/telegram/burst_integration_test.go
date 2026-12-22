@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/notionsim"
@@ -50,4 +52,50 @@ func TestBurstOfTextsInATabIsOneTurn(t *testing.T) {
 		t.Fatalf("a message that stood alone reached the runtime: %+v", extra.request)
 	default:
 	}
+}
+
+// A caption a secret guard claims stands alone, so the token never reaches the model and the photo
+// before it keeps its turn.
+func TestPhotoCaptionedWithASecretStandsAlone(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{notion: notionsim.New(t)})
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	h.push(h.photo(10, 101, "the label"), h.photo(11, 101, aliceNotionToken))
+	call := receive(t, h.ctx, runtime.calls)
+	wantImages(t, call, 10)
+	if !strings.Contains(call.request.Message, "the label") || strings.Contains(call.request.Message, aliceNotionToken) {
+		t.Fatalf("turn message = %q, want the first caption without the token", call.request.Message)
+	}
+	if deleted := h.nextDelete(); deleted.messageID != requestMessageID(11) {
+		t.Fatalf("token deletion = %+v", deleted)
+	}
+	h.wantMessage(101, localetest.English(NotionTokenGuardReply))
+	call.answer <- agentruntime.RunResult{Response: "amber honey"}
+	h.wantReply(101, 10, "amber honey")
+}
+
+// While an intake waits, a caption is offered to it alone, and a photo without one still gets a turn.
+func TestPhotoCaptionedDuringAnIntakeStandsAlone(t *testing.T) {
+	t.Parallel()
+	prices := newListingsServer(t)
+	prices.RequireHeader("Authorization", "Bearer "+aliceMCPKey)
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{mcp: []config.MCPServer{keyedServer("prices", prices)}})
+	h.provision("alice", "acct-alice")
+	h.start()
+	h.requestSettings(1, 101)
+	h.press(2, 101, settingsMessageID(1), "mcp:connect:prices")
+	h.nextMessage()
+
+	h.push(h.photo(3, 101, ""), h.photo(4, 101, aliceMCPKey))
+	call := receive(t, h.ctx, runtime.calls)
+	wantImages(t, call, 3)
+	h.wantDeleted(101, 4)
+	h.wantMessage(101, ServicesConnectedReply("Prices prices"))
+	call.answer <- agentruntime.RunResult{Response: "a jar"}
+	h.wantReply(101, 3, "a jar")
+	h.assertMCPKeysHidden(aliceMCPKey)
 }

@@ -205,6 +205,7 @@ plan that links back to the earlier record.
 | 0193 | [Flight gates and cancellations as soon as the provider knows them](0193-flight-gates-and-cancellations-sooner.md) | done |
 | 0194 | [Fewer confirmation cards, and no intent warning on cards](0194-fewer-cards-no-intent-warning.md) | done |
 | 0195 | [Trip news only when it changes the trip](0195-trip-news-only-when-it-changes-the-trip.md) | done |
+| 0196 | [Photos sent together are one turn, and no cap on files per conversation](0196-photos-sent-together-are-one-turn.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

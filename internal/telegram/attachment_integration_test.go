@@ -3,10 +3,14 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vladar107/home-ai-assistant/internal/conversation"
@@ -258,6 +262,259 @@ func TestFilesOfARefusedMessageAreNotKept(t *testing.T) {
 	h.wantReply(101, 1, "read")
 }
 
+// Photos and files sent together are one turn, whether Telegram delivers them in one batch or splits
+// them between several, and a text sent after them stays out of it.
+func TestPhotosAndFilesSentTogetherAreOneTurn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		split bool
+	}{{"one batch", false}, {"split between batches", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runtime := newControlledRuntime()
+			h := newConversationHarness(t, runtime)
+			h.provision("alice", "acct-alice")
+
+			h.addFile("doc-1", "documents/file_1.md", []byte("# Notes\n"))
+			updates := []Update{
+				h.photo(1, 101, "the front"), h.photo(2, 101, ""),
+				documentUpdate(3, 101, "my notes", MediaFile{FileID: "doc-1", FileName: "notes.md", MimeType: "text/markdown", FileSize: 8}),
+				h.photo(4, 101, "the back"),
+			}
+			if tc.split {
+				h.push(updates[:2]...)
+				h.push(updates[2:]...)
+			} else {
+				h.push(append(updates, textUpdate(5, 101, "which is best?"))...)
+			}
+			h.start()
+
+			call := receive(t, h.ctx, runtime.calls)
+			wantImages(t, call, 1, 2, 4)
+			if !strings.Contains(call.request.Message, "the front\n\nmy notes\n\nthe back") ||
+				!strings.Contains(call.request.Message, "notes.md") || strings.Contains(call.request.Message, "which is best?") {
+				t.Fatalf("turn message = %q, want the captions joined and the file listed", call.request.Message)
+			}
+			if !tc.split {
+				h.wantReply(101, 5, localetest.English(conversation.BusyReply))
+			}
+			call.answer <- agentruntime.RunResult{Response: "all four"}
+			h.wantReply(101, 4, "all four")
+			h.waitState(4, "delivered")
+			if requests := h.count(`SELECT count(*) FROM conversation_requests`); requests != 1 {
+				t.Fatalf("persisted %d requests, want 1", requests)
+			}
+		})
+	}
+}
+
+func TestConversationHoldsAnyNumberOfFiles(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarness(t, runtime)
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	var photos []Update
+	var ids []int64
+	for id := int64(1); id <= 12; id++ {
+		photos, ids = append(photos, h.photo(id, 101, "")), append(ids, id)
+	}
+	h.push(photos...)
+	call := receive(t, h.ctx, runtime.calls)
+	wantImages(t, call, ids...)
+	call.answer <- agentruntime.RunResult{Response: "twelve"}
+	h.wantReply(101, 12, "twelve")
+	h.waitState(12, "delivered")
+
+	// Eleven files declared as 20 MB each: one turn takes 200 MB of them and leaves the last one out.
+	h.push(h.largeFiles(13, 23)...)
+	call = receive(t, h.ctx, runtime.calls)
+	if !strings.Contains(call.request.Message, "doc-22.txt") || strings.Contains(call.request.Message, "doc-23.txt") {
+		t.Fatalf("turn message = %q, want the first ten files", call.request.Message)
+	}
+	h.wantReply(101, 23, localetest.English(conversation.BusyReply))
+	call.answer <- agentruntime.RunResult{Response: "ten more"}
+	h.wantReply(101, 22, "ten more")
+	if stored := storedAttachments(t, h); stored != 22 {
+		t.Fatalf("stored attachments = %d, want 22", stored)
+	}
+}
+
+func TestMediaThatDoesNotShareATurn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		second func(h *conversationHarness) Update
+	}{
+		{"forwarded photo", func(h *conversationHarness) Update {
+			update := h.photo(2, 101, "")
+			update.Message.ForwardOrigin = &MessageOrigin{Type: "user"}
+			return update
+		}},
+		{"caption starting with a slash", func(h *conversationHarness) Update { return h.photo(2, 101, "/label this") }},
+		{"another user", func(h *conversationHarness) Update { return h.photo(2, 202, "") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runtime := newControlledRuntime()
+			h := newConversationHarness(t, runtime)
+			h.provision("alice", "acct-alice")
+			h.provision("bob", "acct-bob")
+			h.start()
+
+			second := tc.second(h)
+			h.push(h.photo(1, 101, "the label"), second)
+			if second.Message.From.ID != 101 {
+				calls := map[string]runtimeCall{}
+				for range 2 {
+					call := receive(t, h.ctx, runtime.calls)
+					calls[call.request.PrincipalID] = call
+				}
+				wantImages(t, calls["alice"], 1)
+				wantImages(t, calls["bob"], 2)
+				return
+			}
+			call := receive(t, h.ctx, runtime.calls)
+			wantImages(t, call, 1)
+			h.wantReply(101, 2, localetest.English(conversation.BusyReply))
+			call.answer <- agentruntime.RunResult{Response: "amber honey"}
+			h.wantReply(101, 1, "amber honey")
+		})
+	}
+}
+
+// Someone who keeps sending photos holds the other updates back for a few quiet periods, not for as
+// long as the photos come. Each batch here arrives with its own request.
+func TestThePollerStopsWaitingForMorePhotos(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarness(t, runtime)
+	h.provision("alice", "acct-alice")
+	for id := int64(1); id <= 8; id++ {
+		h.push(h.photo(id, 101, ""))
+	}
+	h.start()
+
+	call := receive(t, h.ctx, runtime.calls)
+	if images := len(call.request.Images); images < 2 || images > 1+3 {
+		t.Fatalf("images = %d, want the first and those of at most three quiet periods", images)
+	}
+}
+
+// Anyone can write to the bot, so a stranger's photo must not hold back the household's messages.
+func TestPhotoOfAnUnauthorizedSenderIsNotWaitedOn(t *testing.T) {
+	t.Parallel()
+	h := newConversationHarness(t, newControlledRuntime())
+	h.start()
+
+	h.push(h.photo(1, 303, ""))
+	for _, want := range []int64{0, 2} {
+		if offset := receive(t, h.ctx, h.offsets); offset != want {
+			t.Fatalf("polled from %d, want %d", offset, want)
+		}
+	}
+}
+
+func TestOneUnusableFileDoesNotCostTheOthers(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarness(t, runtime)
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	tooLarge := func(id int64) Update {
+		return documentUpdate(id, 101, "", MediaFile{FileID: "doc-huge", FileName: "backup.zip", MimeType: "application/zip", FileSize: 21 << 20})
+	}
+	video := func(id int64) Update {
+		update := textUpdate(id, 101, "")
+		update.Message.Video = &MediaFile{FileID: "video-1", MimeType: "video/mp4", FileSize: 4096}
+		return update
+	}
+	gone := photoUpdate(4, 101, "", "photo-gone", 2048)
+	h.push(h.photo(1, 101, "compare these"), tooLarge(2), video(3), gone, h.photo(5, 101, ""))
+	call := receive(t, h.ctx, runtime.calls)
+	wantImages(t, call, 1, 5)
+	if !strings.Contains(call.request.Message, "compare these") {
+		t.Fatalf("turn message = %q, want the caption", call.request.Message)
+	}
+	h.wantReply(101, 5, strings.Join([]string{
+		"File 2 of 5 (backup.zip) was left out. That file is too large for me to hold; files must stay under 20 MB.",
+		"File 3 of 5 (video) was left out. " + localetest.English(UnsupportedVideoReply),
+		"File 4 of 5 (photo.jpg) was left out. " + localetest.English(AttachmentUnavailableText),
+	}, "\n"))
+	call.answer <- agentruntime.RunResult{Response: "the second is newer"}
+	h.wantReply(101, 5, "the second is newer")
+	h.waitState(5, "delivered")
+
+	h.push(tooLarge(6), video(7))
+	h.wantReply(101, 7, strings.Join([]string{
+		"File 1 of 2 (backup.zip) was left out. That file is too large for me to hold; files must stay under 20 MB.",
+		"File 2 of 2 (video) was left out. " + localetest.English(UnsupportedVideoReply),
+	}, "\n"))
+	h.waitOffset(8)
+	if requests := h.count(`SELECT count(*) FROM conversation_requests`); requests != 1 {
+		t.Fatalf("persisted %d requests, want none for the unusable files", requests)
+	}
+}
+
+// failingCursors fails the first advance once the test lets it, as a busy database would.
+type failingCursors struct {
+	cursorStore
+	fail chan struct{}
+	once sync.Once
+}
+
+func (c *failingCursors) AdvanceTelegramCursor(ctx context.Context, botUserID, updateID int64) error {
+	var err error
+	c.once.Do(func() {
+		select {
+		case <-c.fail:
+			err = errors.New("synthetic cursor failure")
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return c.cursorStore.AdvanceTelegramCursor(ctx, botUserID, updateID)
+}
+
+func TestPhotosAnsweredBeforeAFailedCursorAdvanceAreNotAnsweredAgain(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	fail := make(chan struct{})
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{deps: func(_ *conversationHarness, deps *Dependencies) {
+		deps.Cursors = &failingCursors{cursorStore: deps.Cursors, fail: fail}
+	}})
+	h.provision("alice", "acct-alice")
+	h.start()
+
+	h.push(h.photo(1, 101, "the front"), h.photo(2, 101, ""))
+	call := receive(t, h.ctx, runtime.calls)
+	wantImages(t, call, 1, 2)
+	call.answer <- agentruntime.RunResult{Response: "a jar"}
+	h.wantReply(101, 2, "a jar")
+	h.waitState(2, "delivered")
+
+	// The next photo arrives with the batch that is fetched again after the failure.
+	h.push(h.photo(3, 101, "the back"))
+	close(fail)
+	call = receive(t, h.ctx, runtime.calls)
+	wantImages(t, call, 3)
+	if strings.Contains(call.request.Message, "the front") {
+		t.Fatalf("turn message = %q, want only the new caption", call.request.Message)
+	}
+	call.answer <- agentruntime.RunResult{Response: "its back"}
+	h.wantReply(101, 3, "its back")
+	h.waitOffset(4)
+	if requests := h.count(`SELECT count(*) FROM conversation_requests`); requests != 2 {
+		t.Fatalf("persisted %d requests, want 2", requests)
+	}
+}
+
 func TestNewSessionRemovesStoredAttachments(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
@@ -286,6 +543,41 @@ func TestNewSessionRemovesStoredAttachments(t *testing.T) {
 	}
 	if files := countFiles(t, h.attachmentsDir); files != 0 {
 		t.Fatalf("attachment files on disk = %d after /new, want none", files)
+	}
+}
+
+// photo is a photo message whose bytes, unlike any other's, the simulator serves.
+func (h *conversationHarness) photo(id, userID int64, caption string) Update {
+	fileID := fmt.Sprintf("photo-%d", id)
+	h.addFile(fileID, "photos/"+fileID+".jpg", photoBytes(id))
+	return photoUpdate(id, userID, caption, fileID, int64(len(photoBytes(id))))
+}
+
+func photoBytes(id int64) []byte { return fmt.Appendf(nil, "\xff\xd8\xff\xe0 photo %d", id) }
+
+// largeFiles are alice's text files with these update IDs, declared as 20 MB but served as a line.
+func (h *conversationHarness) largeFiles(first, last int64) []Update {
+	var updates []Update
+	for id := first; id <= last; id++ {
+		name := fmt.Sprintf("doc-%d.txt", id)
+		h.addFile(name, "documents/"+name, []byte("a note\n"))
+		updates = append(updates, documentUpdate(id, 101, "", MediaFile{FileID: name, FileName: name, MimeType: "text/plain", FileSize: 20 << 20}))
+	}
+	return updates
+}
+
+// wantImages expects the turn to carry the photos of these updates, in this order.
+func wantImages(t *testing.T, call runtimeCall, ids ...int64) {
+	t.Helper()
+	var got, want []string
+	for _, image := range call.request.Images {
+		got = append(got, string(image.Data))
+	}
+	for _, id := range ids {
+		want = append(want, string(photoBytes(id)))
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("turn images = %q, want %q", got, want)
 	}
 }
 

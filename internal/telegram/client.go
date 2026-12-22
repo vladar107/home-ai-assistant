@@ -371,6 +371,10 @@ type Message struct {
 	// every message in a tab to reply to the message that created the tab.
 	ForumTopicCreated *ForumTopicCreated `json:"forum_topic_created"`
 	ForumTopicEdited  *ForumTopicEdited  `json:"forum_topic_edited"`
+
+	// joined are the messages merged into this one, itself included, when several photos or files
+	// share a turn.
+	joined []*Message
 }
 
 // MessageOrigin is where a forwarded message came from; only its kind is read, never who sent it.

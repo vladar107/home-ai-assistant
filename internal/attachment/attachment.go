@@ -21,13 +21,11 @@ import (
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
-// Limits are fixed rather than configured: they exist to bound one household chat, and a value
-// large enough to matter would be refused by the model or by Telegram first.
+// Limits are per file and fixed rather than configured: a larger image would be refused by the model
+// and a larger file by Telegram. A conversation may hold any number of files.
 const (
-	MaximumImageBytes   = 5 << 20
-	MaximumFileBytes    = 20 << 20
-	MaximumSessionFiles = 10
-	MaximumSessionBytes = 50 << 20
+	MaximumImageBytes = 5 << 20
+	MaximumFileBytes  = 20 << 20
 
 	maximumReadBytes = 12 << 10
 	maximumNameRunes = 200
@@ -66,12 +64,6 @@ type Record struct {
 type SessionRef struct {
 	PrincipalID string
 	SessionID   string
-}
-
-// Room is what a principal's active session still has space for.
-type Room struct {
-	Files int
-	Bytes int64
 }
 
 // Turn is what one request's attachments contribute to a turn: the images the model looks at and
@@ -118,33 +110,6 @@ func NewService(cfg Config, repository Repository, logger *slog.Logger) (*Servic
 		return nil, err
 	}
 	return &Service{root: root, repository: repository, logger: logger}, nil
-}
-
-// Room reports how much the principal's active session may still accept, so an oversized or
-// overfull request is refused before anything is downloaded.
-func (s *Service) Room(ctx context.Context, principalID string) (Room, error) {
-	sessionID, found, err := s.repository.ActiveAttachmentSession(ctx, principalID)
-	if err != nil {
-		return Room{}, err
-	}
-	if !found {
-		return Room{Files: MaximumSessionFiles, Bytes: MaximumSessionBytes}, nil
-	}
-	records, err := s.repository.ListSessionAttachments(ctx, principalID, sessionID)
-	if err != nil {
-		return Room{}, err
-	}
-	room := Room{Files: MaximumSessionFiles - len(records), Bytes: MaximumSessionBytes}
-	for _, record := range records {
-		room.Bytes -= record.SizeBytes
-	}
-	if room.Files < 0 {
-		room.Files = 0
-	}
-	if room.Bytes < 0 {
-		room.Bytes = 0
-	}
-	return room, nil
 }
 
 // Stage writes one request's bytes to disk and returns the rows that describe them. The rows are

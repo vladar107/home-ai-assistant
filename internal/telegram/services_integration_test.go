@@ -571,7 +571,6 @@ func TestServicesRetriedIntakeUpdateNeverReachesTheModel(t *testing.T) {
 		}
 		// Telegram hands the update over again once the bot asks from the same offset.
 		h.waitOffset(attempt.updateID)
-		h.push(textUpdate(attempt.updateID, 101, attempt.text))
 		h.wantDeleted(101, attempt.updateID)
 		h.wantMessage(101, attempt.reply)
 		h.assertNothingReachedTheModel(runtime, attempt.updateID+1)

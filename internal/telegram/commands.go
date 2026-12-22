@@ -28,7 +28,7 @@ var (
 	UnsupportedStickerReply    = locale.T("I cannot read stickers. Send text, a photo, or a file and I will work with that.", "Стикеры я прочитать не могу. Отправь текст, фото или файл, и я с этим поработаю.")
 	UnsupportedAttachmentReply = locale.T("I cannot accept photos or files in this conversation.", "В этом разговоре я не могу принимать фото и файлы.")
 	AttachmentUnavailableText  = locale.T("I could not download that from Telegram. Please send it again.", "Не удалось скачать это из Telegram. Отправь ещё раз.")
-	ConversationFullReply      = locale.T("This conversation is already holding as many files as I can keep. Use /new to start a fresh one.", "В этом разговоре уже столько файлов, сколько я могу хранить. Начни новый разговор командой /new.")
+	skippedFileLine            = locale.T("File %d of %d (%s) was left out. %s", "Файл %d из %d (%s) пропущен. %s")
 
 	ConversationPrivacyReply = locale.T("Your messages go to your own model subscription. Conversation history stays on the home system, readable only by your assistant, and is deleted 90 days after the conversation ends; /new starts fresh. Integrations can be turned off in /settings.", "Твои сообщения уходят в твою собственную подписку на модель. История разговоров хранится в домашней системе, доступна только твоему ассистенту и удаляется через 90 дней после окончания разговора; /new начинает разговор заново. Интеграции можно отключить в /settings.")
 	CancelledReply           = locale.T("Stopped the current response.", "Текущий ответ остановлен.")

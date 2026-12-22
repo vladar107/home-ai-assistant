@@ -704,6 +704,12 @@ func run() error {
 			return err
 		}
 		ack()
+		if len(prompt.Images) > 0 {
+			// Pi 1.10.0 repeats the user's message, images included, as it starts and as it ends.
+			user := map[string]any{"role": "user", "content": userContent(prompt.Message, prompt.Images)}
+			emit(map[string]any{"type": "message_start", "message": user})
+			emit(map[string]any{"type": "message_end", "message": user})
+		}
 		middle := len(answer) / 2
 		delta(answer[:middle])
 		delta(answer[middle:])
@@ -711,6 +717,18 @@ func run() error {
 	}
 	_, err = io.Copy(io.Discard, os.Stdin)
 	return err
+}
+
+// userContent is a user message's content: its text, followed by its images when it has any.
+func userContent(message string, images []Image) any {
+	if len(images) == 0 {
+		return message
+	}
+	blocks := []any{map[string]string{"type": "text", "text": message}}
+	for _, image := range images {
+		blocks = append(blocks, image)
+	}
+	return blocks
 }
 
 // recordExchange appends the turn to the session file the way Pi 1.10.0 does: a JSONL file named
@@ -754,17 +772,9 @@ func recordExchange(sessionDir, sessionID, cwd, message string, images []Image, 
 	if parent != "" {
 		parentID = parent
 	}
-	var content any = message
-	if len(images) > 0 {
-		blocks := []any{map[string]string{"type": "text", "text": message}}
-		for _, image := range images {
-			blocks = append(blocks, image)
-		}
-		content = blocks
-	}
 	lines = append(lines,
 		map[string]any{"type": "message", "id": userID, "parentId": parentID, "timestamp": now.Format(time.RFC3339Nano),
-			"message": map[string]any{"role": "user", "content": content, "timestamp": now.UnixMilli()}})
+			"message": map[string]any{"role": "user", "content": userContent(message, images), "timestamp": now.UnixMilli()}})
 	if answer == "" {
 		return appendLines(path, lines)
 	}

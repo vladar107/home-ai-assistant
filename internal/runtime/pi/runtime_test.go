@@ -209,6 +209,25 @@ func TestPromptCarriesImages(t *testing.T) {
 	}
 }
 
+// Pi repeats the prompt's images in the events that carry the user's message, so photos can make one
+// event longer than the limit every other event keeps.
+func TestImagesRepeatedInAnEventDoNotFailTheTurn(t *testing.T) {
+	t.Parallel()
+	r := newRuntime(t, config(t))
+	run := request("session-large-images", "compare these")
+	for _, name := range []string{"first.jpg", "second.jpg"} {
+		run.Images = append(run.Images, agentruntime.Image{Name: name, MimeType: "image/jpeg", Data: bytes.Repeat([]byte("\xff\xd8"), 1<<20)})
+	}
+
+	result, err := r.Run(context.Background(), run, &eventSink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Response != "reply: compare these" {
+		t.Fatalf("response = %q", result.Response)
+	}
+}
+
 func TestConcurrentPrincipalsUseSeparateAgentDirectories(t *testing.T) {
 	t.Parallel()
 	cfg := config(t)

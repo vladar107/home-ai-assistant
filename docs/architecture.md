@@ -324,7 +324,11 @@ is refused as unreadable instead of exhausting the service's memory.
    not a turn plus busy replies. The request is persisted before the polling
    cursor advances, so a restart never loses an accepted message. If the advance
    fails, the running poller does not add newer messages to a request that was
-   already stored, so none is answered twice.
+   already stored, so none is answered twice. Photos and files sent together, as an
+   album or one after another, are joined the same way, captions included: after one,
+   the poller fetches the batch again from the same offset until 3 seconds pass with
+   nothing new, 9 at most. A file that cannot be taken is named in a reply and the
+   others still get their turn. A conversation may hold any number of files.
 3. `conversation` claims it, resolves the principal's own model connection, and
    collects only the tools that principal has granted and enabled. From the wait
    for the principal's turn slot until the turn ends, typing is resent every 4
