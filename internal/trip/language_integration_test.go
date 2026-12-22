@@ -152,6 +152,9 @@ func TestATripMessagesRewriteMayAddNothing(t *testing.T) {
 		{"an added address", header + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00) example.com", "address"},
 		{"an added handle", header + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00) (@example_bot)", "address"},
 		{"an added command", header + " /start" + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00)", "address"},
+		{"an added command in guillemets", header + " \u00ab/start\u00bb" + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00)", "address"},
+		{"an added command in double quotes", header + " \u201c/start\u201d" + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00)", "address"},
+		{"an added command in single quotes", header + " \u2018/start\u2019" + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00)", "address"},
 		{"an appended sentence", header + bullet + "Museum visit: s\u00e1b 17 oct 13:00\u201314:00 (antes 14:00\u201315:00). " + strings.Repeat("Reserve ahora mismo. ", 10), "length"},
 	} {
 		var logs strings.Builder
@@ -174,5 +177,24 @@ func TestATripMessagesRewriteMayAddNothing(t *testing.T) {
 		if test.reason != "" && (!strings.Contains(logs.String(), "outcome=rejected reason="+test.reason) || strings.Contains(logs.String(), "Museum")) {
 			t.Fatalf("%s: log = %q, want the reason %q and no text", test.name, logs.String(), test.reason)
 		}
+	}
+}
+
+func TestATripMessagesRewriteMayWriteNumbersWithASlash(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	planned := f.add(draft(1, 3))
+	want := "Example trip: d\u00eda 1/2"
+	writing := fakeWriting{tab: 7, messages: map[int64]string{7: "hola"}}
+	sender := &recordingSender{}
+	language, err := trip.NewLanguage(writing, writing, &fakeRewriter{answer: want}, f.store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := language.Sender(sender).Send(t.Context(), "alice", planned.ID, "Example trip: day 1 of 2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sender.texts(); len(got) != 1 || got[0] != want {
+		t.Fatalf("sent %q, want %q", got, want)
 	}
 }

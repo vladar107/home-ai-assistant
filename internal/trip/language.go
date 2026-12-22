@@ -305,7 +305,7 @@ func asciiDigits(text string) string {
 func tappable(text string) []string {
 	var found []string
 	for _, word := range strings.Fields(plain(text)) {
-		bare := strings.TrimLeft(word, `("'\u00ab\u201c\u2018[`)
+		bare := strings.TrimLeft(word, "(\"'\u00ab\u201c\u2018[")
 		if strings.Contains(word, "@") || strings.HasPrefix(bare, "/") || WithoutAddresses(word) == "" {
 			found = append(found, word)
 		}
