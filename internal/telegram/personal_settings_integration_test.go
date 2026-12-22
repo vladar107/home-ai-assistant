@@ -2,7 +2,6 @@ package telegram
 
 import (
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/memory"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
+	"github.com/vladar107/home-ai-assistant/internal/testutil"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/chatgptsim"
 )
 
@@ -22,9 +22,6 @@ const (
 	personalEmail         = "Jane.Doe@example.com"
 	personalAddress       = "Jane Example\nSamplestraat 12 B\n1234 ab Westfield"
 )
-
-// Matches the whole number in any format, because a clock can show four digits of it.
-var wholePersonalPhone = regexp.MustCompile(`(?:^|\D)(?:(?:00)?44[ ().-]*0?[ ().-]*|0)?20(?:[ )-]*7946[ -]*0958|\.7946\.0958)(?:\D|$)`)
 
 func personalPage() string { return "accounts." + personalSectionPrefix }
 
@@ -114,7 +111,7 @@ func TestPersonalDetailsAreSetThroughSettingsWithoutTheModel(t *testing.T) {
 	if !strings.Contains(bob.text, "Email: not set\nPhone: not set\nAddress: not set") || strings.Contains(bob.text, "•") {
 		t.Fatalf("bob's page = %q", bob.text)
 	}
-	if logs := h.logs.String(); strings.Contains(logs, "7946") || strings.Contains(strings.ToLower(logs), "jane") || strings.Contains(logs, "Samplestraat") ||
+	if logs := h.logs.String(); testutil.HoldsSamplePhone(logs) || strings.Contains(strings.ToLower(logs), "jane") || strings.Contains(logs, "Samplestraat") ||
 		!strings.Contains(logs, "reason=personal_detail_saved") {
 		t.Fatalf("logs hold a saved value or miss the intake: %s", logs)
 	}
@@ -317,7 +314,7 @@ func TestPersonalDetailNeverReachesTheFixture(t *testing.T) {
 		t.Fatalf("app_help = %q", help)
 	}
 	_, runtimeID := h.activeSession("alice")
-	if _, files := sessionFiles(t, profiles, "alice", runtimeID); wholePersonalPhone.MatchString(files) || strings.Contains(files, "my-phone") {
+	if _, files := sessionFiles(t, profiles, "alice", runtimeID); testutil.HoldsSamplePhone(files) || strings.Contains(files, "my-phone") {
 		t.Fatalf("the session files hold the detail:\n%s", files)
 	}
 }

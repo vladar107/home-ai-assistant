@@ -289,7 +289,7 @@ func TestAgentWatchKeepsTheUsersOwnDetailsOutOfTheValue(t *testing.T) {
 	if sent := a.checks.sent()[1]; strings.Contains(sent, "7946") || !strings.Contains(sent, "Value last reported: withheld") {
 		t.Fatalf("second check message = %s", sent)
 	}
-	if !strings.Contains(a.logs.String(), "watch.check.value_withheld") || strings.Contains(a.logs.String(), "7946") {
+	if !strings.Contains(a.logs.String(), "watch.check.value_withheld") || testutil.HoldsSamplePhone(a.logs.String()) {
 		t.Fatalf("logs = %s", a.logs.String())
 	}
 

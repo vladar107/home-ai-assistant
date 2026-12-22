@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale/localetest"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"github.com/vladar107/home-ai-assistant/internal/testutil"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -336,14 +337,14 @@ func TestAPhoneSavedInSettingsIsSharedOnlyOnTheMailCard(t *testing.T) {
 		}
 	}
 	report := h.lastReport(profiles)
-	if seen := modelBound(report); wholePersonalPhone.MatchString(seen) {
+	if seen := modelBound(report); testutil.HoldsSamplePhone(seen) {
 		t.Fatalf("the model received the saved number:\n%s", seen)
 	}
 	if len(report.Results) != 1 || report.Results[0].IsError || !strings.Contains(report.Results[0].Text, "awaiting the user's confirmation") {
 		t.Fatalf("the fixture read %+v, want the proposal's result", report.Results)
 	}
 	_, runtimeID := h.activeSession("alice")
-	if _, session := sessionFiles(t, profiles, "alice", runtimeID); !strings.Contains(session, "my-phone") || wholePersonalPhone.MatchString(session) {
+	if _, session := sessionFiles(t, profiles, "alice", runtimeID); !strings.Contains(session, "my-phone") || testutil.HoldsSamplePhone(session) {
 		t.Fatalf("the session file holds the saved number, or not its token:\n%s", session)
 	}
 	if strings.Contains(answer.text, "⟦") {
@@ -355,7 +356,7 @@ func TestAPhoneSavedInSettingsIsSharedOnlyOnTheMailCard(t *testing.T) {
 			t.Fatalf("card = %q\nwant %q", card.text, want)
 		}
 	}
-	if !wholePersonalPhone.MatchString(card.text) {
+	if !testutil.HoldsSamplePhone(card.text) {
 		t.Fatalf("the search for the number misses it on the card: %q", card.text)
 	}
 	if sent := mailSim.Sent(); len(sent) != 0 {
