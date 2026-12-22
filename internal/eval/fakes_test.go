@@ -179,9 +179,15 @@ func TestPlacesReverseGeocodingReadsThePlacesSearchFake(t *testing.T) {
 func TestNewSectionsRejectBadSeeds(t *testing.T) {
 	t.Parallel()
 	for name, raw := range map[string]string{
-		SectionTrains: `{"bogus": 1}`,
-		SectionHome:   `{"entities": [{"entity_id": ""}]}`,
-		SectionMCP:    `{"Kitchen": {"tools": [{"name": "t"}]}}`,
+		SectionTrains:       `{"bogus": 1}`,
+		SectionBuses:        `{"stops": [], "bogus": 1}`,
+		SectionFlights:      `{"flights": [], "bogus": 1}`,
+		SectionMonitoring:   `{"rules": [], "bogus": 1}`,
+		SectionPages:        `{"pages": [{"path": "/a", "bogus": 1}]}`,
+		SectionPlacesSearch: `{"elements": [], "bogus": 1}`,
+		SectionWeather:      `{"places": [], "bogus": 1}`,
+		SectionHome:         `{"entities": [{"entity_id": ""}]}`,
+		SectionMCP:          `{"Kitchen": {"tools": [{"name": "t"}]}}`,
 	} {
 		if err := DefaultRegistry.worlds[name](json.RawMessage(raw)); err == nil {
 			t.Errorf("%s accepted %s", name, raw)

@@ -96,45 +96,37 @@ func TestChatTurnDefersGroupedToolsUntilTheModelLoadsThem(t *testing.T) {
 	}
 }
 
-func TestUnattendedRunsDeclareEveryToolDirectly(t *testing.T) {
-	for name, kind := range map[string]agentruntime.RunKind{"background": agentruntime.RunBackground, "task": agentruntime.RunTask} {
-		t.Run(name, func(t *testing.T) {
-			cfg := config(t)
-			r := newRuntime(t, cfg)
-			set, _ := groupedSet(t)
-			runKind(t, r, "flat", "hello", set, kind)
-			report := readReport(t, cfg, testPrincipal, "flat")
-
-			want := `[{"name":"echo_tool","description":"Echo the text back.","parameters":` + echoSchema + `},` +
-				`{"name":"archive_restore","description":"Restore an archived item.","parameters":{"type":"object"}}]`
-			if got := string(report.Tools); got != want {
-				t.Errorf("tools.json = %s, want %s", got, want)
-			}
-			if want := prompt.System(true, echoGuidance+"\n"+archiveGuidance, false); report.SystemPrompt != want {
-				t.Errorf("system prompt = %q, want %q", report.SystemPrompt, want)
-			}
-		})
-	}
-}
-
-func TestSetWithoutGroupsRunsAsBeforeGroupsExisted(t *testing.T) {
-	set, _ := groupedSet(t)
+func TestToolsAreDeclaredDirectlyInUnattendedRunsAndWithoutGroups(t *testing.T) {
+	grouped, _ := groupedSet(t)
 	plain := agentruntime.ToolSet{
 		Definitions: []agentruntime.ToolDefinition{{Name: "echo_tool", Description: "Echo the text back.", InputSchema: json.RawMessage(echoSchema)}},
 		Guidance:    echoGuidance,
-		Executor:    set.Executor,
+		Executor:    grouped.Executor,
 	}
-	for name, kind := range map[string]agentruntime.RunKind{"chat": agentruntime.RunChat, "background": agentruntime.RunBackground} {
-		t.Run(name, func(t *testing.T) {
+	const echo = `{"name":"echo_tool","description":"Echo the text back.","parameters":` + echoSchema + `}`
+	const both = `[` + echo + `,{"name":"archive_restore","description":"Restore an archived item.","parameters":{"type":"object"}}]`
+	for _, tc := range []struct {
+		name     string
+		set      agentruntime.ToolSet
+		kind     agentruntime.RunKind
+		tools    string
+		guidance string
+	}{
+		{"grouped background", grouped, agentruntime.RunBackground, both, echoGuidance + "\n" + archiveGuidance},
+		{"grouped task", grouped, agentruntime.RunTask, both, echoGuidance + "\n" + archiveGuidance},
+		{"plain chat", plain, agentruntime.RunChat, `[` + echo + `]`, echoGuidance},
+		{"plain background", plain, agentruntime.RunBackground, `[` + echo + `]`, echoGuidance},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg := config(t)
 			r := newRuntime(t, cfg)
-			runKind(t, r, "plain", "hello", plain, kind)
-			report := readReport(t, cfg, testPrincipal, "plain")
-			if got, want := string(report.Tools), `[{"name":"echo_tool","description":"Echo the text back.","parameters":`+echoSchema+`}]`; got != want {
-				t.Errorf("tools.json = %s, want %s", got, want)
+			runKind(t, r, "direct", "hello", tc.set, tc.kind)
+			report := readReport(t, cfg, testPrincipal, "direct")
+			if got := string(report.Tools); got != tc.tools {
+				t.Errorf("tools.json = %s, want %s", got, tc.tools)
 			}
-			if got, want := report.SystemPrompt, prompt.System(true, echoGuidance, false); got != want {
-				t.Errorf("system prompt = %q, want %q", got, want)
+			if want := prompt.System(true, tc.guidance, false); report.SystemPrompt != want {
+				t.Errorf("system prompt = %q, want %q", report.SystemPrompt, want)
 			}
 		})
 	}

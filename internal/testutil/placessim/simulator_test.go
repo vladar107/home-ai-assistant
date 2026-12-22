@@ -51,16 +51,6 @@ func TestNearbyPlacesComeFromSeed(t *testing.T) {
 	}
 }
 
-func TestDescribeUsesSeededReverseGeocode(t *testing.T) {
-	text, err := service(t).Describe(t.Context(), 52.1, 5.1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if text != "Market Street 1, Eastbrook" {
-		t.Fatalf("got %q", text)
-	}
-}
-
 func TestUnknownFormFieldIsRefused(t *testing.T) {
 	fake := placessim.New(t, json.RawMessage(seed))
 	response, err := http.PostForm(fake.OverpassURL(), url.Values{"data": {"x"}, "bogus": {"1"}})
@@ -70,14 +60,5 @@ func TestUnknownFormFieldIsRefused(t *testing.T) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("got %d, want 400", response.StatusCode)
-	}
-}
-
-func TestValidateRejectsUnknownFields(t *testing.T) {
-	if err := placessim.Validate(json.RawMessage(seed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := placessim.Validate(json.RawMessage(`{"elements":[],"nonsense":1}`)); err == nil {
-		t.Fatal("an unknown field was accepted")
 	}
 }

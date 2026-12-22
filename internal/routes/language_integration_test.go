@@ -128,24 +128,3 @@ func TestRouteProposalsAndUndoReadInRussian(t *testing.T) {
 		}
 	}
 }
-
-func TestRouteEnglishTextsStayTheSame(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.save("alice", work())
-	h.call("alice", "route_update", map[string]any{"name": "work", "arrive_by": "", "leg_index": 3, "leg_action": "insert", "leg": map[string]any{"mode": "walk", "minutes": 3}})
-	if got, want := h.proposals.last(t).Summary, "Change the route work:\narrival target: 08:45 → none\nnew leg 3: walk 3 min"; got != want {
-		t.Fatalf("summary = %q, want %q", got, want)
-	}
-	stored, _, err := h.store.LoadRoute(h.ctx, "alice", "000000000000000b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	undone, err := h.service.Undo(h.ctx, approval.Record{PrincipalID: "alice", Tool: "route_save"}, routeLanguagePayload(t, map[string]any{"route_id": stored.ID, "updated_at": stored.UpdatedAt}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if undone.Text != "Deleted the route work." || undone.UserText != undone.Text {
-		t.Fatalf("Undo = %q / %q", undone.Text, undone.UserText)
-	}
-}

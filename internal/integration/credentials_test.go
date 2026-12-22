@@ -37,20 +37,6 @@ func TestOperatorPlacedKeyReadsAsKeyAndNeverAsGrant(t *testing.T) {
 	}
 }
 
-func TestWrittenKeyReadsAsKeyAndNeverAsGrant(t *testing.T) {
-	t.Parallel()
-	credentials, _ := newCredentials(t)
-	if err := credentials.Write("alice", "notion", "secret-key"); err != nil {
-		t.Fatal(err)
-	}
-	if key, found, err := credentials.Read("alice", "notion"); err != nil || !found || key != "secret-key" {
-		t.Fatalf("Read = %q %v %v, want the written key", key, found, err)
-	}
-	if _, found, err := credentials.ReadGrant("alice", "notion"); err != nil || found {
-		t.Fatalf("ReadGrant found %v, error %v; want not found", found, err)
-	}
-}
-
 func TestGrantRoundTripsPrivatelyAndNeverReadsAsKey(t *testing.T) {
 	t.Parallel()
 	credentials, root := newCredentials(t)
@@ -127,6 +113,9 @@ func TestSwitchingKindReplacesTheRecord(t *testing.T) {
 	}
 	if _, found, err := credentials.ReadGrant("alice", "mcp-board"); err != nil || found {
 		t.Fatalf("the old grant still reads: found %v, error %v", found, err)
+	}
+	if key, found, err := credentials.Read("alice", "mcp-board"); err != nil || !found || key != "new-key" {
+		t.Fatalf("Read = %q %v %v, want the new key", key, found, err)
 	}
 }
 

@@ -92,12 +92,3 @@ func TestWrongTokenAndUnknownParameterAreRefused(t *testing.T) {
 		}
 	}
 }
-
-func TestValidateRejectsUnknownFields(t *testing.T) {
-	if err := grafanasim.Validate(json.RawMessage(seed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := grafanasim.Validate(json.RawMessage(`{"rules":[],"nonsense":1}`)); err == nil {
-		t.Fatal("an unknown field was accepted")
-	}
-}

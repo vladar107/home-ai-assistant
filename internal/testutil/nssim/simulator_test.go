@@ -100,12 +100,3 @@ func TestUnknownQueryParameterIsRefused(t *testing.T) {
 		t.Fatalf("got %d %s, want a 400 naming the parameter", response.StatusCode, body)
 	}
 }
-
-func TestValidateRejectsUnknownFields(t *testing.T) {
-	if err := nssim.Validate(json.RawMessage(seed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := nssim.Validate(json.RawMessage(`{"stations":[],"nonsense":1}`)); err == nil {
-		t.Fatal("an unknown field was accepted")
-	}
-}

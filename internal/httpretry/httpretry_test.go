@@ -137,21 +137,6 @@ func TestFailsTwiceThenSucceeds(t *testing.T) {
 	}
 }
 
-func TestFirstSuccessIsNotRecorded(t *testing.T) {
-	server, _ := flaky(0, 0)
-	defer server.Close()
-	_, obs, _, client := harness()
-
-	response, err := do(t, client, http.MethodGet, server.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	readBody(t, response)
-	if len(obs.outcomes) != 0 {
-		t.Fatalf("recorded %v", obs.outcomes)
-	}
-}
-
 func TestAttemptCap(t *testing.T) {
 	server, calls := flaky(100, http.StatusBadGateway)
 	defer server.Close()
@@ -257,18 +242,22 @@ func TestRetryAfterThatDoesNotFit(t *testing.T) {
 	}
 }
 
-func TestOtherStatusesAreReturned(t *testing.T) {
-	server, calls := flaky(100, http.StatusNotFound)
-	defer server.Close()
-	_, obs, _, client := harness()
+func TestOtherStatusesAreReturnedAndNotRecorded(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server, calls := flaky(100, status)
+			defer server.Close()
+			_, obs, _, client := harness()
 
-	response, err := do(t, client, http.MethodGet, server.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	readBody(t, response)
-	if response.StatusCode != http.StatusNotFound || calls.Load() != 1 || len(obs.outcomes) != 0 {
-		t.Fatalf("status %d after %d calls, recorded %v", response.StatusCode, calls.Load(), obs.outcomes)
+			response, err := do(t, client, http.MethodGet, server.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			readBody(t, response)
+			if response.StatusCode != status || calls.Load() != 1 || len(obs.outcomes) != 0 {
+				t.Fatalf("status %d after %d calls, recorded %v", response.StatusCode, calls.Load(), obs.outcomes)
+			}
+		})
 	}
 }
 

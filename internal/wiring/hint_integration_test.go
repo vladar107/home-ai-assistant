@@ -38,7 +38,8 @@ func (unreadableRoutes) ListRoutes(context.Context, string) ([]routes.Route, err
 type hintRequest struct {
 	State     map[string]string `json:"state"`
 	Questions map[string]struct {
-		Instructions string `json:"instructions"`
+		Instructions string            `json:"instructions"`
+		Criteria     map[string]string `json:"criteria"`
 	} `json:"questions"`
 }
 
@@ -126,6 +127,9 @@ func TestTheToolHintSeesSavedRouteNamesAndWeekdaysOnly(t *testing.T) {
 	}
 	if !strings.Contains(got.request.Questions["tool"].Instructions, routesSentence+" with their weekdays: a message about travelling where or when one of them goes needs route_check.") {
 		t.Errorf("instructions = %q", got.request.Questions["tool"].Instructions)
+	}
+	if criterion := got.request.Questions["tool"].Criteria["route_check"]; criterion != "does route_check" {
+		t.Errorf("route_check's criterion = %q, want its description", criterion)
 	}
 	for _, leaked := range []string{"Eastbrook", "Westfield", "Millbank", "Northgate", "Market", "N47", "Riverside", "07:42", "19:05", "09:00", "walk"} {
 		if strings.Contains(got.body, leaked) {

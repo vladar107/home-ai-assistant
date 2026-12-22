@@ -558,25 +558,26 @@ func TestScreenedResultWarnsAndMarksThePrincipalSuspicious(t *testing.T) {
 	}
 }
 
-func TestCleanScreenedResultIsUnchanged(t *testing.T) {
+func TestCleanOrFailedScreeningLeavesTheResultUnchanged(t *testing.T) {
 	t.Parallel()
-	f := newScreeningFixture(t, http.StatusOK, 0.05)
-	if got, want := f.call(t, "read_page"), prompt.ToolResultUntrusted+screenInput; got != want {
-		t.Fatalf("result = %q, want %q", got, want)
-	}
-	if got := f.registry.Exposure(testPrincipal); got != turnstate.LevelExposed {
-		t.Fatalf("exposure = %v", got)
-	}
-}
-
-func TestScreeningFailureLeavesTheResultUnchanged(t *testing.T) {
-	t.Parallel()
-	f := newScreeningFixture(t, http.StatusInternalServerError, 0)
-	if got, want := f.call(t, "read_page"), prompt.ToolResultUntrusted+screenInput; got != want {
-		t.Fatalf("result = %q, want %q", got, want)
-	}
-	if got := f.registry.Exposure(testPrincipal); got != turnstate.LevelExposed {
-		t.Fatalf("exposure = %v", got)
+	for _, test := range []struct {
+		name   string
+		status int
+		score  float64
+	}{
+		{"clean", http.StatusOK, 0.05},
+		{"failed", http.StatusInternalServerError, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newScreeningFixture(t, test.status, test.score)
+			if got, want := f.call(t, "read_page"), prompt.ToolResultUntrusted+screenInput; got != want {
+				t.Fatalf("result = %q, want %q", got, want)
+			}
+			if got := f.registry.Exposure(testPrincipal); got != turnstate.LevelExposed {
+				t.Fatalf("exposure = %v", got)
+			}
+		})
 	}
 }
 

@@ -87,12 +87,3 @@ func TestUnknownVariableIsRefused(t *testing.T) {
 		t.Fatalf("got %d, want 400", response.StatusCode)
 	}
 }
-
-func TestValidateRejectsUnknownFields(t *testing.T) {
-	if err := weathersim.Validate(json.RawMessage(seed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := weathersim.Validate(json.RawMessage(`{"places":[],"nonsense":1}`)); err == nil {
-		t.Fatal("an unknown field was accepted")
-	}
-}

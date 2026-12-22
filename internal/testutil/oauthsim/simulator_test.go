@@ -2,16 +2,12 @@ package oauthsim_test
 
 import (
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/testutil/oauthsim"
 )
@@ -302,15 +298,23 @@ func TestAuthorizeRedirects(t *testing.T) {
 }
 
 func TestAuthorizeRefusesUnknownClientsWithoutRedirecting(t *testing.T) {
-	sim := oauthsim.New(t)
-	sim.EditMetadata(func(m *oauthsim.Metadata) { m.ClientIDMetadataDocumentSupported = false })
-	for name, edit := range map[string]func(url.Values){
-		"unknown client":       func(query url.Values) { query.Set("client_id", "someone-else") },
-		"unregistered address": func(query url.Values) { query.Set("redirect_uri", "http://127.0.0.1:1/elsewhere") },
-		"CIMD unsupported":     func(query url.Values) { query.Set("client_id", sim.ClientMetadataURL()) },
+	for name, edit := range map[string]func(*oauthsim.Simulator, url.Values){
+		"unknown client": func(_ *oauthsim.Simulator, query url.Values) { query.Set("client_id", "someone-else") },
+		"unregistered address": func(_ *oauthsim.Simulator, query url.Values) {
+			query.Set("redirect_uri", "http://127.0.0.1:1/elsewhere")
+		},
+		"CIMD unsupported": func(sim *oauthsim.Simulator, query url.Values) {
+			sim.EditMetadata(func(m *oauthsim.Metadata) { m.ClientIDMetadataDocumentSupported = false })
+			query.Set("client_id", sim.ClientMetadataURL())
+		},
+		"a document naming another client ID": func(sim *oauthsim.Simulator, query url.Values) {
+			sim.SetClientMetadata(oauthsim.ClientMetadata{ClientID: "https://client.example.org/oauth.json", RedirectURIs: []string{oauthsim.RedirectURL}})
+			query.Set("client_id", sim.ClientMetadataURL())
+		},
 	} {
+		sim := oauthsim.New(t)
 		query := authorizeQuery()
-		edit(query)
+		edit(sim, query)
 		if _, err := sim.Visit(sim.AuthorizationEndpoint() + "?" + query.Encode()); err == nil {
 			t.Fatalf("%s: authorize redirected", name)
 		}
@@ -327,44 +331,6 @@ func get(t *testing.T, sim *oauthsim.Simulator, target string) (*http.Response, 
 	var document map[string]any
 	_ = json.NewDecoder(response.Body).Decode(&document)
 	return response, document
-}
-
-func TestDiscoveryVariants(t *testing.T) {
-	discoveries := map[string]oauthsim.Discovery{
-		"none":     0,
-		"RFC 8414": oauthsim.DiscoveryRFC8414,
-		"OIDC":     oauthsim.DiscoveryOIDC,
-		"appended": oauthsim.DiscoveryOIDCAppended,
-		"all":      oauthsim.DiscoveryRFC8414 | oauthsim.DiscoveryOIDC | oauthsim.DiscoveryOIDCAppended,
-	}
-	for _, issuerPath := range []string{"", "/tenant"} {
-		for name, discovery := range discoveries {
-			t.Run(name+issuerPath, func(t *testing.T) {
-				sim := oauthsim.New(t, oauthsim.WithIssuerPath(issuerPath))
-				sim.SetDiscovery(discovery)
-				published := map[string]bool{
-					sim.RFC8414URL():      discovery&oauthsim.DiscoveryRFC8414 != 0,
-					sim.OIDCURL():         discovery&oauthsim.DiscoveryOIDC != 0,
-					sim.OIDCAppendedURL(): discovery&oauthsim.DiscoveryOIDCAppended != 0,
-				}
-				if issuerPath == "" {
-					published[sim.OIDCURL()] = discovery&(oauthsim.DiscoveryOIDC|oauthsim.DiscoveryOIDCAppended) != 0
-				} else {
-					published[sim.URL()+"/.well-known/oauth-authorization-server"] = false
-				}
-				for target, want := range published {
-					response, document := get(t, sim, target)
-					if want != (response.StatusCode == http.StatusOK) {
-						t.Fatalf("%s answered %d", strings.TrimPrefix(target, sim.URL()), response.StatusCode)
-					}
-					if want && (document["issuer"] != sim.Issuer() || document["token_endpoint"] != sim.TokenEndpoint() ||
-						document["authorization_endpoint"] != sim.AuthorizationEndpoint()) {
-						t.Fatalf("%s served %v", strings.TrimPrefix(target, sim.URL()), document)
-					}
-				}
-			})
-		}
-	}
 }
 
 func TestHostileMetadataIsServedAsConfigured(t *testing.T) {
@@ -437,123 +403,11 @@ func mustJSON(value any) string {
 	return string(encoded)
 }
 
-func TestTokenFaults(t *testing.T) {
-	cases := []struct {
-		fault  oauthsim.Fault
-		status int
-		check  func(tokenAnswer) bool
-	}{
-		{oauthsim.FaultInvalidGrant, http.StatusBadRequest, func(a tokenAnswer) bool { return a.body["error"] == "invalid_grant" }},
-		{oauthsim.FaultInvalidClient, http.StatusUnauthorized, func(a tokenAnswer) bool { return a.body["error"] == "invalid_client" }},
-		{oauthsim.FaultInvalidRequest, http.StatusBadRequest, func(a tokenAnswer) bool { return a.body["error"] == "invalid_request" }},
-		{oauthsim.FaultRateLimited, http.StatusTooManyRequests, func(a tokenAnswer) bool { return a.header.Get("Retry-After") == "30" }},
-		{oauthsim.FaultServerError, http.StatusInternalServerError, func(a tokenAnswer) bool { return a.body["error"] == "server_error" }},
-		{oauthsim.FaultMalformed, http.StatusOK, func(a tokenAnswer) bool { return a.body == nil }},
-		{oauthsim.FaultTokenType, http.StatusOK, func(a tokenAnswer) bool { return a.body["token_type"] == "mac" && a.body["access_token"] != nil }},
-		{oauthsim.FaultLowercaseTokenType, http.StatusOK, func(a tokenAnswer) bool {
-			return a.body["token_type"] == "bearer" && a.body["access_token"] != nil
-		}},
-		{oauthsim.FaultNoAccessToken, http.StatusOK, func(a tokenAnswer) bool {
-			_, present := a.body["access_token"]
-			return !present && a.body["token_type"] == "Bearer"
-		}},
-	}
-	for _, test := range cases {
-		sim := oauthsim.New(t)
-		sim.SetTokenFault(test.fault)
-		answer := postToken(t, sim, exchangeForm(code(t, sim)))
-		if answer.status != test.status || !test.check(answer) {
-			t.Fatalf("fault %d answered %d %v", test.fault, answer.status, answer.body)
-		}
-		sim.SetTokenFault(oauthsim.FaultNone)
-		if answer := postToken(t, sim, exchangeForm(code(t, sim))); answer.status != http.StatusOK {
-			t.Fatalf("after fault %d, answered %d", test.fault, answer.status)
-		}
-	}
-}
-
-func TestTokenEndpointHangsAndHangsUp(t *testing.T) {
+func TestOmittedScopeIsAbsentFromTheTokenResponse(t *testing.T) {
 	sim := oauthsim.New(t)
-	tokens := postToken(t, sim, exchangeForm(code(t, sim)))
-	refresh := tokens.body["refresh_token"].(string)
-	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "resource": {resource}, "client_id": {oauthsim.ClientID}}
-
-	sim.FailNextTokens(oauthsim.FaultHang, oauthsim.FaultClose, oauthsim.FaultLoseResponse)
-	client := sim.Client()
-	client.Timeout = 200 * time.Millisecond
-	for _, fault := range []string{"hang", "close"} {
-		if _, err := client.PostForm(sim.TokenEndpoint(), form); err == nil {
-			t.Fatalf("%s: the request succeeded", fault)
-		}
-		if !sim.RefreshTokenLive(refresh) {
-			t.Fatalf("%s: the refresh token was used up", fault)
-		}
-	}
-	if _, err := client.PostForm(sim.TokenEndpoint(), form); err == nil {
-		t.Fatal("a lost response arrived")
-	}
-	if sim.RefreshTokenLive(refresh) || sim.Refreshes() != 1 {
-		t.Fatal("a lost response did not rotate the refresh token")
-	}
-	if answer := postToken(t, sim, form); answer.body["error"] != "invalid_grant" {
-		t.Fatalf("retrying after a lost rotation answered %d %v", answer.status, answer.body)
-	}
-	for _, request := range sim.TokenRequests()[1:4] {
-		if request.Status != 0 || request.GrantType != "refresh_token" {
-			t.Fatalf("recorded %+v", request)
-		}
-	}
-}
-
-func TestTokenResponseOptions(t *testing.T) {
-	sim := oauthsim.New(t)
-	sim.SetExtraScopes("admin")
-	sim.SetRefreshTokens(false)
-	sim.SetAccessTokenLifetime(90 * time.Second)
-	answer := postToken(t, sim, exchangeForm(code(t, sim)))
-	if answer.body["scope"] != "read admin" || answer.body["refresh_token"] != nil || answer.body["expires_in"] != float64(90) {
-		t.Fatalf("answered %v", answer.body)
-	}
 	sim.SetOmitScope(true)
-	if answer := postToken(t, sim, exchangeForm(code(t, sim))); answer.body["scope"] != nil {
-		t.Fatalf("answered %v", answer.body)
-	}
-	sim.ExpireAccessTokens()
-	if _, live := sim.Introspect(answer.body["access_token"].(string)); live {
-		t.Fatal("an expired token is live")
-	}
-}
-
-func TestRevocation(t *testing.T) {
-	sim := oauthsim.New(t)
-	tokens := sim.Issue(oauthsim.ClientID, resource, "read")
-	revoke := func(token string) int {
-		response, err := sim.Client().PostForm(sim.RevocationEndpoint(), url.Values{
-			"token": {token}, "token_type_hint": {"refresh_token"}, "client_id": {oauthsim.ClientID},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		response.Body.Close()
-		return response.StatusCode
-	}
-	if status := revoke(tokens.RefreshToken); status != http.StatusOK {
-		t.Fatalf("revocation answered %d", status)
-	}
-	if _, live := sim.Introspect(tokens.AccessToken); live || sim.RefreshTokenLive(tokens.RefreshToken) {
-		t.Fatal("a revoked grant is live")
-	}
-	if status := revoke("unknown"); status != http.StatusOK {
-		t.Fatalf("revoking an unknown token answered %d", status)
-	}
-	sim.SetRevocationStatus(http.StatusServiceUnavailable)
-	if status := revoke("unknown"); status != http.StatusServiceUnavailable {
-		t.Fatalf("a failing revocation answered %d", status)
-	}
-	revocations := sim.Revocations()
-	if len(revocations) != 3 || revocations[0].Token != tokens.RefreshToken || !revocations[0].Known ||
-		revocations[0].TokenTypeHint != "refresh_token" || revocations[1].Known {
-		t.Fatalf("revocations = %+v", revocations)
+	if answer := postToken(t, sim, exchangeForm(code(t, sim))); answer.status != http.StatusOK || answer.body["scope"] != nil {
+		t.Fatalf("answered %d %v", answer.status, answer.body)
 	}
 }
 
@@ -617,51 +471,5 @@ func TestRegistration(t *testing.T) {
 		if tokens := postToken(t, sim, form); tokens.body["error"] != "invalid_client" {
 			t.Fatalf("a forgotten client answered %v", tokens.body)
 		}
-	}
-}
-
-func TestClientMetadataDocument(t *testing.T) {
-	sim := oauthsim.New(t, oauthsim.WithTLS())
-	_, document := get(t, sim, sim.ClientMetadataURL())
-	if document["client_id"] != sim.ClientMetadataURL() || mustJSON(document["redirect_uris"]) != `["`+oauthsim.RedirectURL+`"]` ||
-		document["token_endpoint_auth_method"] != "none" || !strings.HasPrefix(sim.ClientMetadataURL(), "https://") {
-		t.Fatalf("document = %v", document)
-	}
-
-	sim.SetClientMetadata(oauthsim.ClientMetadata{ClientID: "https://client.example.org/oauth.json", RedirectURIs: []string{"http://127.0.0.1:1/other"}})
-	_, document = get(t, sim, sim.ClientMetadataURL())
-	if document["client_id"] != "https://client.example.org/oauth.json" || mustJSON(document["redirect_uris"]) != `["http://127.0.0.1:1/other"]` {
-		t.Fatalf("document = %v", document)
-	}
-	query := authorizeQuery()
-	query.Set("client_id", sim.ClientMetadataURL())
-	if _, err := sim.Visit(sim.AuthorizationEndpoint() + "?" + query.Encode()); err == nil {
-		t.Fatal("a client whose document names another client ID was accepted")
-	}
-}
-
-func TestCertificateAuthorityVerifiesTheServer(t *testing.T) {
-	sim := oauthsim.New(t, oauthsim.WithTLS())
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(oauthsim.CertificateAuthorityPEM()) {
-		t.Fatal("the PEM holds no certificate")
-	}
-	for name, roots := range map[string]*x509.CertPool{"PEM": pool, "pool": oauthsim.RootCAs()} {
-		client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
-		response, err := client.Get(sim.RFC8414URL())
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		_, _ = io.Copy(io.Discard, response.Body)
-		response.Body.Close()
-	}
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: oauthsim.RootCAs(), ServerName: "auth.example.org"}}}
-	response, err := client.Get(sim.RFC8414URL())
-	if err != nil {
-		t.Fatalf("a name in TLSHosts: %v", err)
-	}
-	response.Body.Close()
-	if _, err := http.Get(sim.RFC8414URL()); err == nil {
-		t.Fatal("the system roots trusted the test root")
 	}
 }

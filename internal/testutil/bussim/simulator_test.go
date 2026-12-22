@@ -79,17 +79,10 @@ func TestStopBoardShowsSeededPassAndAlert(t *testing.T) {
 	}
 }
 
-func TestTripUsesSeededGeocodeAndPlan(t *testing.T) {
-	text := call(t, service(t), "bus_trip", `{"from":"Market Square","to":"Harbourside Terminal","date_time":"2026-03-10T09:30"}`)
-	if !strings.Contains(text, "340") || !strings.Contains(text, "Harbourside") {
-		t.Fatalf("trip lacks the seeded itinerary:\n%s", text)
-	}
-}
-
 func TestTripGeocodesOnlyInTheNamedTown(t *testing.T) {
 	service := service(t)
 	text := call(t, service, "bus_trip", `{"from":"Market Square","to":"Westfield, Harbourside Terminal","date_time":"2026-03-10T09:30"}`)
-	if !strings.Contains(text, "340") {
+	if !strings.Contains(text, "340") || !strings.Contains(text, "Harbourside") {
 		t.Fatalf("trip lacks the seeded itinerary:\n%s", text)
 	}
 	result, err := service.Execute(t.Context(), "alice", tools.Call{Name: "bus_trip",
@@ -111,14 +104,5 @@ func TestUnknownQueryParameterIsRefused(t *testing.T) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("got %d, want 400", response.StatusCode)
-	}
-}
-
-func TestValidateRejectsUnknownFields(t *testing.T) {
-	if err := bussim.Validate(json.RawMessage(seed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := bussim.Validate(json.RawMessage(`{"stops":[],"nonsense":1}`)); err == nil {
-		t.Fatal("an unknown field was accepted")
 	}
 }

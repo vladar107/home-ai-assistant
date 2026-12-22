@@ -615,9 +615,16 @@ func TestAgentWatchAlertLinksWhatItFound(t *testing.T) {
 	if sent := a.wantSent(1); sent[0].text != "**⚠️ Lisbon flight price**\n\nThree now." {
 		t.Fatalf("alert with a malformed links field = %q", sent[0].text)
 	}
-	reply = turn.ScheduledReply{Text: `{"met": true, "value": "4 listings", "headline": "Four now.", "links": ["https://example.com/item/1", {"title": 5, "url": "https://example.com/item/2"}, {"title": "Kept", "url": "https://example.com/item/3"}]}`}
+	reply = turn.ScheduledReply{Text: `{"met": true, "value": "4 listings", "headline": "Four now.", "links": ["https://example.com/item/1", {"title": 5, "url": "https://example.com/item/2"}, {"title": "Kept", "url": "https://example.com/item/3"}, ` +
+		`{"title": null, "url": "https://example.com/item/4"}, {"url": "https://example.com/item/5"}, {"title": "Oak desk", "url": 4}, {"title": ["Lamp"], "url": "https://example.com/item/6"}]}`}
 	a.check("2026-09-28 13:00", reply)
-	if sent := a.wantSent(1); sent[0].text != "**⚠️ Lisbon flight price**\n\nFour now.\n🔗 example.com: https://example.com/item/2\n🔗 Kept: https://example.com/item/3" {
+	want = "**⚠️ Lisbon flight price**\n\nFour now.\n" +
+		"🔗 example.com: https://example.com/item/2\n" +
+		"🔗 Kept: https://example.com/item/3\n" +
+		"🔗 example.com: https://example.com/item/4\n" +
+		"🔗 example.com: https://example.com/item/5\n" +
+		"🔗 example.com: https://example.com/item/6"
+	if sent := a.wantSent(1); sent[0].text != want {
 		t.Fatalf("alert with malformed link entries = %q", sent[0].text)
 	}
 }

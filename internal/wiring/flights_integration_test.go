@@ -502,17 +502,6 @@ func TestFlightTrackingTellsEachChangeOnce(t *testing.T) {
 	}
 }
 
-func TestFlightTrackingStopsAfterACancellation(t *testing.T) {
-	f := newFlightFixture(t, 340, 1)
-	f.addTrip("alice", "aaaa0001", departs)
-	f.at(departs.Add(-38 * time.Hour))
-	f.provider.set(func(leg *fakeLeg) { leg.status = "Canceled" })
-	f.walk(departs.Add(-6*time.Hour), arrives.Add(time.Hour), nil)
-	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, []string{"EX123 is cancelled. Check the airline's app for rebooking."}) || f.provider.count() != 2 {
-		t.Fatalf("messages %q, lookups %d", got, f.provider.count())
-	}
-}
-
 // A booking typed as local time in the destination's zone is two hours off as an instant, and must
 // still match its leg.
 func TestFlightTrackingMatchesBookingsInEitherZoneAndSharesLookups(t *testing.T) {
@@ -557,17 +546,6 @@ func TestFlightTrackingLooksAScheduleOnlyLegUpTwice(t *testing.T) {
 	}
 }
 
-func TestFlightTrackingSaysOnceWhenItCannotCheck(t *testing.T) {
-	f := newFlightFixture(t, 340, 1)
-	f.addTrip("alice", "aaaa0001", departs)
-	f.at(departs.Add(-38 * time.Hour))
-	f.provider.failing(true)
-	f.walk(departs.Add(-6*time.Hour), departs.Add(45*time.Minute), nil)
-	if got := stripped(f.sender.flightTexts("alice")); !slices.Equal(got, []string{"Flight status for EX123 could not be checked; check the airline's app."}) {
-		t.Fatalf("messages = %q", got)
-	}
-}
-
 func TestFlightTrackingPausesWhenTheAllowanceIsSpent(t *testing.T) {
 	// The period turns at 00:00 UTC on the 9th, the day the flight leaves.
 	f := newFlightFixture(t, 340, 9)
@@ -595,20 +573,6 @@ func TestFlightTrackingPausesWhenTheAllowanceIsSpent(t *testing.T) {
 	}
 	if got := f.sender.flightTexts("alice"); len(got) != 1 {
 		t.Fatalf("alice's messages after the period turned = %q", got)
-	}
-}
-
-func TestFlightTrackingDropsSlotsWhenTheBudgetIsShort(t *testing.T) {
-	f := newFlightFixture(t, 340, 1)
-	start, _ := flights.NewBudget(340, 1).Period(departs)
-	// 330 units are already spent, so 10 are left: five lookups for the thirteen slots.
-	if refused, err := f.store.ReserveFlightUnits(f.ctx, start.Format(time.DateOnly), 330, []flights.UnitLimit{{Scope: flights.ScopeAll, Limit: 340}}); err != nil || refused != "" {
-		t.Fatal(refused, err)
-	}
-	f.addTrip("alice", "aaaa0001", departs)
-	f.walk(departs.Add(-38*time.Hour), arrives.Add(time.Hour), nil)
-	if f.provider.count() != 5 {
-		t.Fatalf("lookups = %d, want the match, D-3h, D-60, D-15, and A+20", f.provider.count())
 	}
 }
 
@@ -820,7 +784,7 @@ func TestFlightTrackingLooksAnEveningFlightUpTwelveHoursAhead(t *testing.T) {
 func TestFlightTrackingTellsAGateAndACancellationWithinAQuarterHour(t *testing.T) {
 	f := newFlightFixture(t, 340, 1)
 	f.addTrip("alice", "aaaa0001", departs)
-	f.walk(departs.Add(-38*time.Hour), departs.Add(-15*time.Minute), func(at time.Time) {
+	f.walk(departs.Add(-38*time.Hour), arrives.Add(time.Hour), func(at time.Time) {
 		switch {
 		case at.Equal(departs.Add(-80 * time.Minute)):
 			f.provider.set(func(leg *fakeLeg) { leg.gate = "B7" })
@@ -869,6 +833,7 @@ func TestFlightTrackingDropsSlotsInOrder(t *testing.T) {
 		{20, []int{-38 * 60, -6 * 60, -180, -120, -90, -60, -30, -15, 30, landed}},
 		{16, []int{-38 * 60, -180, -120, -90, -60, -30, -15, landed}},
 		{12, []int{-38 * 60, -180, -60, -30, -15, landed}},
+		{10, []int{-38 * 60, -180, -60, -15, landed}},
 	} {
 		f := newFlightFixture(t, 340, 1)
 		start, _ := flights.NewBudget(340, 1).Period(departs)

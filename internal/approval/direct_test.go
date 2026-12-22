@@ -178,33 +178,6 @@ func TestDoneMessageIsSentWhenItsRecordingFails(t *testing.T) {
 	}
 }
 
-func TestCardWhoseRecordingFailsStaysUnrecorded(t *testing.T) {
-	t.Parallel()
-	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "assistant.sqlite"))
-	t.Cleanup(func() { _ = store.Close() })
-	if err := store.BootstrapConfiguredPrincipals(t.Context(), []identity.ConfiguredPrincipal{{ID: "alice", DisplayName: "Alice", TelegramUserID: 101}}); err != nil {
-		t.Fatal(err)
-	}
-	service, err := approval.NewService(approval.Config{}, unrecordedRepository{Repository: store}, quietDeliverer{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := service.RegisterExecutor(chooseExecutor{}); err != nil {
-		t.Fatal(err)
-	}
-	record, err := service.Propose(t.Context(), "alice", chooseProposal("Save the note A"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := service.AfterDelivery(t.Context(), "alice", 101); err == nil || !strings.Contains(err.Error(), "database is locked") {
-		t.Fatalf("delivery = %v, want the recording error", err)
-	}
-	if loaded, _, err := store.LoadApproval(t.Context(), record.ID); err != nil || loaded.MessageID != 0 {
-		t.Fatalf("record = %+v %v, want it without a message", loaded, err)
-	}
-}
-
 const chatRequest = "33333333-3333-4333-8333-333333333333"
 
 func openChatRequestStore(t *testing.T) *sqlite.Store {

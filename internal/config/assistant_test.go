@@ -85,12 +85,3 @@ func TestAssistantMailDisplayNameDefaultsToTheAssistantsName(t *testing.T) {
 		t.Fatalf("display name = %q", cfg.DisplayName)
 	}
 }
-
-func TestAssistantMailNeedsADisplayNameOrAnAssistantName(t *testing.T) {
-	setAssistantMailEnv(t, map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": ""})
-	cfg := defaultAssistantMailConfig()
-	err := loadAssistantMailConfig(&cfg, "")
-	if err == nil || !strings.Contains(err.Error(), "HOME_AGENT_ASSISTANT_NAME set") {
-		t.Fatalf("error = %v", err)
-	}
-}

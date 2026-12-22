@@ -118,50 +118,44 @@ func TestTokenPointsCarryKindToolsAndCallPosition(t *testing.T) {
 
 func TestAssistantMessagesRecordModelCallsAndTokens(t *testing.T) {
 	t.Parallel()
-	result, collected, sink := runUsageTurn(t, "fixture:usage")
-	wantUsage := agentruntime.Usage{ModelCalls: 2, PromptTokens: 160 + 150, OutputTokens: 25}
-	if result.Usage != wantUsage {
-		t.Errorf("usage = %+v, want %+v", result.Usage, wantUsage)
-	}
-	var streamed agentruntime.Usage
-	for _, event := range sink.events {
-		if event.Type == "model_call" {
-			streamed.ModelCalls += event.Usage.ModelCalls
-			streamed.PromptTokens += event.Usage.PromptTokens
-			streamed.OutputTokens += event.Usage.OutputTokens
-		}
-	}
-	if streamed != wantUsage {
-		t.Errorf("model_call events add up to %+v, want %+v", streamed, wantUsage)
-	}
-	calls := modelCallCounts(t, collected)
-	if len(calls) != 2 || calls["fixture-provider/fixture-model/toolUse"] != 1 || calls["fixture-provider/fixture-model/stop"] != 1 {
-		t.Errorf("model calls = %v", calls)
-	}
-	tokens := modelTokenCounts(t, collected)
-	want := map[string]int64{"input": 130, "output": 25, "cache_read": 170, "cache_write": 10}
-	for kind, count := range want {
-		if tokens[kind] != count {
-			t.Errorf("tokens[%s] = %d, want %d (all: %v)", kind, tokens[kind], count, tokens)
-		}
-	}
-}
-
-func TestAssistantMessageWithoutUsageCountsTheCallOnly(t *testing.T) {
-	t.Parallel()
-	result, collected, _ := runUsageTurn(t, "fixture:usage-missing")
-	wantUsage := agentruntime.Usage{ModelCalls: 2, PromptTokens: 160, OutputTokens: 20}
-	if result.Usage != wantUsage {
-		t.Errorf("usage = %+v, want %+v", result.Usage, wantUsage)
-	}
-	if calls := modelCallCounts(t, collected); calls["fixture-provider/fixture-model/stop"] != 1 || calls["fixture-provider/fixture-model/toolUse"] != 1 {
-		t.Errorf("model calls = %v", calls)
-	}
-	tokens := modelTokenCounts(t, collected)
-	want := map[string]int64{"input": 100, "output": 20, "cache_read": 50, "cache_write": 10}
-	for kind, count := range want {
-		if tokens[kind] != count {
-			t.Errorf("tokens[%s] = %d, want %d", kind, tokens[kind], count)
-		}
+	for _, tc := range []struct {
+		name    string
+		message string
+		usage   agentruntime.Usage
+		tokens  map[string]int64
+	}{
+		{"every message has usage", "fixture:usage", agentruntime.Usage{ModelCalls: 2, PromptTokens: 160 + 150, OutputTokens: 25},
+			map[string]int64{"input": 130, "output": 25, "cache_read": 170, "cache_write": 10}},
+		{"a message without usage counts as a call only", "fixture:usage-missing", agentruntime.Usage{ModelCalls: 2, PromptTokens: 160, OutputTokens: 20},
+			map[string]int64{"input": 100, "output": 20, "cache_read": 50, "cache_write": 10}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			result, collected, sink := runUsageTurn(t, tc.message)
+			if result.Usage != tc.usage {
+				t.Errorf("usage = %+v, want %+v", result.Usage, tc.usage)
+			}
+			var streamed agentruntime.Usage
+			for _, event := range sink.events {
+				if event.Type == "model_call" {
+					streamed.ModelCalls += event.Usage.ModelCalls
+					streamed.PromptTokens += event.Usage.PromptTokens
+					streamed.OutputTokens += event.Usage.OutputTokens
+				}
+			}
+			if streamed != tc.usage {
+				t.Errorf("model_call events add up to %+v, want %+v", streamed, tc.usage)
+			}
+			calls := modelCallCounts(t, collected)
+			if len(calls) != 2 || calls["fixture-provider/fixture-model/toolUse"] != 1 || calls["fixture-provider/fixture-model/stop"] != 1 {
+				t.Errorf("model calls = %v", calls)
+			}
+			tokens := modelTokenCounts(t, collected)
+			for kind, count := range tc.tokens {
+				if tokens[kind] != count {
+					t.Errorf("tokens[%s] = %d, want %d (all: %v)", kind, tokens[kind], count, tokens)
+				}
+			}
+		})
 	}
 }

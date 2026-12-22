@@ -246,24 +246,26 @@ func choice(name string, confidence float64) string {
 }
 
 func TestToolHintIsPrependedOnlyForConfidentOfferedChoice(t *testing.T) {
-	tools := []string{"nas_search", "gmail_search"}
+	offered := []string{"nas_search", "gmail_search"}
 	const line = "[system] Likely relevant tool: nas_search."
 	cases := []struct {
 		name   string
 		answer string
 		delay  time.Duration
+		tools  []string
 		optIn  bool
 		want   bool
 	}{
-		{"confident", choice("nas_search", 0.9), 0, true, true},
-		{"low confidence", choice("nas_search", 0.5), 0, true, false},
-		{"none", choice("none", 0.99), 0, true, false},
-		{"slow server", choice("nas_search", 0.9), 1500 * time.Millisecond, true, false},
-		{"not opted in", choice("nas_search", 0.9), 0, false, false},
+		{"confident", choice("nas_search", 0.9), 0, offered, true, true},
+		{"low confidence", choice("nas_search", 0.5), 0, offered, true, false},
+		{"none", choice("none", 0.99), 0, offered, true, false},
+		{"slow server", choice("nas_search", 0.9), 1500 * time.Millisecond, offered, true, false},
+		{"not opted in", choice("nas_search", 0.9), 0, offered, false, false},
+		{"not offered", choice("nas_search", 0.9), 0, []string{"gmail_search"}, true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := runHintTurn(t, tc.answer, tc.delay, hintMessage, tools, tc.optIn)
+			got := runHintTurn(t, tc.answer, tc.delay, hintMessage, tc.tools, tc.optIn)
 			if has := strings.Contains(got, line); has != tc.want {
 				t.Errorf("hint present = %v, want %v; message = %q", has, tc.want, got)
 			}
@@ -299,13 +301,6 @@ func TestToolHintNamesTheGroupThatLoadsADeferredTool(t *testing.T) {
 			t.Errorf("hint %s: message = %q, want the line %q", tc.hint, got, tc.want)
 		}
 		_ = service.Shutdown(context.Background())
-	}
-}
-
-func TestToolHintIgnoresNamesTheTurnDoesNotOffer(t *testing.T) {
-	got := runHintTurn(t, choice("nas_search", 0.9), 0, hintMessage, []string{"gmail_search"}, true)
-	if strings.Contains(got, "Likely relevant tool") {
-		t.Errorf("message = %q", got)
 	}
 }
 

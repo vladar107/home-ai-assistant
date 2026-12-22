@@ -249,12 +249,16 @@ func TestDescribeNamesContextAndRelativeCost(t *testing.T) {
 
 func TestFallbackOffersOnlyTheDefaults(t *testing.T) {
 	models := modelcatalog.Fallback(
-		agentruntime.ModelEffort{Model: "acme-a", Effort: "low"},
+		agentruntime.ModelEffort{Model: "acme-a", Effort: "high"},
 		agentruntime.ModelEffort{Model: "acme-b", Effort: "high"},
+		agentruntime.ModelEffort{Model: "acme-a", Effort: "low"},
 		agentruntime.ModelEffort{Model: "acme-a", Effort: "high"},
 	)
 	if len(models) != 2 || models[0].ID != "acme-a" || !reflect.DeepEqual(models[0].Efforts, []string{"low", "high"}) || models[1].ID != "acme-b" {
-		t.Errorf("fallback = %+v", models)
+		t.Fatalf("fallback = %+v", models)
+	}
+	if !models[0].Supports("low") || models[0].Supports("max") {
+		t.Error("fallback support does not follow the union")
 	}
 }
 
@@ -285,20 +289,6 @@ func TestSupportsAcceptsPiAliasesAndCanonicalNamesTheEffort(t *testing.T) {
 	}
 	if _, ok := m.Canonical("max"); ok {
 		t.Error("Canonical accepted an unsupported level")
-	}
-}
-
-func TestFallbackOffersTheUnionOfEffortsForOneModel(t *testing.T) {
-	models := modelcatalog.Fallback(
-		agentruntime.ModelEffort{Model: "acme-a", Effort: "high"},
-		agentruntime.ModelEffort{Model: "acme-a", Effort: "low"},
-		agentruntime.ModelEffort{Model: "acme-a", Effort: "high"},
-	)
-	if len(models) != 1 || !reflect.DeepEqual(models[0].Efforts, []string{"low", "high"}) {
-		t.Errorf("fallback = %+v", models)
-	}
-	if !models[0].Supports("low") || models[0].Supports("max") {
-		t.Error("fallback support does not follow the union")
 	}
 }
 

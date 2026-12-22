@@ -70,12 +70,3 @@ func TestTimeoutPageNeverAnswers(t *testing.T) {
 		t.Fatalf("got %+v, want a timeout", result)
 	}
 }
-
-func TestValidateRejectsUnknownFields(t *testing.T) {
-	if err := pagesim.Validate(json.RawMessage(seed)); err != nil {
-		t.Fatal(err)
-	}
-	if err := pagesim.Validate(json.RawMessage(`{"pages":[{"path":"/a","nonsense":1}]}`)); err == nil {
-		t.Fatal("an unknown field was accepted")
-	}
-}

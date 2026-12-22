@@ -138,7 +138,7 @@ func TestAssistantMailRejectsInvalidSettings(t *testing.T) {
 		{"display name with CR", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": "Helper\rx"}, "HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME"},
 		{"display name with tab", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": "Helper\tx"}, "HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME"},
 		{"display name invalid UTF-8", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": "Helper\xff"}, "HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME"},
-		{"display name empty", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": ""}, "HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME"},
+		{"display name empty", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": ""}, "HOME_AGENT_ASSISTANT_NAME set"},
 		{"display name too long", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME": strings.Repeat("é", 65)}, "HOME_AGENT_ASSISTANT_MAIL_DISPLAY_NAME"},
 		{"address with plus", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_ADDRESS": "assistant+aa1@example.com"}, "plus tag"},
 		{"address with display name", map[string]string{"HOME_AGENT_ASSISTANT_MAIL_ADDRESS": "Helper <assistant@example.com>"}, "HOME_AGENT_ASSISTANT_MAIL_ADDRESS"},

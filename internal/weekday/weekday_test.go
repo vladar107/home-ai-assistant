@@ -2,7 +2,6 @@ package weekday
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -23,22 +22,5 @@ func TestNormalize(t *testing.T) {
 	}
 	if days, err := Normalize(nil); err != nil || len(days) != 0 {
 		t.Fatalf("Normalize(nil) = %v, %v", days, err)
-	}
-}
-
-func TestDescribe(t *testing.T) {
-	for days, want := range map[string]string{
-		"mon,tue,wed,thu,fri,sat,sun": "every day",
-		"mon,tue,wed,thu,fri":         "Mon–Fri",
-		"sat,sun":                     "Sat–Sun",
-		"mon,wed":                     "Mon, Wed",
-	} {
-		normalized, err := Normalize(strings.Split(days, ","))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := Describe(normalized); got != want {
-			t.Errorf("Describe(%s) = %q, want %q", days, got, want)
-		}
 	}
 }

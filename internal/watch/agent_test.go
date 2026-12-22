@@ -127,16 +127,6 @@ func TestOnlyWrittenLinkLinesAreLinkLines(t *testing.T) {
 	}
 }
 
-func TestLinkLinesKeepAnEntryWhoseTitleIsNotText(t *testing.T) {
-	lines := linkLines([]byte(`[{"title": 5, "url": "https://example.com/item/1"}, {"title": null, "url": "https://example.com/item/2"},
-		{"url": "https://example.com/item/3"}, {"title": "Oak desk", "url": 4}, "https://example.com/item/5", {"title": ["Lamp"], "url": "https://example.com/item/6"}]`))
-	want := "🔗 example.com: https://example.com/item/1\n🔗 example.com: https://example.com/item/2\n" +
-		"🔗 example.com: https://example.com/item/3\n🔗 example.com: https://example.com/item/6"
-	if got := strings.Join(lines, "\n"); got != want {
-		t.Errorf("linkLines = %q, want %q", got, want)
-	}
-}
-
 func TestTriggerGuidanceKeepsItsSentencesApart(t *testing.T) {
 	got := triggerGuidance([]string{KindHome, KindAgent})
 	if regexp.MustCompile(`[a-z] When `).MatchString(got) || !strings.HasSuffix(got, ".") {
