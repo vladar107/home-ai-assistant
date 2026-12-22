@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,10 +140,49 @@ type anchorFixture struct {
 	store     *sqlite.Store
 	db        *sql.DB
 	sent      *recordingDeliverer
+	passes    *countedPasses
+	resolver  *countedResolver
 
 	mu    sync.Mutex
 	now   time.Time
 	turns int
+}
+
+type countedPasses struct {
+	schedule.Repository
+	claims, anchors atomic.Int64
+}
+
+func (p *countedPasses) DueScheduledJobs(ctx context.Context, now time.Time) ([]schedule.Job, error) {
+	p.claims.Add(1)
+	return p.Repository.DueScheduledJobs(ctx, now)
+}
+
+func (p *countedPasses) AnchoredScheduledJobs(ctx context.Context) ([]schedule.Job, error) {
+	p.anchors.Add(1)
+	return p.Repository.AnchoredScheduledJobs(ctx)
+}
+
+type countedResolver struct {
+	schedule.AnchorResolver
+	calls atomic.Int64
+
+	mu     sync.Mutex
+	events map[string]int
+}
+
+func (r *countedResolver) readsOf(eventID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.events[eventID]
+}
+
+func (r *countedResolver) ResolveAnchor(ctx context.Context, principalID string, anchor schedule.Anchor, after time.Time, exclude string) (schedule.AnchorOccurrence, error) {
+	r.calls.Add(1)
+	r.mu.Lock()
+	r.events[anchor.EventID]++
+	r.mu.Unlock()
+	return r.AnchorResolver.ResolveAnchor(ctx, principalID, anchor, after, exclude)
 }
 
 // Every call counts as the user's own clean chat request, so a reminder is set at once.
@@ -201,7 +241,9 @@ func newAnchorFixture(t *testing.T) *anchorFixture {
 		t.Fatal(err)
 	}
 	approvals.SetExposure(cleanChat{})
-	scheduler, err := schedule.NewService(schedule.Config{Zone: "UTC", TickInterval: time.Hour, Now: f.clock, Reminders: f.sent}, store, store, f.sent, approvals, logger)
+	f.passes = &countedPasses{Repository: store}
+	f.resolver = &countedResolver{AnchorResolver: calendarService, events: make(map[string]int)}
+	scheduler, err := schedule.NewService(schedule.Config{Zone: "UTC", TickInterval: time.Hour, Now: f.clock, Reminders: f.sent}, f.passes, store, f.sent, approvals, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +254,7 @@ func newAnchorFixture(t *testing.T) *anchorFixture {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{schedule.AnchorCalendarEvent, schedule.AnchorCalendarMatch} {
-		if err := scheduler.RegisterAnchor(kind, calendarService); err != nil {
+		if err := scheduler.RegisterAnchor(kind, f.resolver); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -259,6 +301,11 @@ func (f *anchorFixture) onlyJob(principalID string) schedule.Job {
 	if err := f.db.QueryRowContext(f.ctx, `SELECT id FROM scheduled_jobs WHERE principal_id = ?`, principalID).Scan(&id); err != nil {
 		f.t.Fatal(err)
 	}
+	return f.job(principalID, id)
+}
+
+func (f *anchorFixture) job(principalID, id string) schedule.Job {
+	f.t.Helper()
 	job, found, err := f.store.LoadScheduledJob(f.ctx, principalID, id)
 	if err != nil || !found {
 		f.t.Fatalf("load %s: %v %v", id, found, err)
@@ -299,6 +346,29 @@ func (f *anchorFixture) waitFor(what string, done func() bool) {
 	}
 }
 
+// The second pass of a loop starts only after the first, which began after this call, has ended.
+// An anchor pass only starts its owners' readers, so this does not wait for what they do.
+func (f *anchorFixture) settle() {
+	f.t.Helper()
+	claims, anchors := f.passes.claims.Load(), f.passes.anchors.Load()
+	f.waitFor("two passes of both loops", func() bool {
+		f.scheduler.Wake()
+		f.scheduler.WakeAnchors()
+		return f.passes.claims.Load() >= claims+2 && f.passes.anchors.Load() >= anchors+2
+	})
+}
+
+// An owner's next read starts only after the one before it has been acted on.
+func (f *anchorFixture) resolveAt(at time.Time) {
+	f.t.Helper()
+	calls := f.resolver.calls.Load()
+	f.set(at)
+	f.waitFor("the anchor to be read again", func() bool {
+		f.scheduler.WakeAnchors()
+		return f.resolver.calls.Load() > calls
+	})
+}
+
 func (f *anchorFixture) delivered(text string) int {
 	count := 0
 	for _, message := range f.sent.messages() {
@@ -327,9 +397,7 @@ func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 	f.start()
 
 	f.set(at(5, 9, 0))
-	f.scheduler.Wake()
-	f.scheduler.WakeAnchors()
-	time.Sleep(50 * time.Millisecond)
+	f.settle()
 	if runs := f.runs(job.ID); len(runs) != 0 {
 		t.Fatalf("runs before the reminder is due = %v", runs)
 	}
@@ -338,8 +406,7 @@ func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 	f.set(at(5, 9, 20))
 	f.scheduler.WakeAnchors()
 	f.waitFor("the reminder to follow the moved event", func() bool { return f.onlyJob("alice").RunAt.Equal(at(5, 10, 30)) })
-	f.scheduler.Wake()
-	time.Sleep(50 * time.Millisecond)
+	f.settle()
 	if runs := f.runs(job.ID); len(runs) != 0 {
 		t.Fatalf("runs at the event's old time = %v", runs)
 	}
@@ -347,9 +414,7 @@ func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 	f.set(at(5, 10, 31))
 	f.scheduler.Wake()
 	f.waitFor("the reminder to be delivered", func() bool { return f.delivered("Leave for the dentist") == 1 })
-	f.scheduler.Wake()
-	f.scheduler.WakeAnchors()
-	time.Sleep(50 * time.Millisecond)
+	f.settle()
 	if runs := f.runs(job.ID); len(runs) != 1 || !runs[0].Equal(at(5, 10, 30)) || f.delivered("[snooze] ⏰ Leave for the dentist") != 1 {
 		t.Fatalf("runs = %v, messages %q", runs, f.sent.messages())
 	}
@@ -358,13 +423,22 @@ func TestAReminderBeforeAnEventFollowsTheEventAndFiresOnce(t *testing.T) {
 	if err != nil || !ok || !snoozed.RunAt.Equal(at(5, 11, 31)) {
 		t.Fatalf("snooze = %+v %v %v", snoozed, ok, err)
 	}
+	reads := f.resolver.readsOf("dentist")
 	f.sim.ReplaceEvent(aliceCalendar, primary, calendarsim.Event{ID: "dentist", Summary: "Dentist", Start: at(5, 14, 0), End: at(5, 15, 0)})
 	f.set(at(5, 11, 10))
-	requests := len(f.sim.Requests())
-	f.scheduler.WakeAnchors()
-	time.Sleep(50 * time.Millisecond)
-	if got := f.onlyJob("alice"); !got.RunAt.Equal(at(5, 11, 31)) || !got.NextRunAt.Equal(at(5, 11, 31)) || len(f.sim.Requests()) != requests {
-		t.Fatalf("snoozed reminder after its event moved = %+v", got)
+	// An owner's anchors are read one after another in the order they are due, so once the later
+	// one is read the snoozed one has been passed.
+	f.sim.AddEvents(aliceCalendar, primary, calendarsim.Event{ID: "optician", Summary: "Optician", Start: at(5, 16, 0), End: at(5, 17, 0)})
+	if result := f.remind("alice", `{"text":"Leave for the optician","anchor":{"kind":"calendar_event","account":"`+aliceCalendar+`","calendar_id":"primary","event_id":"optician","offset_minutes":-30}}`); result.IsError {
+		t.Fatalf("reminder_set = %+v", result)
+	}
+	later := f.resolver.readsOf("optician")
+	f.waitFor("the later reminder's event to be read", func() bool {
+		f.scheduler.WakeAnchors()
+		return f.resolver.readsOf("optician") > later
+	})
+	if got := f.job("alice", job.ID); !got.RunAt.Equal(at(5, 11, 31)) || !got.NextRunAt.Equal(at(5, 11, 31)) || f.resolver.readsOf("dentist") != reads {
+		t.Fatalf("snoozed reminder after its event moved = %+v, its event read %d times since", got, f.resolver.readsOf("dentist")-reads)
 	}
 }
 
@@ -385,9 +459,10 @@ func TestACancelledEventFinishesTheReminderWithOneLine(t *testing.T) {
 		t.Fatalf("the reminder of a cancelled event is still pending: %+v", finished)
 	}
 	f.set(at(5, 11, 1))
-	f.scheduler.Wake()
-	f.scheduler.WakeAnchors()
-	time.Sleep(50 * time.Millisecond)
+	f.settle()
+	if runs := f.runs(job.ID); len(runs) != 1 {
+		t.Fatalf("runs after the cancellation = %v", runs)
+	}
 	if messages := f.sent.messages(); len(messages) != 1 || messages[0] != "**Bring the forms**: Event cancelled, so the reminder is gone." {
 		t.Fatalf("messages after the cancellation = %q", messages)
 	}
@@ -467,18 +542,14 @@ func TestAMatchedEventMovedAfterItsRunIsNotRunAgain(t *testing.T) {
 	f.waitFor("the second match after the first run", func() bool { return f.onlyJob("alice").NextRunAt.Equal(at(7, 9, 0)) })
 
 	f.sim.ReplaceEvent(aliceCalendar, primary, calendarsim.Event{ID: "p1", Summary: "Planning", Start: at(6, 10, 0), End: at(6, 11, 0)})
-	f.set(at(5, 9, 20))
-	f.scheduler.WakeAnchors()
-	time.Sleep(50 * time.Millisecond)
-	f.set(at(5, 9, 40))
-	f.scheduler.WakeAnchors()
-	time.Sleep(50 * time.Millisecond)
+	f.resolveAt(at(5, 9, 20))
+	f.resolveAt(at(5, 9, 40))
+	f.resolveAt(at(5, 10, 0))
 	if got := f.onlyJob("alice"); !got.NextRunAt.Equal(at(7, 9, 0)) || got.OccurrenceKey != "primary/p2" || got.LastOccurrenceKey != "primary/p1" {
 		t.Fatalf("job after the run event moved = %+v", got)
 	}
 	f.set(at(6, 9, 1))
-	f.scheduler.Wake()
-	time.Sleep(50 * time.Millisecond)
+	f.settle()
 	if runs := f.runs(job.ID); len(runs) != 1 {
 		t.Fatalf("runs after the event moved = %v", runs)
 	}

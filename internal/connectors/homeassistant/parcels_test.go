@@ -740,6 +740,9 @@ func TestAnEntryAssignedToTwoPrincipalsIsRefused(t *testing.T) {
 
 func TestParallelReadsAndListsShareOneRead(t *testing.T) {
 	t.Parallel()
+	single := newParcelFixture(t, nil)
+	single.read("alice")
+	single.read("bob")
 	f := newParcelFixture(t, nil)
 	var wg sync.WaitGroup
 	for index := range 8 {
@@ -758,6 +761,12 @@ func TestParallelReadsAndListsShareOneRead(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	want, got := single.sim.StateReads(), f.sim.StateReads()
+	slices.Sort(want)
+	slices.Sort(got)
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Fatalf("parallel reads fetched %v, want one read of each: %v", got, want)
+	}
 }
 
 func exposeParcelEntities(seed *homesim.Seed) {

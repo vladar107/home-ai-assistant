@@ -1061,7 +1061,8 @@ func TestListsDueTogetherAreRefreshedTogether(t *testing.T) {
 		sims = append(sims, sim)
 		servers = append(servers, sharedServer(fmt.Sprintf("shop%d", i), sim, "search"))
 	}
-	f := newFixture(t, servers...)
+	// A turn that asked one server at a time could not reach the second while the first is held.
+	f := newFixtureWithRefresh(t, time.Hour, servers...)
 	for _, server := range servers {
 		f.enable("alice", server.Name)
 	}
@@ -1076,18 +1077,34 @@ func TestListsDueTogetherAreRefreshedTogether(t *testing.T) {
 	}
 
 	f.clock.Advance(61 * time.Minute)
+	var arrivals []<-chan struct{}
+	var releases []func()
 	for _, sim := range sims {
-		sim.HangOn("tools/list")
+		arrived, release := sim.HoldOn("tools/list")
+		defer release()
+		arrivals, releases = append(arrivals, arrived), append(releases, release)
 	}
-	started := time.Now()
-	set, err := f.broker.ToolsFor(f.ctx, "alice")
-	elapsed := time.Since(started)
-	if err != nil || !set.Empty() {
-		t.Fatalf("turn with hanging servers = %v, %v", names(set), err)
+	type collected struct {
+		set agentruntime.ToolSet
+		err error
 	}
-	// Waiting for the eight in turn takes eight refresh bounds.
-	if elapsed > 5*refreshBound {
-		t.Fatalf("the turn waited %v for %d hanging servers with a refresh bound of %v", elapsed, len(sims), refreshBound)
+	done := make(chan collected, 1)
+	go func() {
+		set, err := f.broker.ToolsFor(f.ctx, "alice")
+		done <- collected{set, err}
+	}()
+	for i, arrived := range arrivals {
+		select {
+		case <-arrived:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("server %d was not asked while the others had not answered", i)
+		}
+	}
+	for _, release := range releases {
+		release()
+	}
+	if got := <-done; got.err != nil || len(names(got.set)) != len(servers) {
+		t.Fatalf("turn with eight due lists = %v, %v", names(got.set), got.err)
 	}
 	mcp.WaitForRefreshes(f.service)
 	for i, sim := range sims {
@@ -1260,10 +1277,15 @@ func TestAKeyReadBeforeItWasRemovedCannotOpenASession(t *testing.T) {
 func TestDisconnectWaitsForTheCallInFlight(t *testing.T) {
 	sim := newSim(t, "search")
 	sim.SetStateful(true)
-	sim.RequireHeader("Authorization", "Bearer "+aliceKey)
+	sim.RequireHeader("Authorization", "Bearer "+aliceKey, "Bearer "+bobKey)
 	f := newFixture(t, keyedServer("market", sim, "search"))
 	f.connect("alice", "market", aliceKey)
+	f.connect("bob", "market", bobKey)
 	f.turn("alice")
+	f.turn("bob")
+	if open := sim.Sessions(); len(open) != 2 {
+		t.Fatalf("sessions before Disconnect: %v", open)
+	}
 	arrived, release := sim.HoldOn("tools/call")
 	defer release()
 
@@ -1278,12 +1300,29 @@ func TestDisconnectWaitsForTheCallInFlight(t *testing.T) {
 		_, err := f.service.Disconnect(f.ctx, "alice", "market")
 		disconnected <- err
 	}()
-	// Only a guard: Disconnect must not return while the call holds the session, and a correct
-	// Disconnect never returns here however long this waits.
+	gone, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+	defer cancel()
+	for mcp.HasSession(f.service, "alice", "market") {
+		select {
+		case err := <-disconnected:
+			t.Fatalf("Disconnect returned with the session still open: %v", err)
+		case <-gone.Done():
+			t.Fatal("Disconnect never took the session")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	// Bob's whole Disconnect runs after Alice's began, so one that did not wait would have ended her
+	// session too.
+	if _, err := f.service.Disconnect(f.ctx, "bob", "market"); err != nil {
+		t.Fatal(err)
+	}
+	if open := sim.Sessions(); len(open) != 1 {
+		t.Fatalf("sessions while a call is in flight: %v, want the calling one", open)
+	}
 	select {
 	case <-disconnected:
 		t.Fatal("Disconnect returned while a call was in flight on the session")
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
 	release()
 	if result := <-called; result.IsError {

@@ -722,7 +722,10 @@ func TestConfirmationFailsWhenTheLabelWasRemovedMeanwhile(t *testing.T) {
 	sim.labelFrontDoor()
 	f := newFixture(t, sim)
 	f.call(f.toolSet(), "ha_service_call", map[string]any{"entity_id": "lock.front_door", "service": "unlock"})
-	record, _ := f.pending()
+	record, found := f.pending()
+	if !found {
+		t.Fatal("the unlock was not proposed")
+	}
 	sim.set(func(s *simulator) { s.registry = nil })
 
 	pressed, err := f.approval.Press(t.Context(), "alice", approval.ActionConfirm, record.ID)
@@ -732,6 +735,9 @@ func TestConfirmationFailsWhenTheLabelWasRemovedMeanwhile(t *testing.T) {
 	}
 	if posts := f.sim.posts("/api/services/"); len(posts) != 0 {
 		t.Fatalf("posts = %+v (press text %q)", posts, text)
+	}
+	if finished, found, err := f.state.LoadApproval(t.Context(), record.ID); err != nil || !found || finished.Status != approval.StatusFailed {
+		t.Fatalf("record = %+v %v %v, want it failed (press text %q)", finished, found, err, text)
 	}
 }
 

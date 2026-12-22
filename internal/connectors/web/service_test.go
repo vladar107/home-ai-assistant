@@ -604,7 +604,6 @@ type languageGeocoder struct {
 	results   map[string]string
 	failing   map[string]bool
 	stalled   map[string]bool
-	delayed   map[string]time.Duration
 	asked     []string
 	counts    map[string]string
 	forecasts []string
@@ -621,21 +620,11 @@ func (f *fixture) languageGeocoder(results map[string]string) *languageGeocoder 
 		g.mu.Lock()
 		g.asked = append(g.asked, asked)
 		g.counts[asked] = r.URL.Query().Get("count")
-		failing, stalled, delay := g.failing[language], g.stalled[language], g.delayed[language]
+		failing, stalled := g.failing[language], g.stalled[language]
 		body, found := g.results[language+":"+name]
 		g.mu.Unlock()
-		if delay > 0 {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(delay):
-			}
-		}
 		if stalled {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(30 * time.Second):
-			}
+			<-r.Context().Done()
 			return
 		}
 		if failing {
@@ -789,6 +778,13 @@ func newLanguageFixture(t *testing.T) (*fixture, *languageGeocoder) {
 	return f, f.languageGeocoder(languageResults())
 }
 
+// For lookups that wait out a stalled language.
+func newLimitedLanguageFixture(t *testing.T) (*fixture, *languageGeocoder) {
+	t.Helper()
+	f := newFixtureWith(t, web.Config{LookupTimeout: time.Second})
+	return f, f.languageGeocoder(languageResults())
+}
+
 func TestWeatherPlaceNamesResolveInTheirOwnLanguage(t *testing.T) {
 	t.Parallel()
 	f, geocoder := newLanguageFixture(t)
@@ -932,19 +928,17 @@ func TestWeatherPlaceQualifiersNarrowByCountryCodeAndRegion(t *testing.T) {
 	}
 }
 
-// Serial: asserts how long the qualifier's lookup takes.
 func TestWeatherQualifierLookupSharesOneLimit(t *testing.T) {
-	f, geocoder := newLanguageFixture(t)
+	t.Parallel()
+	f, geocoder := newLimitedLanguageFixture(t)
 
 	wantText(t, f.call("alice", "weather_forecast", map[string]any{"location": "Wien, AT", "days": 2}), "Weather for Wien, Bundesland Wien, Österreich")
-	geocoder.mu.Lock()
-	geocoder.delayed = map[string]time.Duration{"en": 4 * time.Second}
-	geocoder.stalled = map[string]bool{"de": true}
-	geocoder.mu.Unlock()
-	started := time.Now()
+	geocoder.set(nil, map[string]bool{"de": true})
 	wantError(t, f.call("alice", "weather_forecast", map[string]any{"location": "Wien, Narnia", "days": 2}), "The weather service did not respond in time.")
-	if elapsed := time.Since(started); elapsed >= 8*time.Second {
-		t.Fatalf("the qualifier's lookup took %s, want its one five-second limit", elapsed)
+	// A limit of its own for the retry would count the stalled language as failed; the shared one
+	// ends the whole lookup.
+	if logs := f.logs.String(); !strings.Contains(logs, "stage=qualifier") || strings.Contains(logs, "stage=qualifier_retry failed=") {
+		t.Fatalf("the qualifier's lookup did not end on its one limit:\n%s", logs)
 	}
 }
 
@@ -978,9 +972,9 @@ func TestWeatherQualifierLookupThatFailsIsNoRefusal(t *testing.T) {
 	wantError(t, f.call("alice", "weather_forecast", map[string]any{"location": "Kleinstad, Narnia", "days": 2}), "The weather service is unavailable right now.")
 }
 
-// Serial: asserts how long a stalled retry takes.
 func TestWeatherLanguageRetryThatFailsKeepsTheEnglishAnswer(t *testing.T) {
-	f, geocoder := newLanguageFixture(t)
+	t.Parallel()
+	f, geocoder := newLimitedLanguageFixture(t)
 
 	geocoder.set(map[string]bool{"de": true}, nil)
 	wantText(t, f.call("alice", "weather_forecast", map[string]any{"location": "Wien", "days": 2}), "Weather for Wien, Wisconsin, United States",
@@ -1006,8 +1000,9 @@ func TestWeatherLanguageRetryThatFailsKeepsTheEnglishAnswer(t *testing.T) {
 	if asked := geocoder.take(); !sameRequests(asked, retried("Roma")) {
 		t.Fatalf("geocoding requests = %v", asked)
 	}
-	if elapsed := time.Since(started); elapsed < 5*time.Second || elapsed > 35*time.Second {
-		t.Fatalf("a stalled retry took %s, want its five-second limit within the tool's timeout", elapsed)
+	// Each request has its own limit of 15 seconds, far past the lookup's one.
+	if elapsed := time.Since(started); elapsed >= 10*time.Second {
+		t.Fatalf("a stalled retry took %s, want the lookup's limit", elapsed)
 	}
 
 	geocoder.set(map[string]bool{"es": true}, nil)

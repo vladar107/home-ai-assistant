@@ -227,13 +227,17 @@ func newFixture(t *testing.T, opts options) *fixture {
 	if err := json.Unmarshal(fixtureBytes(t, "tpc_amersfoort.json"), &points); err != nil {
 		t.Fatal(err)
 	}
+	archive, err := gtfsArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := &fixture{
 		t:     t,
 		clock: &clock{now: captured},
 		server: &simulator{
 			t:       t,
 			tpc:     points,
-			archive: gtfsArchive(t),
+			archive: archive,
 			alerts:  alertFeed(t),
 		},
 	}
@@ -271,8 +275,7 @@ func newFixture(t *testing.T, opts options) *fixture {
 }
 
 // The large incompressible entry means the directory can only be read efficiently by ranges.
-func gtfsArchive(t *testing.T) []byte {
-	t.Helper()
+var gtfsArchive = sync.OnceValues(func() ([]byte, error) {
 	var buffer bytes.Buffer
 	archive := zip.NewWriter(&buffer)
 	padding := make([]byte, 6<<20)
@@ -280,28 +283,36 @@ func gtfsArchive(t *testing.T) []byte {
 	for i := range padding {
 		padding[i] = byte(random.Uint32())
 	}
+	routes, err := os.ReadFile(filepath.Join("testdata", "routes.txt"))
+	if err != nil {
+		return nil, err
+	}
+	stops, err := os.ReadFile(filepath.Join("testdata", "stops.txt"))
+	if err != nil {
+		return nil, err
+	}
 	for _, entry := range []struct {
 		name string
 		body []byte
 	}{
 		{"agency.txt", []byte("agency_id,agency_name\r\nUOV,U-OV\r\n")},
 		{"shapes.txt", padding},
-		{"routes.txt", fixtureBytes(t, "routes.txt")},
-		{"stops.txt", fixtureBytes(t, "stops.txt")},
+		{"routes.txt", routes},
+		{"stops.txt", stops},
 	} {
 		writer, err := archive.CreateHeader(&zip.FileHeader{Name: entry.name, Method: zip.Deflate})
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		if _, err := writer.Write(entry.body); err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 	}
 	if err := archive.Close(); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	return buffer.Bytes()
-}
+	return buffer.Bytes(), nil
+})
 
 type testAlert struct {
 	header      string

@@ -18,6 +18,12 @@ func WaitForRefreshes(s *Service) {
 
 var ErrRetired = errRetired
 
+func HasSession(s *Service, principalID, server string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clients[sessionKey{server: server, principal: principalID}] != nil
+}
+
 // between runs after the key was read and before the session opens, so a test can remove the key in
 // that window.
 func OpenAfterReadingKey(s *Service, principalID, server string, between func()) error {

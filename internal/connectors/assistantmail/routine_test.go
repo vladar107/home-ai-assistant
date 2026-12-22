@@ -638,15 +638,51 @@ func TestARoutineReplyWaitsOutAFailedNotice(t *testing.T) {
 
 const unsure = "  It may not have gone out; check the thread in the assistant mailbox."
 
+// The deadline passes only when expire is called, so a test can time a call out once it was sent,
+// whatever the machine's load.
+type expiring struct {
+	context.Context
+	done chan struct{}
+	once sync.Once
+}
+
+func newExpiring(parent context.Context) *expiring {
+	return &expiring{Context: parent, done: make(chan struct{})}
+}
+
+func (c *expiring) Done() <-chan struct{} { return c.done }
+
+func (c *expiring) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *expiring) expire() { c.once.Do(func() { close(c.done) }) }
+
 func TestARoutineReplyWhoseSendTimedOutIsReportedAsMaybeSent(t *testing.T) {
 	t.Parallel()
 	h := newRoutineHarness(t)
 	thread, sentID := h.startThread(tableSubject, []string{carol})
 	h.answer(thread, sentID, googlesim.Message{})
-	h.sim.SlowSends(5 * time.Second)
+	h.sim.SlowSends(time.Minute)
 	h.checker.answerWith(func(run *triageRun) (string, string, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		defer cancel()
+		ctx := newExpiring(context.Background())
+		answered := make(chan struct{})
+		defer close(answered)
+		go func() {
+			for h.sentCount() < 2 {
+				select {
+				case <-answered:
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			ctx.expire()
+		}()
 		arguments, _ := json.Marshal(map[string]string{"reply_to_id": run.ids()[0], "body": thanks})
 		h.mu.Lock()
 		h.results = append(h.results, run.callWithin(ctx, routineTool, string(arguments)))

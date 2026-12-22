@@ -115,8 +115,12 @@ func TestTokenEndpointFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-			defer cancel()
+			ctx := t.Context()
+			if c.fault == oauthsim.FaultHang {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 500*time.Millisecond)
+				defer cancel()
+			}
 			_, err = oauth.Exchange(ctx, f.guard, pending, code)
 			if !errors.Is(err, c.want) {
 				t.Fatalf("err = %v (%s), want %v", err, oauth.ClassOf(err), c.want)
