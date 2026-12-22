@@ -69,7 +69,8 @@ jobs:
           esac
           (( ${#packages[@]} ))
           set +e
-          go test -race -timeout 30m "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
+          # Checking the generated SQLite code for races takes most of the run's time.
+          go test -race -gcflags='modernc.org/...=-race=false' -timeout 30m "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
           status=${PIPESTATUS[0]}
           set -e
           echo "reran=$(grep -cE '^ok\s+\S+\s+[0-9.]+s' "$RUNNER_TEMP/test.log" || true)" >> "$GITHUB_OUTPUT"

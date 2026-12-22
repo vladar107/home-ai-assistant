@@ -425,7 +425,7 @@ variables, and MCP servers through a catalog named by
 credentials:
 
 ```sh
-go test -race ./...
+go test -race -gcflags='modernc.org/...=-race=false' ./...
 ```
 
 ## Documentation

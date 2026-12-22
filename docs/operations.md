@@ -76,8 +76,11 @@ Tests need no credentials, Node, or Pi. They use temporary SQLite databases, a
 loopback Telegram simulator, and a Go subprocess that speaks Pi's RPC protocol:
 
 ```sh
-go test -race ./...
+go test -race -gcflags='modernc.org/...=-race=false' ./...
 ```
+
+The race detector skips the generated SQLite code, which would take most of the run's
+time; races in this repository's code are still reported.
 
 Live smoke check after conversation changes: `/status` and `/privacy` answer without
 a model turn (`/status` reads the subscription usage); ordinary text gets a reply that remembers context; `/cancel` stops a slow
