@@ -199,6 +199,51 @@ func TestReminderSnoozeEditsMessageAndRedelivers(t *testing.T) {
 	}
 }
 
+func TestReminderSnoozedForAnHourOrUntilTomorrowArrivesAgain(t *testing.T) {
+	t.Parallel()
+	const id = "0000000000000001"
+	for _, test := range []struct {
+		snooze, shown, due, before, at, after string
+	}{
+		{"1h", "Mon 28 Sep 18:30 CEST", "2026-09-28T16:30:00.000Z", "2026-09-28T18:29:59+02:00", "2026-09-28T18:30:00+02:00", "2026-09-28T18:31:00+02:00"},
+		{"tomorrow", "Tue 29 Sep 17:00 CEST", "2026-09-29T15:00:00.000Z", "2026-09-29T16:59:59+02:00", "2026-09-29T17:00:00+02:00", "2026-09-29T17:01:00+02:00"},
+	} {
+		t.Run(test.snooze, func(t *testing.T) {
+			t.Parallel()
+			clock := newTestClock(t, mondayMorning)
+			h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{schedules: clock})
+			h.start()
+			h.createReminder("alice", id, "Call mom", "2026-09-28 17:00")
+			clock.Set(t, "2026-09-28T17:00:10+02:00")
+			h.scheduler.Wake()
+			first := h.nextMessage()
+			h.waitRun(id, schedule.StatusDelivered)
+
+			clock.Set(t, "2026-09-28T17:30:00+02:00")
+			edit := h.pressJob(1, first.messageID, "remind:"+test.snooze+":"+id)
+			if edit.messageID != first.messageID || !strings.Contains(edit.text, "Snoozed until "+test.shown+".") || len(buttonData(edit.keyboard)) != 0 {
+				t.Fatalf("snoozed message = %+v", edit)
+			}
+			if next := h.nextRunTime(id); next != test.due {
+				t.Fatalf("next run after the snooze = %s, want %s", next, test.due)
+			}
+
+			h.passSchedulerAt(clock, test.before)
+			clock.Set(t, test.at)
+			h.scheduler.Wake()
+			again := h.nextMessage()
+			if again.chatID != 101 || !strings.Contains(again.text, "⏰ Call mom") || strings.Contains(again.text, "This was due") || len(buttonData(again.keyboard)) != 3 || again.silent {
+				t.Fatalf("reminder after the snooze = %+v", again)
+			}
+			h.waitRuns(id, schedule.StatusDelivered, 2)
+			h.passSchedulerAt(clock, test.after)
+			if all, due := h.countRows(`SELECT count(*) FROM schedule_runs WHERE job_id = ?`, id), h.countRows(`SELECT count(*) FROM schedule_runs WHERE job_id = ? AND created_at = ?`, id, test.due); all != 2 || due != 1 {
+				t.Fatalf("runs = %d with %d made when the snooze ended, want 2 and 1", all, due)
+			}
+		})
+	}
+}
+
 func TestReminderSnoozeIsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	runtime := newControlledRuntime()
