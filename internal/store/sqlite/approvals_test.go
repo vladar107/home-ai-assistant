@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,47 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 )
+
+func TestMigrationApprovalBundlesMakesEachRecordItsOwnBundle(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := migrateUpTo(t, ctx, "012")
+	hash := "0000000000000000000000000000000000000000000000000000000000000000"
+	exec(t, ctx, db,
+		`INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice'), ('bob', 'Bob')`,
+		`INSERT INTO approvals (id, principal_id, tool, arguments, arguments_hash, summary, status, chat_id, message_id, created_at, expires_at)
+		 VALUES ('aaaaaaaaaaaaaaaa', 'alice', 'note_write', '{"name":"a"}', '`+hash+`', 'First', 'pending', 101, 7, '2026-09-01T10:00:00.000Z', '2099-09-01T10:10:00.000Z')`,
+		`INSERT INTO approvals (id, principal_id, tool, arguments, arguments_hash, summary, status, created_at, expires_at)
+		 VALUES ('bbbbbbbbbbbbbbbb', 'bob', 'note_write', '{"name":"b"}', '`+hash+`', 'Second', 'confirmed', '2026-09-01T10:00:00.000Z', '2026-09-01T10:10:00.000Z')`,
+		`INSERT INTO approvals (id, principal_id, tool, arguments, arguments_hash, summary, status, outcome, chat_id, message_id, created_at, expires_at, finished_at)
+		 VALUES ('cccccccccccccccc', 'alice', 'note_write', '{"name":"c"}', '`+hash+`', 'Third', 'executed', 'Saved.', 101, 8, '2026-09-01T10:00:00.000Z', '2026-09-01T10:10:00.000Z', '2026-09-01T10:01:00.000Z')`,
+		`INSERT INTO approvals (id, principal_id, tool, arguments, arguments_hash, summary, status, reason, created_at, expires_at, finished_at)
+		 VALUES ('dddddddddddddddd', 'bob', 'note_write', '{"name":"d"}', '`+hash+`', 'Fourth', 'expired', 'timeout', '2026-09-01T10:00:00.000Z', '2026-09-01T10:10:00.000Z', '2026-09-01T10:10:00.000Z')`,
+	)
+
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{db: db}
+	created := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	expires := created.Add(10 * time.Minute)
+	for _, want := range []approval.Record{
+		{ID: "aaaaaaaaaaaaaaaa", PrincipalID: "alice", Arguments: json.RawMessage(`{"name":"a"}`), Summary: "First", Status: approval.StatusPending, ChatID: 101, MessageID: 7, ExpiresAt: time.Date(2099, 9, 1, 10, 10, 0, 0, time.UTC)},
+		{ID: "bbbbbbbbbbbbbbbb", PrincipalID: "bob", Arguments: json.RawMessage(`{"name":"b"}`), Summary: "Second", Status: approval.StatusConfirmed, ExpiresAt: expires, StartedAt: created},
+		{ID: "cccccccccccccccc", PrincipalID: "alice", Arguments: json.RawMessage(`{"name":"c"}`), Summary: "Third", Status: approval.StatusExecuted, Outcome: "Saved.", ChatID: 101, MessageID: 8, ExpiresAt: expires, FinishedAt: created.Add(time.Minute)},
+		{ID: "dddddddddddddddd", PrincipalID: "bob", Arguments: json.RawMessage(`{"name":"d"}`), Summary: "Fourth", Status: approval.StatusExpired, Reason: approval.ReasonTimeout, ExpiresAt: expires, FinishedAt: expires},
+	} {
+		want.BundleID, want.Tool, want.Hash, want.CreatedAt, want.Mode = want.ID, "note_write", hash, created, approval.ModeProposed
+		bundle, err := store.LoadBundle(ctx, want.ID)
+		if err != nil || len(bundle) != 1 || !reflect.DeepEqual(bundle[0], want) {
+			t.Fatalf("bundle after migration = %+v %v, want %+v", bundle, err, want)
+		}
+	}
+	if count := countRows(t, store, `SELECT count(*) FROM approvals`); count != 4 {
+		t.Fatalf("approvals after migration = %d", count)
+	}
+	foreignKeysHold(t, ctx, db)
+}
 
 func TestMigrationDirectApprovalsKeepsExistingRows(t *testing.T) {
 	t.Parallel()
