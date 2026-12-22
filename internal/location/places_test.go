@@ -41,14 +41,12 @@ func (r *recordedEvents) edges() []string {
 
 // presenceFixture walks one principal's live share around a saved place.
 type presenceFixture struct {
-	t        *testing.T
-	store    *sqlite.Store
-	clock    *clock
-	service  *location.Service
-	events   *recordedEvents
-	message  int64
-	sentAt   time.Time
-	position time.Time
+	t       *testing.T
+	store   *sqlite.Store
+	clock   *clock
+	service *location.Service
+	events  *recordedEvents
+	message int64
 }
 
 func newPresenceFixture(t *testing.T) *presenceFixture {

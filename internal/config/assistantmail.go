@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	assistantMailSecretFileSizeLimit = 4096
 	assistantMailDisplayNameMaxRunes = 64
 	defaultAssistantMailSendLimit    = 10
 	defaultAssistantMailPollInterval = 5 * time.Minute
@@ -165,20 +164,9 @@ func checkAssistantMailSecret(name, secret string) (string, error) {
 }
 
 func readAssistantMailSecretFile(name, path string) (string, error) {
-	info, err := os.Stat(path)
+	secret, err := readSecretFile(name, "value", path)
 	if err != nil {
-		return "", fmt.Errorf("%s: metadata could not be read", name)
-	}
-	if !info.Mode().IsRegular() || info.Size() > assistantMailSecretFileSizeLimit {
-		return "", fmt.Errorf("%s: must be a small regular file", name)
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("%s: could not be read", name)
-	}
-	secret := strings.TrimSpace(string(contents))
-	if secret == "" {
-		return "", fmt.Errorf("%s: does not contain a value", name)
+		return "", err
 	}
 	return checkAssistantMailSecret(name, secret)
 }

@@ -32,17 +32,6 @@ var (
 	errMalformed   = &apiError{"unexpected_response", "The places service returned an unexpected response."}
 )
 
-func newHTTPClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	return &http.Client{
-		Transport: httpretry.New(transport, httpretry.Options{Service: "places"}),
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-}
-
 func (s *Service) getJSON(ctx context.Context, base *url.URL, path string, query url.Values, into any) error {
 	target := *base
 	target.Path = strings.TrimRight(base.Path, "/") + "/" + path

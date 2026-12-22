@@ -221,10 +221,6 @@ type Server struct {
 	requests   int
 }
 
-// Start runs the fake on a loopback port, with calendar periods counted from the wall clock; the
-// caller closes it.
-func Start(raw json.RawMessage) (*Server, error) { return StartAt(raw, time.Now) }
-
 // StartAt is Start with the clock that "today", "this week" and rolling periods count from.
 func StartAt(raw json.RawMessage, now func() time.Time) (*Server, error) {
 	seed, err := parse(raw)

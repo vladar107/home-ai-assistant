@@ -108,23 +108,3 @@ func removeCredential(profileDir string) (bool, error) {
 	}
 	return true, nil
 }
-
-func preparePrivateDirectory(path string) error {
-	info, err := os.Lstat(path)
-	switch {
-	case err == nil:
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return fmt.Errorf("model profile directory %q must be a real directory", path)
-		}
-	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return fmt.Errorf("create model profile directory: %w", err)
-		}
-		if err := os.Chmod(path, 0o700); err != nil {
-			return fmt.Errorf("secure model profile directory: %w", err)
-		}
-	case err != nil:
-		return fmt.Errorf("inspect model profile directory: %w", err)
-	}
-	return nil
-}

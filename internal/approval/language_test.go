@@ -261,7 +261,7 @@ func TestDirectActionAndUndoKeepTheModelsTextEnglish(t *testing.T) {
 	f := newLanguageFixture(t, approval.Config{})
 	ctx := t.Context()
 
-	type result struct{ act, undone, refused, refusedNotice, undoneNotice string }
+	type result struct{ act, undone, refused string }
 	run := func(principal string) (result, []approval.DirectActions, []string) {
 		var out result
 		var err error

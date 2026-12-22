@@ -629,9 +629,6 @@ var (
 	describeMessage = locale.T("Messages in: %s", "Сообщения на языке: %s")
 )
 
-// checkEvery is how often the watch's kind is checked, as the user reads it.
-func (s Spec) checkEvery() string { return s.checkEveryIn(locale.English) }
-
 func (s Spec) checkEveryIn(language locale.Language) string {
 	switch s.Kind {
 	case KindHome:

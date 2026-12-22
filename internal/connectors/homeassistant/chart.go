@@ -34,11 +34,11 @@ func (s *Service) ChartSeries(ctx context.Context, query chart.HomeQuery) (chart
 	if err != nil {
 		return chart.Fetched{}, err
 	}
-	entityID, candidates := snap.resolveExposed(query.Sensor, "sensor")
+	entityID, candidates := snap.resolveExposedSensor(query.Sensor)
 	if entityID == "" && len(candidates) == 0 {
 		if fresh := s.refreshOnMiss(ctx, snap); fresh != snap {
 			snap = fresh
-			entityID, candidates = snap.resolveExposed(query.Sensor, "sensor")
+			entityID, candidates = snap.resolveExposedSensor(query.Sensor)
 		}
 	}
 	if entityID == "" {

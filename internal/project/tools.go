@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -551,7 +552,7 @@ func (s *Service) proposeCreate(ctx context.Context, principalID string, call to
 	if len(confirmed.Items) > 0 {
 		summary += "\n" + itemsSummaryLine.Format(ctx, describeItems(ctx, confirmed.Items))
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolCreate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "start", TargetKind: "project", TargetName: confirmed.Title}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolCreate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "start", TargetKind: "project", TargetName: confirmed.Title}})
 }
 
 func normalizeCreate(confirmed confirmedCreate) (confirmedCreate, error) {
@@ -657,7 +658,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 		changes = append(changes, statusChangeLine.Format(ctx, statusWord(ctx, next.Status)))
 	}
 	summary := changeProjectSummary.Format(ctx, found.Title) + "\n- " + strings.Join(changes, "\n- ")
-	result, err := s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "project", TargetName: found.Title, NewName: next.Title}})
+	result, err := s.act(ctx, principalID, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "project", TargetName: found.Title, NewName: next.Title}})
 	if err != nil || result.IsError || next.Open() {
 		return result, err
 	}
@@ -745,7 +746,7 @@ func (s *Service) proposeItemAdd(ctx context.Context, principalID string, call t
 		return tools.Result{}, err
 	}
 	summary := addItemsSummary.Format(ctx, found.Title, describeItems(ctx, items))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolItemAdd, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "add items to", TargetKind: "project", TargetName: found.Title}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolItemAdd, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "add items to", TargetKind: "project", TargetName: found.Title}})
 }
 
 // namedItem finds the project and one of its items; a refusal is text for the model.
@@ -789,7 +790,7 @@ func (s *Service) proposeItemUpdate(ctx context.Context, principalID string, cal
 		return tools.Result{}, err
 	}
 	summary := changeItemSummary.Format(ctx, found.Title, describeItems(ctx, []Item{item}), strings.TrimPrefix(describeItems(ctx, []Item{changed}), "- "))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolItemUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change an item of", TargetKind: "project", TargetName: found.Title}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolItemUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change an item of", TargetKind: "project", TargetName: found.Title}})
 }
 
 func applyItemUpdate(item Item, confirmed confirmedItemUpdate) (Item, error) {
@@ -835,7 +836,7 @@ func (s *Service) proposeItemCheck(ctx context.Context, principalID string, call
 	if !done {
 		verb, summary = "open an item of", openItemSummary.Format(ctx, found.Title, item.Text)
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolItemCheck, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: verb, TargetKind: "project", TargetName: found.Title}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolItemCheck, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: verb, TargetKind: "project", TargetName: found.Title}})
 }
 
 func (s *Service) proposeItemRemove(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -858,7 +859,7 @@ func (s *Service) proposeItemRemove(ctx context.Context, principalID string, cal
 		return tools.Result{}, err
 	}
 	summary := removeItemSummary.Format(ctx, found.Title, item.Text)
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolItemRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove an item from", TargetKind: "project", TargetName: found.Title}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolItemRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove an item from", TargetKind: "project", TargetName: found.Title}})
 }
 
 func (s *Service) proposeLink(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -915,7 +916,7 @@ func (s *Service) proposeLink(ctx context.Context, principalID string, call tool
 	if arguments.Remove {
 		summary, verb = unlinkSummary.Format(ctx, found.Title, describeLink(ctx, link)), "unlink"
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolLink, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: verb, TargetKind: "project", TargetName: found.Title}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolLink, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: verb, TargetKind: "project", TargetName: found.Title}})
 }
 
 // collectionLink resolves a collection named by its name or ID to a link to its ID, labelled with
@@ -957,16 +958,8 @@ func describeLink(ctx context.Context, link Link) string {
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return errorResult(err.Error()), nil
-		}
-		s.logger.WarnContext(ctx, "project.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return errorResult("the change could not be recorded"), nil
-	}
-	return tools.Result{Text: text}, nil
+func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, s.proposer, s.logger, "project.proposal.failed", principalID, proposal), nil
 }
 
 func (s *Service) ActionTools() []string {

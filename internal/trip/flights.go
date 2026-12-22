@@ -394,7 +394,7 @@ func (f *Flights) due(ctx context.Context, now time.Time) ([]trackedLeg, flightJ
 	var best flightJob
 	found := false
 	for _, leg := range legs {
-		job, ok := f.next(leg, now, resumeAt, dropped)
+		job, ok := f.next(leg, now, dropped)
 		if ok && (!found || job.slot.at.Before(best.slot.at)) {
 			best, found = job, true
 		}
@@ -404,7 +404,7 @@ func (f *Flights) due(ctx context.Context, now time.Time) ([]trackedLeg, flightJ
 
 // next returns the lookup the leg owes at now: its match, or the latest slot that passed and was
 // not served yet. Slots that passed during a pause, or long ago, are skipped without a lookup.
-func (f *Flights) next(leg trackedLeg, now, resumeAt time.Time, dropped map[slotKind]bool) (flightJob, bool) {
+func (f *Flights) next(leg trackedLeg, now time.Time, dropped map[slotKind]bool) (flightJob, bool) {
 	progress := leg.progress
 	if !progress.Matched {
 		booked := leg.state.BookedAt

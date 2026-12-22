@@ -275,11 +275,11 @@ func (s *Service) history(ctx context.Context, snap *snapshot, raw json.RawMessa
 	if arguments.Points != "" && !slices.Contains(historyBuckets, arguments.Points) {
 		return tools.Result{Text: "points is not one of the listed values.", IsError: true}
 	}
-	entityID, candidates := snap.resolveExposed(arguments.Name, "sensor")
+	entityID, candidates := snap.resolveExposedSensor(arguments.Name)
 	if entityID == "" && len(candidates) == 0 {
 		if fresh := s.refreshOnMiss(ctx, snap); fresh != snap {
 			snap = fresh
-			entityID, candidates = snap.resolveExposed(arguments.Name, "sensor")
+			entityID, candidates = snap.resolveExposedSensor(arguments.Name)
 		}
 	}
 	if entityID == "" {
@@ -320,16 +320,16 @@ func (s *Service) history(ctx context.Context, snap *snapshot, raw json.RawMessa
 	return tools.Result{Text: fmt.Sprintf("%s, %s:\n%s", arguments.Name, strings.ReplaceAll(arguments.Period, "_", " "), strings.Join(lines, "\n"))}
 }
 
-// resolveExposed maps a live-context name of the given domain to its entity ID: an exact name
+// resolveExposedSensor maps a sensor's live-context name to its entity ID: an exact name
 // first, then a unique containing one. Ambiguity returns the candidate names instead.
-func (s *snapshot) resolveExposed(name, domain string) (string, []string) {
+func (s *snapshot) resolveExposedSensor(name string) (string, []string) {
 	wanted := strings.ToLower(strings.TrimSpace(name))
 	if wanted == "" {
 		return "", nil
 	}
 	var exact, partial []string
 	for _, entity := range s.exposed {
-		if entity.domain != domain {
+		if entity.domain != "sensor" {
 			continue
 		}
 		for _, candidate := range entity.names {
@@ -355,7 +355,7 @@ func (s *snapshot) resolveExposed(name, domain string) (string, []string) {
 	}
 	var ids []string
 	for _, id := range s.entityIDs[strings.ToLower(matches[0])] {
-		if domainOfEntity(id) == domain {
+		if domainOfEntity(id) == "sensor" {
 			ids = append(ids, id)
 		}
 	}

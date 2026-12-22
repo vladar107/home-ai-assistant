@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/privatedir"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -78,7 +79,7 @@ func NewService(cfg Config, repository Repository, deliverer Deliverer, logger *
 	if err != nil {
 		return nil, fmt.Errorf("resolve connection profiles directory: %w", err)
 	}
-	if err := preparePrivateDirectory(profilesDir); err != nil {
+	if err := privatedir.Prepare(profilesDir, "model profile"); err != nil {
 		return nil, err
 	}
 	for _, principalID := range cfg.Principals {
@@ -336,7 +337,7 @@ func (s *Service) finish(ctx context.Context, principalID string, device deviceA
 	if err != nil {
 		return ConnectFailedText.Format(ctx), "failed"
 	}
-	if err := preparePrivateDirectory(profileDir); err != nil {
+	if err := privatedir.Prepare(profileDir, "model profile"); err != nil {
 		return ConnectFailedText.Format(ctx), "failed"
 	}
 	bound, err := s.repository.BindModelConnection(ctx, principalID, s.provider, credential.AccountID)

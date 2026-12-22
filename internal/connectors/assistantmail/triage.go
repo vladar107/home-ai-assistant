@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -243,7 +243,7 @@ func (s *Service) triageTo(ctx context.Context, principalID string, state *triag
 	}
 	if s.checker == nil {
 		for _, routes := range threads {
-			decideAll(state, routeIDs(routes), verdictUnsorted)
+			leaveUnsorted(state, routeIDs(routes))
 		}
 		threads = nil
 	}
@@ -415,13 +415,13 @@ func (s *Service) decide(ctx context.Context, principalID string, routes []Route
 		return nil
 	}
 	if threadID == "" {
-		decideAll(state, ids, verdictUnsorted)
+		leaveUnsorted(state, ids)
 		return nil
 	}
 	if !state.allowRun(s.now()) {
 		s.logger.WarnContext(ctx, "assistant_mail.triage.capped", "principal_id", principalID)
 		s.telemetry.RecordAssistantMailTriage(ctx, triageCapped)
-		decideAll(state, ids, verdictUnsorted)
+		leaveUnsorted(state, ids)
 		return nil
 	}
 	read, routine := &readIDs{ids: make(map[string]bool)}, newRoutineLog()
@@ -446,12 +446,12 @@ func (s *Service) decide(ctx context.Context, principalID string, routes []Route
 	case err != nil || errorKind != "":
 		s.logger.WarnContext(ctx, "assistant_mail.triage.failed", "principal_id", principalID, "error_kind", errorKind, "error", err)
 		s.telemetry.RecordAssistantMailTriage(ctx, triageFailed)
-		decideAll(state, ids, verdictUnsorted)
+		leaveUnsorted(state, ids)
 		return nil
 	case !readable:
 		s.logger.WarnContext(ctx, "assistant_mail.triage.unreadable", "principal_id", principalID)
 		s.telemetry.RecordAssistantMailTriage(ctx, triageFallback)
-		decideAll(state, ids, verdictUnsorted)
+		leaveUnsorted(state, ids)
 		return nil
 	}
 	outcome := triageSilent
@@ -478,9 +478,9 @@ func (s *Service) decide(ctx context.Context, principalID string, routes []Route
 	return nil
 }
 
-func decideAll(state *triageState, ids []string, verdict verdict) {
+func leaveUnsorted(state *triageState, ids []string) {
 	for _, id := range ids {
-		state.decided[id] = decision{verdict: verdict}
+		state.decided[id] = decision{verdict: verdictUnsorted}
 	}
 }
 
@@ -495,22 +495,8 @@ type triageReply struct {
 // decodeTriage reads the run's strict JSON reply into the reason of each message it lists, cleaned
 // as a subject is but allowed a longer line. Code, not the model, decides which ids count.
 func decodeTriage(text string) (map[string]string, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumTriageBytes {
-		return nil, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var reply triageReply
-	if err := decoder.Decode(&reply); err != nil || reply.NeedsYou == nil {
-		return nil, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
+	reply, ok := modelreply.Decode[triageReply](text, maximumTriageBytes)
+	if !ok || reply.NeedsYou == nil {
 		return nil, false
 	}
 	needs := make(map[string]string, len(*reply.NeedsYou))

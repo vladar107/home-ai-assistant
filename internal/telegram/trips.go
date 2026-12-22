@@ -341,9 +341,6 @@ func tripZone(found trip.Trip) *time.Location {
 	return location
 }
 
-// tripCardText is the card in English, for code that has no context.
-func tripCardText(found trip.Trip) string { return renderTripCard(context.Background(), found) }
-
 // renderTripCard is built from the validated fields of the trip only.
 func renderTripCard(ctx context.Context, found trip.Trip) string {
 	language := locale.From(ctx)
@@ -756,18 +753,6 @@ func (t tripsSection) act(ctx context.Context, principalID string, _ int64, acti
 // queues no second one. A scan already queued or running is left to finish, so two far scans
 // never share the user's subscription.
 func (t tripsSection) scan(ctx context.Context, principalID string) (settingsOutcome, error) {
-	id := schedule.TripsJobID(principalID)
-	busy, err := t.schedules.Busy(ctx, principalID, id)
-	if err != nil {
-		return settingsOutcome{}, err
-	}
-	if busy {
-		return settingsOutcome{note: TripsBusyNote.Format(ctx)}, nil
-	}
-	queued, err := t.schedules.RunNow(ctx, principalID, id, pressTriggerFrom(ctx))
-	if err != nil || !queued {
-		return settingsOutcome{}, err
-	}
-	t.telemetry.ContextLogger(ctx, t.logger).InfoContext(ctx, "trips.scan.queued", "principal_id", principalID)
-	return settingsOutcome{note: TripsScanningNote.Format(ctx)}, nil
+	logger := t.telemetry.ContextLogger(ctx, t.logger)
+	return queueJobRun(ctx, t.schedules, logger, principalID, schedule.TripsJobID(principalID), "trips.scan.queued", TripsBusyNote, TripsScanningNote)
 }

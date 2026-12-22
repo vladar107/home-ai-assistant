@@ -208,7 +208,7 @@ func (s *Simulator) respond(r *http.Request, token, account string, known bool, 
 
 	switch {
 	case len(segments) == 3 && segments[0] == "users" && segments[1] == "me" && segments[2] == "calendarList":
-		return http.StatusOK, calendarList(calendars, r.URL.Query())
+		return http.StatusOK, calendarList(calendars)
 	case len(segments) >= 3 && segments[0] == "calendars" && segments[2] == "events":
 		var found *calendarData
 		for _, data := range calendars {
@@ -235,7 +235,7 @@ func (s *Simulator) respond(r *http.Request, token, account string, known bool, 
 	return failure(http.StatusNotFound)
 }
 
-func calendarList(calendars []*calendarData, query url.Values) map[string]any {
+func calendarList(calendars []*calendarData) map[string]any {
 	items := make([]map[string]any, 0, len(calendars))
 	for _, data := range calendars {
 		item := map[string]any{

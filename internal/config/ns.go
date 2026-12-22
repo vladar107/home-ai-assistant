@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-const nsAPIKeyFileSizeLimit = 4096
-
 // NSConfig holds the operator's NS API Portal subscription key; the feature is on when one is set.
 type NSConfig struct {
 	APIKey string
@@ -27,7 +25,7 @@ func loadNSConfig(cfg *NSConfig) error {
 		return fmt.Errorf("HOME_AGENT_NS_API_KEY or HOME_AGENT_NS_API_KEY_FILE: set at most one")
 	}
 	if file != "" {
-		loaded, err := readNSAPIKeyFile(file)
+		loaded, err := readSecretFile("HOME_AGENT_NS_API_KEY_FILE", "key", file)
 		if err != nil {
 			return err
 		}
@@ -42,23 +40,4 @@ func (c NSConfig) validate() error {
 		return fmt.Errorf("HOME_AGENT_NS_API_KEY or HOME_AGENT_NS_API_KEY_FILE: must be a single token without whitespace")
 	}
 	return nil
-}
-
-func readNSAPIKeyFile(path string) (string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_NS_API_KEY_FILE: metadata could not be read")
-	}
-	if !info.Mode().IsRegular() || info.Size() > nsAPIKeyFileSizeLimit {
-		return "", fmt.Errorf("HOME_AGENT_NS_API_KEY_FILE: must be a small regular file")
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_NS_API_KEY_FILE: could not be read")
-	}
-	key := strings.TrimSpace(string(contents))
-	if key == "" {
-		return "", fmt.Errorf("HOME_AGENT_NS_API_KEY_FILE: does not contain a key")
-	}
-	return key, nil
 }

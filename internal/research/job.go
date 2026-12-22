@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/memory"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
 
@@ -215,22 +215,8 @@ func (j job) dailyNotes(ctx context.Context, principalID string, now time.Time, 
 
 // decodeReply reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeReply(text string) (reply, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumReplyBytes {
-		return reply{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var decoded reply
-	if err := decoder.Decode(&decoded); err != nil || decoded.Message == nil || decoded.Notes == nil {
-		return reply{}, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
+	decoded, ok := modelreply.Decode[reply](text, maximumReplyBytes)
+	if !ok || decoded.Message == nil || decoded.Notes == nil {
 		return reply{}, false
 	}
 	return decoded, true

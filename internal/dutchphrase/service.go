@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 )
 
@@ -199,12 +200,7 @@ func (c candidate) phrase(principalID, date string) Phrase {
 // decode reads the turn's reply, tolerating a code fence around it, and returns at most
 // maximumCandidates candidates in the model's order.
 func decode(text string) ([]candidate, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
+	text = modelreply.Unfence(text)
 	if text == "" || len(text) > maximumReplyBytes {
 		return nil, false
 	}

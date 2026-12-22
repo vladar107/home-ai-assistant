@@ -9,7 +9,6 @@ import (
 )
 
 const (
-	flightsAPIKeyFileSizeLimit = 4096
 	// defaultFlightsMonthlyUnits leaves 60 of the free plan's 400 units for the operator's own
 	// checks and a count lost with the database.
 	defaultFlightsMonthlyUnits = 340
@@ -39,7 +38,7 @@ func loadFlightsConfig(cfg *FlightsConfig) error {
 		return fmt.Errorf("HOME_AGENT_FLIGHTS_API_KEY or HOME_AGENT_FLIGHTS_API_KEY_FILE: set at most one")
 	}
 	if file != "" {
-		loaded, err := readFlightsAPIKeyFile(file)
+		loaded, err := readSecretFile("HOME_AGENT_FLIGHTS_API_KEY_FILE", "key", file)
 		if err != nil {
 			return err
 		}
@@ -78,23 +77,4 @@ func (c FlightsConfig) validate() error {
 		return fmt.Errorf("HOME_AGENT_FLIGHTS_QUOTA_RESET_DAY: must be between 1 and 31")
 	}
 	return nil
-}
-
-func readFlightsAPIKeyFile(path string) (string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_FLIGHTS_API_KEY_FILE: metadata could not be read")
-	}
-	if !info.Mode().IsRegular() || info.Size() > flightsAPIKeyFileSizeLimit {
-		return "", fmt.Errorf("HOME_AGENT_FLIGHTS_API_KEY_FILE: must be a small regular file")
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_FLIGHTS_API_KEY_FILE: could not be read")
-	}
-	key := strings.TrimSpace(string(contents))
-	if key == "" {
-		return "", fmt.Errorf("HOME_AGENT_FLIGHTS_API_KEY_FILE: does not contain a key")
-	}
-	return key, nil
 }

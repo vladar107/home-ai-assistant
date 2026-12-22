@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -215,7 +216,7 @@ func (t *Tools) track(ctx context.Context, principalID string, call tools.Call) 
 	if item.Counterpart != "" {
 		summary = trackSummaryCounterpart.Format(ctx, item.Title, kindLabel(ctx, item.Kind), item.Counterpart, t.userDue(ctx, item))
 	}
-	return t.act(ctx, principalID, call, approval.Proposal{Tool: ToolTrack, Arguments: canonical, Summary: summary})
+	return t.act(ctx, principalID, approval.Proposal{Tool: ToolTrack, Arguments: canonical, Summary: summary})
 }
 
 func (t *Tools) close(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -245,22 +246,14 @@ func (t *Tools) close(ctx context.Context, principalID string, call tools.Call) 
 	if err != nil {
 		return tools.Result{}, err
 	}
-	return t.act(ctx, principalID, call, approval.Proposal{Tool: ToolClose, Arguments: canonical,
+	return t.act(ctx, principalID, approval.Proposal{Tool: ToolClose, Arguments: canonical,
 		Summary: summary.Format(ctx, item.Title, t.userDue(ctx, item)),
 		Intent:  approval.Intent{Verb: verb, TargetKind: "loose end", TargetName: item.Title}})
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (t *Tools) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := t.actor.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return errorResult(err.Error()), nil
-		}
-		t.logger.WarnContext(ctx, "looseend.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return errorResult("the change could not be recorded"), nil
-	}
-	return tools.Result{Text: text}, nil
+func (t *Tools) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, t.actor, t.logger, "looseend.proposal.failed", principalID, proposal), nil
 }
 
 func (t *Tools) list(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {

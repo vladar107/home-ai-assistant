@@ -204,10 +204,7 @@ func NewWorld(ctx context.Context, c Case, options WorldOptions) (world *World, 
 	// The recorder wraps the placeholder layer, so a case's checks compare real values.
 	w.Recorder = NewRecorder(wiring.PlaceholderRuntime(w.Store, options.Runtime, true, options.Logger))
 	w.Recorder.sections = options.Variant.promptSections()
-	inputs, err := w.inputs(principals, provider)
-	if err != nil {
-		return nil, err
-	}
+	inputs := w.inputs(principals, provider)
 	if options.Configure != nil {
 		if err := options.Configure(&inputs); err != nil {
 			return nil, err
@@ -251,7 +248,7 @@ func (w *World) chatSteps() []wiring.Step {
 	return steps
 }
 
-func (w *World) inputs(principals []identity.ConfiguredPrincipal, provider string) (wiring.Inputs, error) {
+func (w *World) inputs(principals []identity.ConfiguredPrincipal, provider string) wiring.Inputs {
 	o := w.options
 	logger := cmp.Or(o.Logger, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	chatModel := o.ChatModel
@@ -287,7 +284,7 @@ func (w *World) inputs(principals []identity.ConfiguredPrincipal, provider strin
 			},
 			TypeSafe: o.TypeSafe,
 		},
-	}, nil
+	}
 }
 
 // reporter is the part of a test the fakes use, for a harness that is not a test: a fake's failure

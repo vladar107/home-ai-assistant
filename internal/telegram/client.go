@@ -810,14 +810,10 @@ func (c *Client) sendFormatted(ctx context.Context, params url.Values, text stri
 	return message, err
 }
 
-// setThread sends to the tab inTab gave the send and reports whether it named one.
-func setThread(ctx context.Context, params url.Values) bool {
-	threadID := deliveryThread(ctx)
-	if threadID <= 0 {
-		return false
+func setThread(ctx context.Context, params url.Values) {
+	if threadID := deliveryThread(ctx); threadID > 0 {
+		params.Set("message_thread_id", strconv.FormatInt(threadID, 10))
 	}
-	params.Set("message_thread_id", strconv.FormatInt(threadID, 10))
-	return true
 }
 
 // setIndicatorThread is setThread for typing and drafts, which never make a tab.

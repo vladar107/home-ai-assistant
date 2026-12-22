@@ -395,18 +395,6 @@ func (l looseEndsSection) ensureJob(ctx context.Context, principalID string) (st
 // check queues one run of the principal's Loose ends job, named by the press so a retried update
 // queues no second one. A run already queued or running is left to finish.
 func (l looseEndsSection) check(ctx context.Context, principalID string) (settingsOutcome, error) {
-	id := schedule.LooseEndsJobID(principalID)
-	busy, err := l.schedules.Busy(ctx, principalID, id)
-	if err != nil {
-		return settingsOutcome{}, err
-	}
-	if busy {
-		return settingsOutcome{note: LooseEndsBusyNote.Format(ctx)}, nil
-	}
-	queued, err := l.schedules.RunNow(ctx, principalID, id, pressTriggerFrom(ctx))
-	if err != nil || !queued {
-		return settingsOutcome{}, err
-	}
-	l.telemetry.ContextLogger(ctx, l.logger).InfoContext(ctx, "looseends.check.queued", "principal_id", principalID)
-	return settingsOutcome{note: LooseEndsCheckingNote.Format(ctx)}, nil
+	logger := l.telemetry.ContextLogger(ctx, l.logger)
+	return queueJobRun(ctx, l.schedules, logger, principalID, schedule.LooseEndsJobID(principalID), "looseends.check.queued", LooseEndsBusyNote, LooseEndsCheckingNote)
 }

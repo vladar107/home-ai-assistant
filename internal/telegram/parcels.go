@@ -534,15 +534,15 @@ type ParcelTaps struct {
 }
 
 // parseParcelCallback accepts only the fixed vocabulary of parcel taps.
-func parseParcelCallback(data string) (action, parcelID string, ok bool) {
+func parseParcelCallback(data string) (parcelID string, ok bool) {
 	if len(data) > maximumCallbackDataBytes {
-		return "", "", false
+		return "", false
 	}
 	parts := strings.Split(data, ":")
 	if len(parts) != 3 || parts[0] != parcelPrefix || parts[1] != parcelStopAction || parts[2] == "" {
-		return "", "", false
+		return "", false
 	}
-	return parts[1], parts[2], true
+	return parts[2], true
 }
 
 // processParcelPress stops tracking from the text card's button.
@@ -554,7 +554,7 @@ func (s *Service) processParcelPress(ctx context.Context, callback *CallbackQuer
 // processParcelWidgetTap stops tracking from the widget's control. The tap is answered before the
 // parcel is stopped, so the answer never waits on Home Assistant.
 func (s *Service) processParcelWidgetTap(ctx context.Context, _ Bot, _ int64, tap press, principalID, data string) (bool, processingResult, string, error) {
-	_, parcelID, ok := parseParcelCallback(data)
+	parcelID, ok := parseParcelCallback(data)
 	if !ok || s.parcels == nil {
 		return false, processingResult{}, "", nil
 	}

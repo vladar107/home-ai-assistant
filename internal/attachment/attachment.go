@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
+	"github.com/vladar107/home-ai-assistant/internal/privatedir"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -106,7 +106,7 @@ func NewService(cfg Config, repository Repository, logger *slog.Logger) (*Servic
 	if err != nil {
 		return nil, fmt.Errorf("resolve attachment directory: %w", err)
 	}
-	if err := preparePrivateDirectory(root); err != nil {
+	if err := privatedir.Prepare(root, "attachment"); err != nil {
 		return nil, err
 	}
 	return &Service{root: root, repository: repository, logger: logger}, nil
@@ -133,7 +133,7 @@ func (s *Service) stage(principalID, requestID string, files []Incoming) ([]Reco
 	if err != nil {
 		return nil, err
 	}
-	if err := preparePrivateDirectory(directory); err != nil {
+	if err := privatedir.Prepare(directory, "attachment"); err != nil {
 		return nil, err
 	}
 
@@ -430,25 +430,4 @@ func newID() (string, error) {
 		return "", fmt.Errorf("generate attachment identifier: %w", err)
 	}
 	return hex.EncodeToString(value[:]), nil
-}
-
-func preparePrivateDirectory(path string) error {
-	info, err := os.Lstat(path)
-	switch {
-	case err == nil:
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return fmt.Errorf("attachment directory %q must be a real directory", filepath.Base(path))
-		}
-		return nil
-	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return fmt.Errorf("create attachment directory: %w", err)
-		}
-		if err := os.Chmod(path, 0o700); err != nil {
-			return fmt.Errorf("secure attachment directory: %w", err)
-		}
-		return nil
-	default:
-		return fmt.Errorf("inspect attachment directory: %w", err)
-	}
 }

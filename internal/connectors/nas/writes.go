@@ -164,7 +164,7 @@ func (s *Service) executeSave(ctx context.Context, principalID string, call tool
 	if err != nil {
 		return s.toolFailure(ctx, principalID, call.Name, err)
 	}
-	root, _ := rootNamed(status.Roots, location.Root)
+	root := rootNamed(status.Roots, location.Root)
 	if len(missing) > 0 && !root.CreateFolders {
 		return tools.Result{Text: missingFolderText(missing[0], location.Root, status.DefaultFolder), IsError: true}, nil
 	}
@@ -206,7 +206,7 @@ func (s *Service) destination(status Status, arguments saveArguments, record att
 	if err != nil {
 		return Location{}, err
 	}
-	if root, _ := rootNamed(status.Roots, location.Root); !root.Writable {
+	if root := rootNamed(status.Roots, location.Root); !root.Writable {
 		return Location{}, fmt.Errorf("%s is read-only; save to one of the folders that can be written to", location.Root)
 	}
 	for _, segment := range strings.Split(location.Path, "/") {
@@ -231,13 +231,13 @@ func (s *Service) destination(status Status, arguments saveArguments, record att
 	return location.Child(name), nil
 }
 
-func rootNamed(roots []Root, name string) (Root, bool) {
+func rootNamed(roots []Root, name string) Root {
 	for _, root := range roots {
 		if root.Name == name {
-			return root, true
+			return root
 		}
 	}
-	return Root{}, false
+	return Root{}
 }
 
 // refuseSystemName keeps a save out of the folders a NAS keeps for itself, such as snapshots and
@@ -360,7 +360,7 @@ func (s *Service) ExecuteApproved(ctx context.Context, record approval.Record) (
 
 	// The live session decides whether folders may be created, not the proposal, so a root that
 	// stopped allowing it fails the save as a missing folder.
-	if root, _ := rootNamed(connection.Roots(), location.Root); root.CreateFolders {
+	if root := rootNamed(connection.Roots(), location.Root); root.CreateFolders {
 		for _, directory := range location.Ancestors() {
 			if err := connection.MakeDirectory(ctx, directory); err != nil {
 				if classify(err).Class == ErrorExists {

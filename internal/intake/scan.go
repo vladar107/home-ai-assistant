@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
@@ -481,25 +481,7 @@ func dayTime(ctx context.Context, at time.Time, location *time.Location) string 
 
 // decodeScan reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeScan(text string) (scanReply, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumScanBytes {
-		return scanReply{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var reply scanReply
-	if err := decoder.Decode(&reply); err != nil {
-		return scanReply{}, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return scanReply{}, false
-	}
-	return reply, true
+	return modelreply.Decode[scanReply](text, maximumScanBytes)
 }
 
 // record keeps each message the principal has no record of yet, with its follow-ups waiting to be

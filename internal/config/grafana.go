@@ -8,8 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-const grafanaTokenFileSizeLimit = 4096
-
 var grafanaPrincipalPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // GrafanaConfig holds the operator's read-only Grafana service-account token, Grafana's address,
@@ -34,7 +32,7 @@ func loadGrafanaConfig(cfg *GrafanaConfig) error {
 		return fmt.Errorf("HOME_AGENT_GRAFANA_TOKEN or HOME_AGENT_GRAFANA_TOKEN_FILE: set at most one")
 	}
 	if file != "" {
-		loaded, err := readGrafanaTokenFile(file)
+		loaded, err := readSecretFile("HOME_AGENT_GRAFANA_TOKEN_FILE", "token", file)
 		if err != nil {
 			return err
 		}
@@ -66,23 +64,4 @@ func (c GrafanaConfig) validate() error {
 		return fmt.Errorf("HOME_AGENT_GRAFANA_PRINCIPALS: name the principals allowed to query Grafana")
 	}
 	return nil
-}
-
-func readGrafanaTokenFile(path string) (string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_GRAFANA_TOKEN_FILE: metadata could not be read")
-	}
-	if !info.Mode().IsRegular() || info.Size() > grafanaTokenFileSizeLimit {
-		return "", fmt.Errorf("HOME_AGENT_GRAFANA_TOKEN_FILE: must be a small regular file")
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_GRAFANA_TOKEN_FILE: could not be read")
-	}
-	token := strings.TrimSpace(string(contents))
-	if token == "" {
-		return "", fmt.Errorf("HOME_AGENT_GRAFANA_TOKEN_FILE: does not contain a token")
-	}
-	return token, nil
 }

@@ -3,10 +3,8 @@ package parcel
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"regexp"
@@ -19,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 )
 
@@ -487,25 +486,7 @@ func quote(text string) string {
 
 // decodeMailReply reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeMailReply(text string) (mailReply, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumReplyBytes {
-		return mailReply{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var reply mailReply
-	if err := decoder.Decode(&reply); err != nil {
-		return mailReply{}, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return mailReply{}, false
-	}
-	return reply, true
+	return modelreply.Decode[mailReply](text, maximumReplyBytes)
 }
 
 // store validates what the model said of each message, which is outside text, and stores the parcels

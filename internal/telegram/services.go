@@ -116,40 +116,6 @@ var (
 	servicesProjectClearNote = locale.T("My suggestions for %s have no project now. Ask me to pick one when you want them again.", "У моих предложений для %s больше нет проекта. Попроси меня выбрать проект, когда они снова понадобятся.")
 )
 
-// The Services replies below are the English texts, as a test reads them.
-
-func ServicesConnectInstructions(title string, expires time.Time) string {
-	return servicesConnectInstructions.FormatIn(locale.English, title, expires.Format("15:04"))
-}
-
-func ServicesConnectedReply(title string) string {
-	return servicesConnectedReply.FormatIn(locale.English, title)
-}
-
-func ServicesNotAKeyReply(title string) string {
-	return servicesNotAKeyReply.FormatIn(locale.English, title)
-}
-
-func ServicesRefusedReply(title string) string {
-	return servicesRefusedReply.FormatIn(locale.English, title)
-}
-
-func ServicesUnverifiedReply(title string) string {
-	return servicesUnverifiedReply.FormatIn(locale.English, title)
-}
-
-func ServicesExpiredReply(title string) string {
-	return servicesExpiredReply.FormatIn(locale.English, title)
-}
-
-func ServicesDisconnectedNote(title string) string {
-	return servicesDisconnectedNote.FormatIn(locale.English, title)
-}
-
-func ServicePrivacyLine(title string) string {
-	return servicePrivacyLine.FormatIn(locale.English, title)
-}
-
 // ServicesController is the MCP connector as the Services page sees it.
 type ServicesController interface {
 	Servers(ctx context.Context, principalID string) ([]mcp.ServerStatus, error)

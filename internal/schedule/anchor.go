@@ -824,7 +824,8 @@ func (s *Service) resolveJob(ctx context.Context, job Job, anchor Anchor, state 
 	if !job.NextRunAt.After(s.now()) {
 		return
 	}
-	runAt, next, key := job.RunAt, job.NextRunAt, StoredKey(occurrence.Key)
+	runAt, key := job.RunAt, StoredKey(occurrence.Key)
+	var next time.Time
 	switch {
 	case anchor.Repeats() && occurrence.Key == "":
 		if waiting(job) {

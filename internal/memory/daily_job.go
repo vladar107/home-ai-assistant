@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/conversation/history"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 )
@@ -261,22 +261,8 @@ type dailyReply struct {
 
 // decodeDailyNote reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeDailyNote(text string) (string, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumDailyReplyBytes {
-		return "", false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var decoded dailyReply
-	if err := decoder.Decode(&decoded); err != nil || decoded.Note == nil {
-		return "", false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
+	decoded, ok := modelreply.Decode[dailyReply](text, maximumDailyReplyBytes)
+	if !ok || decoded.Note == nil {
 		return "", false
 	}
 	return *decoded.Note, true

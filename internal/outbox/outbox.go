@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/privatedir"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -81,7 +82,7 @@ func New(directory string) (*Box, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve outbox directory: %w", err)
 	}
-	if err := preparePrivateDirectory(root); err != nil {
+	if err := privatedir.Prepare(root, "outbox"); err != nil {
 		return nil, err
 	}
 	return &Box{root: root}, nil
@@ -127,10 +128,10 @@ func (b *Box) Stage(principalID, turn string, png []byte) error {
 		return err
 	}
 	kindDirectory := filepath.Dir(path)
-	if err := preparePrivateDirectory(filepath.Dir(kindDirectory)); err != nil {
+	if err := privatedir.Prepare(filepath.Dir(kindDirectory), "outbox"); err != nil {
 		return err
 	}
-	if err := preparePrivateDirectory(kindDirectory); err != nil {
+	if err := privatedir.Prepare(kindDirectory, "outbox"); err != nil {
 		return err
 	}
 	return writeAtomically(path, png)
@@ -304,25 +305,4 @@ func writeAtomically(path string, data []byte) error {
 		return fmt.Errorf("store outbox file: %w", err)
 	}
 	return nil
-}
-
-func preparePrivateDirectory(path string) error {
-	info, err := os.Lstat(path)
-	switch {
-	case err == nil:
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return fmt.Errorf("outbox directory %q must be a real directory", filepath.Base(path))
-		}
-		return nil
-	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return fmt.Errorf("create outbox directory: %w", err)
-		}
-		if err := os.Chmod(path, 0o700); err != nil {
-			return fmt.Errorf("secure outbox directory: %w", err)
-		}
-		return nil
-	default:
-		return fmt.Errorf("inspect outbox directory: %w", err)
-	}
 }

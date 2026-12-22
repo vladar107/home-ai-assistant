@@ -51,18 +51,10 @@ type client struct {
 }
 
 func newClient(base *url.URL, key string) *client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
 	return &client{
 		base: base,
 		key:  key,
-		http: &http.Client{
-			Transport: httpretry.New(transport, httpretry.Options{Service: "ns"}),
-			Timeout:   requestTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
+		http: httpretry.NewDirectClient("ns", requestTimeout),
 	}
 }
 

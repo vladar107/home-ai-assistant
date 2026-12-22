@@ -109,7 +109,6 @@ type harness struct {
 	approvals *approval.Service
 	deliverer *deliverer
 	now       time.Time
-	sent      int
 }
 
 func newHarness(t *testing.T) *harness {

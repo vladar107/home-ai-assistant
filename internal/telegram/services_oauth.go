@@ -28,32 +28,6 @@ var (
 	servicesSignInFailedReply    = locale.T("I could not connect %[1]s, so nothing was stored. Press Connect %[1]s or Reconnect %[1]s in /settings to try again later.", "Не удалось подключить %[1]s, поэтому ничего не сохранено. Нажми «Подключить %[1]s» или «Подключить %[1]s заново» в /settings, чтобы попробовать позже.")
 )
 
-// The sign-in replies below are the English texts, as a test reads them.
-
-func ServicesSignedInReply(title string, scopes []string, enabled bool) string {
-	return signedInReply(locale.English, title, scopes, enabled)
-}
-
-func ServicesSignInDeniedReply(title string) string {
-	return servicesSignInDeniedReply.FormatIn(locale.English, title)
-}
-
-func ServicesSignInExpiredReply(title string) string {
-	return servicesSignInExpiredReply.FormatIn(locale.English, title)
-}
-
-func ServicesSignInUnmatchedReply(title string) string {
-	return servicesSignInUnmatchedReply.FormatIn(locale.English, title)
-}
-
-func ServicesSignInRetryReply(title string) string {
-	return servicesSignInRetryReply.FormatIn(locale.English, title)
-}
-
-func ServicesSignInFailedReply(title string) string {
-	return servicesSignInFailedReply.FormatIn(locale.English, title)
-}
-
 func signedInReply(language locale.Language, title string, scopes []string, enabled bool) string {
 	reply := servicesSignedInReply.FormatIn(language, title)
 	if !enabled {

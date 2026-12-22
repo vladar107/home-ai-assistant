@@ -166,8 +166,5 @@ func (t *Tree) Roots(principalID string) []nas.PrincipalRoots {
 	return []nas.PrincipalRoots{{PrincipalID: principalID, Roots: roots, DefaultWrite: t.seed.DefaultWrite}}
 }
 
-// Dir is the directory holding every root.
-func (t *Tree) Dir() string { return t.dir }
-
 // Close removes the tree.
 func (t *Tree) Close() { _ = os.RemoveAll(t.dir) }

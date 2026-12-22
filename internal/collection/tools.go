@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -400,7 +401,7 @@ func (s *Service) proposeCreate(ctx context.Context, principalID string, call to
 	if description != "" {
 		summary = createSummaryDescribed.Format(ctx, name, description, describeFieldsIn(language, fields))
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolCreate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "create", TargetKind: "collection", TargetName: name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolCreate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "create", TargetKind: "collection", TargetName: name}})
 }
 
 func (s *Service) proposeAlter(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -496,7 +497,7 @@ func (s *Service) proposeAlter(ctx context.Context, principalID string, call too
 		}
 		return tools.Result{Text: approval.ProposedText}, nil
 	}
-	return s.act(ctx, principalID, call, proposal)
+	return s.act(ctx, principalID, proposal)
 }
 
 func (s *Service) proposeAdd(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -541,7 +542,7 @@ func (s *Service) proposeAdd(ctx context.Context, principalID string, call tools
 		return tools.Result{}, err
 	}
 	summary := addSummary.Format(ctx, collection.Name, strings.Join(lines, "\n"))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolAdd, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "add records to", TargetKind: "collection", TargetName: collection.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolAdd, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "add records to", TargetKind: "collection", TargetName: collection.Name}})
 }
 
 func (s *Service) proposeUpdate(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -582,7 +583,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 	}
 	language := locale.From(ctx)
 	summary := updateSummary.Format(ctx, collection.Name, describeValuesIn(language, collection, record.Values, s.location), describeValuesIn(language, collection, values, s.location))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change a record of", TargetKind: "collection", TargetName: collection.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change a record of", TargetKind: "collection", TargetName: collection.Name}})
 }
 
 func (s *Service) proposeRemove(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -612,20 +613,12 @@ func (s *Service) proposeRemove(ctx context.Context, principalID string, call to
 		return tools.Result{}, err
 	}
 	summary := removeSummary.Format(ctx, collection.Name, describeValuesIn(locale.From(ctx), collection, record.Values, s.location))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove a record from", TargetKind: "collection", TargetName: collection.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove a record from", TargetKind: "collection", TargetName: collection.Name}})
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return errorResult(err.Error()), nil
-		}
-		s.logger.WarnContext(ctx, "collection.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return errorResult("the change could not be recorded"), nil
-	}
-	return tools.Result{Text: text}, nil
+func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, s.proposer, s.logger, "collection.proposal.failed", principalID, proposal), nil
 }
 
 func (s *Service) ActionTools() []string {
@@ -954,8 +947,8 @@ func actionFailed(ctx context.Context, reason string, message locale.Text, argum
 	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
 }
 
-func doneOutcome(ctx context.Context, message locale.Text, arguments ...any) approval.Outcome {
-	return approval.Outcome{Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
+func doneOutcome(ctx context.Context, message locale.Text) approval.Outcome {
+	return approval.Outcome{Text: message.In(locale.English), UserText: message.In(locale.From(ctx))}
 }
 
 func doneCount(ctx context.Context, message locale.Count, n int) approval.Outcome {

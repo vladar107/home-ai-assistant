@@ -192,18 +192,6 @@ func (i inboxSection) act(ctx context.Context, principalID string, _ int64, acti
 // queues no second one. A check already queued or running is left to finish, so two never share
 // the user's subscription.
 func (i inboxSection) check(ctx context.Context, principalID string) (settingsOutcome, error) {
-	id := schedule.InboxJobID(principalID)
-	busy, err := i.schedules.Busy(ctx, principalID, id)
-	if err != nil {
-		return settingsOutcome{}, err
-	}
-	if busy {
-		return settingsOutcome{note: InboxBusyNote.Format(ctx)}, nil
-	}
-	queued, err := i.schedules.RunNow(ctx, principalID, id, pressTriggerFrom(ctx))
-	if err != nil || !queued {
-		return settingsOutcome{}, err
-	}
-	i.telemetry.ContextLogger(ctx, i.logger).InfoContext(ctx, "inbox.check.queued", "principal_id", principalID)
-	return settingsOutcome{note: InboxCheckingNote.Format(ctx)}, nil
+	logger := i.telemetry.ContextLogger(ctx, i.logger)
+	return queueJobRun(ctx, i.schedules, logger, principalID, schedule.InboxJobID(principalID), "inbox.check.queued", InboxBusyNote, InboxCheckingNote)
 }

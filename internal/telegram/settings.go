@@ -594,16 +594,6 @@ func notionConnectedReplyIn(ctx context.Context, status notion.Status) string {
 	return notionConnectedWorkspace.Format(ctx, status.WorkspaceName, status.BotName, notionKind(ctx, status))
 }
 
-// NotionConnectedLine is the connected line in English, as a test reads it.
-func NotionConnectedLine(status notion.Status) string {
-	return notionConnectedLineIn(context.Background(), status)
-}
-
-// NotionConnectedReply is the connected reply in English, as a test reads it.
-func NotionConnectedReply(status notion.Status) string {
-	return notionConnectedReplyIn(context.Background(), status)
-}
-
 // NewNotionSection is the page that connects Notion; it also takes the token pasted after Connect
 // Notion and keeps any token-looking message from the model.
 func NewNotionSection(notion NotionController, logger *slog.Logger, telemetry Telemetry) Section {

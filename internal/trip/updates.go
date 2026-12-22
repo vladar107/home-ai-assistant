@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	netmail "net/mail"
@@ -22,6 +21,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/notify"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -657,18 +657,12 @@ func updateMailDays(readAt, now time.Time) int {
 	return min(max(days, minimumUpdateMailDays), maximumUpdateMailDays)
 }
 
-// UpdatePrompt asks for strict JSON so code, not the model, validates, deduplicates, and decides
+// updatePrompt asks for strict JSON so code, not the model, validates, deduplicates, and decides
 // what is sent. Each item names the booking it affects by its number in the trip's list, and its
 // kind. days is how far back mail is searched, zero when mail cannot be read; web is whether the
 // web can be read; sample, when there is one, is a message of the user's whose language the items
 // are written in; sent is what was already sent for the trip, newest first. A source that cannot be
 // read is not mentioned.
-func UpdatePrompt(item Trip, days int, web bool, sample string, sent []SentUpdate) string {
-	return updatePrompt(item, days, nil, web, sample, sent)
-}
-
-// updatePrompt is UpdatePrompt, or with arrived, whose days are zero, the prompt for a check that
-// reads only those messages, quoted at the end.
 func updatePrompt(item Trip, days int, arrived []gmail.Mail, web bool, sample string, sent []SentUpdate) string {
 	mail := days > 0 || len(arrived) > 0
 	location := localtime.SavedZone(item.Zone)
@@ -790,25 +784,7 @@ func listed(words []string) string {
 
 // decodeUpdates reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeUpdates(text string) (updateReply, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumScanBytes {
-		return updateReply{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var reply updateReply
-	if err := decoder.Decode(&reply); err != nil {
-		return updateReply{}, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return updateReply{}, false
-	}
-	return reply, true
+	return modelreply.Decode[updateReply](text, maximumScanBytes)
 }
 
 // UpdateLabel is one item of a check's reply with the labels the turn gave it, before code decides

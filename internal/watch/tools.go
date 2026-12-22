@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -519,7 +520,7 @@ func (s *Service) proposeWatch(ctx context.Context, principalID string, call too
 		return tools.Result{Text: refusal, IsError: true}, nil
 	}
 	proposal.ActAfterOutside = true
-	return s.act(ctx, principalID, call, proposal)
+	return s.act(ctx, principalID, proposal)
 }
 
 // AgentProposal builds the proposal of an agent watch named name that runs check every day and
@@ -622,7 +623,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 	if !watch.Enabled {
 		summary += "\n" + staysPaused.FormatIn(language)
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: watch.Kind + " watch", TargetName: intentName(watch.Spec), NewName: intentName(spec)}, ActAfterOutside: true})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: watch.Kind + " watch", TargetName: intentName(watch.Spec), NewName: intentName(spec)}, ActAfterOutside: true})
 }
 
 func (s *Service) proposeRemoval(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -646,20 +647,12 @@ func (s *Service) proposeRemoval(ctx context.Context, principalID string, call t
 	}
 	language := locale.From(ctx)
 	summary := stopWatching.FormatIn(language, watch.LabelIn(language), watch.DescribeDaysIn(language), watch.DescribeWindowIn(language))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: watch.Kind + " watch", TargetName: watch.Label()}, ActAfterOutside: true})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "remove", TargetKind: watch.Kind + " watch", TargetName: watch.Label()}, ActAfterOutside: true})
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return tools.Result{Text: err.Error(), IsError: true}, nil
-		}
-		s.logger.WarnContext(ctx, "watch.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return tools.Result{Text: "the change could not be recorded", IsError: true}, nil
-	}
-	return tools.Result{Text: text}, nil
+func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, s.proposer, s.logger, "watch.proposal.failed", principalID, proposal), nil
 }
 
 func (s *Service) ActionTools() []string {

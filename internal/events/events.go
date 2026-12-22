@@ -687,7 +687,7 @@ func (s *Service) deliver(ctx context.Context, event Event) {
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
 	if s.finish(storeCtx, event, OutcomeDelivered, "") {
-		s.remember(event, message, messageID)
+		s.remember(event, message)
 		if assessed {
 			turn.RecordMessage(storeCtx, s.traces, s.logger, event.PrincipalID, traceKey(event), chatID, messageID)
 		}
@@ -742,7 +742,7 @@ func (s *Service) logRetry(ctx context.Context, event Event, stage string, err e
 
 // remember keeps the delivered message for its owner's next conversation turn. Its text came from
 // outside the conversation, so the turn takes it as outside content.
-func (s *Service) remember(event Event, message Message, messageID int64) {
+func (s *Service) remember(event Event, message Message) {
 	body := strings.TrimSpace(message.Title + "\n" + message.Text)
 	text := fmt.Sprintf("The user's event source %q just sent them this message (event id %s):\n%s",
 		event.SourceName, event.ID, clip.Runes(body, maximumNoticeRunes))

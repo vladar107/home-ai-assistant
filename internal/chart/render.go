@@ -242,10 +242,10 @@ func (p *painter) line(series Series, axis valueAxis, area plot, colour color.NR
 		}
 		if series.Dashed {
 			for _, dash := range dashes(run) {
-				shapes = append(shapes, stroke(dash, lineWidth)...)
+				shapes = append(shapes, stroke(dash)...)
 			}
 		} else {
-			shapes = append(shapes, stroke(run, lineWidth)...)
+			shapes = append(shapes, stroke(run)...)
 		}
 		run = nil
 	}
@@ -401,10 +401,10 @@ func (p *painter) legend(c Chart) {
 			swatch = [][]vec{rectangle(float64(x), middle-10, float64(x+swatchWidth), middle+10)}
 		case series.Dashed:
 			for _, dash := range dashes([]vec{{float64(x) + 2, middle}, {float64(x + swatchWidth - 2), middle}}) {
-				swatch = append(swatch, stroke(dash, lineWidth)...)
+				swatch = append(swatch, stroke(dash)...)
 			}
 		default:
-			swatch = stroke([]vec{{float64(x) + 2, middle}, {float64(x + swatchWidth - 2), middle}}, lineWidth)
+			swatch = stroke([]vec{{float64(x) + 2, middle}, {float64(x + swatchWidth - 2), middle}})
 		}
 		colour := palette[index]
 		if c.Kind == Bar && series.Dashed {
@@ -465,9 +465,9 @@ func (p *painter) paint(colour color.Color, shapes [][]vec) {
 }
 
 // stroke is a polyline of the given width as shapes, with round joins and ends.
-func stroke(points []vec, width float64) [][]vec {
+func stroke(points []vec) [][]vec {
 	var shapes [][]vec
-	half := width / 2
+	half := lineWidth / 2.0
 	for index := 1; index < len(points); index++ {
 		from, to := points[index-1], points[index]
 		dx, dy := to.x-from.x, to.y-from.y

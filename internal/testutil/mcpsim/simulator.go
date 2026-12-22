@@ -474,7 +474,7 @@ func (s *Simulator) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 			return
 		}
-		s.handle(w, r, incoming, record.SessionID)
+		s.handle(w, r, incoming)
 	}
 }
 
@@ -562,7 +562,7 @@ func (s *Simulator) initialize(w http.ResponseWriter, r *http.Request, incoming 
 	}, nil, "")
 }
 
-func (s *Simulator) handle(w http.ResponseWriter, r *http.Request, incoming message, session string) {
+func (s *Simulator) handle(w http.ResponseWriter, r *http.Request, incoming message) {
 	s.mu.Lock()
 	hang := s.hang[incoming.Method] || s.hang[""]
 	drop := s.drop[incoming.Method]

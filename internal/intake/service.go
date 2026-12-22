@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/parcel"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -278,7 +279,7 @@ func (s *Service) record(ctx context.Context, principalID string, call tools.Cal
 	// A change in chat keeps what the inbox check made of the record, and the summary shows it.
 	record.Priority, record.Update = existing.Priority, existing.Update
 	summary := changeSummary.Format(ctx, existing.Title, existing.Kind, strings.Join(DescribeFor(ctx, record), "\n"))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRecord, Arguments: canonical, Summary: summary,
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolRecord, Arguments: canonical, Summary: summary,
 		Intent: approval.Intent{Verb: "change", TargetKind: "intake record", TargetName: existing.Title, NewName: record.Title}})
 }
 
@@ -300,22 +301,14 @@ func (s *Service) delete(ctx context.Context, principalID string, call tools.Cal
 	if err != nil {
 		return tools.Result{}, err
 	}
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolDelete, Arguments: canonical,
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolDelete, Arguments: canonical,
 		Summary: deleteSummary.Format(ctx, record.Title, record.Kind),
 		Intent:  approval.Intent{Verb: "delete", TargetKind: "intake record", TargetName: record.Title}})
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return tools.Result{Text: err.Error(), IsError: true}, nil
-		}
-		s.logger.WarnContext(ctx, "intake.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return tools.Result{Text: "the change could not be recorded", IsError: true}, nil
-	}
-	return tools.Result{Text: text}, nil
+func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, s.proposer, s.logger, "intake.proposal.failed", principalID, proposal), nil
 }
 
 func (s *Service) ActionTools() []string { return []string{toolRecord, toolDelete} }
@@ -492,8 +485,8 @@ var (
 
 // actionFailed keeps the English sentence for the record and the model, and the user's language
 // for the user.
-func actionFailed(ctx context.Context, reason string, message locale.Text, arguments ...any) *approval.ActionError {
-	return &approval.ActionError{Reason: reason, Text: message.FormatIn(locale.English, arguments...), UserText: message.Format(ctx, arguments...)}
+func actionFailed(ctx context.Context, reason string, message locale.Text) *approval.ActionError {
+	return &approval.ActionError{Reason: reason, Text: message.In(locale.English), UserText: message.In(locale.From(ctx))}
 }
 
 func doneOutcome(ctx context.Context, message locale.Text, arguments ...any) approval.Outcome {

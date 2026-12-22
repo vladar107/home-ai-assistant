@@ -79,12 +79,6 @@ var (
 	EventsTokenGuard   = locale.T("That looked like an event source token, so I deleted it and did not send it to the model. To get a new one, press New token in /settings.", "Это было похоже на токен источника событий, поэтому сообщение удалено и модели не отправлено. Чтобы получить новый токен, нажми «Новый токен» в /settings.")
 )
 
-// EventsCreatedReply is the English confirmation of a new source, as a test reads it; its token
-// went out just before it.
-func EventsCreatedReply(name string) string {
-	return eventsCreatedReply.FormatIn(locale.English, name)
-}
-
 // severityMarkers lead an event's message, so its weight shows before it is read.
 var severityMarkers = map[string]string{
 	events.SeverityInfo:     "ℹ️",

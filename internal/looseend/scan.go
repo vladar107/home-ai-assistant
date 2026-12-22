@@ -5,9 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -19,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/gmail"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -963,23 +962,5 @@ func registrableDomain(value string) string {
 
 // decodeScan reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeScan(text string) (scanReply, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumScanBytes {
-		return scanReply{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var reply scanReply
-	if err := decoder.Decode(&reply); err != nil {
-		return scanReply{}, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return scanReply{}, false
-	}
-	return reply, true
+	return modelreply.Decode[scanReply](text, maximumScanBytes)
 }

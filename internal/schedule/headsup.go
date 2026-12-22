@@ -123,9 +123,16 @@ func HeadsUpJobID(principalID string) string {
 // whose schedule or instruction the user changed keeps it, and one that is not the principal's
 // built-in Heads-up job is left alone.
 func (s *Service) MigrateHeadsUp(ctx context.Context) error {
+	if err := s.moveBuiltInJobs(ctx, "headsup", legacyHeadsUpCrons, HeadsUpCron, HeadsUpJobID); err != nil {
+		return err
+	}
+	return s.migrateHeadsUpNotes(ctx)
+}
+
+func (s *Service) moveBuiltInJobs(ctx context.Context, name string, legacyCrons []string, cron string, jobID func(principalID string) string) error {
 	var jobs []Job
-	for _, cron := range legacyHeadsUpCrons {
-		found, err := s.repository.ScheduledJobsWithCron(ctx, cron)
+	for _, legacy := range legacyCrons {
+		found, err := s.repository.ScheduledJobsWithCron(ctx, legacy)
 		if err != nil {
 			return err
 		}
@@ -133,12 +140,12 @@ func (s *Service) MigrateHeadsUp(ctx context.Context) error {
 	}
 	moved := 0
 	for _, job := range jobs {
-		if job.ID != HeadsUpJobID(job.PrincipalID) {
+		if job.ID != jobID(job.PrincipalID) {
 			continue
 		}
-		prepared, err := s.Prepare(job.PrincipalID, job.Name, job.Type, Timing{Cron: HeadsUpCron, Zone: job.Zone}, job.Config)
+		prepared, err := s.Prepare(job.PrincipalID, job.Name, job.Type, Timing{Cron: cron, Zone: job.Zone}, job.Config)
 		if err != nil {
-			s.logger.WarnContext(ctx, "schedule.headsup.migrate_failed", "principal_id", job.PrincipalID, "job_id", job.ID, "error", err)
+			s.logger.WarnContext(ctx, "schedule."+name+".migrate_failed", "principal_id", job.PrincipalID, "job_id", job.ID, "error", err)
 			continue
 		}
 		prepared.Job.TravelPause = job.TravelPause
@@ -151,9 +158,9 @@ func (s *Service) MigrateHeadsUp(ctx context.Context) error {
 		}
 	}
 	if moved > 0 {
-		s.logger.InfoContext(ctx, "schedule.headsup.migrated", "count", moved)
+		s.logger.InfoContext(ctx, "schedule."+name+".migrated", "count", moved)
 	}
-	return s.migrateHeadsUpNotes(ctx)
+	return nil
 }
 
 // migrateHeadsUpNotes replaces the legacy instruction of Heads-up jobs, on whatever schedule, with

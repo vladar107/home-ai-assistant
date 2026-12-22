@@ -137,12 +137,6 @@ func (h *tripUpdateHarness) begin(at string) <-chan struct{} {
 	return done
 }
 
-// check runs one cycle that needs no answer from the model.
-func (h *tripUpdateHarness) check(at string) {
-	h.t.Helper()
-	receive(h.t, h.ctx, h.begin(at))
-}
-
 // wantUpdate takes the next message and checks it is the text, in the trip's tab.
 func (h *tripUpdateHarness) wantUpdate(text string) {
 	h.t.Helper()

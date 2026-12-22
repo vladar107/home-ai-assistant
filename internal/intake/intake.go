@@ -238,13 +238,12 @@ func validate(draft Draft, strict bool) (record Record, dropped int, reason stri
 	}
 	// fact is one fact's fields, or false for a fact that is left out, or that refuses the draft
 	// when strict.
-	fact := func(problem string) bool {
+	fact := func(problem string) {
 		if strict {
 			reason = problem
 		} else {
 			dropped++
 		}
-		return false
 	}
 	record.Facts = Facts{Dates: []Date{}, Amounts: []Amount{}, References: []Reference{}}
 	for _, date := range draft.Dates {

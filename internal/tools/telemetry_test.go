@@ -227,7 +227,7 @@ func TestSourceLabelsStayInTheCallLog(t *testing.T) {
 	}
 	for _, span := range recorder.Ended() {
 		for _, kv := range span.Attributes() {
-			if strings.Contains(kv.Value.Emit(), "private source") {
+			if strings.Contains(kv.Value.String(), "private source") {
 				t.Fatalf("span %s carries the label in %s", span.Name(), kv.Key)
 			}
 		}

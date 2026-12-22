@@ -263,7 +263,7 @@ func (s *Service) Create(ctx context.Context, principalID, requestID, title, bri
 	if err != nil {
 		return Task{}, err
 	}
-	sessionID, err := newSessionID()
+	sessionID, err := turn.NewID()
 	if err != nil {
 		return Task{}, err
 	}
@@ -846,15 +846,4 @@ func newTaskID() (string, error) {
 		return "", fmt.Errorf("generate task identifier: %w", err)
 	}
 	return hex.EncodeToString(value[:]), nil
-}
-
-func newSessionID() (string, error) {
-	var value [16]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", fmt.Errorf("generate task session identifier: %w", err)
-	}
-	value[6] = value[6]&0x0f | 0x40
-	value[8] = value[8]&0x3f | 0x80
-	encoded := hex.EncodeToString(value[:])
-	return encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:], nil
 }

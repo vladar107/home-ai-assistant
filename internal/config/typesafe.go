@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-const typeSafeKeyFileSizeLimit = 4096
-
 // TypeSafeConfig holds the operator's TypeSafe API key; judgments are on when one is set.
 type TypeSafeConfig struct {
 	APIKey string
@@ -27,7 +25,7 @@ func loadTypeSafeConfig(cfg *TypeSafeConfig) error {
 		return fmt.Errorf("HOME_AGENT_TYPESAFEAI_KEY or HOME_AGENT_TYPESAFEAI_KEY_FILE: set at most one")
 	}
 	if file != "" {
-		loaded, err := readTypeSafeKeyFile(file)
+		loaded, err := readSecretFile("HOME_AGENT_TYPESAFEAI_KEY_FILE", "key", file)
 		if err != nil {
 			return err
 		}
@@ -42,23 +40,4 @@ func (c TypeSafeConfig) validate() error {
 		return fmt.Errorf("HOME_AGENT_TYPESAFEAI_KEY or HOME_AGENT_TYPESAFEAI_KEY_FILE: must be a single token without whitespace")
 	}
 	return nil
-}
-
-func readTypeSafeKeyFile(path string) (string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_TYPESAFEAI_KEY_FILE: metadata could not be read")
-	}
-	if !info.Mode().IsRegular() || info.Size() > typeSafeKeyFileSizeLimit {
-		return "", fmt.Errorf("HOME_AGENT_TYPESAFEAI_KEY_FILE: must be a small regular file")
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("HOME_AGENT_TYPESAFEAI_KEY_FILE: could not be read")
-	}
-	key := strings.TrimSpace(string(contents))
-	if key == "" {
-		return "", fmt.Errorf("HOME_AGENT_TYPESAFEAI_KEY_FILE: does not contain a key")
-	}
-	return key, nil
 }

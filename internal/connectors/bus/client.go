@@ -48,26 +48,18 @@ type client struct {
 }
 
 func newClient(base *url.URL, agent string) *client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
 	return &client{
 		base:  base,
 		agent: agent,
-		http: &http.Client{
-			Transport: httpretry.New(transport, httpretry.Options{Service: "bus"}),
-			Timeout:   requestTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
+		http:  httpretry.NewDirectClient("bus", requestTimeout),
 	}
 }
 
-func (c *client) request(ctx context.Context, method, path string, query url.Values) (*http.Request, error) {
+func (c *client) request(ctx context.Context, path string, query url.Values) (*http.Request, error) {
 	target := *c.base
 	target.Path = strings.TrimRight(c.base.Path, "/") + "/" + path
 	target.RawQuery = query.Encode()
-	request, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		return nil, errMalformed
 	}
@@ -77,7 +69,7 @@ func (c *client) request(ctx context.Context, method, path string, query url.Val
 
 // fetch calls one endpoint under the fixed base and returns its body, at most limit bytes.
 func (c *client) fetch(ctx context.Context, path string, query url.Values, limit int64) ([]byte, error) {
-	request, err := c.request(ctx, http.MethodGet, path, query)
+	request, err := c.request(ctx, path, query)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +92,7 @@ func (c *client) fetch(ctx context.Context, path string, query url.Values, limit
 }
 
 func (c *client) getJSON(ctx context.Context, path string, query url.Values, into any) error {
-	request, err := c.request(ctx, http.MethodGet, path, query)
+	request, err := c.request(ctx, path, query)
 	if err != nil {
 		return err
 	}
@@ -146,7 +138,7 @@ func (c *client) openRange(ctx context.Context, path string, budget int64) (*ran
 	reader := &rangeReader{ctx: ctx, client: c, path: path, budget: budget, blockStart: -1}
 	// The first block is the archive's tail, where a zip keeps its directory; its Content-Range
 	// also gives the size.
-	request, err := c.request(ctx, http.MethodGet, path, nil)
+	request, err := c.request(ctx, path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +179,7 @@ func (r *rangeReader) ReadAt(p []byte, offset int64) (int, error) {
 
 func (r *rangeReader) load(start int64) error {
 	end := min(start+rangeBlockBytes, r.size) - 1
-	request, err := r.client.request(r.ctx, http.MethodGet, r.path, nil)
+	request, err := r.client.request(r.ctx, r.path, nil)
 	if err != nil {
 		return err
 	}

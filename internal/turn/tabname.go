@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -67,12 +68,7 @@ func (e *Engine) NameTab(ctx context.Context, principalID, message, reply string
 
 // parseTabName reads the model's answer, a single JSON object, which may come in a code fence.
 func parseTabName(answer string, icons []string) (TabName, error) {
-	answer = strings.TrimSpace(answer)
-	if fenced, found := strings.CutPrefix(answer, "```"); found {
-		fenced = strings.TrimPrefix(fenced, "json")
-		answer = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(fenced), "```"))
-	}
-	decoder := json.NewDecoder(strings.NewReader(answer))
+	decoder := json.NewDecoder(strings.NewReader(modelreply.Unfence(answer)))
 	decoder.DisallowUnknownFields()
 	var chosen struct {
 		Name *string `json:"name"`

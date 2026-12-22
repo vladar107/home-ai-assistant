@@ -1,6 +1,9 @@
 package telegram
 
 import (
+	"context"
+	"log/slog"
+
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
@@ -107,4 +110,22 @@ func SwitchPageFor(integration string) (SwitchPage, bool) {
 		}
 	}
 	return SwitchPage{}, false
+}
+
+// queueJobRun leaves a run already queued or running to finish, and names the new one by the press
+// so a retried update queues no second one.
+func queueJobRun(ctx context.Context, schedules ScheduleController, logger *slog.Logger, principalID, jobID, event string, busyNote, queuedNote locale.Text) (settingsOutcome, error) {
+	busy, err := schedules.Busy(ctx, principalID, jobID)
+	if err != nil {
+		return settingsOutcome{}, err
+	}
+	if busy {
+		return settingsOutcome{note: busyNote.Format(ctx)}, nil
+	}
+	queued, err := schedules.RunNow(ctx, principalID, jobID, pressTriggerFrom(ctx))
+	if err != nil || !queued {
+		return settingsOutcome{}, err
+	}
+	logger.InfoContext(ctx, event, "principal_id", principalID)
+	return settingsOutcome{note: queuedNote.Format(ctx)}, nil
 }

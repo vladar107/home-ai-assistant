@@ -34,18 +34,6 @@ var (
 	servicesRevokeFailedNote  = locale.T("The service did not confirm revoking the access, so it may still need removing in the service itself.", "Сервис не подтвердил отзыв доступа, поэтому его, возможно, ещё нужно убрать в самом сервисе.")
 )
 
-// The notes below are the English texts, as a test reads them.
-
-func ServicesRemovedNote(title string) string {
-	return servicesRemovedNote.FormatIn(locale.English, title)
-}
-
-func ServicesRevokedNote() string { return servicesRevokedNote.FormatIn(locale.English) }
-
-func ServicesUnrevokedNote() string { return servicesUnrevokedNote.FormatIn(locale.English) }
-
-func ServicesRevokeFailedNote() string { return servicesRevokeFailedNote.FormatIn(locale.English) }
-
 // oauthRow is the buttons and the explanation of an oauth server's row for its grant. A grant that
 // is lost, changed or refused is reconnected or removed, not switched.
 func oauthRow(ctx context.Context, status mcp.ServerStatus, toggle, connect, disconnect InlineButton) ([]InlineButton, string) {

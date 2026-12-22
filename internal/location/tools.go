@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -283,7 +284,7 @@ func (s *Service) proposeSave(ctx context.Context, principalID string, call tool
 		return tools.Result{}, err
 	}
 	summary := saveSummary(fix.Source).Format(ctx, name, radius)
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolPlaceSave, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "save", TargetKind: "place", TargetName: name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolPlaceSave, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "save", TargetKind: "place", TargetName: name}})
 }
 
 func (s *Service) proposeUpdate(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -337,7 +338,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 		return tools.Result{}, err
 	}
 	summary := changeSummary.Format(ctx, place.Name, strings.Join(changes, "\n"))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolPlaceUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "place", TargetName: place.Name, NewName: next.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolPlaceUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "place", TargetName: place.Name, NewName: next.Name}})
 }
 
 func (s *Service) proposeDelete(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -366,7 +367,7 @@ func (s *Service) proposeDelete(ctx context.Context, principalID string, call to
 		return tools.Result{}, err
 	}
 	summary := deleteSummary.Format(ctx, place.Name, place.RadiusM)
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolPlaceDelete, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "delete", TargetKind: "place", TargetName: place.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolPlaceDelete, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "delete", TargetKind: "place", TargetName: place.Name}})
 }
 
 // inUse refuses to delete a place a watch or an anchored job uses, naming them.
@@ -382,16 +383,8 @@ func (s *Service) inUse(ctx context.Context, place Place) (string, error) {
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return placeError(err.Error()), nil
-		}
-		s.logger.WarnContext(ctx, "place.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return placeError("the change could not be recorded"), nil
-	}
-	return tools.Result{Text: text}, nil
+func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, s.proposer, s.logger, "place.proposal.failed", principalID, proposal), nil
 }
 
 func (s *Service) ActionTools() []string {

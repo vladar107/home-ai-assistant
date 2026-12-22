@@ -29,7 +29,6 @@ const (
 )
 
 var (
-	parcelsName               = locale.T("Parcels", "Посылки")
 	parcelsSourcesHeader      = locale.T("Home Assistant accounts assigned to you:", "Аккаунты Home Assistant, назначенные тебе:")
 	parcelsNoSources          = locale.T("No Home Assistant account is assigned to you; I follow your parcels through your shipping mail.", "Тебе не назначен аккаунт Home Assistant; я слежу за твоими посылками по письмам о доставке.")
 	parcelsSourceLine         = locale.T("• %[1]s (%[2]s): %[3]s", "• %[1]s (%[2]s): %[3]s")

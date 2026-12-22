@@ -52,18 +52,10 @@ type client struct {
 }
 
 func newClient(base *url.URL, token string) *client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
 	return &client{
 		base:  base,
 		token: token,
-		http: &http.Client{
-			Transport: httpretry.New(transport, httpretry.Options{Service: "homeassistant"}),
-			Timeout:   requestTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
+		http:  httpretry.NewDirectClient("homeassistant", requestTimeout),
 	}
 }
 

@@ -471,12 +471,12 @@ func uint64Value(sample metrics.Sample) (uint64, bool) {
 	return sample.Value.Uint64(), true
 }
 
-func observeUint64(observer metric.Observer, instrument metric.Int64Observable, sample metrics.Sample, attributes ...attribute.KeyValue) {
+func observeUint64(observer metric.Observer, instrument metric.Int64Observable, sample metrics.Sample) {
 	value, read := uint64Value(sample)
 	if !read {
 		return
 	}
-	observer.ObserveInt64(instrument, int64(value), metric.WithAttributes(attributes...))
+	observer.ObserveInt64(instrument, int64(value))
 }
 
 func observeFloat64(observer metric.Observer, instrument metric.Float64Observable, sample metrics.Sample, attributes ...attribute.KeyValue) {

@@ -214,9 +214,6 @@ func SummaryFor(ctx context.Context, task Task, now time.Time) string {
 	}
 }
 
-// Elapsed is the time between two moments as Duration renders it; an unknown start is no time.
-func Elapsed(from, to time.Time) string { return ElapsedFor(context.Background(), from, to) }
-
 // ElapsedFor is Elapsed in the context's language.
 func ElapsedFor(ctx context.Context, from, to time.Time) string {
 	if from.IsZero() {

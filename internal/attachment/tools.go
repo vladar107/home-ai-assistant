@@ -40,7 +40,7 @@ var _ tools.Provider = (*Service)(nil)
 // Contribute offers the reading tools only while the principal's active session holds files, so a
 // conversation without attachments carries no extra tools or guidance.
 func (s *Service) Contribute(ctx context.Context, principalID string) (tools.Contribution, error) {
-	records, _, err := s.activeRecords(ctx, principalID)
+	records, err := s.activeRecords(ctx, principalID)
 	if err != nil {
 		return tools.Contribution{}, err
 	}
@@ -80,7 +80,7 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 }
 
 func (s *Service) executeList(ctx context.Context, principalID string) (tools.Result, error) {
-	records, _, err := s.activeRecords(ctx, principalID)
+	records, err := s.activeRecords(ctx, principalID)
 	if err != nil {
 		return tools.Result{}, err
 	}
@@ -187,19 +187,15 @@ func pdfFailure(record Record, err error) (tools.Result, error) {
 	return tools.Result{Text: fmt.Sprintf(text, record.FileName), IsError: true}, nil
 }
 
-func (s *Service) activeRecords(ctx context.Context, principalID string) ([]Record, string, error) {
+func (s *Service) activeRecords(ctx context.Context, principalID string) ([]Record, error) {
 	sessionID, found, err := s.repository.ActiveAttachmentSession(ctx, principalID)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if !found {
-		return nil, "", nil
+		return nil, nil
 	}
-	records, err := s.repository.ListSessionAttachments(ctx, principalID, sessionID)
-	if err != nil {
-		return nil, "", err
-	}
-	return records, sessionID, nil
+	return s.repository.ListSessionAttachments(ctx, principalID, sessionID)
 }
 
 // wholeRunes drops a multi-byte rune the size limit cut in half.

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
@@ -517,18 +518,11 @@ func (s *Service) act(ctx context.Context, principalID string, proposal approval
 		return tools.Result{Text: "Memory proposals are not available.", IsError: true}, nil
 	}
 	proposal.Strict = true
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return tools.Result{Text: err.Error(), IsError: true}, nil
-		}
-		s.logger.WarnContext(ctx, "memory.action.failed", "principal_id", principalID, "tool", proposal.Tool, "error", err)
-		return tools.Result{Text: "the change could not be recorded", IsError: true}, nil
-	}
-	if text == approval.ProposedText {
+	result := approvaltool.Act(ctx, s.proposer, s.logger, "memory.action.failed", principalID, proposal)
+	if result.Text == approval.ProposedText {
 		s.record(ctx, principalID, KindInstruction, outcomeProposed)
 	}
-	return tools.Result{Text: text}, nil
+	return result, nil
 }
 
 func (s *Service) ActionTools() []string {

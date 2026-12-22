@@ -1313,7 +1313,7 @@ func (s *Service) processCallback(ctx context.Context, bot Bot, updateID int64, 
 	if action, tripID, isTrip := parseTripCallback(callback.Data); isTrip && s.trips != nil {
 		return s.processTripPress(ctx, callback, principalID, action, tripID)
 	}
-	if _, parcelID, isParcel := parseParcelCallback(callback.Data); isParcel && s.parcels != nil {
+	if parcelID, isParcel := parseParcelCallback(callback.Data); isParcel && s.parcels != nil {
 		return s.processParcelPress(ctx, callback, principalID, parcelID)
 	}
 	if press, isLooseEnd := parseLooseEndCallback(callback.Data); isLooseEnd && s.looseEnds != nil {

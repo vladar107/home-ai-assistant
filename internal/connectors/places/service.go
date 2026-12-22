@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/httpretry"
 	"github.com/vladar107/home-ai-assistant/internal/module"
 )
 
@@ -76,7 +77,7 @@ func NewService(cfg Config, logger *slog.Logger) (*Service, error) {
 	}
 	client := cfg.HTTPClient
 	if client == nil {
-		client = newHTTPClient()
+		client = httpretry.NewDirectClient("places", 0)
 	}
 	now := cfg.Now
 	if now == nil {

@@ -30,31 +30,5 @@ func InboxJobID(principalID string) string {
 // MigrateInbox moves every inbox job still on the legacy schedule to InboxCron, recomputing its
 // next run. A job that is not the principal's built-in inbox job is left alone.
 func (s *Service) MigrateInbox(ctx context.Context) error {
-	jobs, err := s.repository.ScheduledJobsWithCron(ctx, legacyInboxCron)
-	if err != nil {
-		return err
-	}
-	moved := 0
-	for _, job := range jobs {
-		if job.ID != InboxJobID(job.PrincipalID) {
-			continue
-		}
-		prepared, err := s.Prepare(job.PrincipalID, job.Name, job.Type, Timing{Cron: InboxCron, Zone: job.Zone}, job.Config)
-		if err != nil {
-			s.logger.WarnContext(ctx, "schedule.inbox.migrate_failed", "principal_id", job.PrincipalID, "job_id", job.ID, "error", err)
-			continue
-		}
-		prepared.Job.TravelPause = job.TravelPause
-		updated, err := s.Update(ctx, job, job.UpdatedAt, prepared)
-		if err != nil {
-			return err
-		}
-		if updated {
-			moved++
-		}
-	}
-	if moved > 0 {
-		s.logger.InfoContext(ctx, "schedule.inbox.migrated", "count", moved)
-	}
-	return nil
+	return s.moveBuiltInJobs(ctx, "inbox", []string{legacyInboxCron}, InboxCron, InboxJobID)
 }

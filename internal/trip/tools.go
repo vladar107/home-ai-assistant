@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/localtime"
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
@@ -428,15 +429,7 @@ func (t *Tools) checkMove(ctx context.Context, principalID string, existing Trip
 }
 
 func (t *Tools) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
-	text, err := t.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return tools.Result{Text: err.Error(), IsError: true}, nil
-		}
-		t.logger.WarnContext(ctx, "trip.proposal.failed", "principal_id", principalID, "tool", proposal.Tool, "error", err)
-		return tools.Result{Text: "the change could not be recorded", IsError: true}, nil
-	}
-	return tools.Result{Text: text}, nil
+	return approvaltool.Act(ctx, t.proposer, t.logger, "trip.proposal.failed", principalID, proposal), nil
 }
 
 func (t *Tools) executeList(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {

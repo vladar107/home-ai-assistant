@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/privatedir"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 )
 
@@ -53,7 +54,7 @@ func NewCredentials(root string) (*Credentials, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve integration credentials directory: %w", err)
 	}
-	if err := preparePrivateDirectory(absolute); err != nil {
+	if err := privatedir.Prepare(absolute, "integration credentials"); err != nil {
 		return nil, err
 	}
 	return &Credentials{root: absolute}, nil
@@ -150,7 +151,7 @@ func (c *Credentials) write(principalID, integration string, record credentialFi
 		return err
 	}
 	directory := filepath.Dir(path)
-	if err := preparePrivateDirectory(directory); err != nil {
+	if err := privatedir.Prepare(directory, "integration credentials"); err != nil {
 		return err
 	}
 	contents, err := json.Marshal(record)
@@ -209,24 +210,4 @@ func writeCredentialFile(file *os.File, contents []byte) error {
 		return err
 	}
 	return file.Sync()
-}
-
-func preparePrivateDirectory(path string) error {
-	info, err := os.Lstat(path)
-	switch {
-	case err == nil:
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return fmt.Errorf("integration credentials directory %q must be a real directory", path)
-		}
-	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return fmt.Errorf("create integration credentials directory: %w", err)
-		}
-		if err := os.Chmod(path, 0o700); err != nil {
-			return fmt.Errorf("secure integration credentials directory: %w", err)
-		}
-	case err != nil:
-		return fmt.Errorf("inspect integration credentials directory: %w", err)
-	}
-	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
+	"github.com/vladar107/home-ai-assistant/internal/approval/approvaltool"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 	"github.com/vladar107/home-ai-assistant/internal/transit"
@@ -359,7 +360,7 @@ func (s *Service) proposeSave(ctx context.Context, principalID string, call tool
 		return tools.Result{}, err
 	}
 	summary := saveSummary.Format(ctx, spec.DescribeFor(ctx))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolSave, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "save", TargetKind: "route", TargetName: spec.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolSave, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "save", TargetKind: "route", TargetName: spec.Name}})
 }
 
 func (s *Service) proposeUpdate(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -460,7 +461,7 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 		return tools.Result{}, err
 	}
 	summary := changeSummary.Format(ctx, route.Name, strings.Join(changes, "\n"))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "route", TargetName: route.Name, NewName: next.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolUpdate, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "change", TargetKind: "route", TargetName: route.Name, NewName: next.Name}})
 }
 
 func (s *Service) proposeRemoval(ctx context.Context, principalID string, call tools.Call) (tools.Result, error) {
@@ -483,20 +484,12 @@ func (s *Service) proposeRemoval(ctx context.Context, principalID string, call t
 		return tools.Result{}, err
 	}
 	summary := deleteSummary.Format(ctx, route.HeadingFor(ctx), route.OutlineFor(ctx))
-	return s.act(ctx, principalID, call, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "delete", TargetKind: "route", TargetName: route.Name}})
+	return s.act(ctx, principalID, approval.Proposal{Tool: toolRemove, Arguments: canonical, Summary: summary, Intent: approval.Intent{Verb: "delete", TargetKind: "route", TargetName: route.Name}})
 }
 
 // act makes the change at once in a clean turn and proposes it otherwise.
-func (s *Service) act(ctx context.Context, principalID string, call tools.Call, proposal approval.Proposal) (tools.Result, error) {
-	text, err := s.proposer.Act(ctx, principalID, proposal)
-	if err != nil {
-		if approval.Refused(err) {
-			return errorResult(err.Error()), nil
-		}
-		s.logger.WarnContext(ctx, "route.proposal.failed", "principal_id", principalID, "tool", call.Name, "error", err)
-		return errorResult("the change could not be recorded"), nil
-	}
-	return tools.Result{Text: text}, nil
+func (s *Service) act(ctx context.Context, principalID string, proposal approval.Proposal) (tools.Result, error) {
+	return approvaltool.Act(ctx, s.proposer, s.logger, "route.proposal.failed", principalID, proposal), nil
 }
 
 // resolveLeg looks a train leg's stations or a bus leg's stop up, so the route keeps the names the

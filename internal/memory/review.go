@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/conversation/history"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
+	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
@@ -550,25 +550,7 @@ type reviewTask struct {
 
 // decodeReview reads the model's reply, tolerating a code fence around it and nothing else.
 func decodeReview(text string) (reviewReply, bool) {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
-		text = strings.TrimPrefix(text, "json")
-		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "```"))
-	}
-	if text == "" || len(text) > maximumReviewBytes {
-		return reviewReply{}, false
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	var reply reviewReply
-	if err := decoder.Decode(&reply); err != nil {
-		return reviewReply{}, false
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return reviewReply{}, false
-	}
-	return reply, true
+	return modelreply.Decode[reviewReply](text, maximumReviewBytes)
 }
 
 // reviewMemory is the memory a review's changes are judged against, with the changes accepted so far

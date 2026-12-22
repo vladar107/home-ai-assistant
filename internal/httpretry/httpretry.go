@@ -93,6 +93,20 @@ func New(base http.RoundTripper, opts Options) http.RoundTripper {
 	return &transport{base: base, opts: opts}
 }
 
+// NewDirectClient ignores the environment's proxy and follows no redirect, so a request and its
+// credentials reach only the configured host. A zero timeout leaves the bound to the context.
+func NewDirectClient(service string, timeout time.Duration) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &http.Client{
+		Transport: New(transport, Options{Service: service}),
+		Timeout:   timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // CloseIdleConnections passes the call on to the base transport when it has one, so that
 // http.Client.CloseIdleConnections reaches the pooled connections.
 func (t *transport) CloseIdleConnections() {

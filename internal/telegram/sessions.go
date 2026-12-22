@@ -56,21 +56,11 @@ var (
 	TabSuspectReply = locale.T("That tab did not accept my message, so it may be gone. If you cannot find it, close it here; the conversation stays in /sessions.", "Эта вкладка не приняла моё сообщение, возможно, её уже нет. Если ты не можешь её найти, закрой её здесь; разговор останется в /sessions.")
 )
 
-// SessionInTab answers an Open press: the bot cannot switch the user's tab, only post in it. It
-// reads in English; sessionInTab reads in the context's language.
-func SessionInTab(tabName string) string { return sessionInTab(context.Background(), tabName) }
-
 func sessionInTab(ctx context.Context, tabName string) string {
 	if tabName == "" {
 		return sessionInOtherTab.Format(ctx)
 	}
 	return sessionInNamedTab.Format(ctx, tabName)
-}
-
-// SessionOpenIn answers a reply to a conversation another tab, or the main view, holds; the message
-// does not run. It reads in English; sessionOpenIn reads in the context's language.
-func SessionOpenIn(threadID int64, tabName string) string {
-	return sessionOpenIn(context.Background(), threadID, tabName)
 }
 
 func sessionOpenIn(ctx context.Context, threadID int64, tabName string) string {
@@ -82,10 +72,6 @@ func sessionOpenIn(ctx context.Context, threadID int64, tabName string) string {
 	}
 	return sessionOpenInNamedTab.Format(ctx, tabName)
 }
-
-// CloseTabQuestion asks before closing a tab from /sessions. It reads in English;
-// closeTabQuestion reads in the context's language.
-func CloseTabQuestion(tabName string) string { return closeTabQuestion(context.Background(), tabName) }
 
 func closeTabQuestion(ctx context.Context, tabName string) string {
 	if tabName == "" {

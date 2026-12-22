@@ -10,10 +10,10 @@ import (
 // control list that still admits only their owner, so their mode bits must not stop the start.
 func TestSecretFilesLoadWhateverTheirModeBits(t *testing.T) {
 	readers := map[string]func(string) (string, error){
-		"NS API key":           readNSAPIKeyFile,
-		"Home Assistant token": readHATokenFile,
-		"Grafana token":        readGrafanaTokenFile,
-		"TypeSafe key":         readTypeSafeKeyFile,
+		"NS API key":           secretReader("HOME_AGENT_NS_API_KEY_FILE", "key"),
+		"Home Assistant token": secretReader("HOME_AGENT_HA_TOKEN_FILE", "token"),
+		"Grafana token":        secretReader("HOME_AGENT_GRAFANA_TOKEN_FILE", "token"),
+		"TypeSafe key":         secretReader("HOME_AGENT_TYPESAFEAI_KEY_FILE", "key"),
 		"assistant mailbox secret": func(path string) (string, error) {
 			return readAssistantMailSecretFile("HOME_AGENT_ASSISTANT_MAIL_REFRESH_TOKEN_FILE", path)
 		},
@@ -33,4 +33,8 @@ func TestSecretFilesLoadWhateverTheirModeBits(t *testing.T) {
 			}
 		})
 	}
+}
+
+func secretReader(name, kind string) func(string) (string, error) {
+	return func(path string) (string, error) { return readSecretFile(name, kind, path) }
 }
