@@ -216,7 +216,7 @@ func ReportText(ctx context.Context, task Task) string {
 	case InterruptedTwiceText.In(locale.English):
 		result = InterruptedTwiceText.Format(ctx)
 	default:
-		for _, reply := range []locale.Text{turn.TimeoutReply, turn.UnavailableReply, turn.QuotaReply, turn.ReconnectReply, turn.NotConnectedReply} {
+		for _, reply := range []locale.Text{turn.TimeoutReply, turn.StalledReply, turn.UnavailableReply, turn.QuotaReply, turn.ReconnectReply, turn.NotConnectedReply} {
 			if task.Result == reply.In(locale.English) {
 				result = reply.Format(ctx)
 			}

@@ -483,6 +483,37 @@ func (s *Store) TransitionScheduledRun(ctx context.Context, runID, from, to, rep
 	return affectedOne(result, "changed scheduled run")
 }
 
+func (s *Store) ScheduledRunFailures(ctx context.Context, jobID string, errorKinds []string) (int, bool, error) {
+	if s == nil || s.db == nil {
+		return 0, false, fmt.Errorf("count scheduled run failures: SQLite store is not open")
+	}
+	if len(errorKinds) == 0 {
+		return 0, false, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(errorKinds)), ", ")
+	arguments := make([]any, 0, len(errorKinds)+3)
+	arguments = append(arguments, jobID)
+	for _, kind := range errorKinds {
+		arguments = append(arguments, kind)
+	}
+	arguments = append(arguments, jobID, schedule.QuietReason)
+	var failures int
+	var told bool
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*), COALESCE(MAX(status <> 'skipped'), 0) FROM schedule_runs
+		 WHERE job_id = ? AND status IN ('ready', 'delivered', 'skipped') AND error_kind IN (`+placeholders+`)
+		 AND scheduled_for > COALESCE((
+		     SELECT MAX(scheduled_for) FROM schedule_runs
+		     WHERE job_id = ? AND ((status IN ('ready', 'delivered') AND error_kind IS NULL) OR (status = 'skipped' AND error_kind = ?))
+		 ), '')`,
+		arguments...,
+	).Scan(&failures, &told); err != nil {
+		return 0, false, fmt.Errorf("count scheduled run failures: %w", err)
+	}
+	return failures, told, nil
+}
+
 func (s *Store) RecoverScheduledRuns(ctx context.Context, reply, errorKind string, now time.Time) (int, error) {
 	if s == nil || s.db == nil {
 		return 0, fmt.Errorf("recover scheduled runs: SQLite store is not open")

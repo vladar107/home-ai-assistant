@@ -1202,13 +1202,17 @@ records, `intake.scan.done` sums up a check with counts of what it recorded,
 dropped, offered, kept waiting, and its stalls, `intake.scan.unreadable` a reply
 that was not the JSON asked for (the run fails and records nothing; a second one
 in a row skips that stretch of mail and tells the user once),
+`intake.scan.failed` a storage error that ended the check,
 `intake.scan.refused` a follow-up its builder refused, such as a reminder time
 already past or one agent watch more than the cap, `intake.scan.lost` a
 follow-up dropped because an earlier check failed while offering it, and
 `intake.scan.offer_failed` or `intake.scan.undelivered` a card that could not be
-stored or sent. Logs carry IDs and counts, never record text. Turning Inbox
-intake off forgets where it read to, the waiting follow-ups, and the notes, so
-turning it on again reads the last day with no preferences.
+stored or sent. A failed check that the next one makes up for sends nothing until
+the third in a row; until then it shows as `schedule.run.skipped` with `timeout`,
+`runtime`, `tool_provider`, `handler`, or `unreadable` as its reason. Logs carry
+IDs and counts, never record text. Turning Inbox intake off forgets where it read
+to, the waiting follow-ups, and the notes, so turning it on again reads the last
+day with no preferences.
 
 ### Loose ends
 

@@ -174,8 +174,8 @@ func TestAParcelNoticeAFailedCheckCouldNotKeepIsToldByTheNext(t *testing.T) {
 	run := func() (schedule.Result, error) {
 		return jobType.Handler.Run(t.Context(), schedule.Occurrence{PrincipalID: "alice", JobID: "job", JobName: "Inbox", ScheduledFor: parcelNow, Location: time.UTC})
 	}
-	if _, err := run(); err == nil {
-		t.Fatal("the check kept the record it could not keep")
+	if failed, err := run(); err != nil || failed.ErrorKind != schedule.ErrorKindHandler || !failed.NextRunCatchesUp {
+		t.Fatalf("the check that could not keep the record = %+v %v, want a failure the next one makes up for", failed, err)
 	}
 	if followed, err := f.store.ListParcels(t.Context(), "alice"); err != nil || len(followed) != 0 {
 		t.Fatalf("the failed check followed %+v %v", followed, err)
@@ -233,8 +233,8 @@ func TestInboxCheckDropsAFollowUpHoldingTheUsersOwnDetails(t *testing.T) {
 		t.Fatalf("record = %+v %v %v", record, found, err)
 	}
 
-	if _, err := run(failingDetails{}, "m2"); err == nil {
-		t.Fatal("a check that could not read the details succeeded")
+	if failed, err := run(failingDetails{}, "m2"); err != nil || failed.ErrorKind != schedule.ErrorKindHandler || !failed.NextRunCatchesUp {
+		t.Fatalf("a check that could not read the details = %+v %v, want a failure the next one makes up for", failed, err)
 	}
 	if _, found, err := f.store.LoadIntakeRecordBySource(t.Context(), "alice", intake.SourceMail, "alice@example.com/m2"); err != nil || found {
 		t.Fatalf("a check that could not read the details kept a record: %v %v", found, err)

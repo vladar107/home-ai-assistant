@@ -281,7 +281,7 @@ func sectionsText(ctx context.Context, sections []Section, principalID string) s
 
 func FailureReply(ctx context.Context, err error) (string, string) {
 	if errors.Is(err, agentruntime.ErrStalled) {
-		return TimeoutReply.Format(ctx), ErrorKindTimeout
+		return StalledReply.Format(ctx), ErrorKindTimeout
 	}
 	var providerErr *agentruntime.ProviderError
 	if errors.As(err, &providerErr) {

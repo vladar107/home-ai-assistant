@@ -35,6 +35,7 @@ var (
 	BusyReply         = locale.T("I am still working on your previous message. You can wait for it or use /cancel.", "Я всё ещё работаю над твоим предыдущим сообщением. Можно дождаться ответа или воспользоваться /cancel.")
 	InterruptedReply  = locale.T("The previous response was interrupted by a restart, so I did not retry it. Please send it again if you still need it.", "Предыдущий ответ был прерван перезапуском и повторно не запускался. Отправь сообщение ещё раз, если оно всё ещё нужно.")
 	TimeoutReply      = turn.TimeoutReply
+	StalledReply      = turn.StalledReply
 	UnavailableReply  = turn.UnavailableReply
 	QuotaReply        = turn.QuotaReply
 	ReconnectReply    = turn.ReconnectReply
@@ -782,9 +783,12 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 			s.recordTurnMetrics(turnCtx, request.PrincipalID, safetyChecks, result, tools, switches.WebSearch, hint)
 		}
 		switch {
-		case errors.Is(turnCtx.Err(), context.DeadlineExceeded) || errors.Is(runErr, agentruntime.ErrStalled):
+		case errors.Is(turnCtx.Err(), context.DeadlineExceeded):
 			errorKind = ErrorKindTimeout
 			reply = TimeoutReply.Format(ctx)
+		case errors.Is(runErr, agentruntime.ErrStalled):
+			errorKind = ErrorKindTimeout
+			reply = StalledReply.Format(ctx)
 		case errors.Is(turnCtx.Err(), context.Canceled):
 			s.removeCard(request)
 			endTurn("cancelled", "cancelled")

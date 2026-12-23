@@ -44,8 +44,14 @@ const (
 	// session that can still resume keeps resolving.
 	placeholderRetention = 120 * 24 * time.Hour
 
-	quietReason = "quiet"
+	// Ends a run that had nothing to tell.
+	QuietReason = "quiet"
+
+	// Failures in a row that the next run makes up for before the user hears of them.
+	toldFailures = 3
 )
+
+var catchUpErrorKinds = []string{turn.ErrorKindTimeout, turn.ErrorKindRuntime, turn.ErrorKindToolProvider, ErrorKindHandler, ErrorKindUnreadable}
 
 // Stored in English and shown in the user's language when the run is delivered.
 var (
@@ -193,6 +199,8 @@ const (
 	runRecovered     = "recovered"
 	runSkipped       = "skipped"
 	runQuiet         = "quiet"
+	// Counted as failed, but no reply was sent.
+	runFailedQuietly = "failed_quietly"
 )
 
 type Telemetry interface {
@@ -248,6 +256,10 @@ func (s *Service) recordRun(ctx context.Context, run Run, outcome string) {
 		case run.ErrorKind != "":
 			outcome = runFailed
 		}
+	}
+	if outcome == runFailedQuietly {
+		s.telemetry.RecordScheduleRun(ctx, run.PrincipalID, runFailed)
+		return
 	}
 	s.telemetry.RecordScheduleRun(ctx, run.PrincipalID, outcome)
 	if outcome == runSkipped || outcome == runQuiet {
@@ -719,17 +731,22 @@ func (s *Service) execute(ctx context.Context, run Run) (Run, bool) {
 		return run, false
 	}
 	if err != nil {
-		result = Result{Text: FailedText, ErrorKind: "handler"}
+		result = Result{Text: FailedText, ErrorKind: ErrorKindHandler}
 	}
 	if result.Quiet && result.ErrorKind == "" {
 		if !run.Manual {
-			s.skip(ctx, run, StatusRunning, quietReason)
+			s.skip(ctx, run, StatusRunning, QuietReason)
 			return run, false
 		}
 		result = Result{Text: QuietManualText}
 	}
 	if strings.TrimSpace(result.Text) == "" {
 		result = Result{Text: FailedText, ErrorKind: "empty"}
+	}
+	if result.NextRunCatchesUp && slices.Contains(catchUpErrorKinds, result.ErrorKind) && !run.Manual && !s.tellFailure(ctx, run) {
+		s.logCompleted(ctx, run, result.ErrorKind, began)
+		s.skip(ctx, run, StatusRunning, result.ErrorKind)
+		return run, false
 	}
 	saved, err := s.repository.TransitionScheduledRun(ctx, run.ID, StatusRunning, StatusReady, result.Text, result.ErrorKind, s.now())
 	if err != nil || !saved {
@@ -738,21 +755,35 @@ func (s *Service) execute(ctx context.Context, run Run) (Run, bool) {
 		}
 		return run, false
 	}
-	outcome := "success"
-	if result.ErrorKind != "" {
-		outcome = "error"
-	}
-	s.logger.InfoContext(ctx, "schedule.run.completed",
-		"principal_id", run.PrincipalID, "job_id", run.JobID, "job_type", run.JobType,
-		"manual", run.Manual, "outcome", outcome, "error_kind", result.ErrorKind,
-		"duration_ms", time.Since(began).Milliseconds(),
-	)
+	s.logCompleted(ctx, run, result.ErrorKind, began)
 	if finding != nil {
 		// The condition's value reaches the report through the run's turn or text.
 		result.Private, result.External = result.Private || finding.Private, result.External || finding.External
 	}
 	run.Status, run.Reply, run.ErrorKind, run.Private, run.External = StatusReady, result.Text, result.ErrorKind, result.Private, result.External
 	return run, true
+}
+
+func (s *Service) logCompleted(ctx context.Context, run Run, errorKind string, began time.Time) {
+	outcome := "success"
+	if errorKind != "" {
+		outcome = "error"
+	}
+	s.logger.InfoContext(ctx, "schedule.run.completed",
+		"principal_id", run.PrincipalID, "job_id", run.JobID, "job_type", run.JobType,
+		"manual", run.Manual, "outcome", outcome, "error_kind", errorKind,
+		"duration_ms", time.Since(began).Milliseconds(),
+	)
+}
+
+// Failures that cannot be counted are told, so a lasting one never stays hidden.
+func (s *Service) tellFailure(ctx context.Context, run Run) bool {
+	failures, told, err := s.repository.ScheduledRunFailures(ctx, run.JobID, catchUpErrorKinds)
+	if err != nil {
+		s.logRunError(ctx, run, "count_failures", err)
+		return true
+	}
+	return !told && failures+1 >= toldFailures
 }
 
 // A check that fails lets the run go ahead with that said, so a reminder is never lost to it.
@@ -892,7 +923,7 @@ func userReportText(ctx context.Context, run Run) string {
 		{InterruptedText, interruptedMessage}, {FailedText, failedMessage}, {QuietManualText, quietManualMessage},
 		{MissedText, missedMessage}, {OneTimeInterruptedText, oneTimeInterruptedMessage},
 		{turn.NotConnectedReply.In(locale.English), turn.NotConnectedReply}, {turn.UnavailableReply.In(locale.English), turn.UnavailableReply},
-		{turn.TimeoutReply.In(locale.English), turn.TimeoutReply},
+		{turn.TimeoutReply.In(locale.English), turn.TimeoutReply}, {turn.StalledReply.In(locale.English), turn.StalledReply},
 	} {
 		if text == fixed.english {
 			return fixed.message.Format(ctx)
@@ -924,8 +955,11 @@ func (s *Service) skip(ctx context.Context, run Run, from, reason string) {
 	}
 	s.removeCard(run)
 	outcome := runSkipped
-	if reason == quietReason {
+	switch {
+	case reason == QuietReason:
 		outcome = runQuiet
+	case slices.Contains(catchUpErrorKinds, reason):
+		outcome = runFailedQuietly
 	}
 	s.recordRun(ctx, run, outcome)
 	s.logger.InfoContext(ctx, "schedule.run.skipped", "principal_id", run.PrincipalID, "job_id", run.JobID, "reason", reason)

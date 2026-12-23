@@ -19,11 +19,15 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/schedule"
 	"github.com/vladar107/home-ai-assistant/internal/thread"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
+	"github.com/vladar107/home-ai-assistant/internal/turn"
 	"github.com/vladar107/home-ai-assistant/internal/watch"
 )
 
 const (
 	InboxHeading = "From your inbox"
+	// Apart from the unreadable reply before it, because the user is told of the skipped mail and not
+	// that the check keeps failing.
+	errorKindMailSkipped = "mail_skipped"
 	// Nobody waits for an inbox card, so it outlasts a chat turn's.
 	InboxLifetime = 24 * time.Hour
 
@@ -328,7 +332,7 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 	started := s.stamp()
 	readable, err := r.config.Mail.MailReadable(ctx, principalID)
 	if err != nil {
-		return schedule.Result{}, err
+		return r.failed(ctx, principalID, err)
 	}
 	if !readable {
 		if occurrence.Manual {
@@ -338,7 +342,7 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 	}
 	since, stalls, found, err := s.repository.InboxReadUntil(ctx, principalID)
 	if err != nil {
-		return schedule.Result{}, err
+		return r.failed(ctx, principalID, err)
 	}
 	if !found {
 		since = started.Add(-firstLookBack)
@@ -353,39 +357,40 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 	}
 	parcels, err := s.parcelsOn(ctx, principalID)
 	if err != nil {
-		return schedule.Result{}, err
+		return r.failed(ctx, principalID, err)
 	}
 	calls := &tools.CallLog{}
 	message := prompt.ScheduledScan(occurrence.JobName, occurrence.ScheduledFor, location, ScanPrompt(since.Add(-readOverlap), location, parcels, schedule.Notes(occurrence.Config), locale.From(ctx)))
 	text, errorKind, err := r.config.Checker.RunCheck(tools.WithCallLog(tools.WithCallBudget(ctx, scanBudget), calls), principalID, message)
 	if err != nil {
-		return schedule.Result{}, err
+		return r.failed(ctx, principalID, err)
 	}
 	if errorKind != "" {
-		return schedule.Result{Text: text, ErrorKind: errorKind}, nil
+		catchesUp := errorKind == turn.ErrorKindTimeout || errorKind == turn.ErrorKindRuntime || errorKind == turn.ErrorKindToolProvider
+		return schedule.Result{Text: text, ErrorKind: errorKind, NextRunCatchesUp: catchesUp}, nil
 	}
 	reply, ok := decodeScan(text)
 	if !ok {
 		s.logger.WarnContext(ctx, "intake.scan.unreadable", "principal_id", principalID, "job_id", occurrence.JobID, "stalls", stalls+1)
 		if stalls+1 < maximumStalls {
 			if err := s.repository.RecordInboxReadUntil(ctx, principalID, since, stalls+1); err != nil {
-				return schedule.Result{}, err
+				return r.failed(ctx, principalID, err)
 			}
-			return schedule.Result{Text: schedule.FailedText, ErrorKind: "unreadable"}, nil
+			return schedule.Result{Text: schedule.FailedText, ErrorKind: schedule.ErrorKindUnreadable, NextRunCatchesUp: true}, nil
 		}
 		// Mail that keeps the check from answering, such as a message written to, is skipped
 		// rather than tried every hour.
 		if err := s.repository.RecordInboxReadUntil(ctx, principalID, started, 0); err != nil {
-			return schedule.Result{}, err
+			return r.failed(ctx, principalID, err)
 		}
-		return schedule.Result{Text: skippedText(ctx, since, started, location), ErrorKind: "unreadable"}, nil
+		return schedule.Result{Text: skippedText(ctx, since, started, location), ErrorKind: errorKindMailSkipped}, nil
 	}
 
 	if err := r.record(ctx, principalID, reply, calls, started, location, parcels, &done); err != nil {
-		return schedule.Result{}, err
+		return r.failedAfter(ctx, principalID, done, err)
 	}
 	if err := r.offer(ctx, principalID, &done); err != nil {
-		return schedule.Result{}, err
+		return r.failedAfter(ctx, principalID, done, err)
 	}
 	until, stalled := readTo(reply, calls, since, started, &done)
 	if stalled {
@@ -398,7 +403,7 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 		stalls = 0
 	}
 	if err := s.repository.RecordInboxReadUntil(ctx, principalID, until, stalls); err != nil {
-		return schedule.Result{}, err
+		return r.failedAfter(ctx, principalID, done, err)
 	}
 	s.logger.InfoContext(ctx, "intake.scan.done", "principal_id", principalID, "job_id", occurrence.JobID, "recorded", len(done.created),
 		"dropped_messages", done.droppedMessages, "dropped_details", done.droppedDetails, "refused", done.refused, "offered", done.offered,
@@ -408,6 +413,23 @@ func (r scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 		return schedule.Result{Quiet: true}, nil
 	}
 	return schedule.Result{Text: summary, External: true}, nil
+}
+
+// For a check that failed before it stored any news, so the next one reads the same mail.
+func (r scan) failed(ctx context.Context, principalID string, err error) (schedule.Result, error) {
+	if ctx.Err() != nil {
+		return schedule.Result{}, err
+	}
+	r.service.logger.WarnContext(ctx, "intake.scan.failed", "principal_id", principalID, "error", err)
+	return schedule.Result{Text: schedule.FailedText, ErrorKind: schedule.ErrorKindHandler, NextRunCatchesUp: true}, nil
+}
+
+// The next check passes over mail already recorded and follow-ups already dropped, so a failure that
+// loses such news is reported.
+func (r scan) failedAfter(ctx context.Context, principalID string, done outcome, err error) (schedule.Result, error) {
+	result, err := r.failed(ctx, principalID, err)
+	result.NextRunCatchesUp = result.NextRunCatchesUp && len(done.created) == 0 && done.expired == 0 && done.lost == 0
+	return result, err
 }
 
 func readTo(reply scanReply, calls *tools.CallLog, since, started time.Time, done *outcome) (time.Time, bool) {

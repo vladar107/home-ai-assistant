@@ -218,7 +218,7 @@ func unwatchedReply(ctx, turnCtx context.Context, result agentruntime.RunResult,
 	switch {
 	case ctx.Err() != nil:
 		return ScheduledReply{}, ctx.Err()
-	case errors.Is(turnCtx.Err(), context.DeadlineExceeded) || errors.Is(runErr, agentruntime.ErrStalled):
+	case errors.Is(turnCtx.Err(), context.DeadlineExceeded):
 		return ScheduledReply{Text: TimeoutReply.Format(ctx), ErrorKind: "timeout"}, nil
 	case runErr != nil || strings.TrimSpace(result.Final) == "":
 		reply, kind := FailureReply(ctx, runErr)

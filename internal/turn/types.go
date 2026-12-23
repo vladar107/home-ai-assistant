@@ -35,6 +35,7 @@ func TurnErrorKinds() []string {
 
 var (
 	TimeoutReply      = locale.T("That response took too long. Please try again with a smaller request.", "Ответ занял слишком много времени. Попробуй ещё раз с более коротким запросом.")
+	StalledReply      = locale.T("The model did not respond. Please try again later.", "Модель не ответила. Попробуй ещё раз позже.")
 	UnavailableReply  = locale.T("I could not complete that response. /status and /privacy are still available.", "Не удалось завершить ответ. Команды /status и /privacy по-прежнему доступны.")
 	QuotaReply        = locale.T("Your model subscription has reached its usage limit. Please try again later.", "Твоя подписка на модель достигла лимита использования. Попробуй позже.")
 	ReconnectReply    = locale.T("Your model subscription is not connected or has expired. Reconnect it and try again.", "Твоя подписка на модель не подключена или истекла. Подключи её заново и попробуй ещё раз.")

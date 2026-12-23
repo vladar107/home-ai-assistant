@@ -841,8 +841,9 @@ command line.
 A model-turn run whose reply is only `[nothing-to-add]` ends as `skipped` with
 reason `quiet`: nothing is sent and no report is kept. Its message allows that
 only when the job's instructions ask to report on a condition that does not
-hold; a failed run still reports. A manual Run now that ends quiet answers
-"Nothing to report right now". Heads-up is a per-user switch in `/settings` that
+hold; a failed run still reports, except an inbox check the next one makes up for
+(see Content intake). A manual Run now that ends quiet answers "Nothing to report
+right now". Heads-up is a per-user switch in `/settings` that
 creates an ordinary model-turn job with a built-in prompt at 07:30 each morning
 in the default zone, under an ID derived from the principal, so the switch finds
 the job however it was renamed, paused, or deleted in conversation. Its runs
@@ -1846,8 +1847,17 @@ received time and whether the message was unread at that moment, with its
 account and ID. Gmail's `IMPORTANT` label is neither a filter nor a hint. With messages left, or the budget
 spent, the next check starts at the newest such time, never at one the model
 reports. A run that cannot move on, or whose reply is not the JSON asked for,
-counts a stall; the first unreadable reply sends the failure notice, and the
-second stall in a row skips the window and says so once.
+counts a stall; the first unreadable reply is a failure the next check makes up
+for, and the second stall in a row skips the window and says so once.
+
+A check that fails leaves the read position alone, so the next one reads the same
+mail. For a timeout, a silent model, a runtime or storage error, and a first
+unreadable reply it returns `schedule.Result.NextRunCatchesUp`, and the scheduler
+skips such a run, with its error kind stored, until the third in a row, which it
+reports once (`ScheduledRunFailures` counts them from `schedule_runs`). A run
+without an error starts the count again. A run started by hand, a usage limit, a
+missing subscription, and a failure after news was stored or a follow-up dropped
+are always reported. A skipped failure still counts as `failed` in the run metric.
 
 Each message carries a `priority`. `action` means the user must do something and
 needs `action_required`; `update` is important news about something already in

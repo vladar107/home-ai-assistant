@@ -122,6 +122,9 @@ type Repository interface {
 	ScheduledRuns(ctx context.Context, statuses ...string) ([]Run, error)
 	// A terminal status clears the stored reply; ready stores it.
 	TransitionScheduledRun(ctx context.Context, runID, from, to, reply, errorKind string, now time.Time) (bool, error)
+	// Counts the job's runs that ended with one of these error kinds since its last run without an
+	// error; told is set when one of them was reported or waits to be.
+	ScheduledRunFailures(ctx context.Context, jobID string, errorKinds []string) (failures int, told bool, err error)
 	SaveScheduledRunProgress(ctx context.Context, runID string, chunks int, messages []Sent, now time.Time) error
 	RecoverScheduledRuns(ctx context.Context, reply, errorKind string, now time.Time) (int, error)
 	// Keeps a job while any of its runs is still open.
@@ -169,8 +172,13 @@ type ConditionResult struct {
 	External bool
 }
 
-// A failed run still delivers its text, so the owner learns of it. ErrorKind is a short word for
-// logs, empty for success.
+const (
+	ErrorKindHandler    = "handler"
+	ErrorKindUnreadable = "unreadable"
+)
+
+// A failed run still delivers its text, so the owner learns of it, unless NextRunCatchesUp holds it
+// back. ErrorKind is a short word for logs, empty for success.
 type Result struct {
 	Text      string
 	ErrorKind string
@@ -179,6 +187,8 @@ type Result struct {
 	// The run read outside content, such as web pages or third-party tool results.
 	External bool
 	Quiet    bool
+	// The next run makes up for this failure, so the user hears of it only when it keeps happening.
+	NextRunCatchesUp bool
 }
 
 type Handler interface {

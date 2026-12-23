@@ -94,6 +94,7 @@ type runtimeCall struct {
 	ctx     context.Context
 	sink    agentruntime.EventSink
 	answer  chan agentruntime.RunResult
+	fail    chan error
 }
 
 type controlledRuntime struct{ calls chan runtimeCall }
@@ -103,11 +104,13 @@ func newControlledRuntime() *controlledRuntime {
 }
 
 func (r *controlledRuntime) Run(ctx context.Context, request agentruntime.RunRequest, sink agentruntime.EventSink) (agentruntime.RunResult, error) {
-	call := runtimeCall{request: request, ctx: ctx, sink: sink, answer: make(chan agentruntime.RunResult, 1)}
+	call := runtimeCall{request: request, ctx: ctx, sink: sink, answer: make(chan agentruntime.RunResult, 1), fail: make(chan error, 1)}
 	r.calls <- call
 	select {
 	case result := <-call.answer:
 		return result, nil
+	case err := <-call.fail:
+		return agentruntime.RunResult{}, err
 	case <-ctx.Done():
 		return agentruntime.RunResult{Response: "late answer after cancellation"}, nil
 	}
