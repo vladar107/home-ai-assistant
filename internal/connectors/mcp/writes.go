@@ -25,6 +25,8 @@ const (
 	nestedValueRunes = 300
 	keyRunes         = 64
 	verbRunes        = 32
+	titleRunes       = 160
+	toolNameRunes    = 80
 )
 
 // These texts never carry what the server said.
@@ -35,6 +37,7 @@ const (
 	textWriteRefused = "The service refused the change; nothing is known to have been done."
 	textWriteDone    = "The service carried out the change."
 	textWriteUnknown = "The service's answer to the change was lost, so it may or may not have been made; the user should check before asking again."
+	textReadFirst    = "Nothing was proposed yet: this call names an item only by an ID, so the user could not tell what they confirm. Read the item with this service's tools, then make the call again. If its name still cannot be found, make the same call again."
 	textUnreadable   = "The proposed change could not be read; nothing was done."
 	textNestedLong   = "An object or array argument must be at most 300 characters as compact JSON, so the user can read it whole before confirming."
 )
@@ -49,6 +52,8 @@ var (
 	userWriteRefused    = locale.T("%s refused the change; nothing is known to have been done.", "%s отклонил изменение; насколько известно, ничего не сделано.")
 	userWriteUnknown    = locale.T("%s did not answer in time; check whether the change was made before asking again.", "%s не ответил вовремя; проверь, сделано ли изменение, прежде чем просить снова.")
 	userWriteFailed     = locale.T("%s could not carry out the change.", "%s не смог выполнить изменение.")
+	userDeletes         = locale.T("Deletes or overwrites data; this may not be reversible.", "Удаляет или перезаписывает данные; отменить это, возможно, не получится.")
+	userDeletesShort    = locale.T("deletes data", "удаляет данные")
 	userWriteUnreadable = locale.T("The proposed change could not be read; nothing was done.", "Не удалось прочитать предложенное изменение; ничего не сделано.")
 )
 
@@ -59,12 +64,17 @@ type Proposer interface {
 	Act(context.Context, string, approval.Proposal) (string, error)
 }
 
-var _ approval.Executor = (*provider)(nil)
+var (
+	_ approval.Executor       = (*provider)(nil)
+	_ approval.PrefixExecutor = (*provider)(nil)
+)
 
 type proposedCall struct {
 	Arguments  json.RawMessage `json:"arguments"`
 	Schema     string          `json:"schema"`
 	Suggestion bool            `json:"suggestion,omitempty"`
+	// The card warned that the call deletes.
+	Deletes bool `json:"deletes,omitempty"`
 }
 
 func (s *Service) Executors() []approval.Executor {
@@ -73,7 +83,7 @@ func (s *Service) Executors() []approval.Executor {
 	}
 	var executors []approval.Executor
 	for _, p := range s.providers {
-		if len(p.ActionTools()) > 0 {
+		if len(p.ActionTools()) > 0 || p.ActionPrefix() != "" {
 			executors = append(executors, p)
 		}
 	}
@@ -90,6 +100,14 @@ func (p *provider) ActionTools() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// The tools the catalog does not list are not known when executors are registered.
+func (p *provider) ActionPrefix() string {
+	if p.server.OnlyListed {
+		return ""
+	}
+	return toolNamePrefix + p.server.Name + "_"
 }
 
 // Lets a proposal tell that the tool changed.
@@ -128,17 +146,30 @@ func (p *provider) propose(ctx context.Context, principalID string, call tools.C
 	if len(bytes.TrimSpace(arguments)) == 0 {
 		arguments = json.RawMessage(`{}`)
 	}
-	lines, err := argumentLines(arguments)
+	items := p.itemNotes(ctx, principalID)
+	lines, err := argumentLines(arguments, items.note)
 	if err != nil {
 		return tools.Result{Text: err.Error(), IsError: true}, nil
 	}
-	stored, err := json.Marshal(proposedCall{Arguments: arguments, Schema: schemaHash(tool.definition.InputSchema)})
+	if items.askToRead(call.Name) {
+		return tools.Result{Text: textReadFirst, IsError: true}, nil
+	}
+	stored, err := json.Marshal(proposedCall{Arguments: arguments, Schema: schemaHash(tool.definition.InputSchema), Deletes: tool.deletes})
 	if err != nil {
 		return tools.Result{Text: textNotProposed, IsError: true}, nil
 	}
-	summary := strings.Join(append([]string{p.server.Title + ": " + tool.remote}, lines...), "\n")
+	action := p.server.Title + ": " + clip.Runes(printable(lineBreaks.Replace(tool.remote), false), toolNameRunes)
+	head, title := []string{action}, action
+	if tool.deletes {
+		head = append(head, userDeletes.Format(ctx))
+		title += " (" + userDeletesShort.Format(ctx) + ")"
+	}
+	if len(items.found) > 0 {
+		title += " \u2014 " + strings.Join(items.found, ", ")
+	}
+	summary := strings.Join(append(head, lines...), "\n")
 	proposal := approval.Proposal{
-		Tool: call.Name, Arguments: stored, Summary: summary,
+		Tool: call.Name, Arguments: stored, Summary: summary, Title: clip.Runes(title, titleRunes),
 		Intent: approval.Intent{Verb: verbOf(tool.remote), TargetKind: p.server.Title},
 	}
 	if _, err := s.proposer.Propose(ctx, principalID, proposal); err != nil {
@@ -157,8 +188,8 @@ var (
 )
 
 // A string's further lines are indented so they cannot pass for another member, and a repeated key
-// is refused because only one of its values would be sent.
-func argumentLines(arguments json.RawMessage) ([]string, error) {
+// is refused because only one of its values would be sent. A nil note adds nothing to the values.
+func argumentLines(arguments json.RawMessage, note func(key string, value json.RawMessage) string) ([]string, error) {
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.UseNumber()
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
@@ -183,6 +214,9 @@ func argumentLines(arguments json.RawMessage) ([]string, error) {
 		readable, err := readableValue(value)
 		if err != nil {
 			return nil, err
+		}
+		if note != nil {
+			readable += note(key, value)
 		}
 		lines = append(lines, readableKey(key)+": "+readable)
 	}
@@ -259,8 +293,7 @@ func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) 
 	if name := p.projectTool(); name != "" && record.Tool == name {
 		return p.storeProject(ctx, record)
 	}
-	remote, found := p.remote[record.Tool]
-	if !p.writes[record.Tool] || !found {
+	if _, listed := p.remote[record.Tool]; !p.writes[record.Tool] && (listed || p.server.OnlyListed) {
 		return approval.Outcome{}, writeFailure("tool_gone", textToolGone, userWriteGone.Format(ctx, p.server.Title))
 	}
 	if !p.server.Allows(principalID) {
@@ -288,17 +321,17 @@ func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) 
 	if err != nil {
 		return approval.Outcome{}, p.replayFailure(ctx, principalID, err, false)
 	}
-	mapped, _ := mapTools(p.server, listed)
+	mapped, _ := s.mapTools(p.server, listed)
 	index := slices.IndexFunc(mapped, func(tool mappedTool) bool { return tool.definition.Name == record.Tool })
 	if index < 0 || mapped[index].definition.Risk != tools.RiskWrite {
 		s.dropList(listKey(principalID, p.server))
 		return approval.Outcome{}, writeFailure("tool_gone", textToolGone, userWriteGone.Format(ctx, p.server.Title))
 	}
-	if schemaHash(mapped[index].definition.InputSchema) != stored.Schema {
+	if schemaHash(mapped[index].definition.InputSchema) != stored.Schema || (mapped[index].deletes && !stored.Deletes) {
 		s.dropList(listKey(principalID, p.server))
 		return approval.Outcome{}, writeFailure("schema_changed", textSchemaChange, userSchemaChanged.Format(ctx))
 	}
-	result, err := client.CallTool(ctx, remote, stored.Arguments)
+	result, err := client.CallTool(ctx, mapped[index].remote, stored.Arguments)
 	rejected := stored.Suggestion && errors.Is(err, ErrProtocol) && ctx.Err() == nil
 	if err != nil && !rejected {
 		return approval.Outcome{}, p.replayFailure(ctx, principalID, err, true)
@@ -313,6 +346,7 @@ func (p *provider) ExecuteApproved(ctx context.Context, record approval.Record) 
 	if p.server.Auth == config.MCPAuthKey {
 		s.clearProblem(principalID, p.server)
 	}
+	s.namesFor(principalID, p.server.Name).remember(result.Texts(), s.now())
 	s.logger.InfoContext(ctx, "mcp.write.executed", "principal_id", principalID, "server", p.server.Name)
 	return approval.Outcome{Text: textWriteDone, UserText: userWriteDone.Format(ctx, p.server.Title)}, nil
 }

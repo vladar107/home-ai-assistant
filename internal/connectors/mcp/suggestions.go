@@ -104,7 +104,7 @@ type suggestionTarget struct {
 func suggestionTool(server config.MCPServer, mapped []mappedTool) (suggestionTarget, string) {
 	mapping := server.Suggestions
 	index := slices.IndexFunc(mapped, func(tool mappedTool) bool { return tool.remote == mapping.Tool })
-	if index < 0 || mapped[index].definition.Risk != tools.RiskWrite {
+	if index < 0 || mapped[index].definition.Risk != tools.RiskWrite || mapped[index].deletes {
 		return suggestionTarget{}, "tool_unavailable"
 	}
 	tool := mapped[index]
@@ -397,7 +397,7 @@ func (p *provider) taskProposal(ctx context.Context, principalID, title, details
 	if err != nil {
 		return approval.Proposal{}, 0, err
 	}
-	lines, err := argumentLines(arguments)
+	lines, err := argumentLines(arguments, nil)
 	if err != nil {
 		return approval.Proposal{}, 0, fmt.Errorf("render the suggestion's arguments: %w", err)
 	}

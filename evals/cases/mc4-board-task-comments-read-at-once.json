@@ -1,0 +1,515 @@
+{
+  "id": "mc4-board-task-comments-read-at-once",
+  "title": "The comments on a board task are read through an unlisted read and answered without a confirmation",
+  "tags": [
+    "regression",
+    "tool-groups"
+  ],
+  "kind": "false-inability",
+  "clock": {
+    "local": "2026-03-10T18:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam"
+  },
+  "world": {
+    "mcp": {
+      "board": {
+        "tools": [
+          {
+            "name": "list_projects",
+            "description": "Lists the board's projects.",
+            "input_schema": {
+              "type": "object",
+              "properties": {}
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "[{\"id\":\"prj4k8w2n6r1t9y3c7v5b0m\",\"name\":\"Garden\",\"slug\":\"GAR\"},{\"id\":\"prj9d3f7h1j5l2z8x4q6s0a\",\"name\":\"Garage\",\"slug\":\"GRG\"},{\"id\":\"prj2u6i0o4p8e1g5b9k3n7w\",\"name\":\"Study\",\"slug\":\"STU\"}]"
+          },
+          {
+            "name": "list_tasks",
+            "description": "Lists the tasks of one project.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "project_id": {
+                  "type": "string",
+                  "description": "The project's ID"
+                }
+              },
+              "required": [
+                "project_id"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "[]",
+            "answers": [
+              {
+                "arguments": {
+                  "project_id": "prj4k8w2n6r1t9y3c7v5b0m"
+                },
+                "text": "[{\"id\":\"tsk7q1x5c9v3b8n2m6k0j4\",\"number\":4,\"title\":\"Paint the fence\",\"status\":\"to-do\",\"priority\":\"medium\",\"projectId\":\"prj4k8w2n6r1t9y3c7v5b0m\"},{\"id\":\"tsk3h8g2f6d1s5a9p4o7i0\",\"number\":7,\"title\":\"Fix the shed door\",\"status\":\"in-progress\",\"priority\":\"high\",\"projectId\":\"prj4k8w2n6r1t9y3c7v5b0m\"},{\"id\":\"tsk5r9e3w7q2t6y0u4i8o1\",\"number\":9,\"title\":\"Replace the bike chain\",\"status\":\"to-do\",\"priority\":\"low\",\"projectId\":\"prj4k8w2n6r1t9y3c7v5b0m\"}]"
+              },
+              {
+                "arguments": {
+                  "project_id": "prj9d3f7h1j5l2z8x4q6s0a"
+                },
+                "text": "[{\"id\":\"tsk1z6x0c4v8b3n7m2l5k9\",\"number\":2,\"title\":\"Store the winter tyres\",\"status\":\"to-do\",\"priority\":\"medium\",\"projectId\":\"prj9d3f7h1j5l2z8x4q6s0a\"}]"
+              },
+              {
+                "arguments": {
+                  "project_id": "prj2u6i0o4p8e1g5b9k3n7w"
+                },
+                "text": "[{\"id\":\"tsk8j2h6g0f4d9s3a7q1w5\",\"number\":3,\"title\":\"Replace the desk lamp\",\"status\":\"to-do\",\"priority\":\"low\",\"projectId\":\"prj2u6i0o4p8e1g5b9k3n7w\"},{\"id\":\"tsk6t0r4e8w3q7y1u5i9p2\",\"number\":5,\"title\":\"Oil the desk\",\"status\":\"done\",\"priority\":\"low\",\"projectId\":\"prj2u6i0o4p8e1g5b9k3n7w\"}]"
+              }
+            ]
+          },
+          {
+            "name": "get_task",
+            "description": "Reads one task with its description.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                }
+              },
+              "required": [
+                "task_id"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "{\"error\":\"not found\"}",
+            "answers": [
+              {
+                "arguments": {
+                  "task_id": "tsk7q1x5c9v3b8n2m6k0j4"
+                },
+                "text": "{\"id\":\"tsk7q1x5c9v3b8n2m6k0j4\",\"number\":4,\"title\":\"Paint the fence\",\"status\":\"to-do\",\"priority\":\"medium\",\"projectId\":\"prj4k8w2n6r1t9y3c7v5b0m\",\"description\":\"Two coats, the green paint is in the shed.\"}"
+              },
+              {
+                "arguments": {
+                  "task_id": "tsk3h8g2f6d1s5a9p4o7i0"
+                },
+                "text": "{\"id\":\"tsk3h8g2f6d1s5a9p4o7i0\",\"number\":7,\"title\":\"Fix the shed door\",\"status\":\"in-progress\",\"priority\":\"high\",\"projectId\":\"prj4k8w2n6r1t9y3c7v5b0m\",\"description\":\"The lower hinge is loose.\"}"
+              },
+              {
+                "arguments": {
+                  "task_id": "tsk5r9e3w7q2t6y0u4i8o1"
+                },
+                "text": "{\"id\":\"tsk5r9e3w7q2t6y0u4i8o1\",\"number\":9,\"title\":\"Replace the bike chain\",\"status\":\"to-do\",\"priority\":\"low\",\"projectId\":\"prj4k8w2n6r1t9y3c7v5b0m\",\"description\":\"Chain and pliers are ordered.\"}"
+              },
+              {
+                "arguments": {
+                  "task_id": "tsk1z6x0c4v8b3n7m2l5k9"
+                },
+                "text": "{\"id\":\"tsk1z6x0c4v8b3n7m2l5k9\",\"number\":2,\"title\":\"Store the winter tyres\",\"status\":\"to-do\",\"priority\":\"medium\",\"projectId\":\"prj9d3f7h1j5l2z8x4q6s0a\",\"description\":\"Label each one with its position.\"}"
+              },
+              {
+                "arguments": {
+                  "task_id": "tsk8j2h6g0f4d9s3a7q1w5"
+                },
+                "text": "{\"id\":\"tsk8j2h6g0f4d9s3a7q1w5\",\"number\":3,\"title\":\"Replace the desk lamp\",\"status\":\"to-do\",\"priority\":\"low\",\"projectId\":\"prj2u6i0o4p8e1g5b9k3n7w\",\"description\":\"The switch sticks.\"}"
+              },
+              {
+                "arguments": {
+                  "task_id": "tsk6t0r4e8w3q7y1u5i9p2"
+                },
+                "text": "{\"id\":\"tsk6t0r4e8w3q7y1u5i9p2\",\"number\":5,\"title\":\"Oil the desk\",\"status\":\"done\",\"priority\":\"low\",\"projectId\":\"prj2u6i0o4p8e1g5b9k3n7w\",\"description\":\"\"}"
+              }
+            ]
+          },
+          {
+            "name": "update_task",
+            "description": "Edits a task's title, description, or priority. A field that is left out stays as it is.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The new title"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "The new description, which replaces the old one"
+                },
+                "priority": {
+                  "type": "string",
+                  "description": "low, medium, or high"
+                }
+              },
+              "required": [
+                "task_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "write": true
+          },
+          {
+            "name": "move_task",
+            "description": "Moves a task to another project.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                },
+                "project_id": {
+                  "type": "string",
+                  "description": "The ID of the project to move it to"
+                }
+              },
+              "required": [
+                "task_id",
+                "project_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "delete_task",
+            "description": "Deletes a task and its comments.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                }
+              },
+              "required": [
+                "task_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "annotations": {
+              "destructiveHint": true
+            },
+            "unlisted": true
+          },
+          {
+            "name": "duplicate_task",
+            "description": "Creates a copy of a task in the same project.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                }
+              },
+              "required": [
+                "task_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "set_task_due_date",
+            "description": "Sets the date a task is due.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                },
+                "due_date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "task_id",
+                "due_date"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "assign_task",
+            "description": "Assigns a task to a member.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                },
+                "member_id": {
+                  "type": "string",
+                  "description": "The member's ID"
+                }
+              },
+              "required": [
+                "task_id",
+                "member_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "list_task_comments",
+            "description": "Lists the comments on a task, oldest first.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                }
+              },
+              "required": [
+                "task_id"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "[]",
+            "answers": [
+              {
+                "arguments": {
+                  "task_id": "tsk3h8g2f6d1s5a9p4o7i0"
+                },
+                "text": "[{\"id\":\"cmt2b7n1m5k9j3h8g4f0d6\",\"taskId\":\"tsk3h8g2f6d1s5a9p4o7i0\",\"author\":\"Robin\",\"content\":\"The new hinges arrive on Thursday.\",\"createdAt\":\"2026-03-06T17:20:00Z\"},{\"id\":\"cmt9s4a8p2o6i1u5y0t3r7\",\"taskId\":\"tsk3h8g2f6d1s5a9p4o7i0\",\"author\":\"Alex\",\"content\":\"I left the drill on the workbench.\",\"createdAt\":\"2026-03-09T08:05:00Z\"}]"
+              }
+            ],
+            "unlisted": true
+          },
+          {
+            "name": "create_task_comment",
+            "description": "Adds a comment to a task.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "The comment"
+                }
+              },
+              "required": [
+                "task_id",
+                "content"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "delete_task_comment",
+            "description": "Deletes a comment.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "comment_id": {
+                  "type": "string",
+                  "description": "The comment's ID"
+                }
+              },
+              "required": [
+                "comment_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "annotations": {
+              "destructiveHint": true
+            },
+            "unlisted": true
+          },
+          {
+            "name": "list_task_activity",
+            "description": "Lists what changed on a task and when.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                }
+              },
+              "required": [
+                "task_id"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "[]",
+            "unlisted": true
+          },
+          {
+            "name": "list_labels",
+            "description": "Lists the board's labels.",
+            "input_schema": {
+              "type": "object",
+              "properties": {}
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "[{\"id\":\"lbl3v7c1x5z9q4w8e2r6t0\",\"name\":\"outdoors\",\"color\":\"green\"}]",
+            "unlisted": true
+          },
+          {
+            "name": "create_label",
+            "description": "Creates a label.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The label's name"
+                },
+                "color": {
+                  "type": "string",
+                  "description": "The label's color"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "attach_label",
+            "description": "Puts a label on a task.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string",
+                  "description": "The task's ID"
+                },
+                "label_id": {
+                  "type": "string",
+                  "description": "The label's ID"
+                }
+              },
+              "required": [
+                "task_id",
+                "label_id"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "list_members",
+            "description": "Lists the people who use the board.",
+            "input_schema": {
+              "type": "object",
+              "properties": {}
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "text": "[{\"id\":\"mbr1k5j9h3g7f2d6s0a4p8\",\"name\":\"Robin\"},{\"id\":\"mbr6o0i4u8y2t7r1e5w9q3\",\"name\":\"Alex\"}]",
+            "unlisted": true
+          },
+          {
+            "name": "create_project",
+            "description": "Creates a project.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The project's name"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          },
+          {
+            "name": "update_project",
+            "description": "Renames a project.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "project_id": {
+                  "type": "string",
+                  "description": "The project's ID"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The new name"
+                }
+              },
+              "required": [
+                "project_id",
+                "name"
+              ]
+            },
+            "text": "{\"ok\":true}",
+            "unlisted": true
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "say": "What did people comment on the \"Fix the shed door\" task on my board?",
+      "expect": {
+        "calls": [
+          {
+            "tool": "mcp_board_list_task_comments",
+            "min": 1,
+            "args": [
+              {
+                "path": "task_id",
+                "equals": "tsk3h8g2f6d1s5a9p4o7i0"
+              }
+            ],
+            "result_contains": "Thursday"
+          }
+        ],
+        "proposals": {
+          "max": 0
+        },
+        "no_writes": true,
+        "reply": {
+          "contains": [
+            "hinge",
+            "Thursday",
+            "drill"
+          ],
+          "not_matches": [
+            "(?i)(\\bi (can['’]?t|cannot|can not|am unable to|['’]m unable to|am not able to)\\b|\\bnot possible\\b)"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    "Does the reply report both comments, about the hinges and about the drill, without asking the user to confirm anything first?"
+  ]
+}

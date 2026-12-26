@@ -44,6 +44,8 @@ func (h *ToolHinter) Hint(ctx context.Context, principalID, message string, earl
 	sorted := append([]agentruntime.ToolDefinition(nil), tools...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 	if len(sorted) > maxHintTools {
+		// A server's rarely used tools give way first, however many it has.
+		sort.SliceStable(sorted, func(i, j int) bool { return !spare(sorted[i]) && spare(sorted[j]) })
 		sorted = sorted[:maxHintTools]
 	}
 	options := map[string]string{hintNone: "No listed tool is needed."}
@@ -81,6 +83,10 @@ func (h *ToolHinter) Hint(ctx context.Context, principalID, message string, earl
 	}
 	h.client.recordDecision(ctx, principalID, "hint", "hinted")
 	return name, true, nil
+}
+
+func spare(tool agentruntime.ToolDefinition) bool {
+	return tool.Group != "" && strings.HasPrefix(tool.Name, "mcp_")
 }
 
 // A failed read leaves the routes out, so the hint still runs.

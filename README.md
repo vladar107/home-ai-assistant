@@ -133,11 +133,12 @@ borrowed between users.
 - **MCP servers.** Tools of Model Context Protocol servers the operator lists in
   a catalog, such as a listings search, a price tracker, or a task board. Each
   user turns a server on in `/settings`, and connects their own key or signs in
-  where the server needs one; only the tools the catalog allowlists are offered.
-  Reads also reach agent watches ("tell me when this drops below €100"), and
-  their results count as outside content. The operator can mark a tool as a
-  write: every call of it becomes a proposal the user confirms from a card, and
-  `/settings` lists such tools apart from the reads. A catalog entry can also
+  where the server needs one. In chat all of a server's tools work: reads run at
+  once, and every change, deleting included, becomes a proposal the user confirms
+  from a card that names the item. The operator lists the tools to keep at hand,
+  and can hide a tool or restrict a server to its list. Listed reads also reach
+  agent watches ("tell me when this drops below €100"), and results count as
+  outside content. `/settings` shows reads and changes apart. A catalog entry can also
   send the weekly review's task suggestions to a write tool, as proposals for
   the project the user chose in chat; `/settings` shows that project and can
   clear it. A server the user may use but has not connected is named to the

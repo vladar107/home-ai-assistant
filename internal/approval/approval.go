@@ -245,6 +245,13 @@ type Executor interface {
 	ExecuteApproved(context.Context, Record) (Outcome, error)
 }
 
+// For an executor whose tools are not all known at startup. A tool another executor names exactly
+// stays with that executor.
+type PrefixExecutor interface {
+	// Empty when it owns no prefix.
+	ActionPrefix() string
+}
+
 // Not called when a proposal expires or is replaced; a failure never blocks the rejection.
 type Rejecter interface {
 	Rejected(context.Context, Record) error
@@ -405,6 +412,7 @@ type Service struct {
 	// principal's slow send holds no one else up.
 	proposing     map[string]*sync.Mutex
 	executors     map[string]Executor
+	prefixes      map[string]Executor
 	checker       IntentChecker
 	gate          IntentGate
 	exposure      Exposure
@@ -465,6 +473,7 @@ func NewService(cfg Config, repository Repository, deliverer Deliverer, logger *
 		sweepInterval: sweepInterval,
 		now:           now,
 		executors:     make(map[string]Executor),
+		prefixes:      make(map[string]Executor),
 		notices:       make(map[lane]notice),
 		continuations: make(map[lane]func(context.Context)),
 		intents:       make(map[string]Intent),
@@ -593,7 +602,29 @@ func (s *Service) RegisterExecutor(executor Executor) error {
 		}
 		s.executors[tool] = executor
 	}
+	if owner, ok := executor.(PrefixExecutor); ok && owner.ActionPrefix() != "" {
+		prefix := owner.ActionPrefix()
+		for taken := range s.prefixes {
+			if strings.HasPrefix(taken, prefix) || strings.HasPrefix(prefix, taken) {
+				return fmt.Errorf("register approval executor: prefix %q overlaps %q", prefix, taken)
+			}
+		}
+		s.prefixes[prefix] = executor
+	}
 	return nil
+}
+
+// The caller holds the lock.
+func (s *Service) executorLocked(tool string) (Executor, bool) {
+	if executor, bound := s.executors[tool]; bound {
+		return executor, true
+	}
+	for prefix, executor := range s.prefixes {
+		if strings.HasPrefix(tool, prefix) {
+			return executor, true
+		}
+	}
+	return nil, false
 }
 
 func (s *Service) Start(ctx context.Context) error {
@@ -688,7 +719,7 @@ func (s *Service) ProposeAll(ctx context.Context, principalID string, proposals 
 			return nil, fmt.Errorf("approval proposal is incomplete")
 		}
 		s.mu.Lock()
-		_, executable := s.executors[proposal.Tool]
+		_, executable := s.executorLocked(proposal.Tool)
 		s.mu.Unlock()
 		if !executable {
 			return nil, fmt.Errorf("approval proposal names a tool without an executor")
@@ -1316,7 +1347,7 @@ func (s *Service) ProposalPlace(ctx context.Context, principalID, approvalID str
 func (s *Service) notifyRejected(ctx context.Context, records []Record) {
 	for _, record := range records {
 		s.mu.Lock()
-		executor := s.executors[record.Tool]
+		executor, _ := s.executorLocked(record.Tool)
 		s.mu.Unlock()
 		rejecter, ok := executor.(Rejecter)
 		if !ok {
@@ -1352,7 +1383,7 @@ func (s *Service) finishPending(ctx context.Context, bundle []Record, status, re
 
 func (s *Service) execute(ctx context.Context, record Record) Record {
 	s.mu.Lock()
-	executor, bound := s.executors[record.Tool]
+	executor, bound := s.executorLocked(record.Tool)
 	s.mu.Unlock()
 	status, reason, outcome, userText := StatusFailed, ReasonNoExecutor, "", ""
 	if bound {
@@ -1496,7 +1527,8 @@ func (s *Service) rememberNotice(bundle []Record) {
 	defer s.mu.Unlock()
 	private := false
 	for _, record := range bundle {
-		executor, ok := s.executors[record.Tool].(PrivateExecutor)
+		bound, _ := s.executorLocked(record.Tool)
+		executor, ok := bound.(PrivateExecutor)
 		private = private || record.Outcome != "" && ok && executor.PrivateOutcomes()
 	}
 	s.notices[lane{bundle[0].PrincipalID, bundle[0].ThreadID}] = notice{text: text, private: private}

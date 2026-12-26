@@ -57,7 +57,8 @@ func (s *Service) previewable(ctx context.Context, bundle []Record) []Record {
 func (s *Service) previewer(tool string) (Previewer, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previewer, ok := s.executors[tool].(Previewer)
+	executor, _ := s.executorLocked(tool)
+	previewer, ok := executor.(Previewer)
 	return previewer, ok
 }
 

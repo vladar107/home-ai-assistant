@@ -161,7 +161,7 @@ func (s *Service) refresh(lifecycle context.Context, entry *listEntry, done chan
 	var mapped []mappedTool
 	dropped := 0
 	if err == nil {
-		mapped, dropped = mapTools(server, listed)
+		mapped, dropped = s.mapTools(server, listed)
 	}
 
 	entry.mu.Lock()

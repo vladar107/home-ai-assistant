@@ -52,6 +52,7 @@ const (
 	fakeKey           = "eval-fake-key"
 	maxMCPServers     = 12
 	maxMCPServerTools = 16
+	maxMCPOtherTools  = 64
 	unreachableURL    = "http://127.0.0.1:1"
 )
 
@@ -89,12 +90,12 @@ func validateMCP(raw json.RawMessage) error {
 		if err := mcpsim.Validate(seed); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		tools, err := mcpToolNames(seed)
+		listed, others, err := mcpTools(seed)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		if len(tools) == 0 || len(tools) > maxMCPServerTools {
-			return fmt.Errorf("%s: want 1 to %d tools, got %d", name, maxMCPServerTools, len(tools))
+		if len(listed)+others == 0 || len(listed) > maxMCPServerTools || others > maxMCPOtherTools {
+			return fmt.Errorf("%s: want 1 to %d listed tools and at most %d unlisted, got %d and %d", name, maxMCPServerTools, maxMCPOtherTools, len(listed), others)
 		}
 	}
 	return nil
@@ -108,16 +109,22 @@ func mcpSeeds(raw json.RawMessage) (map[string]json.RawMessage, error) {
 	return servers, nil
 }
 
-func mcpToolNames(seed json.RawMessage) ([]string, error) {
+func mcpTools(seed json.RawMessage) (listed []config.MCPTool, others int, err error) {
 	var parsed mcpsim.Seed
 	if err := simkit.Decode(seed, &parsed); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	names := make([]string, 0, len(parsed.Tools))
 	for _, tool := range parsed.Tools {
-		names = append(names, tool.Name)
+		switch {
+		case tool.Unlisted && tool.Write:
+			return nil, 0, fmt.Errorf("tool %q is unlisted, so its annotations say whether it writes", tool.Name)
+		case tool.Unlisted:
+			others++
+		default:
+			listed = append(listed, config.MCPTool{Name: tool.Name, Write: tool.Write})
+		}
 	}
-	return names, nil
+	return listed, others, nil
 }
 
 func startFake[S any](w *World, name string, start func(json.RawMessage) (S, error), closer func(S)) (S, bool, error) {
@@ -239,16 +246,13 @@ func (w *World) seedMCP(in *wiring.Inputs) error {
 			return fmt.Errorf("world.mcp.%s: %w", name, err)
 		}
 		w.closers = append(w.closers, fake.Close)
-		toolNames, err := mcpToolNames(seeds[name])
+		listed, others, err := mcpTools(seeds[name])
 		if err != nil {
 			return fmt.Errorf("world.mcp.%s: %w", name, err)
 		}
 		server := config.MCPServer{
 			Name: name, Title: strings.ToUpper(name[:1]) + name[1:], Description: "Simulated catalogue server " + name,
-			URL: fake.URL(), Auth: config.MCPAuthNone,
-		}
-		for _, tool := range toolNames {
-			server.Tools = append(server.Tools, config.MCPTool{Name: tool})
+			URL: fake.URL(), Auth: config.MCPAuthNone, Tools: listed, OnlyListed: others == 0,
 		}
 		cfg.Servers = append(cfg.Servers, server)
 		w.defaultSwitches = append(w.defaultSwitches, mcp.IntegrationName(name))

@@ -206,8 +206,8 @@ func TestMCPServerTools(t *testing.T) {
 	runMCPCases(t, []mcpCase{
 		{"sixteen tools", map[string]any{"tools": tools(16)}, ""},
 		{"seventeen tools", map[string]any{"tools": tools(17)}, "more than 16 tools"},
-		{"no tools", map[string]any{"tools": []any{}}, "allowlists no tools"},
-		{"tools absent", map[string]any{"tools": nil}, "allowlists no tools"},
+		{"no tools", map[string]any{"tools": []any{}}, ""},
+		{"tools absent", map[string]any{"tools": nil}, ""},
 		{"empty tool name", map[string]any{"tools": []any{map[string]any{"name": ""}}}, "tool name"},
 		{"tool name with space", map[string]any{"tools": []any{map[string]any{"name": "find items"}}}, "tool name"},
 		{"duplicate tool", map[string]any{"tools": []any{map[string]any{"name": "search"}, map[string]any{"name": "search"}}}, `"search" twice`},
@@ -229,12 +229,8 @@ func TestMCPWriteTools(t *testing.T) {
 		{"write tool", map[string]any{"tools": []any{map[string]any{"name": "create_task", "write": true}}}, ""},
 		{"fifteen writes and a read", map[string]any{"tools": writes(15)}, ""},
 		{"sixteen writes and a read", map[string]any{"tools": writes(16)}, "more than 16 tools"},
-		{"write on delete", map[string]any{"tools": []any{map[string]any{"name": "delete_task", "write": true}}}, `"delete_task" deletes or removes`},
-		{"write on remove", map[string]any{"tools": []any{map[string]any{"name": "RemoveLabel", "write": true}}}, `"RemoveLabel" deletes or removes`},
-		{"write on deleteTask", map[string]any{"tools": []any{map[string]any{"name": "DELETETASK", "write": true}}}, "deletes or removes"},
-		{"write on _delete", map[string]any{"tools": []any{map[string]any{"name": "_delete_task", "write": true}}}, `"_delete_task" deletes or removes`},
-		{"write on -remove", map[string]any{"tools": []any{map[string]any{"name": "-remove_x", "write": true}}}, `"-remove_x" deletes or removes`},
-		{"write on 2delete", map[string]any{"tools": []any{map[string]any{"name": "2.Delete", "write": true}}}, "deletes or removes"},
+		{"write on delete", map[string]any{"tools": []any{map[string]any{"name": "delete_task", "write": true}}}, ""},
+		{"write on remove", map[string]any{"tools": []any{map[string]any{"name": "RemoveLabel", "write": true}}}, ""},
 		{"write that only contains delete", map[string]any{"tools": []any{map[string]any{"name": "undelete_task", "write": true}}}, ""},
 		{"read named delete", map[string]any{"tools": []any{map[string]any{"name": "delete_preview"}}}, ""},
 	})
@@ -246,6 +242,48 @@ func TestMCPWriteTools(t *testing.T) {
 	}
 	if got := servers[0].Tools; len(got) != 2 || got[0].Write || !got[1].Write {
 		t.Fatalf("tools = %+v, want only create_task marked write", got)
+	}
+}
+
+func TestMCPHiddenAndOnlyListedTools(t *testing.T) {
+	hidden := func(count int, more ...any) []any {
+		list := more
+		for index := range count {
+			list = append(list, map[string]any{"name": fmt.Sprintf("hidden_%d", index), "hidden": true})
+		}
+		return list
+	}
+	listed := make([]any, 0, 16)
+	for index := range 16 {
+		listed = append(listed, map[string]any{"name": fmt.Sprintf("tool_%d", index)})
+	}
+	search := map[string]any{"name": "search"}
+	runMCPCases(t, []mcpCase{
+		{"hidden beside a full list", map[string]any{"tools": hidden(64, listed...)}, ""},
+		{"sixty-five hidden", map[string]any{"tools": hidden(65)}, "hides more than 64 tools"},
+		{"hidden write", map[string]any{"tools": []any{map[string]any{"name": "fetch", "hidden": true, "write": true}}}, `"fetch" is hidden`},
+		{"hidden with a description", map[string]any{"tools": []any{map[string]any{"name": "fetch", "hidden": true, "description": "Fetches."}}}, `"fetch" is hidden`},
+		{"listed and hidden", map[string]any{"tools": []any{search, map[string]any{"name": "search", "hidden": true}}}, `"search" twice`},
+		{"only listed", map[string]any{"only_listed": true}, ""},
+		{"only listed without tools", map[string]any{"only_listed": true, "tools": nil}, "lists no tools"},
+		{"only listed with hidden tools alone", map[string]any{"only_listed": true, "tools": hidden(1)}, "lists no tools"},
+		{"suggestions of a hidden tool", map[string]any{"tools": hidden(1, search), "suggestions": map[string]any{
+			"tool": "hidden_0", "title": "title", "details": "description", "project": "projectId",
+		}}, "suggestions names a tool it does not list"},
+	})
+	servers, err := loadMCPServersFrom(t,
+		withMCP(validMCPServer("board"), map[string]any{"tools": hidden(1, search)}),
+		withMCP(validMCPServer("strict"), map[string]any{"only_listed": true}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, strict := servers[0], servers[1]
+	if len(board.Tools) != 1 || board.Tools[0].Name != "search" || len(board.Hidden) != 1 || board.Hidden[0] != "hidden_0" || board.OnlyListed {
+		t.Fatalf("board = %+v", board)
+	}
+	if !strict.OnlyListed || len(strict.Hidden) != 0 {
+		t.Fatalf("strict = %+v", strict)
 	}
 }
 
@@ -271,7 +309,11 @@ func TestMCPSuggestions(t *testing.T) {
 	runMCPCases(t, []mcpCase{
 		{"valid mapping", mapping(nil), ""},
 		{"no constants", mapping(map[string]any{"constants": nil}), ""},
-		{"unknown tool", mapping(map[string]any{"tool": "create_page"}), "suggestions names a tool it does not allowlist"},
+		{"unknown tool", mapping(map[string]any{"tool": "create_page"}), "suggestions names a tool it does not list"},
+		{"deleting tool", map[string]any{
+			"tools":       append(boardTools, map[string]any{"name": "delete_task", "write": true}),
+			"suggestions": mapping(map[string]any{"tool": "delete_task"})["suggestions"],
+		}, `suggestions tool "delete_task" deletes or removes`},
 		{"read tool", mapping(map[string]any{"tool": "search"}), `suggestions tool "search" is not a write tool`},
 		{"empty argument", mapping(map[string]any{"details": ""}), "needs title, details, and project argument names"},
 		{"argument with space", mapping(map[string]any{"project": "project id"}), "needs title, details, and project argument names"},

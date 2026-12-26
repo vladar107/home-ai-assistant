@@ -23,6 +23,7 @@ import (
 const (
 	maxMCPServers               = 12
 	maxMCPToolsPerServer        = 16
+	maxMCPHiddenTools           = 64
 	maxMCPTitleLength           = 48
 	maxMCPDescriptionLength     = 160
 	maxMCPGuidanceLength        = 300
@@ -192,6 +193,7 @@ func (c MCPConfig) Enabled() bool {
 }
 
 // KeyPattern is nil when the entry names none; Principals is nil when everyone may use the server.
+// Hidden names the tools never offered. With OnlyListed the server offers nothing beyond Tools.
 type MCPServer struct {
 	Name        string
 	Title       string
@@ -203,6 +205,8 @@ type MCPServer struct {
 	KeyPattern  *regexp.Regexp
 	OAuth       *MCPOAuth
 	Tools       []MCPTool
+	Hidden      []string
+	OnlyListed  bool
 	Guidance    string
 	Principals  []string
 	Suggestions *MCPSuggestions
@@ -262,6 +266,7 @@ type mcpServerEntry struct {
 	KeyPattern  *string              `json:"key_pattern"`
 	OAuth       *mcpOAuthEntry       `json:"oauth"`
 	Tools       []mcpToolEntry       `json:"tools"`
+	OnlyListed  bool                 `json:"only_listed"`
 	Guidance    string               `json:"guidance"`
 	Principals  []string             `json:"principals"`
 	Suggestions *mcpSuggestionsEntry `json:"suggestions"`
@@ -290,6 +295,7 @@ type mcpToolEntry struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Write       bool   `json:"write"`
+	Hidden      bool   `json:"hidden"`
 }
 
 func loadMCPConfig(cfg *MCPConfig) error {
@@ -373,11 +379,11 @@ func (e mcpServerEntry) server() (MCPServer, error) {
 	if err := e.applyAuth(&server, carriesKeys); err != nil {
 		return MCPServer{}, err
 	}
-	tools, err := e.tools()
+	tools, hidden, err := e.tools()
 	if err != nil {
 		return MCPServer{}, err
 	}
-	server.Tools = tools
+	server.Tools, server.Hidden, server.OnlyListed = tools, hidden, e.OnlyListed
 	if e.Suggestions != nil {
 		suggestions, err := e.Suggestions.validate(e.Name, tools)
 		if err != nil {
@@ -708,56 +714,67 @@ func validateMCPKeyHeader(server, header string) error {
 	return nil
 }
 
-func (e mcpServerEntry) tools() ([]MCPTool, error) {
-	if len(e.Tools) == 0 {
-		return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q allowlists no tools", e.Name)
-	}
-	if len(e.Tools) > maxMCPToolsPerServer {
-		return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q allowlists more than %d tools", e.Name, maxMCPToolsPerServer)
-	}
+func (e mcpServerEntry) tools() ([]MCPTool, []string, error) {
 	tools := make([]MCPTool, 0, len(e.Tools))
+	var hidden []string
 	names := make(map[string]struct{}, len(e.Tools))
 	for _, entry := range e.Tools {
 		if entry.Name == "" || utf8.RuneCountInString(entry.Name) > maxMCPToolNameLength || strings.IndexFunc(entry.Name, unicode.IsSpace) >= 0 || !singleLine(entry.Name) {
-			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q has a tool name that is empty, longer than %d characters, or contains whitespace", e.Name, maxMCPToolNameLength)
+			return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q has a tool name that is empty, longer than %d characters, or contains whitespace", e.Name, maxMCPToolNameLength)
 		}
 		if _, duplicate := names[entry.Name]; duplicate {
-			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q allowlists %q twice", e.Name, entry.Name)
+			return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q lists %q twice", e.Name, entry.Name)
 		}
 		names[entry.Name] = struct{}{}
-		tool := MCPTool{Name: entry.Name, Description: strings.TrimSpace(entry.Description), Write: entry.Write}
-		if tool.Write && destructiveMCPTool(entry.Name) {
-			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q deletes or removes, so it cannot be a write tool", e.Name, entry.Name)
+		if entry.Hidden {
+			if entry.Write || entry.Description != "" {
+				return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q is hidden, so it takes no other field", e.Name, entry.Name)
+			}
+			hidden = append(hidden, entry.Name)
+			continue
 		}
+		tool := MCPTool{Name: entry.Name, Description: strings.TrimSpace(entry.Description), Write: entry.Write}
 		if entry.Description != "" && tool.Description == "" {
-			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q has a blank description", e.Name, entry.Name)
+			return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q has a blank description", e.Name, entry.Name)
 		}
 		if utf8.RuneCountInString(tool.Description) > maxMCPToolDescriptionLength {
-			return nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q description is longer than %d characters", e.Name, entry.Name, maxMCPToolDescriptionLength)
+			return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q tool %q description is longer than %d characters", e.Name, entry.Name, maxMCPToolDescriptionLength)
 		}
 		tools = append(tools, tool)
 	}
-	return tools, nil
+	switch {
+	case len(tools) > maxMCPToolsPerServer:
+		return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q lists more than %d tools", e.Name, maxMCPToolsPerServer)
+	case len(hidden) > maxMCPHiddenTools:
+		return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q hides more than %d tools", e.Name, maxMCPHiddenTools)
+	case e.OnlyListed && len(tools) == 0:
+		return nil, nil, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q is only_listed but lists no tools", e.Name)
+	}
+	return tools, hidden, nil
 }
 
-// No catalog write may delete or remove. Leading characters other than letters are skipped, as the
-// offered name drops them too.
-func destructiveMCPTool(name string) bool {
-	lowered := strings.TrimLeftFunc(strings.ToLower(name), func(r rune) bool { return r < 'a' || r > 'z' })
-	return strings.HasPrefix(lowered, "delete") || strings.HasPrefix(lowered, "remove")
+// MCPToolDeletes reports whether the tool's name says that it destroys something.
+func MCPToolDeletes(name string) bool {
+	lowered := strings.ToLower(name)
+	return slices.ContainsFunc([]string{"delete", "remove", "purge", "destroy", "clear"}, func(word string) bool {
+		return strings.Contains(lowered, word)
+	})
 }
 
 func (e mcpSuggestionsEntry) validate(server string, tools []MCPTool) (MCPSuggestions, error) {
 	index := slices.IndexFunc(tools, func(tool MCPTool) bool { return tool.Name == e.Tool })
 	if index < 0 {
-		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions names a tool it does not allowlist", server)
+		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions names a tool it does not list", server)
 	}
 	if !tools[index].Write {
 		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions tool %q is not a write tool", server, e.Tool)
 	}
+	if MCPToolDeletes(e.Tool) {
+		return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q suggestions tool %q deletes or removes", server, e.Tool)
+	}
 	for _, tool := range tools {
 		if MCPToolNameTail(tool.Name) == MCPSuggestionProjectTool {
-			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q allowlists %q, whose name is taken by the suggestion project tool", server, tool.Name)
+			return MCPSuggestions{}, fmt.Errorf("HOME_AGENT_MCP_SERVERS_FILE: %q lists %q, whose name is taken by the suggestion project tool", server, tool.Name)
 		}
 	}
 	named := map[string]struct{}{}

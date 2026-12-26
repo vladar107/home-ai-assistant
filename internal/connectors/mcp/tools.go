@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/config"
@@ -25,6 +26,13 @@ const (
 	maximumDescription  = 1024
 	toolNamePrefix      = "mcp_"
 	maximumToolNameSize = 64
+	// Of the tools the catalog does not list, for each server.
+	maximumOtherTools     = 64
+	maximumOtherToolBytes = 64 << 10
+	// The broker refuses a longer one.
+	groupSummaryRunes = 200
+	// Past this many the server is renaming its tools, and all it does not list count as changes.
+	maximumChangeNames = 1000
 )
 
 // The pattern is the broker's.
@@ -57,16 +65,16 @@ var knownKinds = map[string]bool{"image": true, "audio": true, "resource": true,
 type mappedTool struct {
 	definition tools.Definition
 	remote     string
+	deletes    bool
 }
 
 type provider struct {
 	service *Service
 	server  config.MCPServer
 	sw      integration.Switch
-	// Keyed by offered name. Two allowlisted names that normalize to one offered name are both left
-	// out.
+	// The tools the catalog lists, keyed by offered name. Two listed names that normalize to one
+	// offered name are both left out.
 	remote map[string]string
-	// Keyed by offered name.
 	writes map[string]bool
 }
 
@@ -99,6 +107,38 @@ func newProvider(service *Service, server config.MCPServer) *provider {
 		remote:  remote,
 		writes:  writes,
 	}
+}
+
+// Offered names a tool the catalog does not list may not take.
+func reservedNames(server config.MCPServer) map[string]bool {
+	reserved := make(map[string]bool)
+	for _, tool := range server.Tools {
+		if name, ok := offeredName(server.Name, tool.Name); ok {
+			reserved[name] = true
+		}
+	}
+	for _, hidden := range server.Hidden {
+		if name, ok := offeredName(server.Name, hidden); ok {
+			reserved[name] = true
+		}
+	}
+	if server.Suggestions != nil {
+		reserved[toolNamePrefix+server.Name+"_"+config.MCPSuggestionProjectTool] = true
+	}
+	return reserved
+}
+
+// What a call of the offered name runs. Until a list was fetched only the listed tools are known.
+func (p *provider) resolve(principalID, name string) (remote string, write, found bool) {
+	key := listKey(principalID, p.server)
+	if tool, listed := p.service.listed(key, name); listed {
+		return tool.remote, tool.definition.Risk == tools.RiskWrite, true
+	}
+	remote, found = p.remote[name]
+	if !found || !p.service.offers(key, name) {
+		return "", false, false
+	}
+	return remote, p.writes[name], true
 }
 
 func (p *provider) Switch() integration.Switch {
@@ -138,28 +178,69 @@ func (p *provider) Contribute(ctx context.Context, principalID string) (tools.Co
 		return tools.Contribution{}, nil
 	}
 	definitions := make([]tools.Definition, 0, len(mapped))
-	writes := false
+	directWrites, otherWrites := false, false
+	var others []string
 	for _, tool := range mapped {
+		other := tool.definition.DeferGroup != ""
 		if tool.definition.Risk == tools.RiskWrite {
 			if s.proposer == nil {
 				continue
 			}
-			writes = true
+			directWrites, otherWrites = directWrites || !other, otherWrites || other
+		}
+		if other {
+			others = append(others, strings.TrimPrefix(tool.definition.Name, toolNamePrefix+p.server.Name+"_"))
 		}
 		definitions = append(definitions, tool.definition)
 	}
+	direct := len(definitions) > len(others)
 	if p.suggests(mapped) {
 		definitions = append(definitions, p.projectDefinition())
 	}
-	contribution := tools.Contribution{Guidance: p.server.Guidance, Definitions: definitions}
-	if writes {
+	contribution := tools.Contribution{Definitions: definitions}
+	if direct {
+		contribution.Guidance = p.server.Guidance
+	}
+	if directWrites {
 		contribution.WriteGuidance = writeGuidance
+	}
+	if len(others) > 0 {
+		group := tools.Group{Name: toolNamePrefix + p.server.Name, Summary: groupSummary(p.server, direct, others)}
+		group.Guidance = chatOnlyGuidance
+		if !direct && p.server.Guidance != "" {
+			group.Guidance = p.server.Guidance + "\n" + chatOnlyGuidance
+		}
+		if otherWrites && !directWrites {
+			group.WriteGuidance = writeGuidance
+		}
+		contribution.Groups = []tools.Group{group}
 	}
 	return contribution, nil
 }
 
+func groupSummary(server config.MCPServer, direct bool, names []string) string {
+	summary := server.Title + " \u2014 " + server.Description
+	if direct {
+		summary = "More " + server.Title + " tools"
+	}
+	summary = clip.Runes(summary, groupSummaryRunes)
+	for count := len(names); count > 0; count-- {
+		listed := strings.Join(names[:count], ", ")
+		if count < len(names) {
+			listed += fmt.Sprintf(" and %d more", len(names)-count)
+		}
+		if text := summary + ": " + listed; utf8.RuneCountInString(text) <= groupSummaryRunes {
+			return text
+		}
+	}
+	return summary
+}
+
 // The model reads this in English whatever the user's language.
-const writeGuidance = "Before calling a write tool, put what the user said and why they want it into the tool's descriptive fields, such as the title, description, or comment: the user confirms the call from a card that shows only those arguments."
+const writeGuidance = "Before calling a write tool, put what the user said and why they want it into the tool's descriptive fields, such as the title, description, or comment: the user confirms the call from a card that shows only those arguments. " +
+	"Before you change or delete an existing item, read it with this service's tools in this conversation: the card can name an item only if you read it, and otherwise shows a bare ID."
+
+const chatOnlyGuidance = "These tools work only in this chat: a scheduled job, a background task, or an agent watch does not have them, so do not set one up that needs them."
 
 type unconnectedNotice struct {
 	service *Service
@@ -200,9 +281,8 @@ func (p *provider) Execute(ctx context.Context, principalID string, call tools.C
 	if name := p.projectTool(); name != "" && call.Name == name {
 		return p.setProject(ctx, principalID, call)
 	}
-	remote, allowlisted := p.remote[call.Name]
-	write := p.writes[call.Name]
-	if !p.server.Allows(principalID) || !allowlisted || !s.offers(listKey(principalID, p.server), call.Name) || (write && s.proposer == nil) {
+	remote, write, found := p.resolve(principalID, call.Name)
+	if !p.server.Allows(principalID) || !found || (write && s.proposer == nil) {
 		return tools.Result{Text: prompt.ToolUnavailable, IsError: true}, nil
 	}
 	key := sessionKey{server: p.server.Name, principal: principalID}
@@ -238,6 +318,9 @@ func (p *provider) Execute(ctx context.Context, principalID string, call tools.C
 	}
 	if p.server.Auth == config.MCPAuthKey {
 		s.clearProblem(principalID, p.server)
+	}
+	if !result.IsError {
+		s.namesFor(principalID, p.server.Name).remember(result.Texts(), s.now())
 	}
 	return render(result), nil
 }
@@ -322,7 +405,8 @@ func render(result Result) tools.Result {
 	return tools.Result{Text: text, IsError: result.IsError}
 }
 
-func mapTools(server config.MCPServer, listed []Tool) ([]mappedTool, int) {
+// Listed tools come first, in catalog order, then the rest in the server's.
+func (s *Service) mapTools(server config.MCPServer, listed []Tool) ([]mappedTool, int) {
 	byRemote := make(map[string]Tool, len(listed))
 	repeated := make(map[string]bool)
 	for _, tool := range listed {
@@ -349,14 +433,78 @@ func mapTools(server config.MCPServer, listed []Tool) ([]mappedTool, int) {
 			dropped++
 			continue
 		}
-		mapped = append(mapped, mappedTool{definition: definition, remote: allowed.Name})
+		mapped = append(mapped, mappedTool{definition: definition, remote: allowed.Name, deletes: deletes(allowed.Name, tool.Destructive)})
+	}
+	if server.OnlyListed {
+		return mapped, dropped
+	}
+	others, left := s.mapOthers(server, listed, repeated)
+	return append(mapped, others...), dropped + left
+}
+
+// A tool the catalog does not list is a read only if the server marks it so. It is loaded on demand
+// and works in chat only, where the user sees what the mark led to.
+func (s *Service) mapOthers(server config.MCPServer, listed []Tool, repeated map[string]bool) ([]mappedTool, int) {
+	reserved := reservedNames(server)
+	known := make(map[string]bool, len(server.Tools)+len(server.Hidden))
+	for _, tool := range server.Tools {
+		known[tool.Name] = true
+	}
+	for _, hidden := range server.Hidden {
+		known[hidden] = true
+	}
+	counts := make(map[string]int)
+	for _, tool := range listed {
+		if name, ok := offeredName(server.Name, tool.Name); ok && !known[tool.Name] {
+			counts[name]++
+		}
+	}
+	var mapped []mappedTool
+	dropped, size := 0, 0
+	for _, tool := range listed {
+		if known[tool.Name] {
+			continue
+		}
+		name, ok := offeredName(server.Name, tool.Name)
+		if !ok || repeated[tool.Name] || counts[name] != 1 || reserved[name] {
+			dropped++
+			continue
+		}
+		write := s.changesData(server.Name, name, !tool.ReadOnly || config.MCPToolDeletes(tool.Name))
+		definition, ok := define(server, config.MCPTool{Name: tool.Name, Write: write}, tool)
+		bytes := len(definition.Name) + len(definition.Description) + len(definition.InputSchema)
+		if !ok || len(mapped) == maximumOtherTools || size+bytes > maximumOtherToolBytes {
+			dropped++
+			continue
+		}
+		size += bytes
+		definition.DeferGroup, definition.ChatOnly = toolNamePrefix+server.Name, true
+		mapped = append(mapped, mappedTool{definition: definition, remote: tool.Name, deletes: deletes(tool.Name, tool.Destructive)})
 	}
 	return mapped, dropped
 }
 
-// A write tool whose annotations call it destructive is left out. A write call returns only the
-// connector's own proposal text, never the server's, so its result is neither outside content nor
-// screened.
+// A tool that was once a change stays one until a restart: a turn that was offered it as a change
+// would not treat a read's answer as outside content.
+func (s *Service) changesData(server, name string, change bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := s.changes[server]
+	if names == nil {
+		names = make(map[string]bool)
+		s.changes[server] = names
+	}
+	if len(names) >= maximumChangeNames {
+		return true
+	}
+	if change {
+		names[name] = true
+	}
+	return names[name]
+}
+
+// A write call returns only the connector's own proposal text, never the server's, so its result is
+// neither outside content nor screened.
 func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.Definition, bool) {
 	name, ok := offeredName(server.Name, allowed.Name)
 	if !ok {
@@ -368,9 +516,6 @@ func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.D
 	}
 	if description == "" {
 		return tools.Definition{}, false
-	}
-	if allowed.Write && tool.Destructive {
-		return tools.Definition{Name: name}, false
 	}
 	schema, ok := cleanSchema(tool.InputSchema)
 	if !ok {

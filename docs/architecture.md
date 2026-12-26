@@ -46,7 +46,7 @@ flowchart TB
     agent -->|nearby places| overpass
     agent -->|judgments| typesafe
     agent -->|mounted roots| nasfiles
-    agent -->|allowlisted reads, per-user keys or tokens| mcp
+    agent -->|reads, confirmed changes, per-user keys or tokens| mcp
     systems -->|events, per-source bearer token| agent
     operator -->|push| ghcr
     operator -->|tag-pinned deploy over SSH| agent
@@ -167,7 +167,7 @@ flowchart TB
         busc["bus"]
         web["web<br/>pages, weather"]
         placesc["places<br/>nearby places, addresses"]
-        mcpc["mcp<br/>catalog servers, allowlisted reads"]
+        mcpc["mcp<br/>catalog servers, reads and confirmed changes"]
     end
 
     store[("<b>store/sqlite</b><br/>migrations")]
@@ -2235,14 +2235,14 @@ delivered, so a failed delivery or a crash keeps it for the next one.
 
 ### An MCP server
 
-The `mcp` connector offers the allowlisted tools of Model Context Protocol servers the
+The `mcp` connector offers the tools of Model Context Protocol servers the
 operator lists in a catalog, the JSON file named by `HOME_AGENT_MCP_SERVERS_FILE`
 (see `deploy/mcp-servers.example.json`); without it the feature is off.
 `internal/config` validates the whole file at startup, and an invalid catalog
 stops it: at most 12 servers, each with a unique name matching
 `^[a-z][a-z0-9]{0,15}$`, a title and a one-line description, an absolute `http` or
-`https` URL with no user info, query, or fragment, an auth kind, 1 to 16
-allowlisted tools, an optional guidance line, and an optional list of principals.
+`https` URL with no user info, query, or fragment, an auth kind, at most
+16 listed tools and 64 hidden ones, an optional guidance line, and an optional list of principals.
 Unknown fields are refused.
 
 The application never starts a server process. It speaks streamable HTTP only,
@@ -2373,22 +2373,30 @@ additionally offers nothing until the user connected a usable key. The principal
 list is checked where tools are offered and again where they run, so a switch
 restored from an export cannot grant a server to a user it is not for.
 
-Only the tools the catalog allowlists by their remote name are offered; anything
-else the server lists is ignored, and so are its tool titles and annotations and
-the `instructions` it sends on `initialize`. A tool is `RiskRead`
-unless its entry carries `"write": true`, so reads reach scheduled runs,
-background tasks, and agent watches as any read does, and writes never do. A tool is
-offered as `mcp_<server>_<tool>`, the remote name lowered with every run of other
-characters made one underscore; a name over the broker's 64 characters is left
-out rather than shortened, and two allowlisted names that become the same name
-are both left out, so no server can collide with a built-in tool or with another
-server. Tools are offered in catalog order. Each definition is checked before it
-is offered: a non-empty description, the entry's pinned one or else the
-server's, prefixed with the server's title and clipped to 1024 characters, and an
-input schema that is a JSON object of at most 8 KiB describing an object (a
-missing type becomes `object`, and the top-level `$schema` is dropped). A tool
-that fails is dropped and logged as `mcp.tools.dropped` with a count;
-contributing tools never fails a turn.
+A server's tools are of two kinds. A tool the catalog lists by its remote name is a
+read, or a change with `"write": true`, whatever the server says; it is declared in
+every turn, and a listed read reaches scheduled runs, background tasks, and agent
+watches as any read does. Every other tool the server has is a read only when its
+annotations carry `readOnlyHint` without `destructiveHint` and its name does not say
+that it deletes; anything else, marked or not, is a change. These tools form one deferred group, `mcp_<server>`, that costs a
+turn one line until the model loads it, and they are `ChatOnly`: no unattended run
+gets them, since a server's own mark is not enough where nobody is watching. At most
+64 of them and 64 KiB of definitions are offered per server. A tool seen once as a
+change stays one until a restart. `"hidden": true` on a tool removes it, and
+`"only_listed": true` on a server leaves only the listed tools. The server's tool
+titles and the `instructions` it sends on `initialize` are ignored.
+
+A tool is offered as `mcp_<server>_<tool>`, the remote name lowered with every run
+of other characters made one underscore; a name over the broker's 64 characters is
+left out rather than shortened. Two tools of one kind that become the same name are
+both left out, and an unlisted tool never takes the name of a listed or hidden one,
+so no server can collide with a built-in tool or with another server. Listed tools
+are offered in catalog order. Each definition is checked before it is offered: a
+non-empty description, the entry's pinned one or else the server's, prefixed with
+the server's title and clipped to 1024 characters, and an input schema that is a
+JSON object of at most 8 KiB describing an object (a missing type becomes `object`,
+and the top-level `$schema` is dropped). A tool that fails is dropped and logged as
+`mcp.tools.dropped` with a count; contributing tools never fails a turn.
 
 Results are outside content. Every read tool is `ThirdParty` and `Screen`: a call
 marks the conversation exposed, and its result is screened like a web page. Text
@@ -2431,7 +2439,7 @@ carried to another host. Calls run in one session per principal and server, so a
 stateful shared server cannot mix users; a session the server forgot is renewed
 once, and sessions end with an HTTP `DELETE` at shutdown, as best effort.
 
-A write tool is `RiskWrite`, counts against the 16-tool cap, and is offered only
+A write tool is `RiskWrite` and is offered only
 while the service has an approval proposer. It is neither `ThirdParty` nor
 `Screen`, since its result is only the connector's own proposal text. A call never
 runs at once: it becomes a proposal naming the server and the tool, with the
@@ -2439,17 +2447,32 @@ arguments rendered as readable lines, and only the principal who made it can
 confirm it. The proposal stores a hash of the tool's input schema, and Confirm
 replays the stored arguments with that principal's own credential; it fails
 closed, with a line telling the user to ask again, when the schema changed, the
-tool left the allowlist, or the connection lapsed or was disconnected in
-between. The catalog refuses `write` on a tool whose remote name starts with
-`delete` or `remove` and on one whose annotations say `destructiveHint: true`;
-this is a floor, since annotations are untrusted hints and the allowlist stays
-the operator's choice. A server that offers write tools adds one guidance line
-telling the model to put what the user said and why into the tool's descriptive
-fields, because the user confirms from a card. `/settings` lists a server's write
-tools apart from its reads. One more provider, which offers no tool and has no
-switch, adds a single line to chat turns naming the servers the principal may
-use but has not connected, by title and description, and tells the model to point
-the user to `/settings`; a server leaves the line once connected.
+tool is gone, hidden, or no longer a change, or the connection lapsed or was
+disconnected in between. The connector owns the name prefix `mcp_<server>_` at the
+approval service, since the unlisted tools are not known when it starts.
+A tool that is annotated `destructiveHint: true`, or whose name contains delete,
+remove, purge, destroy, or clear, is a change like any other, and its card adds a
+line saying that it may not be reversible.
+
+A card names the items behind opaque IDs. The connector keeps, in memory and per
+principal and server, the names found in the server's JSON answers: a string
+`id` of 8 to 256 bytes with the `title`, `name`, or start of the `content`
+beside it, at most 1000 for a day, forgotten on disconnect. A top-level argument
+that holds a known ID, or a list of them, shows the name after it, in quotes, on
+one line, clipped to 80 characters and stripped of control and format
+characters; an ID-like argument with no known name says "name unknown". The
+first call of a tool with such an ID proposes nothing and asks the model to read
+the item; the same call again goes through, since a server may never tell the
+name. The proposal's title, which is all a list of several changes shows at
+first, carries the names and says when the change deletes. A server that offers
+write tools adds guidance telling the model to put what the user said and why
+into the tool's descriptive fields, and to read an item before changing it,
+because the user confirms from a card. `/settings` lists a server's listed write
+tools apart from its listed reads, and counts the rest once a list was fetched.
+One more provider, which offers no tool and has no switch, adds a single line to
+chat turns naming the servers the principal may use but has not connected, by
+title and description, and tells the model to point the user to `/settings`; a
+server leaves the line once connected.
 
 An entry may declare `suggestions`: the write tool the weekly review's task
 suggestions map onto, the arguments that take the title, the details, and the
@@ -2741,8 +2764,8 @@ and no network.
   Queries go through Grafana's data source proxy and are bounded in range,
   resolution, series, and lines.
 - **MCP server scope.** Only servers in the operator's catalog exist, only their
-  allowlisted tools are offered, and every one is a read whose result is outside
-  content. Each server is off for a user until they turn it on, a `key` server
+  reads run without asking, and their results are outside content; every change
+  waits for the user's Confirm. Each server is off for a user until they turn it on, a `key` server
   sends only that user's own key and only to the origin it was connected for,
   an `oauth` server sends only that user's own token and only to the resource,
   issuer, and client it was granted for, capped by the catalog's maximum
@@ -2754,7 +2777,10 @@ and no network.
   description is not detected. Arguments leave the household: after outside
   content a call can carry conversation text to the server, as a search query
   can, and the destination is fixed only by the catalog, so a tool that takes an
-  address or fetches on the caller's behalf must never be allowlisted. A sidecar
+  address or fetches on the caller's behalf must be hidden. In chat an unlisted
+  tool is a read on the server's word alone, so a server that marks a change as a
+  read has it run unconfirmed; `only_listed` is for a server the operator does not
+  trust that far. A sidecar
   is third-party code on the NAS. The network the application joins for MCP
   exposes its listener to everything on it, so that network holds only the
   application and the operator's relays, and the server itself stays on an
@@ -2900,7 +2926,7 @@ and no network.
 | Application-owned tools, policy, approvals, and scheduler | These controls cannot be delegated to a prompt or to the harness |
 | SQLite through a pure-Go driver | One instance and two users need no database server; no CGO |
 | Direct APIs rather than MCP | Fewer layers; MCP only where it adds concrete value |
-| Other services' MCP servers from an operator catalog, over streamable HTTP, reads and confirmed writes the operator marks | A service that already publishes a server needs no connector, while which servers and tools exist stays the operator's decision and the application never starts a server process |
+| Other services' MCP servers from an operator catalog, over streamable HTTP, all tools by default with every change confirmed | A service that already publishes a server needs no connector and no list of what it may do, while which servers exist, and which tools are left out, stays the operator's decision and the application never starts a server process |
 | Native source search rather than RAG | Every source already has search; no evidence an index is needed |
 | OpenTelemetry → Alloy → Prometheus and Tempo, Grafana on top | Metrics and traces from day one within the NAS memory budget |
 | Manual deploys of a tag resolved to its digest on the Mac; CI builds the image but has no NAS access | The operator stays the only path to production, and each deploy runs and records the digest it resolved |

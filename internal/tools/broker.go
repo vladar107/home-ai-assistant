@@ -97,6 +97,8 @@ type Definition struct {
 	SourceLabel SourceLabel
 	// A chat turn declares the tool only once the model loads this group; empty declares it always.
 	DeferGroup string
+	// Left out of every turn nobody is watching, read tools included.
+	ChatOnly bool
 	// Without it, a call that carries one of the user's own saved details is refused before the
 	// tool runs.
 	PersonalDetails PersonalDetailsUse
@@ -333,6 +335,9 @@ func (b *Broker) toolsFor(ctx context.Context, principalID string, readOnly bool
 			}
 			if definition.DeferGroup != "" && !described[definition.DeferGroup] {
 				return agentruntime.ToolSet{}, fmt.Errorf("tool %q names a group its provider does not describe", definition.Name)
+			}
+			if readOnly && definition.ChatOnly {
+				continue
 			}
 			if (readOnly && definition.Risk != RiskRead && !scope.writes(definition.Name)) || !scope.offers(definition.Name) {
 				continue

@@ -330,9 +330,9 @@ func TestConfirmFailsClosedWhenTheToolChanged(t *testing.T) {
 		{"tool gone", []mcpsim.Tool{searchTool("search")}, "tool_gone"},
 		{"tool turned destructive", []mcpsim.Tool{searchTool("search"), func() mcpsim.Tool {
 			tool := taskTool("title", "project")
-			tool.Annotations = map[string]any{"destructiveHint": true}
+			tool.Annotations = map[string]any{"readOnlyHint": "no", "destructiveHint": true}
 			return tool
-		}()}, "tool_gone"},
+		}()}, "schema_changed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			sim := writeSim(t)
@@ -362,7 +362,11 @@ func TestConfirmFailsClosedWhenTheToolChanged(t *testing.T) {
 				return
 			}
 			f.call(set, createTask, `{"title":"Fix the lamp","assignee":"alice"}`)
-			if finished := f.confirm("alice", f.pending("alice")); finished.Status != approval.StatusExecuted {
+			record := f.pending("alice")
+			if warned := strings.HasPrefix(record.Summary, "Market: create_task\n"+deletesLine+"\n"); warned != (test.name == "tool turned destructive") {
+				t.Fatalf("the new card = %q", record.Summary)
+			}
+			if finished := f.confirm("alice", record); finished.Status != approval.StatusExecuted {
 				t.Fatalf("a proposal against the refreshed schema ended %s/%s", finished.Status, finished.Reason)
 			}
 		})
@@ -510,19 +514,34 @@ func TestConfirmFailsCleanlyWhenTheKeyWasRemoved(t *testing.T) {
 	}
 }
 
-func TestDestructiveWriteToolIsNotOffered(t *testing.T) {
-	sim := mcpsim.New(t)
+func TestDestructiveToolsAskWithAWarningUnlessListedAsReads(t *testing.T) {
 	archive := taskTool("title")
 	archive.Name, archive.Annotations = "archive_task", map[string]any{"destructiveHint": true}
-	purge := searchTool("purge_cache")
-	purge.Annotations = map[string]any{"destructiveHint": true}
-	sim.SetTools([]mcpsim.Tool{archive, purge, taskTool("title")}, 0)
+	remove := taskTool("title")
+	remove.Name = "RemoveTask"
+	sim := toolSim(t, archive, remove, annotated("purge_cache", map[string]any{"destructiveHint": true}), taskTool("title"))
 	server := keyedServer("market", sim, "purge_cache")
-	server.Tools = append(server.Tools, config.MCPTool{Name: "archive_task", Write: true}, config.MCPTool{Name: "create_task", Write: true})
+	for _, name := range []string{"archive_task", "RemoveTask", "create_task"} {
+		server.Tools = append(server.Tools, config.MCPTool{Name: name, Write: true})
+	}
 	f := newWriteFixture(t, server)
 	f.connect("alice", "market", aliceKey)
-	if got := names(f.turn("alice")); !slices.Equal(got, []string{"mcp_market_purge_cache", createTask}) {
-		t.Fatalf("offered %v", got)
+
+	for name, want := range map[string]string{
+		"mcp_market_archive_task": "Market: archive_task\n" + deletesLine + "\ntitle: Old",
+		"mcp_market_removetask":   "Market: RemoveTask\n" + deletesLine + "\ntitle: Old",
+		createTask:                "Market: create_task\ntitle: Old",
+	} {
+		if got := f.card("alice", name, `{"title":"Old"}`); got != want {
+			t.Errorf("card = %q, want %q", got, want)
+		}
+	}
+	if result := f.call(f.turn("alice"), "mcp_market_purge_cache", `{}`); result.IsError || untrusted(result.Text) != "result of purge_cache" {
+		t.Fatalf("a listed read the server calls destructive = %+v", result)
+	}
+	f.call(f.turn("alice"), "mcp_market_archive_task", `{"title":"Old"}`)
+	if finished := f.confirm("alice", f.pending("alice")); finished.Status != approval.StatusExecuted {
+		t.Fatalf("a confirmed delete ended %s/%s", finished.Status, finished.Reason)
 	}
 }
 

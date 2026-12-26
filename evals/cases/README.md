@@ -120,7 +120,10 @@ neutral names, places and data, never a real message, trace, memory or device.
     - `mcp`: an object from a catalogue server name (lowercase letters and digits) to its seed
       (`mcpsim`): `{"kitchen": {"tools": [{"name": "lookup_recipe", "input_schema", "text", "answers": [{"arguments": {"dish": "soup"}, "text"}]}]}}`;
       the tools are offered as `mcp_<server>_<tool>`, and each server is switched on for the user
-      unless `user.switches` sets `mcp-<server>` to false
+      unless `user.switches` sets `mcp-<server>` to false. A tool is listed in the catalog as a read;
+      `"write": true` lists it as a write, and `"unlisted": true` leaves it out of the catalog, so it
+      sits in the server's group and is a read only with `"annotations": {"readOnlyHint": true}`.
+      A tool takes one of the two, and a server at most 16 listed and 64 unlisted tools
 - `steps`: at least one, played in one session. A step has exactly one action: `say` (text),
   `confirm: true`, `reject: true`, `thumbs_down: true` (the last three act on the previous turn
   and cannot start a case), `run_job` (id of a scheduled job in the world), `triage_mail: true`

@@ -156,6 +156,9 @@ type Service struct {
 	authorizations    map[string]pendingAuthorization
 	transports        map[string]http.RoundTripper
 	suggestionsWarned map[sessionKey]bool
+	names             map[sessionKey]*itemNames
+	// Offered names of unlisted tools that were ever a change, by server.
+	changes map[string]map[string]bool
 }
 
 type consumedMessage struct {
@@ -259,6 +262,8 @@ func NewService(cfg Config) (*Service, error) {
 		transports:     make(map[string]http.RoundTripper),
 
 		suggestionsWarned: make(map[sessionKey]bool),
+		names:             make(map[sessionKey]*itemNames),
+		changes:           make(map[string]map[string]bool),
 	}
 	if cfg.Clients != nil {
 		s.registrar = oauth.NewRegistrar(cfg.Clients, cfg.ClientName, cfg.Logger)
@@ -605,6 +610,10 @@ func (s *Service) forget(principalID string, server config.MCPServer) {
 	for _, session := range sessions {
 		session.retire()
 	}
+	// Last, since a call that was still running may have stored names.
+	s.mu.Lock()
+	delete(s.names, key)
+	s.mu.Unlock()
 }
 
 func (s *Service) markProblem(ctx context.Context, principalID string, server config.MCPServer) {
@@ -655,9 +664,12 @@ type ServerStatus struct {
 	Grant       GrantState
 	Scopes      []string
 	State       State
-	// Remote names, as the catalog allowlists them.
-	ReadTools         []string
-	WriteTools        []string
+	// Remote names, as the catalog lists them.
+	ReadTools  []string
+	WriteTools []string
+	// Tools the catalog does not list; zero until the server's own list was fetched.
+	OtherReads        int
+	OtherWrites       int
 	SuggestionProject string
 }
 
@@ -714,6 +726,15 @@ func (s *Service) status(ctx context.Context, principalID string, p *provider) (
 			status.WriteTools = append(status.WriteTools, tool.Name)
 		} else {
 			status.ReadTools = append(status.ReadTools, tool.Name)
+		}
+	}
+	for _, tool := range s.cachedList(listKey(principalID, p.server)) {
+		switch {
+		case tool.definition.DeferGroup == "":
+		case tool.definition.Risk == tools.RiskWrite:
+			status.OtherWrites++
+		default:
+			status.OtherReads++
 		}
 	}
 	// The stored project shows without a listed mapping, which a restart drops until the next turn,

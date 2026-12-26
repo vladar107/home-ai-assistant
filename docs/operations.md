@@ -212,7 +212,7 @@ that user turns it on or off for themselves. Optional Compose overlays
 | Placeholders | on with conversation; `HOME_AGENT_PLACEHOLDERS=false` stops hiding | none | Email addresses and phone numbers reach the model as tokens such as `⟦email-k3f7qa example.com⟧`, kept per user in the `placeholder_values` table and pruned 120 days after last use; street addresses, calendar ones included, reach it as written (plan 0170; see "Personal values behind placeholders" in `docs/architecture.md`). `false` hides nothing for every user but still resolves tokens already in conversations; there is no per-user switch. A run whose vault cannot be read or written fails with the ordinary reply and logs `placeholder.vault.failed` with its `stage`. |
 | Voice and pictures | on with conversation | none | Each user's own ChatGPT login, read from their Pi profile and refreshed under Pi's `auth.json` lock, reaches two undocumented ChatGPT backend endpoints: `/backend-api/transcribe` for voice notes and audio files (up to 20 MB; the transcript becomes the turn), and `/backend-api/codex/responses` with the hosted `image_generation` tool for `generate_image`, carried by `HOME_AGENT_PI_MODEL` without its thinking level. Pictures arrive as photos in the user's chat and spend that user's ChatGPT limits. There is no fallback: when OpenAI changes either endpoint, `telegram.voice.failed` or `imagegen.failed` logs show the status and the feature stops until the client in `internal/chatgpt` is updated. |
 | TypeSafe checks | `HOME_AGENT_TYPESAFE_ENABLED=true` | `scripts/keychain-set-secret typesafe.api-key` | Each user opts in. Nothing is sent for users who have not. A failed check leaves the turn unchanged. |
-| MCP servers | On the NAS `HOME_AGENT_MCP_SERVERS_FILE_PATH`, `HOME_AGENT_MCP_NETWORK`, optional `HOME_AGENT_MCP_SERVERS_SOURCE` (default `deploy/mcp-servers.json`); locally `HOME_AGENT_MCP_SERVERS_FILE`. With `oauth` entries also `HOME_AGENT_MCP_OAUTH_REDIRECT_URL`, `HOME_AGENT_MCP_OAUTH_CLIENT_ID` for a `metadata_document` entry, and on the NAS optionally `HOME_AGENT_MCP_OAUTH_FILES_PATH` | none for the deployment; a `key` server takes each user's own key and an `oauth` server each user's own sign-in, connected in `/settings` | The servers the operator lists in a catalog, each with a per-user switch that is off by default; only allowlisted read tools are offered, and their results count as outside content. The overlay `deploy/compose.app.mcp.yaml` mounts the catalog and joins the sidecar project's client network, which may hold only the application and the operator's relays; `deploy/compose.app.mcp-oauth.yaml` mounts the OAuth files directory. See MCP servers below. |
+| MCP servers | On the NAS `HOME_AGENT_MCP_SERVERS_FILE_PATH`, `HOME_AGENT_MCP_NETWORK`, optional `HOME_AGENT_MCP_SERVERS_SOURCE` (default `deploy/mcp-servers.json`); locally `HOME_AGENT_MCP_SERVERS_FILE`. With `oauth` entries also `HOME_AGENT_MCP_OAUTH_REDIRECT_URL`, `HOME_AGENT_MCP_OAUTH_CLIENT_ID` for a `metadata_document` entry, and on the NAS optionally `HOME_AGENT_MCP_OAUTH_FILES_PATH` | none for the deployment; a `key` server takes each user's own key and an `oauth` server each user's own sign-in, connected in `/settings` | The servers the operator lists in a catalog, each with a per-user switch that is off by default; all of a server's tools are offered in chat unless the entry hides them or is `only_listed`, every change asks for Confirm, and results count as outside content. The overlay `deploy/compose.app.mcp.yaml` mounts the catalog and joins the sidecar project's client network, which may hold only the application and the operator's relays; `deploy/compose.app.mcp-oauth.yaml` mounts the OAuth files directory. See MCP servers below. |
 
 After changing a secret, run `scripts/nas-sync-secrets` and redeploy.
 
@@ -494,8 +494,8 @@ separate.
 
 ### MCP servers
 
-The assistant can offer the read tools of Model Context Protocol servers the
-operator chose. It reaches them over streamable HTTP only and never starts a
+The assistant can use the tools of Model Context Protocol servers the operator
+chose, and asks before every change. It reaches them over streamable HTTP only and never starts a
 server process: a hosted server is called at its HTTPS address, and a server that
 only speaks stdio runs as a sidecar in a Compose project of its own. The
 [`mcp-servers`](../mcp-servers/README.md) folder holds such a project, with each
@@ -523,6 +523,7 @@ cp deploy/mcp-servers.example.json deploy/mcp-servers.json
         { "name": "search_listings" },
         { "name": "get_listing", "description": "Read one listing by its ID." }
       ],
+      "only_listed": true,
       "guidance": "Use for second-hand items; prices are in the listing's currency."
     },
     {
@@ -547,7 +548,8 @@ cp deploy/mcp-servers.example.json deploy/mcp-servers.json
 | `auth` | `none` (shared, no credential), `key` (each user's own key), or `oauth` (each user's own sign-in, with an `oauth` object; see OAuth servers below). A `key` server must use `https` unless its host is `localhost` or a loopback address; an `oauth` server must always use `https` |
 | `key_header`, `key_prefix` | Only with `key`; default `Authorization` and `Bearer `. An explicit `""` prefix sends the bare key. The header cannot be hop-by-hop, `Host`, `Content-*`, `Accept`, `Mcp-Session-Id`, or `Mcp-Protocol-Version`; the prefix is at most 32 characters without control characters |
 | `key_pattern` | Only with `key`, optional; a Go regular expression of 1 to 256 characters that the whole key must match |
-| `tools` | 1 to 16 remote tool names, unique, at most 128 characters without whitespace. An optional `description` (at most 1024 characters) pins the text the model reads instead of the server's |
+| `tools` | Optional: up to 16 listed and 64 hidden tools by remote name, unique, at most 128 characters without whitespace. `"write": true` makes a listed tool a change that asks; `"hidden": true`, alone beside the name, removes a tool. An optional `description` (at most 1024 characters) pins the text the model reads instead of the server's. See Which tools a server offers below |
+| `only_listed` | Optional; `true` offers only the listed tools, of which there must be at least one |
 | `guidance` | Optional single line of at most 300 characters, added to the prompt while the server's tools are offered |
 | `principals` | Optional; omit it to offer the server to every user. When present it must list at least one principal ID, each once |
 
@@ -671,11 +673,11 @@ server's `scopes_supported` cut down to the ceiling, or else the ceiling itself;
 `scopes`. A token response that grants anything beyond the ceiling, on the
 first exchange or on a later refresh, is revoked and refused, so an empty
 ceiling refuses any server that grants a scope at all. Set it to what the
-service grants for reads. When it is too narrow, Connect fails with the class
+service grants for reads, plus writes if the assistant may make changes there. When it is too narrow, Connect fails with the class
 `scope_exceeded`, and its `mcp.oauth.connect.refused` or
 `mcp.oauth.connect.failed` line names the scopes beyond the ceiling in
-`excess`; scopes are not secret. Scopes are a second fence: only the
-allowlisted read tools are ever offered.
+`excess`; scopes are not secret. Scopes are a second fence: with
+only read scopes granted, a change the user confirms is still refused.
 
 *A server at home.* An entry whose server or issuer runs on the household
 network needs `private_network: true`; without it a public name that resolves to
@@ -848,17 +850,29 @@ operator's network configuration, outside both repositories, do. Since a plain
 HTTP URL cannot carry a key, a sidecar is always a `none` server; a credential
 the server needs for its own service is the sidecar project's to hold.
 
-**What may be allowlisted.** Allowlist only tools that read, and only those the
-household needs: every allowlisted tool is offered as a read, so it also runs in
-scheduled runs, background tasks, and agent watches without confirmation. Never
-allowlist a tool that takes an address or fetches on the caller's behalf, since
-after outside content a call can carry conversation text to wherever the
-argument points. Tool descriptions come from the server and reach the model as
-trusted tool definitions; for a server you do not control, pin each tool's
-`description` in the catalog. A server's tools beyond the allowlist, its tool
-titles and annotations, and its `instructions` are ignored, and every result is
-outside content: a call marks the conversation exposed, and its result is
-screened like a web page.
+**Which tools a server offers.** By default all of them, in chat. A tool the
+server marks read-only (`readOnlyHint`) runs at once, unless its name says that it
+deletes; any other asks for Confirm, and its card shows only whether the call succeeded, not what the server answered.
+The entry's `tools` list the exceptions:
+
+- `{"name": "…"}` is a read, also when the server does not mark it. List a read to
+  vouch for an unmarked one, to use it in scheduled runs, background tasks, and
+  agent watches, which get listed reads only, or to keep it in every turn instead
+  of loading it on demand. At most 16 tools are listed.
+- `"write": true` makes a listed tool a change that asks.
+- `"description": "…"` pins what the model reads about a tool. Descriptions come from
+  the server and reach the model as trusted tool definitions, so pin them, and set
+  `only_listed`, for a server you do not control.
+- `"hidden": true` removes a tool. Hide any read that takes an address or fetches on
+  the caller's behalf, since after outside content a call can carry conversation text
+  to wherever the argument points.
+- `"only_listed": true` on the entry itself leaves only the listed tools, for a server
+  whose own marks you do not trust.
+
+Before adding a server, read its tool list and check that nothing it marks read-only
+changes data. Its tool titles and `instructions` are ignored, and every result is
+outside content: a call marks the conversation exposed, and its result is screened
+like a web page.
 
 **Removing a server.** Delete its entry from the catalog and deploy. Its tools and its row in `/settings` are gone once `home-agent`
 restarts, but each user's key and switch stay behind, and would apply again to
@@ -912,7 +926,7 @@ names the server; all but `mcp.tools.dropped`, and `mcp.refresh.failed` for a
 | Event | Meaning |
 | --- | --- |
 | `mcp.refresh.failed` | A tool list refresh failed; `class` says why, and `stale` whether a list from the last hour still serves |
-| `mcp.tools.dropped` | An allowlisted tool the server listed was left out, with a `count`: an empty description, a schema over 8 KiB or not describing an object, an offered name over 64 characters, two names that become the same offered name, or a tool the server listed twice |
+| `mcp.tools.dropped` | A tool the server listed was left out, with a `count`: past 64 unlisted tools or 64 KiB of their definitions, an empty description, a schema over 8 KiB or not describing an object, an offered name over 64 characters, two names that become the same offered name, an unlisted tool with the offered name of a listed or hidden one, or a tool the server listed twice |
 | `mcp.call.failed` | A tool call failed, with its `class` |
 | `mcp.key.refused` | The server refused a connected key (401 or 403) on a call or refresh; logged once until the problem clears |
 | `mcp.connection.connected` | A key was verified and stored |

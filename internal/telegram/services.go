@@ -55,6 +55,7 @@ var (
 // ServicesHelp is for the model, which reads it in English whatever the user's language.
 const ServicesHelp = "Each service is off until the user presses its Turn on button, and offers nothing until then; Turn off stops it again. " +
 	"While a service is on, what the user asks it goes to that service, outside the household, and what it returns is treated as outside content. " +
+	"Reading from a service happens at once; every change in it, deleting included, waits for the user's Confirm. " +
 	"A service that needs a key works only with the user's own key: pressing its Connect button sends instructions, the user sends the key as the next message, " +
 	"the assistant deletes that message at once and never shows the key again, and connecting turns the service on. Disconnect removes the key and turns the service off. " +
 	"Needs a key means the service is on but has no key yet; Needs reconnection means the service moved, so the key must be connected again; " +
@@ -105,6 +106,7 @@ var (
 
 	servicesReadToolsLine    = locale.T("Reads: %s.", "Чтение: %s.")
 	servicesWriteToolsLine   = locale.T("Changes, each one always asks for Confirm: %s.", "Изменения, каждое всегда спрашивает подтверждения: %s.")
+	servicesOtherToolsLine   = locale.T("In chat also: %d more to read and %d more changes, which ask for Confirm too.", "В чате также: ещё %d для чтения и %d для изменений, которые тоже спрашивают подтверждения.")
 	servicesSuggestionsLine  = locale.T("Suggestions go to: %s.", "Предложения идут в: %s.")
 	servicesClearProjectBtn  = locale.T("Clear the project for %s", "Убрать проект для %s")
 	servicesProjectClearNote = locale.T("My suggestions for %s have no project now. Ask me to pick one when you want them again.", "У моих предложений для %s больше нет проекта. Попроси меня выбрать проект, когда они снова понадобятся.")
@@ -224,10 +226,15 @@ func (s servicesSection) render(ctx context.Context, principalID string) (settin
 	detailUnits := serviceDetailUnits(len(statuses))
 	for _, status := range statuses {
 		details := []string{clipUTF16(status.Description, serviceDescriptionUnits)}
+		others := status.OtherReads+status.OtherWrites > 0
+		if len(status.ReadTools) > 0 && (len(status.WriteTools) > 0 || others) {
+			details = append(details, servicesReadToolsLine.Format(ctx, strings.Join(status.ReadTools, ", ")))
+		}
 		if len(status.WriteTools) > 0 {
-			details = append(details,
-				servicesReadToolsLine.Format(ctx, strings.Join(status.ReadTools, ", ")),
-				servicesWriteToolsLine.Format(ctx, strings.Join(status.WriteTools, ", ")))
+			details = append(details, servicesWriteToolsLine.Format(ctx, strings.Join(status.WriteTools, ", ")))
+		}
+		if others {
+			details = append(details, servicesOtherToolsLine.Format(ctx, status.OtherReads, status.OtherWrites))
 		}
 		if status.SuggestionProject != "" {
 			details = append(details, servicesSuggestionsLine.Format(ctx, status.SuggestionProject))

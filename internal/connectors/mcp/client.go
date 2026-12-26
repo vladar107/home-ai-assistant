@@ -77,6 +77,7 @@ type Tool struct {
 	Description string
 	InputSchema json.RawMessage
 	// Annotations are the server's untrusted hints.
+	ReadOnly    bool
 	Destructive bool
 }
 
@@ -223,7 +224,8 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 			return nil, ErrTooLarge
 		}
 		for _, tool := range page.Tools {
-			tools = append(tools, Tool{Name: tool.Name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, Destructive: destructive(tool.Annotations)})
+			readOnly, destructive := hints(tool.Annotations)
+			tools = append(tools, Tool{Name: tool.Name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, ReadOnly: readOnly, Destructive: destructive})
 		}
 		if page.NextCursor == "" {
 			return tools, nil
@@ -234,11 +236,16 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 }
 
 // Annotations that do not parse say nothing, so they cannot fail the list.
-func destructive(annotations json.RawMessage) bool {
-	var hints struct {
-		DestructiveHint bool `json:"destructiveHint"`
+func hints(annotations json.RawMessage) (readOnly, destructive bool) {
+	var given struct {
+		ReadOnlyHint    json.RawMessage `json:"readOnlyHint"`
+		DestructiveHint json.RawMessage `json:"destructiveHint"`
 	}
-	return json.Unmarshal(annotations, &hints) == nil && hints.DestructiveHint
+	if json.Unmarshal(annotations, &given) != nil {
+		return false, false
+	}
+	destructive = string(given.DestructiveHint) == "true"
+	return string(given.ReadOnlyHint) == "true" && !destructive, destructive
 }
 
 // A tool that failed on its own terms is a Result with IsError, not an error.

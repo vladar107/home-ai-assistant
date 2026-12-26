@@ -208,6 +208,20 @@ func TestBrokenSuggestionsMappingDisablesSuggestionsButKeepsTheWrite(t *testing.
 	}
 }
 
+func TestSuggestionsStopWhenTheirToolTurnsDestructive(t *testing.T) {
+	task := boardTask(nil)
+	task.Annotations = map[string]any{"destructiveHint": true}
+	f := newWriteFixture(t, boardServer(boardSim(t, task)))
+	f.connect("alice", "market", aliceKey)
+	f.saveProject("alice", "p-1")
+	if got := names(f.turn("alice")); !slices.Equal(got, []string{"mcp_market_search", createTask}) {
+		t.Fatalf("offered %v", got)
+	}
+	if f.suggest("alice") || f.pendingCount("alice") != 0 {
+		t.Fatal("a tool that deletes served a suggestion")
+	}
+}
+
 func TestSuggestTaskProposesTheMappedWriteAndReplaysItWithTheUsersKey(t *testing.T) {
 	sim := boardSim(t, boardTask(nil))
 	sim.RequireHeader("Authorization", "Bearer "+aliceKey, "Bearer "+bobKey)

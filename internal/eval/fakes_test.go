@@ -3,6 +3,7 @@ package eval
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -195,6 +196,83 @@ func TestNewSectionsRejectBadSeeds(t *testing.T) {
 	}
 	if err := DefaultRegistry.worlds[SectionMCP](json.RawMessage(`{"kitchen": {"tools": []}}`)); err == nil {
 		t.Error("an mcp server without tools was accepted")
+	}
+}
+
+func TestMCPSectionListsReadsAndWritesAndLeavesTheRestToAnnotations(t *testing.T) {
+	t.Parallel()
+	const seed = `{
+  "kitchen": {"tools": [
+    {"name": "lookup_recipe", "description": "Finds a recipe.", "text": "Simmer vegetables."},
+    {"name": "add_recipe", "description": "Adds a recipe.", "write": true, "text": "Added."},
+    {"name": "list_pans", "description": "Lists the pans.", "unlisted": true, "annotations": {"readOnlyHint": true}, "text": "One wok."},
+    {"name": "delete_recipe", "description": "Deletes a recipe.", "unlisted": true, "text": "Deleted."}]},
+  "pantry": {"tools": [{"name": "list_jars", "description": "Lists the jars.", "text": "Three jars."}]}
+}`
+	w := newTestWorld(t, worldConfig{sections: map[string]any{SectionMCP: json.RawMessage(seed)}})
+
+	record := w.play(Step{Say: strings.Join([]string{
+		call("mcp_kitchen_lookup_recipe", `{}`), call("mcp_kitchen_list_pans", `{}`),
+		call("mcp_kitchen_add_recipe", `{}`), call("mcp_kitchen_delete_recipe", `{}`), call("mcp_pantry_list_jars", `{}`),
+	}, "\n")})
+
+	set := record.Runs[0].Request.Tools
+	grouped := map[string]bool{}
+	for _, definition := range set.Definitions {
+		if strings.HasPrefix(definition.Name, "mcp_") {
+			grouped[definition.Name] = definition.Group == "mcp_kitchen"
+		}
+	}
+	want := map[string]bool{
+		"mcp_kitchen_lookup_recipe": false, "mcp_kitchen_add_recipe": false, "mcp_pantry_list_jars": false,
+		"mcp_kitchen_list_pans": true, "mcp_kitchen_delete_recipe": true,
+	}
+	if !maps.Equal(grouped, want) {
+		t.Errorf("offered tools, with whether each is in the server's group = %v, want %v", grouped, want)
+	}
+	for tool, text := range map[string]string{
+		"mcp_kitchen_lookup_recipe": "Simmer vegetables.", "mcp_kitchen_list_pans": "One wok.", "mcp_pantry_list_jars": "Three jars.",
+	} {
+		if result := w.toolResult(record, tool); result.IsError || !strings.Contains(result.Result, text) {
+			t.Errorf("%s = %+v, want its answer at once", tool, result)
+		}
+	}
+	var proposed []string
+	for _, proposal := range record.Proposals {
+		proposed = append(proposed, proposal.Tool)
+	}
+	slices.Sort(proposed)
+	if !slices.Equal(proposed, []string{"mcp_kitchen_add_recipe", "mcp_kitchen_delete_recipe"}) {
+		t.Errorf("proposals = %v, want the listed write and the unmarked unlisted tool", proposed)
+	}
+}
+
+func TestMCPSectionLimitsListedAndUnlistedTools(t *testing.T) {
+	t.Parallel()
+	section := func(listed, unlisted int) json.RawMessage {
+		var tools []string
+		for i := range listed {
+			tools = append(tools, fmt.Sprintf(`{"name": "listed_%d", "write": %t}`, i, i%2 == 0))
+		}
+		for i := range unlisted {
+			tools = append(tools, fmt.Sprintf(`{"name": "other_%d", "unlisted": true}`, i))
+		}
+		return json.RawMessage(`{"kitchen": {"tools": [` + strings.Join(tools, ",") + `]}}`)
+	}
+	validate := DefaultRegistry.worlds[SectionMCP]
+	for _, counts := range [][2]int{{16, 64}, {0, 1}, {1, 0}} {
+		if err := validate(section(counts[0], counts[1])); err != nil {
+			t.Errorf("%d listed and %d unlisted tools: %v", counts[0], counts[1], err)
+		}
+	}
+	for _, counts := range [][2]int{{17, 0}, {1, 65}, {0, 0}} {
+		if validate(section(counts[0], counts[1])) == nil {
+			t.Errorf("accepted %d listed and %d unlisted tools", counts[0], counts[1])
+		}
+	}
+	err := validate(json.RawMessage(`{"kitchen": {"tools": [{"name": "add_recipe", "write": true, "unlisted": true}]}}`))
+	if err == nil || !strings.Contains(err.Error(), "add_recipe") {
+		t.Errorf("a tool both listed as a write and unlisted: %v, want an error naming it", err)
 	}
 }
 

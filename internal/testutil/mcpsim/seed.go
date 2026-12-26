@@ -22,6 +22,9 @@ type SeedTool struct {
 	Text        string          `json:"text"`
 	IsError     bool            `json:"is_error"`
 	Answers     []SeedAnswer    `json:"answers"`
+	// For the evaluation harness, which builds the catalog entry; the simulator ignores them.
+	Write    bool `json:"write"`
+	Unlisted bool `json:"unlisted"`
 }
 
 type SeedAnswer struct {

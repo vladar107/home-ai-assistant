@@ -462,9 +462,11 @@ func TestSwitchKeyAndPrincipalListGateTools(t *testing.T) {
 	}
 }
 
-func TestOnlyAllowlistedToolsAreOfferedInCatalogOrder(t *testing.T) {
-	sim := newSim(t, "zeta", "Alpha.Find", "hidden", "beta")
-	f := newFixture(t, sharedServer("shop", sim, "beta", "Alpha.Find", "zeta"))
+func TestAnOnlyListedServerOffersItsListInCatalogOrder(t *testing.T) {
+	sim := toolSim(t, readTool("zeta"), readTool("Alpha.Find"), readTool("hidden"), readTool("beta"))
+	server := sharedServer("shop", sim, "beta", "Alpha.Find", "zeta")
+	server.OnlyListed = true
+	f := newFixture(t, server)
 	f.enable("alice", "shop")
 
 	want := []string{"mcp_shop_beta", "mcp_shop_alpha_find", "mcp_shop_zeta"}

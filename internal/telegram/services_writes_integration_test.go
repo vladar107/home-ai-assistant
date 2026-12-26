@@ -128,13 +128,17 @@ func TestServicesPageWithEveryDetailFitsInRussian(t *testing.T) {
 		server.Suggestions = &config.MCPSuggestions{Tool: server.Tools[1].Name, Title: "title", Details: "description", Project: "project_id"}
 		catalog = append(catalog, server)
 	}
-	h := newConversationHarnessWithOptions(t, newControlledRuntime(), harnessOptions{languages: true, clock: newTestClock(t, mondayMorning), mcp: catalog})
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, clock: newTestClock(t, mondayMorning), mcp: catalog})
 	h.chooseRussian("alice")
 	h.provision("alice", "account-alice")
 	h.start()
 	for _, server := range catalog {
+		h.setMCP("alice", server.Name, true)
 		h.saveProjectFor("alice", server.Name, strings.Repeat("🗂", 200))
 	}
+
+	h.fetchMCPList(runtime, 1, 101)
 
 	fits := func(text string) {
 		t.Helper()
@@ -145,12 +149,67 @@ func TestServicesPageWithEveryDetailFitsInRussian(t *testing.T) {
 			t.Fatalf("%d descriptions clipped only to their own bound:\n%s", whole, text)
 		}
 	}
-	h.ruSettings(1, 101)
-	page := h.ruPress(2, 101, settingsMessageID(1), "nav:services")
+	h.ruSettings(2, 101)
+	page := h.ruPress(3, 101, settingsMessageID(2), "nav:services")
 	fits(page.text)
-	edit := h.ruPress(3, 101, settingsMessageID(1), "mcp:unproject:"+catalog[0].Name)
+	edit := h.ruPress(4, 101, settingsMessageID(2), "mcp:unproject:"+catalog[0].Name)
 	if !strings.Contains(edit.text, "больше нет проекта") {
 		t.Fatalf("no note after clearing:\n%s", edit.text)
 	}
 	fits(edit.text)
+}
+
+func (h *conversationHarness) fetchMCPList(runtime *controlledRuntime, updateID, userID int64) {
+	h.t.Helper()
+	h.endTurn(h.mcpTurn(runtime, updateID, userID, "hello"), updateID, userID, "hi")
+}
+
+func TestServicesPageCountsTheToolsTheCatalogDoesNotList(t *testing.T) {
+	t.Parallel()
+	board, _ := newProjectBoard(t)
+	strict, _ := newProjectBoard(t)
+	strict.Name, strict.Title, strict.OnlyListed = "strict", "Strict", true
+	bare, _ := newProjectBoard(t)
+	bare.Name, bare.Title, bare.Tools = "bare", "Bare", nil
+	outage, down := newProjectBoard(t)
+	outage.Name, outage.Title = "outage", "Outage"
+	down.SetDown(true)
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, mcp: []config.MCPServer{board, strict, bare, outage}})
+	h.provision("alice", "account-alice")
+	h.provision("bob", "account-bob")
+	h.chooseRussian("bob")
+	h.start()
+	for _, principal := range []string{"alice", "bob"} {
+		for _, server := range []string{"board", "strict", "bare", "outage"} {
+			h.setMCP(principal, server, true)
+		}
+	}
+	h.fetchMCPList(runtime, 1, 101)
+
+	h.requestSettings(2, 101)
+	page := h.openSettingsPage(3, 101, settingsMessageID(2), "services").text
+	const listed = "\nA task board.\nReads: list_tasks.\nChanges, each one always asks for Confirm: update_task."
+	for _, want := range []string{
+		"Board: On" + listed + "\nIn chat also: 2 more to read and 3 more changes, which ask for Confirm too.\n",
+		"Strict: On" + listed + "\n\n",
+		"Bare: On\nA task board.\nIn chat also: 3 more to read and 4 more changes, which ask for Confirm too.\n",
+		"Outage: On" + listed,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q:\n%s", want, page)
+		}
+	}
+	if lines := strings.Count(page, "In chat also"); lines != 2 {
+		t.Errorf("%d servers show more tools, want only the two whose list was fetched and is open:\n%s", lines, page)
+	}
+
+	h.ruSettings(4, 202)
+	page = h.ruPress(5, 202, settingsMessageID(4), "nav:services").text
+	if !strings.Contains(page, "Чтение: list_tasks.\nИзменения, каждое всегда спрашивает подтверждения: update_task.\nВ чате также: ещё 2 для чтения и 3 для изменений, которые тоже спрашивают подтверждения.\n") {
+		t.Errorf("the Russian page lacks the board's tools:\n%s", page)
+	}
+	if lines := strings.Count(page, "В чате также"); lines != 2 {
+		t.Errorf("%d servers show more tools in Russian:\n%s", lines, page)
+	}
 }

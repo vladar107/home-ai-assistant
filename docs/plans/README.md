@@ -217,6 +217,7 @@ plan that links back to the earlier record.
 | 0205 | [Watches that run only on days with a calendar event](0205-watches-that-follow-the-calendar.md) | done |
 | 0206 | [Train watches that follow a calendar event's time](0206-train-watches-that-follow-an-event.md) | done |
 | 0207 | [Home control by default, confirmation for settings and risky actions](0207-home-control-by-default.md) | done |
+| 0208 | [MCP tools by default, confirmation for changes](0208-mcp-tools-by-default.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

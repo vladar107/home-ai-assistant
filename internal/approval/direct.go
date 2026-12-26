@@ -56,7 +56,7 @@ func (s *Service) Act(ctx context.Context, principalID string, proposal Proposal
 func (s *Service) ActRecord(ctx context.Context, principalID string, proposal Proposal) (string, *Record, error) {
 	s.mu.Lock()
 	exposure := s.exposure
-	executor, executable := s.executors[proposal.Tool]
+	executor, executable := s.executorLocked(proposal.Tool)
 	s.mu.Unlock()
 	if exposure == nil {
 		return s.proposeRecord(ctx, principalID, proposal)
@@ -341,7 +341,8 @@ func (s *Service) undoable(record Record) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, ok := s.executors[record.Tool].(Undoer)
+	executor, _ := s.executorLocked(record.Tool)
+	_, ok := executor.(Undoer)
 	return ok
 }
 
@@ -400,7 +401,8 @@ func (s *Service) Undo(ctx context.Context, principalID, recordID string) (Undid
 		return Undid{Owned: true, Answer: answer}, nil
 	}
 	s.mu.Lock()
-	undoer, _ := s.executors[record.Tool].(Undoer)
+	executor, _ := s.executorLocked(record.Tool)
+	undoer, _ := executor.(Undoer)
 	s.mu.Unlock()
 	undoCtx, cancel := context.WithTimeout(locale.With(ctx, language), executionTimeout)
 	result, err := undoer.Undo(undoCtx, record, record.Undo)
@@ -478,7 +480,8 @@ func (s *Service) addNotice(record Record) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	executor, ok := s.executors[record.Tool].(PrivateExecutor)
+	bound, _ := s.executorLocked(record.Tool)
+	executor, ok := bound.(PrivateExecutor)
 	private := record.Outcome != "" && ok && executor.PrivateOutcomes()
 	key := lane{record.PrincipalID, record.ThreadID}
 	if earlier := s.notices[key]; earlier.text != "" {

@@ -105,3 +105,34 @@ func TestAScopeOffersAReadOnlyRunOnlyTheWritesItNames(t *testing.T) {
 		}
 	}
 }
+
+func TestAChatOnlyToolReachesNoReadOnlyRun(t *testing.T) {
+	t.Parallel()
+	broker := testBroker(t)
+	listed, read, write := testDefinition("mail_read", 0), testDefinition("mail_find", 0), testDefinition("mail_send", 0)
+	read.ChatOnly, write.ChatOnly, write.Risk = true, true, RiskWrite
+	if err := broker.Register(&fakeProvider{principal: testPrincipal, definitions: []Definition{listed, read, write}}); err != nil {
+		t.Fatal(err)
+	}
+	all := []string{"mail_read", "mail_find", "mail_send"}
+	offered := func(set agentruntime.ToolSet, err error) []string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, definition := range set.Definitions {
+			names = append(names, definition.Name)
+		}
+		return names
+	}
+	ctx := context.Background()
+	if got := offered(broker.ToolsFor(ctx, testPrincipal)); !slices.Equal(got, all) {
+		t.Fatalf("a chat turn was offered %v", got)
+	}
+	for _, runCtx := range []context.Context{ctx, WithScope(ctx, Scope{Tools: all, Writes: all})} {
+		if got := offered(broker.ReadOnlyToolsFor(runCtx, testPrincipal)); !slices.Equal(got, []string{"mail_read"}) {
+			t.Fatalf("a read-only run was offered %v", got)
+		}
+	}
+}

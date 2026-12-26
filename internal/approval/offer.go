@@ -45,7 +45,7 @@ func (s *Service) offer(ctx context.Context, principalID string, chatID, threadI
 			return nil, fmt.Errorf("approval proposal is incomplete")
 		}
 		s.mu.Lock()
-		_, executable := s.executors[proposal.Tool]
+		_, executable := s.executorLocked(proposal.Tool)
 		s.mu.Unlock()
 		if !executable {
 			return nil, fmt.Errorf("approval proposal names a tool without an executor")
