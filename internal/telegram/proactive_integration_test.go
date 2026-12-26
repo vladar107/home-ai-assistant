@@ -224,7 +224,7 @@ func TestHeadsUpRunsGetALargerToolBudget(t *testing.T) {
 		h.scheduler.Wake()
 		run := receive(t, h.ctx, runtime.calls)
 		made := 0
-		for range 12 {
+		for range 24 {
 			result, err := run.request.Tools.Executor.Execute(run.ctx, agentruntime.ToolCall{Name: "app_help", Arguments: json.RawMessage(`{"topic":"commands"}`)})
 			if err != nil || strings.Contains(result.Text, "budget for this turn is exhausted") {
 				break
@@ -238,12 +238,12 @@ func TestHeadsUpRunsGetALargerToolBudget(t *testing.T) {
 	}
 
 	other := h.createJob("alice", "a1b2c3d4e5f60718", "Mail", "0 9 * * *", "Check my mail.")
-	if made := calls(other.ID); made != 8 {
-		t.Fatalf("another job made %d calls, want 8", made)
+	if made := calls(other.ID); made != 20 {
+		t.Fatalf("another job made %d calls, want 20", made)
 	}
 	clock.Set(t, "2026-09-28T08:05:00+02:00")
 	headsUp := h.createJob("alice", schedule.HeadsUpJobID("alice"), schedule.HeadsUpName, schedule.HeadsUpCron, schedule.HeadsUpNotes)
-	if made := calls(headsUp.ID); made != 12 {
-		t.Fatalf("the Heads-up job made %d calls, want 12", made)
+	if made := calls(headsUp.ID); made != 24 {
+		t.Fatalf("the Heads-up job made %d calls, want 24", made)
 	}
 }

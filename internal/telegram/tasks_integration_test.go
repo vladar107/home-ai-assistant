@@ -403,9 +403,9 @@ func TestBackgroundTaskQueueAndRunningLimits(t *testing.T) {
 
 	h.push(textUpdate(1, 101, "check everything"))
 	chat := receive(t, h.ctx, runtime.calls)
-	for call := 1; call <= 9; call++ {
+	for call := 1; call <= 21; call++ {
 		result := h.callTool(chat, "schedule_list", `{}`)
-		if call == 9 && (!result.IsError || !strings.Contains(result.Text, "hand the rest to task_start")) {
+		if call == 21 && (!result.IsError || !strings.Contains(result.Text, "hand the rest to task_start")) {
 			t.Fatalf("call %d = %+v", call, result)
 		}
 	}

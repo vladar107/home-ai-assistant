@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	maximumCallsPerTurn = 8
+	maximumCallsPerTurn = 20
 	budgetCeilingFactor = 2
 	maximumResultBytes  = 16 << 10
 	resultBytesCeiling  = 64 << 10

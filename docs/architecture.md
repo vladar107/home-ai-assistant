@@ -362,7 +362,7 @@ is refused as unreadable instead of exhausting the service's memory.
    Fixed Russian texts in code speak of the assistant without gendered forms,
    which a locale test checks. The bot never writes its own Telegram profile.
 5. Every tool call returns over loopback to `tools`, which rechecks the grant and
-   bounds it to 15 seconds, 16 KiB, and 8 calls per turn.
+   bounds it to 15 seconds, 16 KiB, and 20 calls per turn.
 6. A write either acts at once or becomes a proposal. Tools that act at once
    (scheduled jobs, reminders, watches, routes, collections, collection records and
    field additions, projects, memory instructions, and Notion property updates) call
@@ -1404,7 +1404,7 @@ each item to 80 runes and the goal to 200.
 ### A background task
 
 A request that needs many lookups is handed by the model to `task_start`, which
-is outside the turn's 8-call budget. `task` stores the task with its own Pi session
+is outside the turn's 20-call budget. `task` stores the task with its own Pi session
 and posts a status message with a Cancel button. One worker per principal runs it
 through `turn` as a second Pi process beside the chat, without the
 principal's turn slot, with read tools only and its own time, tool, and model-call
