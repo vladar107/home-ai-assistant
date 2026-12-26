@@ -25,7 +25,7 @@
     "grafana_dashboards": "",
     "grafana_logs": "",
     "grafana_metrics": "",
-    "ha_confirmed_devices": "",
+    "ha_devices": "",
     "ha_get_live_context": "",
     "ha_history": "",
     "ha_service_call": "",

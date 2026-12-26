@@ -165,7 +165,7 @@ func (s *Service) offered(ctx context.Context, principalID string) (home, metric
 func guidance(home, metrics bool) string {
 	var sources []string
 	if home {
-		sources = append(sources, SourceHome+" (an exposed sensor's name from ha_get_live_context, a period, and a resolution)")
+		sources = append(sources, SourceHome+" (a sensor's name from ha_get_live_context or ha_devices, a period, and a resolution)")
 	}
 	if metrics {
 		sources = append(sources, SourceMetrics+" (a PromQL query that returns one series, and a range of up to 30d)")

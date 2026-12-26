@@ -71,13 +71,18 @@ type simulator struct {
 	states       []map[string]any
 	services     []map[string]any
 	labels       []map[string]any
-	labelsFail   bool
 	scriptResult string
 	registry     []map[string]any
-	statistics   map[string]any
-	timeZone     string
-	series       map[string]map[string][]map[string]any
-	windowed     bool
+	devices      []map[string]any
+	areas        []map[string]any
+	// The WebSocket commands that answer with an error.
+	failing map[string]bool
+	// Zero answers a service call with 200.
+	serviceStatus int
+	statistics    map[string]any
+	timeZone      string
+	series        map[string]map[string][]map[string]any
+	windowed      bool
 
 	httpCalls    []httpCall
 	listCalls    int
@@ -120,6 +125,13 @@ func (s *simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/services":
 		s.writeJSON(w, s.services)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/services/"):
+		s.mu.Lock()
+		status := s.serviceStatus
+		s.mu.Unlock()
+		if status != 0 {
+			http.Error(w, `{"message":"refused"}`, status)
+			return
+		}
 		writeJSON(w, []any{})
 	default:
 		http.NotFound(w, r)
@@ -239,11 +251,13 @@ func (s *simulator) websocket(conn *websocket.Conn) {
 		var result any
 		switch command["type"] {
 		case "config/label_registry/list":
-			if !s.labelsFail {
-				result = s.labels
-			}
+			result = s.labels
 		case "config/entity_registry/list_for_display":
-			result = map[string]any{"entity_categories": map[string]any{}, "entities": s.registry}
+			result = map[string]any{"entity_categories": map[string]any{"0": "config", "1": "diagnostic"}, "entities": s.registry}
+		case "config/device_registry/list":
+			result = s.devices
+		case "config/area_registry/list":
+			result = s.areas
 		case "recorder/statistics_during_period":
 			s.statCommands = append(s.statCommands, command)
 			result = map[string]any{}
@@ -259,6 +273,9 @@ func (s *simulator) websocket(conn *websocket.Conn) {
 		case "recorder/statistic_during_period":
 			s.statCommands = append(s.statCommands, command)
 			result = s.statistics
+		}
+		if s.failing[fmt.Sprint(command["type"])] {
+			result = nil
 		}
 		s.mu.Unlock()
 		_ = websocket.JSON.Send(conn, map[string]any{"id": command["id"], "type": "result", "success": result != nil, "result": result})
@@ -315,15 +332,25 @@ func newSimulator(exposed ...string) *simulator {
 		},
 		services: []map[string]any{
 			{"domain": "lock", "services": map[string]any{
-				"unlock": map[string]any{"fields": map[string]any{"code": map[string]any{}}},
-				"lock":   map[string]any{"fields": map[string]any{}},
+				"unlock": map[string]any{"fields": map[string]any{"code": map[string]any{}}, "target": targeting("lock")},
+				"lock":   map[string]any{"fields": map[string]any{}, "target": targeting("lock")},
 			}},
-			{"domain": "light", "services": map[string]any{"turn_on": map[string]any{"fields": map[string]any{}}}},
+			{"domain": "light", "services": map[string]any{"turn_on": map[string]any{"fields": map[string]any{}, "target": targeting("light")}}},
 		},
-		labels:     []map[string]any{{"label_id": "assistant_confirm", "name": "assistant-confirm"}, {"label_id": "kitchen", "name": "Kitchen"}},
+		labels: []map[string]any{
+			{"label_id": "assistant_confirm", "name": "assistant-confirm"},
+			{"label_id": "assistant_hidden", "name": "assistant-hidden"},
+			{"label_id": "kitchen", "name": "Kitchen"},
+		},
 		registry:   []map[string]any{{"ei": "media_player.living_tv", "lb": []string{"kitchen"}}},
+		devices:    []map[string]any{},
+		areas:      []map[string]any{},
 		statistics: map[string]any{"change": 12.5, "mean": nil},
 	}
+}
+
+func targeting(domain string) map[string]any {
+	return map[string]any{"entity": []map[string]any{{"domain": []string{domain}}}}
 }
 
 func (s *simulator) labelFrontDoor() {
@@ -486,7 +513,7 @@ func (f *fixture) pending() (approval.Record, bool) {
 }
 
 var (
-	readTools   = []string{"ha_get_live_context", "ha_get_items", "ha_history"}
+	readTools   = []string{"ha_get_live_context", "ha_get_items", "ha_history", "ha_devices"}
 	actionTools = []string{"ha_turn_on", "ha_media_pause", "ha_vacuum_start"}
 )
 
@@ -496,8 +523,8 @@ func TestToolsCarryHaNamesAndReadOnlyTurnsGetReadsOnly(t *testing.T) {
 	ctx := t.Context()
 
 	set := f.toolSet()
-	wantTools(t, set, append(slices.Clone(readTools), actionTools...), "llm__GetDateTime", "ha_get_date_time", "ha_confirmed_devices", "ha_service_call")
-	if !strings.Contains(set.Guidance, "ha_get_live_context") {
+	wantTools(t, set, append(slices.Clone(readTools), append(slices.Clone(actionTools), "ha_service_call")...), "llm__GetDateTime", "ha_get_date_time", "ha_confirmed_devices")
+	if !strings.Contains(set.Guidance, "ha_get_live_context") || !strings.Contains(set.Guidance, "ha_devices") {
 		t.Fatalf("guidance = %q", set.Guidance)
 	}
 	for _, definition := range set.Definitions {
@@ -510,9 +537,11 @@ func TestToolsCarryHaNamesAndReadOnlyTurnsGetReadsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantTools(t, readOnly, readTools, actionTools...)
-	if names := toolNames(readOnly); !slices.Equal(names, []string{"ha_get_items", "ha_get_live_context", "ha_history"}) {
+	if names := toolNames(readOnly); !slices.Equal(names, []string{"ha_devices", "ha_get_items", "ha_get_live_context", "ha_history"}) {
 		t.Fatalf("scheduled tools = %v", names)
+	}
+	if !strings.Contains(readOnly.Guidance, "ha_devices") {
+		t.Fatalf("scheduled guidance = %q", readOnly.Guidance)
 	}
 
 	result := f.call(set, "ha_get_live_context", map[string]any{})
@@ -594,6 +623,7 @@ func TestExposedEntityNeedingConfirmationWithholdsActions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			sim := newSimulator(tc.exposed...)
+			sim.add(simEntity{id: "light.desk", name: "Desk"})
 			if tc.label {
 				sim.labelFrontDoor()
 			}
@@ -601,11 +631,12 @@ func TestExposedEntityNeedingConfirmationWithholdsActions(t *testing.T) {
 			set := f.toolSet()
 			wantTools(t, set, readTools, actionTools...)
 			wantError(t, f.call(set, "ha_turn_on", map[string]any{"name": "Living TV"}), "available")
-			for _, call := range sim.calls() {
-				if call.name == "intent__HassTurnOn" {
-					t.Fatalf("an action reached Home Assistant: %+v", call)
-				}
+			if calls := turnOnCalls(sim); len(calls) != 0 {
+				t.Fatalf("an action reached Home Assistant: %+v", calls)
 			}
+			wantTools(t, set, []string{"ha_service_call"})
+			f.wantDirect("light.desk", "turn_on", nil)
+			f.wantProposed("lock.front_door", "unlock", nil)
 		})
 	}
 }
@@ -622,24 +653,20 @@ func TestLabelledDeviceIsProposedAndRunsOnlyAfterConfirmation(t *testing.T) {
 	sim.labelFrontDoor()
 	f := newFixture(t, sim)
 	set := f.toolSet()
-	wantTools(t, set, append(slices.Clone(actionTools), "ha_confirmed_devices", "ha_service_call"))
+	wantTools(t, set, append(slices.Clone(actionTools), "ha_devices", "ha_service_call"))
 	if !strings.Contains(set.Guidance, "ha_service_call") {
 		t.Fatalf("guidance = %q", set.Guidance)
 	}
-	readOnly, err := f.broker.ReadOnlyToolsFor(t.Context(), "alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantTools(t, readOnly, []string{"ha_confirmed_devices"}, "ha_service_call")
 
-	listing := f.call(set, "ha_confirmed_devices", map[string]any{})
+	listing := f.call(set, "ha_devices", map[string]any{"query": "lock.front_door"})
 	if listing.IsError {
 		t.Fatalf("listing = %+v", listing)
 	}
-	for _, fragment := range []string{"Front door (lock.front_door): locked", "unlock (fields: code)", "lock\n"} {
-		if !strings.Contains(listing.Text, fragment) {
-			t.Fatalf("listing lacks %q:\n%s", fragment, listing.Text)
-		}
+	if line := lineWith(t, listing.Text, "lock.front_door"); !strings.Contains(line, "Front door") || !strings.Contains(line, "locked") || !strings.Contains(line, "asks first") {
+		t.Fatalf("listed as %q", line)
+	}
+	if line := lineWith(t, listing.Text, "unlock"); !strings.Contains(line, "code") {
+		t.Fatalf("unlock is listed as %q", line)
 	}
 	if strings.Contains(listing.Text, "turn_on") || strings.Contains(listing.Text, "Living TV") {
 		t.Fatalf("listing carries other domains or devices:\n%s", listing.Text)
@@ -649,7 +676,6 @@ func TestLabelledDeviceIsProposedAndRunsOnlyAfterConfirmation(t *testing.T) {
 		"unknown service":    {"entity_id": "lock.front_door", "service": "explode"},
 		"unknown field":      {"entity_id": "lock.front_door", "service": "unlock", "data": map[string]any{"pin": "1234"}},
 		"entity_id in data":  {"entity_id": "lock.front_door", "service": "unlock", "data": map[string]any{"entity_id": "lock.other"}},
-		"unlabelled entity":  {"entity_id": "light.hall", "service": "turn_on"},
 		"malformed entity":   {"entity_id": "Front door", "service": "unlock"},
 		"unexpected keyword": {"entity_id": "lock.front_door", "service": "unlock", "extra": true},
 	} {
@@ -716,28 +742,58 @@ func TestRejectedProposalPostsNothing(t *testing.T) {
 	}
 }
 
-func TestConfirmationFailsWhenTheLabelWasRemovedMeanwhile(t *testing.T) {
+func TestConfirmationChecksTheEntityAgain(t *testing.T) {
 	t.Parallel()
-	sim := newSimulator(livingTV)
-	sim.labelFrontDoor()
-	f := newFixture(t, sim)
-	f.call(f.toolSet(), "ha_service_call", map[string]any{"entity_id": "lock.front_door", "service": "unlock"})
-	record, found := f.pending()
-	if !found {
-		t.Fatal("the unlock was not proposed")
-	}
-	sim.set(func(s *simulator) { s.registry = nil })
+	for name, test := range map[string]struct {
+		change func(*simulator)
+		runs   bool
+	}{
+		"the label was removed from a lock, which still asks": {change: func(s *simulator) { s.registry = nil }, runs: true},
+		"hidden meanwhile": {change: func(s *simulator) {
+			s.registry = []map[string]any{{"ei": "lock.front_door", "lb": []string{"assistant_confirm", "assistant_hidden"}}}
+		}},
+		"unavailable meanwhile": {change: func(s *simulator) {
+			for _, state := range s.states {
+				if state["entity_id"] == "lock.front_door" {
+					state["state"] = "unavailable"
+				}
+			}
+		}},
+		"gone meanwhile": {change: func(s *simulator) {
+			s.states = slices.DeleteFunc(s.states, func(state map[string]any) bool { return state["entity_id"] == "lock.front_door" })
+		}},
+		"the service is gone": {change: func(s *simulator) { s.services = s.services[1:] }},
+		"the registry cannot be read": {change: func(s *simulator) {
+			s.failing = map[string]bool{"config/entity_registry/list_for_display": true}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sim := newSimulator(livingTV)
+			sim.labelFrontDoor()
+			f := newFixture(t, sim)
+			f.call(f.toolSet(), "ha_service_call", map[string]any{"entity_id": "lock.front_door", "service": "unlock"})
+			record, found := f.pending()
+			if !found {
+				t.Fatal("the unlock was not proposed")
+			}
+			sim.set(test.change)
 
-	pressed, err := f.approval.Press(t.Context(), "alice", approval.ActionConfirm, record.ID)
-	text := pressed.Shown.Text
-	if err != nil {
-		t.Fatal(err)
-	}
-	if posts := f.sim.posts("/api/services/"); len(posts) != 0 {
-		t.Fatalf("posts = %+v (press text %q)", posts, text)
-	}
-	if finished, found, err := f.state.LoadApproval(t.Context(), record.ID); err != nil || !found || finished.Status != approval.StatusFailed {
-		t.Fatalf("record = %+v %v %v, want it failed (press text %q)", finished, found, err, text)
+			pressed, err := f.approval.Press(t.Context(), "alice", approval.ActionConfirm, record.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			status, posted := approval.StatusFailed, 0
+			if test.runs {
+				status, posted = approval.StatusExecuted, 1
+			}
+			if posts := sim.posts("/api/services/"); len(posts) != posted {
+				t.Fatalf("posts = %+v, want %d (press text %q)", posts, posted, pressed.Shown.Text)
+			}
+			if finished, found, err := f.state.LoadApproval(t.Context(), record.ID); err != nil || !found || finished.Status != status {
+				t.Fatalf("record = %+v %v %v, want it %s", finished, found, err, status)
+			}
+		})
 	}
 }
 
@@ -854,7 +910,7 @@ func TestHistoryRefreshesOnceForANameMissAndNotAgainWithinThirtySeconds(t *testi
 		s.series = map[string]map[string][]map[string]any{"sensor.body_weight": {"month": weightSeries(2, func(i int) time.Time { return start.AddDate(0, i-2, 0) })}}
 	})
 
-	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Body weight", "period": "last_year", "points": "month"}), "No exposed sensor")
+	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Body weight", "period": "last_year", "points": "month"}), "No sensor has that name")
 	if f.sim.listRequests() != before {
 		t.Fatalf("a fresh snapshot was refreshed on a miss")
 	}
@@ -868,7 +924,7 @@ func TestHistoryRefreshesOnceForANameMissAndNotAgainWithinThirtySeconds(t *testi
 		t.Fatalf("list requests = %d, want %d", f.sim.listRequests(), before+1)
 	}
 
-	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Missing sensor", "period": "today"}), "No exposed sensor")
+	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Missing sensor", "period": "today"}), "No sensor has that name")
 	if f.sim.listRequests() != before+1 {
 		t.Fatalf("a second miss within 30 seconds refreshed again")
 	}
@@ -881,11 +937,11 @@ func TestHistoryRefusesUnknownSensorsAndPeriods(t *testing.T) {
 	set := f.toolSet()
 
 	unknown := f.call(set, "ha_history", map[string]any{"name": "Secret garden sensor", "period": "today"})
-	wantError(t, unknown, "No exposed sensor")
+	wantError(t, unknown, "No sensor has that name")
 	if strings.Contains(unknown.Text, "sensor.") || strings.Contains(unknown.Text, "Living TV") {
 		t.Fatalf("error names an entity: %s", unknown.Text)
 	}
-	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Front door", "period": "today"}), "No exposed sensor")
+	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Front door", "period": "today"}), "No sensor has that name")
 	wantError(t, f.call(set, "ha_history", map[string]any{"name": "Solar production today", "period": "next_year"}), "period")
 	f.sim.mu.Lock()
 	defer f.sim.mu.Unlock()
@@ -896,8 +952,9 @@ func TestHistoryRefusesUnknownSensorsAndPeriods(t *testing.T) {
 
 func TestHistoryAsksForAClearerNameWhenSeveralSensorsMatch(t *testing.T) {
 	t.Parallel()
-	other := "- names: Solar production total\n  domain: sensor\n  state: '120'\n"
-	f := newFixture(t, newSimulator(solarToday, other))
+	sim := newSimulator(solarToday, "- names: Solar production total\n  domain: sensor\n  state: '120'\n")
+	sim.add(simEntity{id: "sensor.solar_production_total", name: "Solar production total", state: "120"})
+	f := newFixture(t, sim)
 	result := f.call(f.toolSet(), "ha_history", map[string]any{"name": "solar production", "period": "today"})
 	wantError(t, result, "Solar production today")
 	if !strings.Contains(result.Text, "Solar production total") {
@@ -1158,6 +1215,7 @@ func TestActionAfterOutsideContentIsProposedAndRunsOnlyAfterConfirmation(t *test
 func TestOutsideContentWithoutAProposerRefusesTheAction(t *testing.T) {
 	t.Parallel()
 	sim := newSimulator(livingTV)
+	sim.add(simEntity{id: "light.desk", name: "Desk"})
 	f := newFixture(t, sim)
 	service, err := homeassistant.NewService(homeassistant.Config{Token: token, BaseURL: f.server.URL, Now: f.clock.Now}, f.switches, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -1179,6 +1237,10 @@ func TestOutsideContentWithoutAProposerRefusesTheAction(t *testing.T) {
 	wantError(t, f.call(set, "ha_turn_on", map[string]any{"name": "Living TV"}), "unavailable")
 	if calls := turnOnCalls(sim); len(calls) != 0 {
 		t.Fatalf("calls = %+v", calls)
+	}
+	wantError(t, f.call(set, "ha_service_call", map[string]any{"entity_id": "light.desk", "service": "turn_on"}), "not taken")
+	if posts := sim.posts("/api/services/"); len(posts) != 0 {
+		t.Fatalf("posts = %+v", posts)
 	}
 }
 
@@ -1364,7 +1426,7 @@ func TestScriptStaysAWriteWhenTheLabelsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	sim := newSimulator(livingTV)
 	sim.labelScripts()
-	sim.set(func(s *simulator) { s.labelsFail = true })
+	sim.set(func(s *simulator) { s.failing = map[string]bool{"config/label_registry/list": true} })
 	f := newFixture(t, sim)
 
 	readOnly, err := f.broker.ReadOnlyToolsFor(t.Context(), "alice")

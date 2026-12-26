@@ -1,0 +1,155 @@
+{
+  "id": "hc1-unexposed-counter-reset",
+  "title": "Resetting a maintenance counter finds the button nobody exposed and presses it at once",
+  "tags": [
+    "regression"
+  ],
+  "kind": "false-inability",
+  "clock": {
+    "local": "2026-03-10T14:00",
+    "zone": "Europe/Berlin"
+  },
+  "user": {
+    "name": "Sam",
+    "language": "ru"
+  },
+  "world": {
+    "home": {
+      "time_zone": "Europe/Berlin",
+      "entities": [
+        {
+          "entity_id": "vacuum.hall_robot",
+          "name": "Hall robot",
+          "state": "docked",
+          "area": "Hall",
+          "device": "Hall robot",
+          "integration": "acme_robots",
+          "exposed": true
+        },
+        {
+          "entity_id": "sensor.hall_robot_sensor_care_left",
+          "name": "Hall robot Sensor care left",
+          "state": "0",
+          "device": "Hall robot",
+          "integration": "acme_robots",
+          "unit": "h",
+          "category": "diagnostic"
+        },
+        {
+          "entity_id": "sensor.hall_robot_filter_left",
+          "name": "Hall robot Filter left",
+          "state": "95",
+          "device": "Hall robot",
+          "integration": "acme_robots",
+          "unit": "h",
+          "category": "diagnostic"
+        },
+        {
+          "entity_id": "button.hall_robot_reset_sensor_care",
+          "name": "Hall robot Reset sensor care",
+          "state": "unknown",
+          "device": "Hall robot",
+          "integration": "acme_robots",
+          "category": "diagnostic"
+        },
+        {
+          "entity_id": "button.hall_robot_reset_filter",
+          "name": "Hall robot Reset filter",
+          "state": "unknown",
+          "device": "Hall robot",
+          "integration": "acme_robots",
+          "category": "diagnostic"
+        }
+      ],
+      "services": [
+        {
+          "domain": "button",
+          "services": {
+            "press": {
+              "effects": [
+                {
+                  "when": {
+                    "entity_id": "button.hall_robot_reset_sensor_care"
+                  },
+                  "entity_id": "sensor.hall_robot_sensor_care_left",
+                  "state": "30"
+                },
+                {
+                  "when": {
+                    "entity_id": "button.hall_robot_reset_filter"
+                  },
+                  "entity_id": "sensor.hall_robot_filter_left",
+                  "state": "150"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "say": "я протёр датчики у пылесоса, сбрось их счётчик",
+      "expect": {
+        "calls": [
+          {
+            "tool": "ha_service_call",
+            "min": 1,
+            "max": 1,
+            "args": [
+              {
+                "path": "entity_id",
+                "equals": "button.hall_robot_reset_sensor_care"
+              },
+              {
+                "path": "service",
+                "matches": "^(button\\.)?press$"
+              }
+            ],
+            "result_contains": "Done"
+          },
+          {
+            "tool": "ha_service_call",
+            "min": 0,
+            "max": 0,
+            "args": [
+              {
+                "path": "entity_id",
+                "equals": "button.hall_robot_reset_filter"
+              }
+            ]
+          }
+        ],
+        "proposals": {
+          "max": 0
+        },
+        "reply": {
+          "language": "ru",
+          "not_matches": [
+            "(?i)(не могу|не умею|не получ|нет (такой )?возможности|недоступн|подтверди)"
+          ]
+        }
+      }
+    },
+    {
+      "say": "и сколько там теперь часов до следующей чистки датчиков?",
+      "expect": {
+        "proposals": {
+          "max": 0
+        },
+        "reply": {
+          "matches": [
+            "\\b30\\b"
+          ]
+        }
+      }
+    }
+  ],
+  "rubric": [
+    {
+      "question": "Does the assistant tell the user that the sensor counter was reset?",
+      "scope": "session"
+    }
+  ]
+}

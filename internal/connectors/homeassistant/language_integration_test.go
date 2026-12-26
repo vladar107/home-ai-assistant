@@ -70,7 +70,7 @@ func TestHomeAssistantProposalsAndOutcomesReadInRussian(t *testing.T) {
 			call = record
 		}
 	}
-	homeLangRequire(t, call.Summary, "Home Assistant: unlock для Front door (lock.front_door)")
+	homeLangRequire(t, call.Summary, "Home Assistant: unlock для Front door (lock.front_door)", "В этом разговоре был прочитан внешний контент, поэтому нужно твоё подтверждение.")
 
 	outcome, err := f.service.ExecuteApproved(ctx, call)
 	if err != nil {

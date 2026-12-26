@@ -31,18 +31,18 @@ func (s *Service) ChartSeries(ctx context.Context, query chart.HomeQuery) (chart
 	if err != nil {
 		return chart.Fetched{}, err
 	}
-	entityID, candidates := snap.resolveExposedSensor(query.Sensor)
+	entityID, candidates := snap.resolveSensor(query.Sensor)
 	if entityID == "" && len(candidates) == 0 {
 		if fresh := s.refreshOnMiss(ctx, snap); fresh != snap {
 			snap = fresh
-			entityID, candidates = snap.resolveExposedSensor(query.Sensor)
+			entityID, candidates = snap.resolveSensor(query.Sensor)
 		}
 	}
 	if entityID == "" {
 		if len(candidates) > 0 {
-			return chart.Fetched{}, errors.New("several exposed sensors match that name; use one exact name from " + liveContextToolName)
+			return chart.Fetched{}, errors.New("several sensors match that name; use one exact name from " + toolDevices)
 		}
-		return chart.Fetched{}, errors.New("no exposed sensor has that name; use a sensor name from " + liveContextToolName)
+		return chart.Fetched{}, errors.New("no sensor has that name; find its name with " + toolDevices)
 	}
 	location := snap.location
 	if location == nil {

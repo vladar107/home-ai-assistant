@@ -243,5 +243,32 @@ func TestChartRefusesHourlyStatisticsOverAYear(t *testing.T) {
 	wantError(t, f.call(f.chartSet("alice"), "chart", map[string]any{
 		"title":  "Hall",
 		"series": []map[string]any{{"label": "Hall", "source": "ha", "sensor": "Nowhere", "period": "today"}},
-	}), "no exposed sensor has that name")
+	}), "no sensor has that name")
+}
+
+func TestChartReachesUnexposedSensorsButNotHiddenOnes(t *testing.T) {
+	t.Parallel()
+	f, box := newChartFixture(t)
+	f.sim.add(
+		simEntity{id: "sensor.cellar_humidity", name: "Cellar humidity", state: "55"},
+		simEntity{id: "sensor.private_steps", name: "Private steps", state: "900", labels: []string{"assistant_hidden"}},
+		simEntity{id: "sensor.private_battery", name: "Private battery", state: "80", platform: "mobile_app"},
+	)
+	daily := map[string][]map[string]any{"day": weightSeries(5, func(i int) time.Time { return start.AddDate(0, 0, i-5) })}
+	f.sim.set(func(s *simulator) {
+		s.series = map[string]map[string][]map[string]any{"sensor.cellar_humidity": daily, "sensor.private_steps": daily, "sensor.private_battery": daily}
+	})
+	draw := func(sensor string) agentruntime.ToolResult {
+		return f.call(f.chartSet("alice"), "chart", map[string]any{
+			"title":  "Trend",
+			"series": []map[string]any{{"label": "Trend", "source": "ha", "sensor": sensor, "period": "last_7_days", "resolution": "day"}},
+		})
+	}
+	for _, hidden := range []string{"Private steps", "sensor.private_steps", "Private battery", "private"} {
+		wantError(t, draw(hidden), "no sensor has that name")
+	}
+	if result := draw("Cellar humidity"); result.IsError {
+		t.Fatalf("result = %+v", result)
+	}
+	stagedChart(t, box, "alice")
 }

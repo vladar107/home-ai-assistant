@@ -258,11 +258,16 @@ Personal tier would be a second implementation of the connector's provider.
 1. Create a dedicated non-admin Home Assistant user ("Home Agent") and a
    long-lived access token for it.
 2. Add the "Model Context Protocol Server" integration with the Assist API.
-3. In Settings → Voice assistants → Expose, expose the everyday devices.
+3. In Settings → Voice assistants → Expose, expose the main everyday devices.
+   They appear in the live context and get Assist's own quick actions. Every
+   other control works without it, through `ha_devices` and `ha_service_call`.
    Consider turning off "expose new entities" so nothing appears by accident.
-4. Label sensitive devices `assistant-confirm` and keep them unexposed. They are
-   then offered only through `ha_confirmed_devices` and `ha_service_call`, which
-   always ask for approval.
+4. Mark the exceptions with labels, created in Settings → Areas, labels & zones:
+   - `assistant-hidden` keeps an entity from the assistant. The home is shared, so
+     label anything that belongs to one person. Do not expose it to Assist too:
+     Assist's live context would still show it.
+   - `assistant-confirm` makes every action on an entity ask first. Keep it
+     unexposed.
 5. Label a script that only reads `assistant-read`. The assistant then treats it
    as a read: no confirmation, and available to scheduled runs. Only label scripts
    without side effects, since a read may be retried, and expose them to Assist. A
@@ -274,18 +279,37 @@ Personal tier would be a second implementation of the connector's provider.
 7. Set `HOME_AGENT_HA_ENABLED=true` in `deploy/.env.nas`, run
    `scripts/nas-sync-secrets`, and deploy as for NS.
 
-Locks, alarm panels, valves, sirens, cameras, firmware updates, and garage, gate,
-or door covers count as needing confirmation. If one is exposed, or shares a name
-with a labelled entity, all immediate actions are withheld, reads remain, and
-`/settings` names the conflicting devices. Tools, exposure, and labels are cached
-for 5 minutes.
+Without a label, an action asks first when the entity is one of these:
 
-To add a device, expose it (everyday) or label it `assistant-confirm` (confirmed).
-No code change is needed.
+- a lock, alarm panel, valve, siren, camera, or firmware update, or a garage, gate,
+  or door cover;
+- a setting, which is Home Assistant's `config` entity category, or an entity
+  without a registry entry;
+- an automation, script, scene, notification target, or restart button;
+- a switch hidden in Home Assistant, which is how it keeps the switch behind a lock
+  or door it shows instead;
+- a group with a member that asks first.
+
+A service from outside the entity's own domain, such as an integration's own
+commands, asks first too, as do services that delete, remove, or clear, and services
+that also act on another entity that asks first. Exposing a
+setting, script, or similar entity makes its own services run at once, but not
+those of the first group or of a group with such a member. Parcel integrations, the companion app, people, device
+trackers, and zones are hidden unless they are exposed or labelled
+`assistant-confirm`, and calendars unless they carry that label. A remote can replay
+any code it has learned, so label one that opens a door or gate. A service that targets no entity, such as a restart of Home
+Assistant, cannot be called.
+
+If an entity of the first group is exposed, or a group with such a member, or an
+exposed one shares a name with a labelled entity, Assist's own actions are withheld and `/settings` names the
+conflicting devices. Tools, exposure, and labels are cached for 5 minutes. When the
+registries cannot be read, nothing beyond reading the exposed devices works.
+
+A new device works at once. Label it only when it is personal or needs more care
+than the rules above give it. No code change is needed.
 
 Home watches (when watches are enabled) read `/api/states` once a minute with the
-household token, and only for entities exposed to Assist or labelled
-`assistant-confirm`. An appliance without a clean "finished" state, such as a
+household token, for any entity that is not hidden. An appliance without a clean "finished" state, such as a
 washing machine that only reports power, may need a template sensor in Home
 Assistant to watch.
 

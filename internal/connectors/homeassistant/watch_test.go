@@ -208,30 +208,79 @@ func TestHomeWatchResolve(t *testing.T) {
 	if err != nil || resolved.Target.Entity != "sensor.washing_machine" || resolved.Target.Name != "Washing machine" {
 		t.Fatalf("labelled entity = %+v, %v", resolved.Target, err)
 	}
+}
 
-	_, err = f.service.Resolve(ctx, "alice", watch.Spec{Target: watch.Target{Name: "Hall lamp"}, Condition: state})
-	if err == nil {
-		t.Fatal("an exposed name shared by two entities must not be visible")
+func TestHomeWatchReachesAnEntityNobodyExposed(t *testing.T) {
+	t.Parallel()
+	f := homeFixture(t, balconyDoor)
+	ctx := t.Context()
+	condition := &watch.Condition{State: []string{"idle"}}
+
+	resolved, err := f.service.Resolve(ctx, "alice", watch.Spec{Kind: watch.KindHome, Target: watch.Target{Name: "washing MACHINE"}, Condition: condition})
+	if err != nil || resolved.Target.Entity != "sensor.washing_machine" || resolved.Target.Name != "Washing machine" {
+		t.Fatalf("resolved = %+v, %v", resolved.Target, err)
+	}
+	observed, err := f.service.Evaluate(ctx, "alice", watch.Watch{ID: "w1", Spec: resolved}, watch.Occurrence{Cache: watch.NewCache()})
+	if err != nil || !observed.Triggered || observed.Headline != "Washing machine is idle." {
+		t.Fatalf("observed = %+v, %v", observed, err)
+	}
+	verdict, err := f.service.CheckAt(ctx, "alice", resolved, start)
+	if err != nil || !verdict.Met {
+		t.Fatalf("verdict = %+v, %v", verdict, err)
 	}
 }
 
-func TestHomeWatchResolveRefusesUnknownAndInvisible(t *testing.T) {
+func TestHomeWatchPrefersTheExposedDeviceOfAName(t *testing.T) {
+	t.Parallel()
+	f := homeFixture(t, freezer)
+	f.sim.add(simEntity{id: "switch.freezer", name: "Freezer", state: "on"})
+	resolved, err := f.service.Resolve(t.Context(), "alice", watch.Spec{Target: watch.Target{Name: "Freezer"}, Condition: &watch.Condition{Above: number(-15)}})
+	if err != nil || resolved.Target.Entity != "sensor.freezer" {
+		t.Fatalf("resolved = %+v, %v", resolved.Target, err)
+	}
+}
+
+func TestHomeWatchNeverReachesAHiddenEntity(t *testing.T) {
 	t.Parallel()
 	f := homeFixture(t, balconyDoor, freezer)
+	f.sim.set(func(s *simulator) {
+		s.registry = append(s.registry, map[string]any{"ei": "sensor.washing_machine", "lb": []string{"assistant_hidden"}})
+	})
 	ctx := t.Context()
-	state := &watch.Condition{State: []string{"open"}}
+	condition := &watch.Condition{State: []string{"idle"}}
 
-	_, err := f.service.Resolve(ctx, "alice", watch.Spec{Target: watch.Target{Name: "Washing machine"}, Condition: state})
-	if err == nil || !strings.Contains(err.Error(), "no device the assistant can see") {
-		t.Fatalf("unexposed device err = %v", err)
+	for name, target := range map[string]watch.Target{
+		"by name": {Name: "Washing machine"},
+		"by ID":   {Entity: "sensor.washing_machine"},
+		"by both": {Name: "Washing machine", Entity: "sensor.washing_machine"},
+	} {
+		if resolved, err := f.service.Resolve(ctx, "alice", watch.Spec{Target: target, Condition: condition}); err == nil {
+			t.Fatalf("%s: resolved = %+v", name, resolved.Target)
+		}
 	}
-	_, err = f.service.Resolve(ctx, "alice", watch.Spec{Target: watch.Target{Name: "Freezer door"}, Condition: state})
-	if err == nil || !strings.Contains(err.Error(), "Freezer") || strings.Contains(err.Error(), "Washing machine") {
+	_, err := f.service.Resolve(ctx, "alice", watch.Spec{Target: watch.Target{Name: "Freezer machine"}, Condition: condition})
+	if err == nil || !strings.Contains(err.Error(), "Freezer?") || strings.Contains(err.Error(), "Washing machine") {
 		t.Fatalf("candidates = %v", err)
 	}
-	_, err = f.service.Resolve(ctx, "alice", watch.Spec{Target: watch.Target{Entity: "sensor.washing_machine"}, Condition: state})
-	if err == nil {
-		t.Fatal("an unexposed entity ID must be refused")
+	stored := watch.Spec{Kind: watch.KindHome, Target: watch.Target{Name: "Washing machine", Entity: "sensor.washing_machine"}, Condition: condition}
+	if observed, err := f.service.Evaluate(ctx, "alice", watch.Watch{ID: "w1", Spec: stored}, watch.Occurrence{Cache: watch.NewCache()}); err == nil || errors.Is(err, watch.ErrSkip) {
+		t.Fatalf("observed = %+v, %v", observed, err)
+	}
+	if verdict, err := f.service.CheckAt(ctx, "alice", stored, start); err == nil {
+		t.Fatalf("verdict = %+v", verdict)
+	}
+}
+
+func TestHomeWatchOnAnUnexposedEntityFailsAsAnOutageWhileTheRegistryCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := homeFixture(t, balconyDoor)
+	f.sim.set(func(s *simulator) { s.failing = map[string]bool{"config/entity_registry/list_for_display": true} })
+	var outage *watch.UpstreamError
+	if observed, err := f.service.Evaluate(t.Context(), "alice", freezerWatch(watch.Condition{Above: number(-20)}), watch.Occurrence{Cache: watch.NewCache()}); !errors.As(err, &outage) {
+		t.Fatalf("observed = %+v, %v, want an upstream error", observed, err)
+	}
+	if _, err := f.service.Evaluate(t.Context(), "alice", doorWatch(0), watch.Occurrence{Cache: watch.NewCache()}); err != nil {
+		t.Fatalf("an exposed device: %v", err)
 	}
 }
 
@@ -262,7 +311,7 @@ func TestHomeWatchResolveRequiresNumericStateForThresholds(t *testing.T) {
 	}
 }
 
-func TestHomeWatchFailsWhenEntityStopsBeingExposed(t *testing.T) {
+func TestHomeWatchSurvivesLosingExposureButNotBecomingHidden(t *testing.T) {
 	t.Parallel()
 	f := homeFixture(t, balconyDoor, freezer)
 	if _, err := f.service.Evaluate(t.Context(), "alice", doorWatch(0), watch.Occurrence{Cache: watch.NewCache()}); err != nil {
@@ -270,9 +319,15 @@ func TestHomeWatchFailsWhenEntityStopsBeingExposed(t *testing.T) {
 	}
 	f.sim.set(func(s *simulator) { s.liveContext = overviewTop + freezer })
 	f.clock.advance(10 * time.Minute)
-	_, err := f.service.Evaluate(t.Context(), "alice", doorWatch(0), watch.Occurrence{Cache: watch.NewCache()})
-	if err == nil || errors.Is(err, watch.ErrSkip) || !strings.Contains(err.Error(), "no longer exposed") {
-		t.Fatalf("err = %v", err)
+	if _, err := f.service.Evaluate(t.Context(), "alice", doorWatch(0), watch.Occurrence{Cache: watch.NewCache()}); err != nil {
+		t.Fatalf("no longer exposed: %v", err)
+	}
+	f.sim.set(func(s *simulator) {
+		s.registry = append(s.registry, map[string]any{"ei": "binary_sensor.balcony_door", "lb": []string{"assistant_hidden"}})
+	})
+	f.clock.advance(10 * time.Minute)
+	if _, err := f.service.Evaluate(t.Context(), "alice", doorWatch(0), watch.Occurrence{Cache: watch.NewCache()}); err == nil || errors.Is(err, watch.ErrSkip) {
+		t.Fatalf("hidden err = %v", err)
 	}
 }
 

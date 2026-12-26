@@ -1,13 +1,25 @@
 // Package homesim is a loopback fake of the Home Assistant server the home connector talks to: its
 // MCP endpoint (a tool list and tool calls), the REST states, config and services endpoints, and
-// the WebSocket commands for the label and entity registries and long-term statistics. A case
-// invents the devices: entities with states, areas, labels and statistics, plus the MCP tools and
-// the answer each returns. Nothing here is a real household's device.
+// the WebSocket commands for the label, entity, device and area registries and long-term
+// statistics. A case invents the devices: entities with states, areas, labels and statistics, plus
+// the MCP tools and the answer each returns. Nothing here is a real household's device.
 //
-// Exposed entities appear in the live-context tool the fake always offers, as Assist's exposure
-// list does; the connector's own exposure and confirmation-label guard then runs unchanged, so an
-// exposed lock withholds home actions exactly as in production. A tool call can change entity
-// states through "effects", and every tool and service call is recorded for a case's checks.
+// Exposed entities, except scripts and calendars, appear in the live-context tool the fake always
+// offers, as in Home Assistant; the connector's own exposure and label guard then runs unchanged, so an exposed lock
+// withholds Assist's actions exactly as in production. An entity that is not exposed is still in
+// the states and the registries, which carry its "category" ("config" for a setting, or
+// "diagnostic"), its "integration" and its "device". Entities that name the same device share it,
+// and an entity without an area is in its device's area, which is that of the device's first entity
+// with one.
+//
+// A service is a list of its field names, or an object with "fields", "target" and "effects". The
+// target is Home Assistant's own list of entity filters ("domain", "integration", "device_class",
+// "supported_features"); left out, the service targets the entities of its own domain, and an empty
+// list makes it a service that acts on no entity.
+//
+// A tool or service call can change entity states through "effects". An effect with "when" applies
+// only to a call whose arguments hold those values, such as the button that was pressed. Every tool
+// and service call is recorded for a case's checks.
 //
 // Example seed (invented devices):
 //
@@ -21,6 +33,10 @@
 //	                     {"start": "2026-03-10T00:00:00Z", "mean": 21.2, "min": 20, "max": 23}]},
 //	    {"entity_id": "vacuum.hall_robot", "name": "Hall robot", "state": "docked", "area": "Hall", "exposed": true,
 //	      "attributes": {"schedule": "Mon 09:00; Thu 09:00"}},
+//	    {"entity_id": "button.hall_robot_reset_filter", "name": "Hall robot Reset filter", "state": "unknown",
+//	      "device": "Hall robot", "integration": "acme_robots", "category": "diagnostic"},
+//	    {"entity_id": "sensor.hall_robot_filter_left", "name": "Hall robot Filter left", "state": "4", "unit": "%",
+//	      "device": "Hall robot", "integration": "acme_robots", "category": "diagnostic"},
 //	    {"entity_id": "lock.garden_gate", "name": "Garden gate", "state": "locked", "labels": ["assistant-confirm"]}
 //	  ],
 //	  "tools": [
@@ -28,19 +44,29 @@
 //	      "input_schema": {"type": "object", "properties": {"name": {"type": "string"}}},
 //	      "answer": "Turned on.", "effects": [{"entity_id": "light.study_lamp", "state": "on"}]}
 //	  ],
-//	  "services": [{"domain": "lock", "services": {"unlock": []}}]
+//	  "services": [
+//	    {"domain": "lock", "services": {"unlock": []}},
+//	    {"domain": "button", "services": {"press": {"effects": [{"when": {"entity_id": "button.hall_robot_reset_filter"},
+//	      "entity_id": "sensor.hall_robot_filter_left", "state": "100"}]}}},
+//	    {"domain": "acme_robots", "services": {"delete_map": {"fields": ["map_id"],
+//	      "target": [{"integration": "acme_robots", "domain": ["vacuum"]}]}}},
+//	    {"domain": "homeassistant", "services": {"restart": {"target": []}}}
+//	  ]
 //	}
 package homesim
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -85,17 +111,23 @@ type ConfigEntry struct {
 }
 
 type Entity struct {
-	EntityID    string         `json:"entity_id"`
-	Name        string         `json:"name"`
-	State       string         `json:"state"`
-	Unit        string         `json:"unit"`
-	DeviceClass string         `json:"device_class"`
-	Area        string         `json:"area"`
-	Attributes  map[string]any `json:"attributes"`
-	Exposed     bool           `json:"exposed"`
-	Labels      []string       `json:"labels"`
-	Statistics  []Statistic    `json:"statistics"`
+	EntityID          string         `json:"entity_id"`
+	Name              string         `json:"name"`
+	State             string         `json:"state"`
+	Unit              string         `json:"unit"`
+	DeviceClass       string         `json:"device_class"`
+	Area              string         `json:"area"`
+	Device            string         `json:"device"`
+	Integration       string         `json:"integration"`
+	Category          string         `json:"category"`
+	SupportedFeatures int64          `json:"supported_features"`
+	Attributes        map[string]any `json:"attributes"`
+	Exposed           bool           `json:"exposed"`
+	Labels            []string       `json:"labels"`
+	Statistics        []Statistic    `json:"statistics"`
 }
+
+var categories = []string{"config", "diagnostic"}
 
 type Statistic struct {
 	Start  string   `json:"start"`
@@ -116,13 +148,37 @@ type Tool struct {
 }
 
 type Effect struct {
-	EntityID string `json:"entity_id"`
-	State    string `json:"state"`
+	When     map[string]any `json:"when,omitempty"`
+	EntityID string         `json:"entity_id"`
+	State    string         `json:"state"`
 }
 
 type Service struct {
-	Domain   string              `json:"domain"`
-	Services map[string][]string `json:"services"`
+	Domain   string                 `json:"domain"`
+	Services map[string]ServiceSpec `json:"services"`
+}
+
+type ServiceSpec struct {
+	Fields []string `json:"fields"`
+	// Nil targets the service's own domain, and an empty list targets no entity.
+	Target  []EntityFilter `json:"target"`
+	Effects []Effect       `json:"effects"`
+}
+
+type EntityFilter struct {
+	Domain            []string `json:"domain,omitempty"`
+	Integration       string   `json:"integration,omitempty"`
+	DeviceClass       []string `json:"device_class,omitempty"`
+	SupportedFeatures []int64  `json:"supported_features,omitempty"`
+}
+
+func (s *ServiceSpec) UnmarshalJSON(raw []byte) error {
+	*s = ServiceSpec{}
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		return json.Unmarshal(raw, &s.Fields)
+	}
+	type plain ServiceSpec
+	return simkit.Decode(raw, (*plain)(s))
 }
 
 type Call struct {
@@ -155,6 +211,9 @@ func parse(raw json.RawMessage) (Seed, error) {
 			return seed, fmt.Errorf("entities[%d] repeats %s", index, entity.EntityID)
 		}
 		ids[entity.EntityID] = true
+		if entity.Category != "" && !slices.Contains(categories, entity.Category) {
+			return seed, fmt.Errorf("entities[%d] category must be one of %s", index, strings.Join(categories, ", "))
+		}
 		for _, point := range entity.Statistics {
 			if _, err := time.Parse(time.RFC3339, point.Start); err != nil {
 				return seed, fmt.Errorf("entities[%d] statistics start must be RFC 3339", index)
@@ -175,6 +234,15 @@ func parse(raw json.RawMessage) (Seed, error) {
 		for _, effect := range tool.Effects {
 			if !ids[effect.EntityID] {
 				return seed, fmt.Errorf("tools[%d] has an effect on unknown entity %s", index, effect.EntityID)
+			}
+		}
+	}
+	for index, domain := range seed.Services {
+		for name, service := range domain.Services {
+			for _, effect := range service.Effects {
+				if !ids[effect.EntityID] {
+					return seed, fmt.Errorf("services[%d].%s has an effect on unknown entity %s", index, name, effect.EntityID)
+				}
 			}
 		}
 	}
@@ -341,6 +409,9 @@ func (e Entity) friendly() map[string]any {
 	if e.DeviceClass != "" {
 		attributes["device_class"] = e.DeviceClass
 	}
+	if e.SupportedFeatures != 0 {
+		attributes["supported_features"] = e.SupportedFeatures
+	}
 	for key, value := range e.Attributes {
 		attributes[key] = value
 	}
@@ -400,12 +471,18 @@ func (s *Server) listServices(w http.ResponseWriter, _ *http.Request) {
 	listed := []map[string]any{}
 	for _, domain := range s.seed.Services {
 		services := map[string]any{}
-		for name, fields := range domain.Services {
-			described := map[string]any{}
-			for _, field := range fields {
-				described[field] = map[string]any{}
+		for name, service := range domain.Services {
+			fields := map[string]any{}
+			for _, field := range service.Fields {
+				fields[field] = map[string]any{}
 			}
-			services[name] = map[string]any{"fields": described}
+			described := map[string]any{"fields": fields}
+			if target := service.Target; target == nil {
+				described["target"] = map[string]any{"entity": []EntityFilter{{Domain: []string{domain.Domain}}}}
+			} else if len(target) > 0 {
+				described["target"] = map[string]any{"entity": target}
+			}
+			services[name] = described
 		}
 		listed = append(listed, map[string]any{"domain": domain.Domain, "services": services})
 	}
@@ -416,9 +493,11 @@ func (s *Server) callService(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/services/")
 	domain, service, found := strings.Cut(rest, "/")
 	known := false
+	var effects []Effect
 	for _, entry := range s.seed.Services {
-		if _, has := entry.Services[service]; entry.Domain == domain && has {
+		if spec, has := entry.Services[service]; entry.Domain == domain && has {
 			known = true
+			effects = append(effects, spec.Effects...)
 		}
 	}
 	if !found || !known || r.Method != http.MethodPost {
@@ -428,9 +507,25 @@ func (s *Server) callService(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	s.mu.Lock()
 	s.calls = append(s.calls, Call{Tool: "service:" + domain + "." + service, Arguments: body})
+	s.apply(effects, body)
 	s.trackParcel(domain, service, body)
 	s.mu.Unlock()
 	simkit.WriteJSON(w, http.StatusOK, []any{})
+}
+
+// The caller holds the lock.
+func (s *Server) apply(effects []Effect, arguments json.RawMessage) {
+	var given map[string]any
+	_ = json.Unmarshal(arguments, &given)
+	for _, effect := range effects {
+		matches := true
+		for name, want := range effect.When {
+			matches = matches && reflect.DeepEqual(given[name], want)
+		}
+		if matches {
+			s.states[effect.EntityID] = effect.State
+		}
+	}
 }
 
 // The caller holds the lock.
@@ -520,9 +615,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		tool := s.tools[index]
 		s.mu.Lock()
 		s.calls = append(s.calls, Call{Tool: tool.Name, Arguments: request.Params.Arguments})
-		for _, effect := range tool.Effects {
-			s.states[effect.EntityID] = effect.State
-		}
+		s.apply(tool.Effects, request.Params.Arguments)
 		answer := tool.Answer
 		if tool.Name == liveContextTool && answer == "" {
 			answer = s.liveContext()
@@ -538,13 +631,13 @@ func (s *Server) liveContext() string {
 	var builder strings.Builder
 	builder.WriteString("Live Context: An overview of the areas and the devices in this smart home:\n")
 	for _, entity := range s.seed.Entities {
-		if !entity.Exposed {
+		domain, _, _ := strings.Cut(entity.EntityID, ".")
+		if !entity.Exposed || domain == "script" || domain == "calendar" {
 			continue
 		}
-		domain, _, _ := strings.Cut(entity.EntityID, ".")
 		fmt.Fprintf(&builder, "- names: %s\n  domain: %s\n  state: '%s'\n", entity.Name, domain, s.states[entity.EntityID])
-		if entity.Area != "" {
-			fmt.Fprintf(&builder, "  areas: %s\n", entity.Area)
+		if area := cmp.Or(entity.Area, s.deviceArea(entity.Device)); area != "" {
+			fmt.Fprintf(&builder, "  areas: %s\n", area)
 		}
 		attributes := map[string]any{}
 		if entity.Unit != "" {
@@ -637,9 +730,55 @@ func nilIfEmpty(value string) any {
 
 func labelID(name string) string { return strings.ReplaceAll(name, "-", "_") }
 
+func registryID(kind, name string) any {
+	if name == "" {
+		return nil
+	}
+	return kind + "_" + strings.ReplaceAll(strings.ToLower(name), " ", "_")
+}
+
+func (s *Server) deviceArea(device string) string {
+	if device == "" {
+		return ""
+	}
+	for _, entity := range s.seed.Entities {
+		if entity.Device == device && entity.Area != "" {
+			return entity.Area
+		}
+	}
+	return ""
+}
+
+func (s *Server) displayEntry(entity Entity) map[string]any {
+	labels := []string{}
+	for _, name := range entity.Labels {
+		labels = append(labels, labelID(name))
+	}
+	entry := map[string]any{"ei": entity.EntityID, "lb": labels}
+	platform := entity.Integration
+	for _, registered := range s.seed.Registry {
+		if registered.EntityID == entity.EntityID {
+			platform = cmp.Or(platform, registered.Platform)
+		}
+	}
+	entry["pl"] = platform
+	if device := registryID("device", entity.Device); device != nil {
+		entry["di"] = device
+	}
+	if entity.Area != "" && entity.Area != s.deviceArea(entity.Device) {
+		entry["ai"] = registryID("area", entity.Area)
+	}
+	if index := slices.Index(categories, entity.Category); index >= 0 {
+		entry["ec"] = index
+	}
+	return entry
+}
+
 func (s *Server) command(command socketCommand) (any, bool) {
 	switch command.Type {
 	case "config/label_registry/list":
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		seen := map[string]bool{}
 		labels := []map[string]string{}
 		for _, entity := range s.seed.Entities {
@@ -652,15 +791,45 @@ func (s *Server) command(command socketCommand) (any, bool) {
 		}
 		return labels, true
 	case "config/entity_registry/list_for_display":
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		entities := []map[string]any{}
 		for _, entity := range s.seed.Entities {
-			ids := []string{}
-			for _, name := range entity.Labels {
-				ids = append(ids, labelID(name))
-			}
-			entities = append(entities, map[string]any{"ei": entity.EntityID, "lb": ids})
+			entities = append(entities, s.displayEntry(entity))
 		}
-		return map[string]any{"entities": entities}, true
+		named := map[string]string{}
+		for index, category := range categories {
+			named[strconv.Itoa(index)] = category
+		}
+		return map[string]any{"entity_categories": named, "entities": entities}, true
+	case "config/device_registry/list":
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		seen := map[string]bool{"": true}
+		devices := []map[string]any{}
+		for _, entity := range s.seed.Entities {
+			if seen[entity.Device] {
+				continue
+			}
+			seen[entity.Device] = true
+			devices = append(devices, map[string]any{
+				"id": registryID("device", entity.Device), "name": entity.Device, "name_by_user": nil,
+				"area_id": registryID("area", s.deviceArea(entity.Device)),
+			})
+		}
+		return devices, true
+	case "config/area_registry/list":
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		seen := map[string]bool{"": true}
+		areas := []map[string]any{}
+		for _, entity := range s.seed.Entities {
+			if !seen[entity.Area] {
+				seen[entity.Area] = true
+				areas = append(areas, map[string]any{"area_id": registryID("area", entity.Area), "name": entity.Area})
+			}
+		}
+		return areas, true
 	case "config/entity_registry/list":
 		s.mu.Lock()
 		defer s.mu.Unlock()

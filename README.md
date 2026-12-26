@@ -121,9 +121,10 @@ borrowed between users.
 - **Flights.** A flight's status by its number and day: departure and arrival
   as scheduled and as now expected, delay, gate, terminal, and whether it is
   cancelled or diverted, from AeroDataBox, which every answer names.
-- **Home.** Reads and controls the devices exposed to Home Assistant's Assist,
-  and answers from their history, as totals or as daily, weekly, or monthly
-  trends. Everyday actions run immediately; sensitive devices are confirmed.
+- **Home.** Reads and controls the devices in Home Assistant without exposing
+  each one, and answers from their history, as totals or as daily, weekly, or
+  monthly trends. Everyday actions run immediately; settings and sensitive
+  devices are confirmed.
 - **Monitoring.** Read-only questions about the household's Grafana for the
   operator: dashboards, metrics, and logs, plus active alerts and alert history.
 - **Buses.** Live departures, direct buses, and operator disruption notices from

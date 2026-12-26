@@ -1,11 +1,13 @@
 package homeassistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +28,8 @@ const (
 	liveContextTool = "homeassistant__GetLiveContext"
 	// Must not be exposed to Assist, where actions run at once.
 	ConfirmLabel = "assistant-confirm"
+	// Assist still shows an exposed entity that carries it.
+	HiddenLabel = "assistant-hidden"
 	// Unlike ConfirmLabel it matches the label's name only, because it grants rather than
 	// restricts, and a renamed label keeps its id.
 	ReadLabel = "assistant-read"
@@ -34,8 +38,8 @@ const (
 // Every turn already carries the local time.
 var droppedTools = map[string]bool{"llm__GetDateTime": true}
 
-// These need confirmation even without the label, so exposing one to Assist withholds every action
-// instead of letting it run unconfirmed.
+// These need confirmation even without the label, so exposing one to Assist withholds Assist's own
+// actions instead of letting it run unconfirmed.
 var sensitiveDomains = map[string]bool{
 	"alarm_control_panel": true,
 	"camera":              true,
@@ -63,41 +67,42 @@ type exposedEntity struct {
 	deviceClass string
 }
 
-// Reachable only through proposals.
-type confirmedEntity struct {
-	entityID string
-	name     string
-	domain   string
-	state    string
-}
-
 type snapshot struct {
 	fetched time.Time
 	tools   []mappedTool
 	byName  map[string]mappedTool
-	// Reports that the exposure check ran; without it no action is offered.
+	// Reports that the exposure and registry checks ran; without them no action is offered.
 	guarded bool
 	// While there are any, the MCP action tools are withheld.
 	conflicts []string
 	exposed   []exposedEntity
 	location  *time.Location
-	confirmed map[string]confirmedEntity
+	// Keyed by entity ID, without the hidden ones; empty unless guarded.
+	entities map[string]homeEntity
 	// Keyed by lowercased friendly name.
 	entityIDs map[string][]string
 
-	visibleOnce sync.Once
-	visibleIDs  map[string]string
+	exposedOnce   sync.Once
+	exposedByName map[string]string
 }
 
 func (s *snapshot) actionsAllowed() bool {
 	return s.guarded && len(s.conflicts) == 0
 }
 
+// A failed check withholds every action, so it is repeated soon.
+func (s *snapshot) lifetime() time.Duration {
+	if !s.guarded {
+		return missRefreshInterval
+	}
+	return snapshotLifetime
+}
+
 func (s *Service) current(ctx context.Context) (*snapshot, error) {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
 	now := s.now()
-	if s.snapshot != nil && now.Sub(s.snapshot.fetched) < snapshotLifetime {
+	if s.snapshot != nil && now.Sub(s.snapshot.fetched) < s.snapshot.lifetime() {
 		return s.snapshot, nil
 	}
 	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
@@ -205,22 +210,35 @@ func (s *Service) refresh(ctx context.Context, now time.Time) (*snapshot, error)
 	}
 
 	exposed, guardErr := s.liveContext(ctx)
-	confirmed, readOnly, labelErr := s.labelledEntities(ctx, byID)
+	registry, registryErr := s.registry(ctx)
 	fresh.exposed = exposed
 	if s.parcels != nil && guardErr == nil {
 		s.parcels.noteExposed(ctx, exposed)
 	}
-	fresh.confirmed = confirmed
-	if guardErr == nil && labelErr == nil {
-		fresh.markReadScripts(readOnly)
-	}
-	if guardErr != nil || labelErr != nil {
-		s.logger.WarnContext(ctx, "homeassistant.guard.failed", "live_context", guardErr != nil, "labels", labelErr != nil)
+	if guardErr != nil || registryErr != nil {
+		s.logger.WarnContext(ctx, "homeassistant.guard.failed", "live_context", guardErr != nil, "registry", registryErr != nil)
 		return fresh, nil
 	}
+	fresh.markReadScripts(registry.readOnly)
 	fresh.guarded = true
-	fresh.conflicts = conflicts(exposed, confirmed)
+	var guardedNames []string
+	fresh.entities, guardedNames = registry.entities(byID, fresh.exposedToAssist())
+	fresh.conflicts = conflicts(exposed, guardedNames)
 	return fresh, nil
+}
+
+// The live context leaves scripts out, because each exposed one is a tool of its own.
+func (s *snapshot) exposedToAssist() map[string]bool {
+	exposed := make(map[string]bool)
+	for id := range s.exposedIDs() {
+		exposed[id] = true
+	}
+	for _, tool := range s.tools {
+		if domainOf(tool.remote) == "script" {
+			exposed["script."+intentOf(tool.remote)] = true
+		}
+	}
+	return exposed
 }
 
 type stateObject struct {
@@ -240,15 +258,19 @@ func (s stateObject) unit() string {
 	return unit
 }
 
-func (s stateObject) options() []string {
-	listed, _ := s.Attributes["options"].([]any)
-	options := make([]string, 0, len(listed))
-	for _, option := range listed {
-		if text, ok := option.(string); ok && text != "" {
-			options = append(options, text)
+func (s stateObject) options() []string { return s.texts("options") }
+
+func (s stateObject) members() []string { return s.texts("entity_id") }
+
+func (s stateObject) texts(attribute string) []string {
+	listed, _ := s.Attributes[attribute].([]any)
+	texts := make([]string, 0, len(listed))
+	for _, item := range listed {
+		if text, ok := item.(string); ok && text != "" {
+			texts = append(texts, text)
 		}
 	}
-	return options
+	return texts
 }
 
 // A non-admin token cannot read the exposure settings, but this tool lists exactly what Assist
@@ -314,55 +336,127 @@ func (s *snapshot) markReadScripts(readOnly map[string]bool) {
 	}
 }
 
-// A non-admin token may read the label and entity registries.
-func (s *Service) labelledEntities(ctx context.Context, states map[string]stateObject) (map[string]confirmedEntity, map[string]bool, error) {
+type registryEntry struct {
+	EntityID string   `json:"ei"`
+	Labels   []string `json:"lb"`
+	Platform string   `json:"pl"`
+	DeviceID string   `json:"di"`
+	AreaID   string   `json:"ai"`
+	Category *int     `json:"ec"`
+	Hidden   bool     `json:"hb"`
+}
+
+type registrySnapshot struct {
+	entries    []registryEntry
+	categories map[string]string
+	devices    map[string]registryDevice
+	areas      map[string]string
+	confirm    map[string]bool
+	hidden     map[string]bool
+	readOnly   map[string]bool
+}
+
+type registryDevice struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	NameByUser string `json:"name_by_user"`
+	AreaID     string `json:"area_id"`
+}
+
+// A non-admin token may read these registries.
+func (s *Service) registry(ctx context.Context) (registrySnapshot, error) {
 	results, err := s.client.websocketCommands(ctx,
 		map[string]any{"type": "config/label_registry/list"},
 		map[string]any{"type": "config/entity_registry/list_for_display"},
+		map[string]any{"type": "config/device_registry/list"},
+		map[string]any{"type": "config/area_registry/list"},
 	)
 	if err != nil {
-		return nil, nil, err
+		return registrySnapshot{}, err
 	}
 	var labels []registryLabel
-	var registry struct {
-		Entities []struct {
-			EntityID string   `json:"ei"`
-			Labels   []string `json:"lb"`
-		} `json:"entities"`
+	var display struct {
+		Categories map[string]string `json:"entity_categories"`
+		Entities   []registryEntry   `json:"entities"`
 	}
-	if json.Unmarshal(results[0], &labels) != nil || json.Unmarshal(results[1], &registry) != nil {
-		return nil, nil, errMalformed
+	var devices []registryDevice
+	var areas []struct {
+		ID   string `json:"area_id"`
+		Name string `json:"name"`
 	}
-	confirmLabels := matchingLabels(labels, ConfirmLabel)
+	if json.Unmarshal(results[0], &labels) != nil || json.Unmarshal(results[1], &display) != nil ||
+		json.Unmarshal(results[2], &devices) != nil || json.Unmarshal(results[3], &areas) != nil {
+		return registrySnapshot{}, errMalformed
+	}
+	registry := registrySnapshot{
+		entries: display.Entities, categories: display.Categories,
+		devices: make(map[string]registryDevice, len(devices)), areas: make(map[string]string, len(areas)),
+		confirm: matchingLabels(labels, ConfirmLabel), hidden: matchingLabels(labels, HiddenLabel), readOnly: map[string]bool{},
+	}
+	for _, device := range devices {
+		registry.devices[device.ID] = device
+	}
+	for _, area := range areas {
+		registry.areas[area.ID] = area.Name
+	}
 	readLabels := make(map[string]bool)
 	for _, label := range labels {
 		if strings.EqualFold(label.Name, ReadLabel) {
 			readLabels[label.LabelID] = true
 		}
 	}
-	confirmed := make(map[string]confirmedEntity)
-	readOnly := make(map[string]bool)
-	for _, entity := range registry.Entities {
-		// Both labels are judged from the registry alone, so an entity missing from the states
-		// cannot slip past the confirmation label.
-		confirm := slices.ContainsFunc(entity.Labels, func(id string) bool { return confirmLabels[id] })
-		if !confirm && slices.ContainsFunc(entity.Labels, func(id string) bool { return readLabels[id] }) {
-			readOnly[entity.EntityID] = true
+	for _, entry := range registry.entries {
+		if entry.carries(readLabels) && !entry.carries(registry.confirm) {
+			registry.readOnly[entry.EntityID] = true
 		}
-		if !confirm {
-			continue
-		}
-		state, found := states[entity.EntityID]
-		if !found {
-			continue
-		}
-		name := state.friendlyName()
-		if name == "" {
-			name = entity.EntityID
-		}
-		confirmed[entity.EntityID] = confirmedEntity{entityID: entity.EntityID, name: name, domain: domainOfEntity(entity.EntityID), state: state.State}
 	}
-	return confirmed, readOnly, nil
+	return registry, nil
+}
+
+func (e registryEntry) carries(labels map[string]bool) bool {
+	return slices.ContainsFunc(e.Labels, func(id string) bool { return labels[id] })
+}
+
+// The names are those of the labelled entities, and of groups with a labelled or sensitive member.
+func (r registrySnapshot) entities(states map[string]stateObject, exposed map[string]bool) (map[string]homeEntity, []string) {
+	byID := make(map[string]registryEntry, len(r.entries))
+	for _, entry := range r.entries {
+		byID[entry.EntityID] = entry
+	}
+	entities := make(map[string]homeEntity, len(states))
+	var guarded []string
+	for id, state := range states {
+		entry, registered := byID[id]
+		device := r.devices[entry.DeviceID]
+		entity := homeEntity{
+			id: id, name: cmp.Or(state.friendlyName(), id), domain: domainOfEntity(id), platform: entry.Platform,
+			device: cmp.Or(device.NameByUser, device.Name), area: r.areas[cmp.Or(entry.AreaID, device.AreaID)],
+			state: state, registered: registered, concealed: entry.Hidden, exposed: exposed[id],
+			labelledHidden: entry.carries(r.hidden), labelledConfirm: entry.carries(r.confirm),
+		}
+		entity.deviceClass, _ = state.Attributes["device_class"].(string)
+		if features, ok := state.Attributes["supported_features"].(float64); ok {
+			entity.features = int64(features)
+		}
+		if entry.Category != nil {
+			// An index this version cannot name is taken for a setting.
+			entity.category = cmp.Or(r.categories[strconv.Itoa(*entry.Category)], configCategory)
+		}
+		entity.tier = entity.decideTier()
+		entity.guarded = entity.labelledConfirm || entity.sensitive()
+		entities[id] = entity
+	}
+	raiseGroups(entities)
+	for id, entity := range entities {
+		// Without a label, a sensitive entity is recognised in the live context itself, by its domain.
+		if entity.labelledConfirm || (entity.guarded && !entity.sensitive()) {
+			guarded = append(guarded, entity.name)
+		}
+		if entity.tier == tierHidden {
+			delete(entities, id)
+		}
+	}
+	return entities, guarded
 }
 
 func matchingLabels(labels []registryLabel, want string) map[string]bool {
@@ -376,20 +470,20 @@ func matchingLabels(labels []registryLabel, want string) map[string]bool {
 }
 
 // A shared name over-matches, which withholds actions.
-func conflicts(exposed []exposedEntity, confirmed map[string]confirmedEntity) []string {
-	labelledNames := make(map[string]bool, len(confirmed))
-	for _, entity := range confirmed {
-		labelledNames[strings.ToLower(entity.name)] = true
+func conflicts(exposed []exposedEntity, names []string) []string {
+	guarded := make(map[string]bool, len(names))
+	for _, name := range names {
+		guarded[strings.ToLower(name)] = true
 	}
 	var found []string
 	for _, entity := range exposed {
-		sensitive := sensitiveDomains[entity.domain] || (entity.domain == "cover" && sensitiveCoverClasses[entity.deviceClass])
+		conflict := sensitive(entity.domain, entity.deviceClass)
 		for _, name := range entity.names {
-			if labelledNames[strings.ToLower(name)] {
-				sensitive = true
+			if guarded[strings.ToLower(name)] {
+				conflict = true
 			}
 		}
-		if sensitive {
+		if conflict {
 			found = append(found, strings.Join(entity.names, ", "))
 		}
 	}

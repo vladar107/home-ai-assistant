@@ -108,8 +108,15 @@ neutral names, places and data, never a real message, trace, memory or device.
     - `flights` (`flightssim`): `{"flights": [{"number": "EX123", "date": "2026-03-10", "status", "departure", "arrival"}]}`
     - `monitoring` (`grafanasim`): `{"dashboards", "metrics", "logs", "rules", "annotations"}`
     - `nas` (`nassim`): `{"roots": [{"name": "home", "files": {"Documents/notes.md": "text"}, "folders", "writable"}], "default_write"}`
-    - `home` (`homesim`): `{"entities": [{"entity_id", "name", "state", "area", "exposed", "statistics"}], "tools": [{"name", "answer", "effects"}], "services"}`;
-      the fake runs on the case's clock, and the home tools are offered only when this section exists
+    - `home` (`homesim`): `{"entities": [{"entity_id", "name", "state", "area", "device", "integration", "category": "config" | "diagnostic",
+      "supported_features", "exposed", "labels", "statistics"}], "tools": [{"name", "answer", "effects"}], "services": [{"domain", "services":
+      {name: ["field"] | {"fields": ["field"], "target": [{"domain": ["vacuum"], "integration", "supported_features": [4]}], "effects"}}}]}`;
+      the fake runs on the case's clock, and the home tools are offered only when this section exists. An entity that is not
+      `exposed` is found only with `ha_devices`; `category: "config"` makes it a setting, which asks first, and the labels
+      `assistant-confirm` and `assistant-hidden` work as in production. A service targets the entities of its own domain unless
+      `target` says otherwise, and `"target": []` is a service that acts on no entity. `effects` is `[{"when": {"entity_id":
+      "button.reset"}, "entity_id": "sensor.counter", "state": "0"}]`: the states a call changes, for `when` only if the call's
+      arguments hold those values, so a later step can ask for the result
     - `mcp`: an object from a catalogue server name (lowercase letters and digits) to its seed
       (`mcpsim`): `{"kitchen": {"tools": [{"name": "lookup_recipe", "input_schema", "text", "answers": [{"arguments": {"dish": "soup"}, "text"}]}]}}`;
       the tools are offered as `mcp_<server>_<tool>`, and each server is switched on for the user

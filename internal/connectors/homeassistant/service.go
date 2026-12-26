@@ -125,8 +125,7 @@ func (s *Service) enabled(ctx context.Context, principalID string) (bool, error)
 	return s.switches.Enabled(ctx, principalID, Switch)
 }
 
-// Exposed devices that need confirmation withhold every immediate home action while they stay
-// exposed.
+// Exposed devices that need confirmation withhold Assist's own actions while they stay exposed.
 type Exposure struct {
 	Checked   bool
 	Conflicts []string

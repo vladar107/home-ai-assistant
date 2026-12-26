@@ -1563,8 +1563,8 @@ turn as outside content, and as private when the check read private content.
 A home watch waits for a Home Assistant entity to be in a state, or above or below a
 number, optionally for some minutes, and checks every minute all day by default. Its
 evaluator lives in the `homeassistant` connector: proposing resolves a friendly name
-to exactly one entity ID among those the assistant can see (exposed to Assist or
-labelled `assistant-confirm`), and each check reads `/api/states` once per cycle for
+to exactly one entity ID among those that are not hidden from the assistant, where an
+exposed one wins a shared name, and each check reads `/api/states` once per cycle for
 all home watches, fails when the entity is no longer visible in the 5-minute snapshot
 or reports `unavailable` or `unknown`, and skips quietly while the owner's Home
 switch is off. The service stores when the condition started holding; a state
@@ -1676,7 +1676,7 @@ language is counted in `home_agent.conversation.language_mismatch`.
 ### Charts
 
 `chart` draws up to four time series as one 1200×700 PNG for the reply. The model
-names each series and the tool fetches it: an exposed Home Assistant sensor's
+names each series and the tool fetches it: a Home Assistant sensor's
 long-term statistics by hour, day, week, or month (the same recorder statistics as
 `ha_history`), a PromQL range query through the Grafana connector's client over at
 most 30 days and 500 points that must return one series, or up to 200 values the
@@ -2651,11 +2651,15 @@ and no network.
   owner's own text to their own chat, and scheduled turns cannot set one. Background
   tasks start without confirmation too: they only spend the owner's own
   subscription on read-only work and cannot start another task. The
-  other exception is Home Assistant: everyday actions on devices exposed to Assist run
-  without confirmation and are not offered in scheduled turns; sensitive ones
-  (labelled `assistant-confirm`, or locks, alarm panels, valves, sirens, cameras,
-  firmware updates, and garage, gate, or door covers) are confirmed per action. If
-  such a device is exposed, all immediate actions are withheld and reads remain.
+  other exception is Home Assistant: everyday actions run without confirmation and
+  are not offered in scheduled turns. Settings, sensitive devices (labelled
+  `assistant-confirm`, or locks, alarm panels, valves, sirens, cameras, firmware
+  updates, and garage, gate, or door covers), entities without a registry entry,
+  restart buttons, unexposed automations, scripts, scenes, and notification targets,
+  groups with such a member, and an integration's own services are confirmed per
+  action. If a
+  sensitive device is exposed to Assist, Assist's own actions are withheld, while
+  `ha_service_call` keeps working because it knows each entity's tier.
   Reminders, tasks, and everyday home actions need Confirm after outside content
   (below).
 - **Outside content turns actions into proposals.** Once a conversation has read
@@ -2724,8 +2728,13 @@ and no network.
   weekdays of the user's saved routes, redacted like the message, and never
   their legs, stations, stops, lines, or departures.
 - **Home Assistant scope.** One household token from a dedicated non-admin Home
-  Assistant user. Only entities exposed to Assist are reachable by the MCP tools;
-  the tool, exposure, and label snapshot is cached for 5 minutes, and a name
+  Assistant user. Assist's MCP tools reach only the entities exposed to it.
+  `ha_devices` and `ha_service_call` reach every other entity by default, one entity
+  per call and only through services that target it. The entity registry's
+  category, integration, and labels decide whether a call is direct, confirmed, or
+  the entity is hidden as one person's data, such as parcels and phones; when the
+  registries cannot be read, calls are refused. The tool, exposure, and registry
+  snapshot is cached for 5 minutes, and a name
   that matches nothing refreshes it once, at most every 30 seconds.
 - **Grafana scope.** One Viewer service-account token, offered only to the
   principals in `HOME_AGENT_GRAFANA_PRINCIPALS`, including as a `chart` source.

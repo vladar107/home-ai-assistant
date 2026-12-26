@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
@@ -30,29 +31,65 @@ var (
 	_ watch.InstantChecker = (*Service)(nil)
 )
 
-// The live context names exposed entities without IDs, so a name counts only when it belongs to
-// exactly one entity in its domain.
-func (s *snapshot) visible() map[string]string {
-	s.visibleOnce.Do(func() {
-		s.visibleIDs = make(map[string]string)
-		for id, entity := range s.confirmed {
-			s.visibleIDs[id] = entity.name
-		}
+// The live context names an exposed entity by its name and aliases, without an ID, so it counts only
+// when they all lead to one entity in its domain.
+func (s *snapshot) exposedIDs() map[string]string {
+	s.exposedOnce.Do(func() {
+		s.exposedByName = make(map[string]string)
 		for _, exposed := range s.exposed {
-			for _, name := range exposed.names {
-				var matches []string
+			matches := map[string]string{}
+			collect := func(name string) {
 				for _, id := range s.entityIDs[strings.ToLower(name)] {
 					if exposed.domain == "" || domainOfEntity(id) == exposed.domain {
-						matches = append(matches, id)
+						matches[id] = name
 					}
 				}
-				if len(matches) == 1 {
-					s.visibleIDs[matches[0]] = name
-				}
+			}
+			// The entity's own name comes first and may itself hold a comma. Without it, an alias
+			// could stand for another entity.
+			for end := range exposed.names {
+				collect(strings.Join(exposed.names[:end+1], ", "))
+			}
+			if len(matches) == 0 {
+				continue
+			}
+			for _, alias := range exposed.names[1:] {
+				collect(alias)
+			}
+			if len(matches) == 1 {
+				maps.Copy(s.exposedByName, matches)
 			}
 		}
 	})
-	return s.visibleIDs
+	return s.exposedByName
+}
+
+// Without the registries only exposed entities are known, and none can be told to be hidden.
+func (s *snapshot) visible() map[string]string {
+	if !s.guarded {
+		return s.exposedIDs()
+	}
+	visible := make(map[string]string, len(s.entities))
+	for id, entity := range s.entities {
+		visible[id] = entity.name
+		if name, exposed := s.exposedIDs()[id]; exposed {
+			visible[id] = name
+		}
+	}
+	return visible
+}
+
+// An exposed device keeps its name when an unexposed one shares it.
+func (s *snapshot) matchName(visible map[string]string, name string) []string {
+	matches := matchVisible(visible, name)
+	exposed := slices.DeleteFunc(slices.Clone(matches), func(id string) bool {
+		_, found := s.exposedIDs()[id]
+		return !found
+	})
+	if len(exposed) > 0 {
+		return exposed
+	}
+	return matches
 }
 
 func matchVisible(visible map[string]string, name string) []string {
@@ -64,6 +101,16 @@ func matchVisible(visible map[string]string, name string) []string {
 	}
 	sort.Strings(matches)
 	return matches
+}
+
+func (s *snapshot) watchable(entityID string) error {
+	if _, ok := s.visible()[entityID]; ok {
+		return nil
+	}
+	if !s.guarded {
+		return &watch.UpstreamError{Service: Integration, Err: errUnguarded}
+	}
+	return fmt.Errorf("the assistant can no longer see %s", entityID)
 }
 
 func (s *Service) Resolve(ctx context.Context, principalID string, spec watch.Spec) (watch.Spec, error) {
@@ -90,11 +137,11 @@ func (s *Service) Resolve(ctx context.Context, principalID string, spec watch.Sp
 		if name == "" {
 			return watch.Spec{}, errors.New("name the device to watch")
 		}
-		matches := matchVisible(visible, name)
+		matches := snap.matchName(visible, name)
 		if len(matches) == 0 {
 			if fresh := s.refreshOnMiss(ctx, snap); fresh != snap {
 				visible = fresh.visible()
-				matches = matchVisible(visible, name)
+				matches = fresh.matchName(visible, name)
 			}
 		}
 		switch {
@@ -204,8 +251,8 @@ func (s *Service) Evaluate(ctx context.Context, principalID string, w watch.Watc
 	if err != nil {
 		return watch.Observation{}, &watch.UpstreamError{Service: Integration, Err: err}
 	}
-	if _, ok := snap.visible()[w.Target.Entity]; !ok {
-		return watch.Observation{}, fmt.Errorf("%s is no longer exposed to the assistant", w.Target.Entity)
+	if err := snap.watchable(w.Target.Entity); err != nil {
+		return watch.Observation{}, err
 	}
 	states, err := watch.Cached(ctx, occ.Cache, statesCacheKey, s.fetchStates)
 	if err != nil {
@@ -256,8 +303,8 @@ func (s *Service) CheckAt(ctx context.Context, principalID string, spec watch.Sp
 	if err != nil {
 		return watch.Verdict{}, &watch.UpstreamError{Service: Integration, Err: err}
 	}
-	if _, ok := snap.visible()[spec.Target.Entity]; !ok {
-		return watch.Verdict{}, fmt.Errorf("%s is no longer exposed to the assistant", spec.Target.Entity)
+	if err := snap.watchable(spec.Target.Entity); err != nil {
+		return watch.Verdict{}, err
 	}
 	states, err := s.fetchStates(ctx)
 	if err != nil {
