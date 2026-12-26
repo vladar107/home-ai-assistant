@@ -20,25 +20,34 @@ import (
 
 type fakeCalendar struct {
 	mu     sync.Mutex
-	titles map[string][]string
+	events map[string][]watch.CalendarEvent
 	down   bool
 	reads  []string
 }
 
-func (f *fakeCalendar) EventTitles(_ context.Context, principalID string, day time.Time) ([]string, error) {
+func (f *fakeCalendar) EventsOn(_ context.Context, principalID string, day time.Time) ([]watch.CalendarEvent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads = append(f.reads, principalID+" "+day.Format(time.DateOnly)+" "+day.Location().String())
 	if f.down {
 		return nil, watch.ErrCalendarUnreadable
 	}
-	return slices.Clone(f.titles[principalID+" "+day.Format(time.DateOnly)]), nil
+	return slices.Clone(f.events[principalID+" "+day.Format(time.DateOnly)]), nil
 }
 
+// All-day events, which have no start.
 func (f *fakeCalendar) put(principalID, date string, titles ...string) {
+	events := make([]watch.CalendarEvent, 0, len(titles))
+	for _, title := range titles {
+		events = append(events, watch.CalendarEvent{Title: title})
+	}
+	f.putEvents(principalID, date, events...)
+}
+
+func (f *fakeCalendar) putEvents(principalID, date string, events ...watch.CalendarEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.titles[principalID+" "+date] = titles
+	f.events[principalID+" "+date] = events
 }
 
 func (f *fakeCalendar) setDown(down bool) {
@@ -64,7 +73,7 @@ type calendarEngine struct {
 func newCalendarEngine(t *testing.T) *calendarEngine {
 	t.Helper()
 	l := newLanguageWatch(t)
-	c := &calendarEngine{languageWatch: l, calendar: &fakeCalendar{titles: map[string][]string{}}, home: &homeFake{}}
+	c := &calendarEngine{languageWatch: l, calendar: &fakeCalendar{events: map[string][]watch.CalendarEvent{}}, home: &homeFake{}}
 	l.travel = &fakeTravel{}
 	service, err := watch.NewService(watch.Config{Zone: "Europe/Amsterdam", Now: l.clock.Now, Travel: l.travel, Calendar: c.calendar}, l.store, l.store, l.sender, l.proposer, slog.New(slog.NewTextHandler(l.logs, nil)))
 	if err != nil {

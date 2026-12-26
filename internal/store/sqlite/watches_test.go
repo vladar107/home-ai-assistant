@@ -146,3 +146,54 @@ func TestMigrationAgentWatchesKeepsExistingRows(t *testing.T) {
 
 	foreignKeysHold(t, ctx, db)
 }
+
+func TestSaveWatchCheckLeavesAChangedWatchAlone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := migrateUpTo(t, ctx, "022")
+	exec(t, ctx, db, `INSERT INTO principals (id, display_name) VALUES ('alice', 'Alice')`)
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{db: db}
+	created := time.Date(2026, 9, 28, 9, 0, 0, 0, time.UTC)
+	changed, checked := created.Add(time.Hour), created.Add(2*time.Hour)
+	following := watch.Watch{
+		ID: "0123456789abcdef", PrincipalID: "alice", Enabled: true, CreatedAt: created, UpdatedAt: created,
+		Spec: watch.Spec{Kind: watch.KindDeparture, Days: []string{"mon"}, Start: "00:00", End: "24:00", Zone: "Europe/Amsterdam", CalendarTitle: "Weekly class", ArriveBefore: 40, LeadMinutes: 90},
+	}
+	if ok, err := store.CreateWatch(ctx, following, 5); err != nil || !ok {
+		t.Fatalf("create watch = %v %v", ok, err)
+	}
+	following.UpdatedAt = changed
+	if ok, err := store.UpdateWatch(ctx, following, created); err != nil || !ok {
+		t.Fatalf("update watch = %v %v", ok, err)
+	}
+	save := func(occurrence string, version time.Time) (watch.State, bool, int) {
+		t.Helper()
+		state := watch.State{WatchID: following.ID, PrincipalID: "alice", Occurrence: occurrence, Key: "cancelled", Messages: 1, CheckedAt: checked,
+			Departure: checked.Add(3 * time.Hour), EventStart: checked.Add(4 * time.Hour), WatchVersion: version}
+		alert := watch.Alert{ID: "111111" + occurrence, WatchID: following.ID, PrincipalID: "alice", Occurrence: occurrence, Sequence: 1, Type: "alert", Text: "cancelled", ExpiresAt: checked.Add(time.Hour)}
+		if err := store.SaveWatchCheck(ctx, state, &alert, checked); err != nil {
+			t.Fatal(err)
+		}
+		stored, found, err := store.LoadWatchState(ctx, following.ID, occurrence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sequence, err := store.LastWatchAlertSequence(ctx, following.ID, occurrence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stored, found, sequence
+	}
+	if state, found, alerts := save("2026-09-28", created); found || alerts != 0 {
+		t.Fatalf("a check of the watch as it was saved %+v and %d alerts", state, alerts)
+	}
+	for occurrence, version := range map[string]time.Time{"2026-10-05": changed, "2026-10-12": {}} {
+		state, found, alerts := save(occurrence, version)
+		if !found || alerts != 1 || state.Key != "cancelled" || !state.Departure.Equal(checked.Add(3*time.Hour)) || !state.EventStart.Equal(checked.Add(4*time.Hour)) {
+			t.Fatalf("a check at version %v saved %v %+v and %d alerts", version, found, state, alerts)
+		}
+	}
+}

@@ -63,6 +63,19 @@ type Alternatives interface {
 	Alternatives(ctx context.Context, principalID string, query AlternativeQuery) ([]Departure, error)
 }
 
+type ArrivalQuery struct {
+	From string
+	To   string
+	Via  string
+	By   time.Time
+}
+
+// The trips planned to arrive by then at the latest, cancelled ones included, in the order they are
+// planned to leave. A *RefusalError refuses the query as a whole.
+type ArrivalPlanner interface {
+	ArrivingBy(ctx context.Context, principalID string, query ArrivalQuery) ([]Departure, error)
+}
+
 type Level int
 
 const (

@@ -2,6 +2,11 @@
   "watch_propose": {
     "additionalProperties": false,
     "properties": {
+      "arrive_minutes_before": {
+        "maximum": 180,
+        "minimum": 1,
+        "type": "integer"
+      },
       "calendar_title": {
         "maxLength": 80,
         "type": "string"
@@ -193,6 +198,11 @@
     "properties": {
       "any_calendar_day": {
         "type": "boolean"
+      },
+      "arrive_minutes_before": {
+        "maximum": 180,
+        "minimum": 1,
+        "type": "integer"
       },
       "calendar_title": {
         "maxLength": 80,

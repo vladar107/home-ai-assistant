@@ -222,13 +222,13 @@ func (s *Store) LatestWatchStateBefore(ctx context.Context, watchID, occurrence 
 
 func (s *Store) queryWatchState(ctx context.Context, condition, watchID, occurrence string) (watch.State, bool, error) {
 	var state watch.State
-	var checkedAt, since string
+	var checkedAt, since, departure, eventStart string
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT watch_id, principal_id, occurrence, COALESCE(state, ''), alerted, messages, failures, failure_noticed, COALESCE(since, ''), checked_at
+		`SELECT watch_id, principal_id, occurrence, COALESCE(state, ''), alerted, messages, failures, failure_noticed, COALESCE(since, ''), checked_at, COALESCE(departure, ''), COALESCE(event_start, '')
 		 FROM watch_states WHERE watch_id = ? AND `+condition+` ORDER BY occurrence DESC LIMIT 1`,
 		watchID, occurrence,
-	).Scan(&state.WatchID, &state.PrincipalID, &state.Occurrence, &state.Key, &state.Alerted, &state.Messages, &state.Failures, &state.FailureNoticed, &since, &checkedAt)
+	).Scan(&state.WatchID, &state.PrincipalID, &state.Occurrence, &state.Key, &state.Alerted, &state.Messages, &state.Failures, &state.FailureNoticed, &since, &checkedAt, &departure, &eventStart)
 	if errors.Is(err, sql.ErrNoRows) {
 		return watch.State{}, false, nil
 	}
@@ -241,6 +241,16 @@ func (s *Store) queryWatchState(ctx context.Context, condition, watchID, occurre
 	if since != "" {
 		if state.Since, err = time.Parse(time.RFC3339Nano, since); err != nil {
 			return watch.State{}, false, fmt.Errorf("parse watch condition start: %w", err)
+		}
+	}
+	if departure != "" {
+		if state.Departure, err = time.Parse(time.RFC3339Nano, departure); err != nil {
+			return watch.State{}, false, fmt.Errorf("parse watch departure: %w", err)
+		}
+	}
+	if eventStart != "" {
+		if state.EventStart, err = time.Parse(time.RFC3339Nano, eventStart); err != nil {
+			return watch.State{}, false, fmt.Errorf("parse watch event start: %w", err)
 		}
 	}
 	return state, true, nil
@@ -259,15 +269,25 @@ func (s *Store) SaveWatchCheck(ctx context.Context, state watch.State, alert *wa
 		return fmt.Errorf("begin watch check: %w", err)
 	}
 	defer tx.Rollback()
+	if !state.WatchVersion.IsZero() {
+		var current bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM watches WHERE id = ? AND updated_at = ?)`, state.WatchID, formatTime(state.WatchVersion)).Scan(&current); err != nil {
+			return fmt.Errorf("check watch version: %w", err)
+		}
+		if !current {
+			return nil
+		}
+	}
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO watch_states (watch_id, principal_id, occurrence, state, alerted, messages, failures, failure_noticed, since, checked_at, updated_at)
-		 VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
+		`INSERT INTO watch_states (watch_id, principal_id, occurrence, state, alerted, messages, failures, failure_noticed, since, checked_at, updated_at, departure, event_start)
+		 VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), NULLIF(?, ''))
 		 ON CONFLICT (watch_id, occurrence) DO UPDATE SET
 		     state = excluded.state, alerted = excluded.alerted, messages = excluded.messages, failures = excluded.failures,
-		     failure_noticed = excluded.failure_noticed, since = excluded.since, checked_at = excluded.checked_at, updated_at = excluded.updated_at`,
+		     failure_noticed = excluded.failure_noticed, since = excluded.since, checked_at = excluded.checked_at, updated_at = excluded.updated_at,
+		     departure = excluded.departure, event_start = excluded.event_start`,
 		state.WatchID, state.PrincipalID, state.Occurrence, state.Key, state.Alerted, state.Messages, state.Failures,
-		state.FailureNoticed, since, formatTime(state.CheckedAt), formatTime(now),
+		state.FailureNoticed, since, formatTime(state.CheckedAt), formatTime(now), optionalTime(state.Departure), optionalTime(state.EventStart),
 	); err != nil {
 		return fmt.Errorf("save watch state: %w", err)
 	}

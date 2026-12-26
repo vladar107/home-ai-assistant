@@ -18,6 +18,7 @@ const (
 
 	travelTypeWalk = "WALK"
 	boardJourneys  = 10
+	walkName       = "Walk"
 )
 
 // NS drops a train whose connection a later departure also makes, or that a later one with a
@@ -194,7 +195,7 @@ func departureFrom(base transit.Departure, item trip, changeTime int, location *
 	unreachable := false
 	for _, part := range item.Legs {
 		if part.TravelType == travelTypeWalk {
-			result.Legs = append(result.Legs, transit.Leg{Name: "Walk", From: text(part.Origin.Name), To: text(part.Destination.Name),
+			result.Legs = append(result.Legs, transit.Leg{Name: walkName, From: text(part.Origin.Name), To: text(part.Destination.Name),
 				PlannedDeparture: local(part.Origin.PlannedDateTime), PlannedArrival: local(part.Destination.PlannedDateTime)})
 			continue
 		}
@@ -248,22 +249,10 @@ func (s *Service) boardFallback(ctx context.Context, principalID string, base tr
 	missing.Status = transit.StatusNotInTimetable
 	missing.Note = fmt.Sprintf("NS plans no trip whose first train leaves %s at exactly %s; no other departure is put in its place.", from.name, base.Planned.Format("15:04"))
 
-	key := strings.Join([]string{toolDepartures, "board", from.code, base.Planned.Format(dateTimeLayout)}, "|")
-	var response departuresResponse
-	if cached, found := s.cached(key); found {
-		response = cached.(departuresResponse)
-	} else {
-		query := url.Values{
-			"station":     {from.code},
-			"dateTime":    {formatQueryTime(base.Planned)},
-			"maxJourneys": {strconv.Itoa(boardJourneys)},
-			"lang":        {"en"},
-		}
-		if err := s.client.get(ctx, "v2/departures", query, &response); err != nil {
-			s.logger.InfoContext(ctx, "ns.request.failed", "principal_id", principalID, "tool", "departure_check_board", "error_class", errorClass(err))
-			return missing
-		}
-		s.store(key, response)
+	response, err := s.board(ctx, from, base.Planned, boardJourneys)
+	if err != nil {
+		s.logger.InfoContext(ctx, "ns.request.failed", "principal_id", principalID, "tool", "departure_check_board", "error_class", errorClass(err))
+		return missing
 	}
 	for _, item := range response.Payload.Departures {
 		planned, ok := parseTime(item.PlannedDateTime)
@@ -284,6 +273,25 @@ func (s *Service) boardFallback(ctx context.Context, principalID string, base tr
 		return result
 	}
 	return missing
+}
+
+func (s *Service) board(ctx context.Context, from station, at time.Time, limit int) (departuresResponse, error) {
+	key := strings.Join([]string{toolDepartures, "board", from.code, at.Format(dateTimeLayout), strconv.Itoa(limit)}, "|")
+	if cached, found := s.cached(key); found {
+		return cached.(departuresResponse), nil
+	}
+	query := url.Values{
+		"station":     {from.code},
+		"dateTime":    {formatQueryTime(at)},
+		"maxJourneys": {strconv.Itoa(limit)},
+		"lang":        {"en"},
+	}
+	var response departuresResponse
+	if err := s.client.get(ctx, "v2/departures", query, &response); err != nil {
+		return departuresResponse{}, err
+	}
+	s.store(key, response)
+	return response, nil
 }
 
 func serves(item departure, to, via station, hasVia bool) bool {

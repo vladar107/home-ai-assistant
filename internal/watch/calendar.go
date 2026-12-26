@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,9 +25,15 @@ const (
 var ErrCalendarUnreadable = errors.New("the calendar could not be read in full")
 
 type Calendar interface {
-	// The titles of the events that start on day, given as its noon in the watch's zone since some
-	// days have no midnight, and of the all-day events that cover it. An incomplete read is an error.
-	EventTitles(ctx context.Context, principalID string, day time.Time) ([]string, error)
+	// The events that start on day, given as its noon in the watch's zone since some days have no
+	// midnight, and the all-day events that cover it. An incomplete read is an error.
+	EventsOn(ctx context.Context, principalID string, day time.Time) ([]CalendarEvent, error)
+}
+
+// Start is zero for an all-day event.
+type CalendarEvent struct {
+	Title string
+	Start time.Time
 }
 
 var (
@@ -37,14 +44,18 @@ var (
 )
 
 type calendarDay struct {
-	titles []string
+	events []CalendarEvent
 	// Zero until a read succeeds.
 	readAt  time.Time
 	triedAt time.Time
 }
 
-func (d calendarDay) fresh(at time.Time) bool {
-	return !d.readAt.IsZero() && at.Sub(d.readAt) < calendarReuse
+func (d calendarDay) fresh(at time.Time, reuse time.Duration) bool {
+	return !d.readAt.IsZero() && at.Sub(d.readAt) < reuse
+}
+
+func (s Spec) titled(event CalendarEvent) bool {
+	return strings.Contains(strings.ToLower(strings.Join(strings.Fields(event.Title), " ")), strings.ToLower(s.CalendarTitle))
 }
 
 func normalizeCalendarTitle(kind, title string) (string, error) {
@@ -63,24 +74,21 @@ func normalizeCalendarTitle(kind, title string) (string, error) {
 // Reads at once, so a calendar the user has just switched on is not refused for an earlier failure.
 func (s *Service) calendarReadable(ctx context.Context, principalID string, spec Spec) bool {
 	now := s.now()
-	day := s.dayEvents(ctx, principalID, "", spec, now, true)
-	return day.fresh(now)
+	day := s.dayEvents(ctx, principalID, "", spec, now, calendarReuse, true)
+	return day.fresh(now, calendarReuse)
 }
 
 // The first result is whether the day has the event, the second whether the calendar was ever read
 // for that day. The last answer outlives a failed read.
 func (s *Service) eventOn(ctx context.Context, principalID, watchID string, spec Spec, at time.Time) (bool, bool) {
-	day := s.dayEvents(ctx, principalID, watchID, spec, at, false)
-	wanted := strings.ToLower(spec.CalendarTitle)
-	for _, title := range day.titles {
-		if strings.Contains(strings.ToLower(strings.Join(strings.Fields(title), " ")), wanted) {
-			return true, true
-		}
+	day := s.dayEvents(ctx, principalID, watchID, spec, at, calendarReuse, false)
+	if slices.ContainsFunc(day.events, spec.titled) {
+		return true, true
 	}
 	return false, !day.readAt.IsZero()
 }
 
-func (s *Service) dayEvents(ctx context.Context, principalID, watchID string, spec Spec, at time.Time, retryNow bool) calendarDay {
+func (s *Service) dayEvents(ctx context.Context, principalID, watchID string, spec Spec, at time.Time, reuse time.Duration, retryNow bool) calendarDay {
 	location, err := localtime.LoadZone(spec.Zone)
 	if err != nil || s.calendar == nil {
 		return calendarDay{}
@@ -91,11 +99,11 @@ func (s *Service) dayEvents(ctx context.Context, principalID, watchID string, sp
 	s.mu.Lock()
 	known := s.eventDays[key]
 	s.mu.Unlock()
-	if known.fresh(at) || !retryNow && at.Sub(known.triedAt) < calendarRetry {
+	if known.fresh(at, reuse) || !retryNow && at.Sub(known.triedAt) < calendarRetry {
 		return known
 	}
 	readCtx, cancel := context.WithTimeout(ctx, s.timeout)
-	titles, err := s.calendar.EventTitles(readCtx, principalID, day)
+	events, err := s.calendar.EventsOn(readCtx, principalID, day)
 	cancel()
 	if ctx.Err() != nil {
 		return known
@@ -104,7 +112,7 @@ func (s *Service) dayEvents(ctx context.Context, principalID, watchID string, sp
 	if err != nil {
 		s.logger.WarnContext(ctx, "watch.calendar.failed", "principal_id", principalID, "watch_id", watchID, "error", err)
 	} else {
-		known.titles, known.readAt = titles, at
+		known.events, known.readAt = events, at
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

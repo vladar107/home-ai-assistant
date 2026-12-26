@@ -215,6 +215,7 @@ plan that links back to the earlier record.
 | 0203 | [One-off Inbox intake failures stay quiet](0203-quiet-one-off-inbox-failures.md) | done |
 | 0204 | [Trip updates only for a real change, and with its details](0204-trip-updates-that-say-what-changed.md) | done |
 | 0205 | [Watches that run only on days with a calendar event](0205-watches-that-follow-the-calendar.md) | done |
+| 0206 | [Train watches that follow a calendar event's time](0206-train-watches-that-follow-an-event.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

@@ -50,12 +50,13 @@ type Service struct {
 }
 
 var (
-	_ module.Module        = (*Service)(nil)
-	_ integration.Switched = (*Service)(nil)
-	_ transit.Departures   = (*Service)(nil)
-	_ transit.Alternatives = (*Service)(nil)
-	_ transit.Disruptions  = (*Service)(nil)
-	_ transit.Trips        = (*Service)(nil)
+	_ module.Module          = (*Service)(nil)
+	_ integration.Switched   = (*Service)(nil)
+	_ transit.Departures     = (*Service)(nil)
+	_ transit.Alternatives   = (*Service)(nil)
+	_ transit.ArrivalPlanner = (*Service)(nil)
+	_ transit.Disruptions    = (*Service)(nil)
+	_ transit.Trips          = (*Service)(nil)
 )
 
 func NewService(cfg Config, switches integration.SwitchReader, logger *slog.Logger) (*Service, error) {

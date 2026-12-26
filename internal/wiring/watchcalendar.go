@@ -16,7 +16,7 @@ const (
 // The connector is built after the watches, so it is looked up on each read.
 type watchCalendar struct{ a *Assembly }
 
-func (c watchCalendar) EventTitles(ctx context.Context, principalID string, day time.Time) ([]string, error) {
+func (c watchCalendar) EventsOn(ctx context.Context, principalID string, day time.Time) ([]watch.CalendarEvent, error) {
 	if c.a.tripState == nil || c.a.tripState.calendar == nil {
 		return nil, watch.ErrCalendarUnreadable
 	}
@@ -28,15 +28,20 @@ func (c watchCalendar) EventTitles(ctx context.Context, principalID string, day 
 		return nil, watch.ErrCalendarUnreadable
 	}
 	date := day.Format(time.DateOnly)
-	var titles []string
+	var found []watch.CalendarEvent
 	for _, event := range events {
 		starts := event.Start.In(day.Location()).Format(time.DateOnly) == date
 		if event.AllDay {
 			starts = event.Start.Format(time.DateOnly) <= date && date <= event.End.Format(time.DateOnly)
 		}
-		if starts && !event.Declined {
-			titles = append(titles, event.Title)
+		if !starts || event.Declined {
+			continue
 		}
+		item := watch.CalendarEvent{Title: event.Title}
+		if !event.AllDay {
+			item.Start = event.Start
+		}
+		found = append(found, item)
 	}
-	return titles, nil
+	return found, nil
 }

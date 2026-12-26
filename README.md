@@ -388,7 +388,10 @@ borrowed between users.
   coming" checks the 15-minute precipitation forecast at a place, also in code,
   and "tell me when I leave the office" alerts on leaving a saved place while a
   live location is shared. "Only when my class is in the calendar" limits a watch
-  to days with an event of that title, so it stays silent while the class pauses.
+  to days with an event of that title, so it stays silent while the class pauses, and
+  "watch the train that gets me there 40 minutes before my class" finds each day's
+  train from the event's start, tells you if it is cancelled, and names the nearest
+  trains that still run.
   Anything else the
   assistant can look at is watched by a model turn per check on the user's own
   subscription: "tell me when the return flight drops below €150", "tell me when a

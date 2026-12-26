@@ -30,6 +30,7 @@ type DepartureEvaluator struct {
 var (
 	_ Evaluator = (*DepartureEvaluator)(nil)
 	_ Resolver  = (*DepartureEvaluator)(nil)
+	_ Chooser   = (*DepartureEvaluator)(nil)
 )
 
 // Either may be nil; a watch of that mode then fails its checks and cannot be proposed.
@@ -67,6 +68,9 @@ func (e *DepartureEvaluator) Resolve(ctx context.Context, principalID string, sp
 		if target.From == target.To {
 			return Spec{}, fmt.Errorf("from and to are both %s", target.From)
 		}
+		if _, ok := e.trains.(transit.ArrivalPlanner); spec.followsEvent() && !ok {
+			return Spec{}, fmt.Errorf("trains cannot be chosen by their arrival here")
+		}
 	case ModeBus:
 		if e.buses == nil {
 			return Spec{}, fmt.Errorf("bus departures cannot be watched here")
@@ -85,7 +89,12 @@ func (e *DepartureEvaluator) Evaluate(ctx context.Context, principalID string, w
 	if err != nil {
 		return Observation{}, err
 	}
-	return departureObservation(watch.Spec, departure, occurrence.End.Location()), nil
+	observation := departureObservation(watch.Spec, departure, occurrence.End.Location())
+	if watch.followsEvent() && observation.Triggered && !observation.Silent && observation.State != occurrence.Previous &&
+		(departure.Status == transit.StatusNotInTimetable || !running(departure)) {
+		observation.Details = append(observation.Details, e.otherTrains(ctx, principalID, watch.Target, departure, occurrence)...)
+	}
+	return observation, nil
 }
 
 func (e *DepartureEvaluator) check(ctx context.Context, principalID string, target Target, occurrence Occurrence) (transit.Departure, error) {

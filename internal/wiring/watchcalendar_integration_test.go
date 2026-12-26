@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
 	"github.com/vladar107/home-ai-assistant/internal/connectors/ns"
 	"github.com/vladar107/home-ai-assistant/internal/identity"
+	"github.com/vladar107/home-ai-assistant/internal/store/sqlite"
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/calendarsim"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/nssim"
@@ -86,6 +87,15 @@ func newWatchCalendarFixture(t *testing.T) *watchCalendarFixture {
 	return f
 }
 
+func titlesOf(events []watch.CalendarEvent) []string {
+	titles := make([]string, 0, len(events))
+	for _, event := range events {
+		titles = append(titles, event.Title)
+	}
+	return titles
+}
+
+// All-day events have no start.
 func TestWatchCalendarPicksTheEventsOfADay(t *testing.T) {
 	t.Parallel()
 	for _, zone := range []string{"Europe/Amsterdam", "America/New_York"} {
@@ -139,14 +149,24 @@ func TestWatchCalendarPicksTheEventsOfADay(t *testing.T) {
 			allDay("all day after", 6, 6)
 			add(bobHome, "primary", "of another user", at(5, 12, 0), at(5, 13, 0), nil)
 
-			titles, err := f.calendar.EventTitles(t.Context(), "alice", at(5, 12, 0))
+			events, err := f.calendar.EventsOn(t.Context(), "alice", at(5, 12, 0))
 			if err != nil {
 				t.Fatal(err)
 			}
+			titles := titlesOf(events)
 			slices.Sort(titles)
 			want := []string{"all day", "all day in the middle", "at midnight", "declined by another guest", "evening", "in another account", "in another calendar", "last of the days", "runs past midnight"}
 			if !slices.Equal(titles, want) {
 				t.Fatalf("titles = %q\nwant     %q", titles, want)
+			}
+			starts := map[string]time.Time{
+				"at midnight": at(5, 0, 0), "evening": at(5, 19, 0), "runs past midnight": at(5, 23, 30), "declined by another guest": at(5, 12, 0),
+				"in another calendar": at(5, 14, 0), "in another account": at(5, 15, 0),
+			}
+			for _, event := range events {
+				if !event.Start.Equal(starts[event.Title]) {
+					t.Errorf("%q starts at %v, want %v", event.Title, event.Start, starts[event.Title])
+				}
 			}
 		})
 	}
@@ -179,8 +199,8 @@ func TestWatchCalendarOnDaysTheClocksChange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			titles, err := f.calendar.EventTitles(t.Context(), "alice", noon)
-			if err != nil || !slices.Equal(titles, []string{"first", "last"}) {
+			events, err := f.calendar.EventsOn(t.Context(), "alice", noon)
+			if titles := titlesOf(events); err != nil || !slices.Equal(titles, []string{"first", "last"}) {
 				t.Fatalf("titles = %q %v", titles, err)
 			}
 		})
@@ -191,20 +211,20 @@ func TestWatchCalendarRefusesAnIncompleteRead(t *testing.T) {
 	t.Parallel()
 	day := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
 	f := newWatchCalendarFixture(t)
-	if titles, err := f.calendar.EventTitles(t.Context(), "alice", day); err != nil || len(titles) != 0 {
-		t.Fatalf("an empty day = %q %v", titles, err)
+	if events, err := f.calendar.EventsOn(t.Context(), "alice", day); err != nil || len(events) != 0 {
+		t.Fatalf("an empty day = %+v %v", events, err)
 	}
-	if _, err := f.calendar.EventTitles(t.Context(), "carol", day); !errors.Is(err, watch.ErrCalendarUnreadable) {
+	if _, err := f.calendar.EventsOn(t.Context(), "carol", day); !errors.Is(err, watch.ErrCalendarUnreadable) {
 		t.Fatalf("a user without a calendar account = %v", err)
 	}
-	if _, err := (watchCalendar{a: &Assembly{tripState: &tripScanState{}}}).EventTitles(t.Context(), "alice", day); !errors.Is(err, watch.ErrCalendarUnreadable) {
+	if _, err := (watchCalendar{a: &Assembly{tripState: &tripScanState{}}}).EventsOn(t.Context(), "alice", day); !errors.Is(err, watch.ErrCalendarUnreadable) {
 		t.Fatalf("without the calendar connector = %v", err)
 	}
 
 	f.sim.AddEvents(aliceHome, "primary", calendarsim.Event{ID: "e1", Summary: "Weekly class", Start: day.Add(7 * time.Hour), End: day.Add(8 * time.Hour)})
 	f.sim.AddCalendar(aliceWork, calendarsim.Calendar{ID: "withdrawn", Forbidden: true})
-	if titles, err := f.calendar.EventTitles(t.Context(), "alice", day); err == nil {
-		t.Fatalf("a read with one calendar refused = %q, want an error", titles)
+	if events, err := f.calendar.EventsOn(t.Context(), "alice", day); err == nil {
+		t.Fatalf("a read with one calendar refused = %+v, want an error", events)
 	}
 }
 
@@ -236,6 +256,7 @@ type classWatchFixture struct {
 	now      time.Time
 	requests atomic.Int64
 	alerts   *keptAlerts
+	store    *sqlite.Store
 	service  *watch.Service
 }
 
@@ -255,6 +276,7 @@ func newClassWatchFixture(t *testing.T) *classWatchFixture {
 		t.Fatal(err)
 	}
 
+	f.store = store
 	timetable := nssim.New(t, json.RawMessage(classTrains))
 	counted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
@@ -384,6 +406,39 @@ func TestWatchChecksAnywayWhenTheCalendarCannotBeRead(t *testing.T) {
 	if after := f.requests.Load(); after != before {
 		t.Fatalf("%d transit requests although the last answer had no event", after-before)
 	}
+}
+
+// The class is at 19:00, and its train at 18:10 arrives at 18:34, 26 minutes before.
+func TestTrainWatchFollowsTheEventInTheCalendar(t *testing.T) {
+	t.Parallel()
+	f := newClassWatchFixture(t)
+	created, err := f.store.CreateWatch(t.Context(), watch.Watch{ID: "0000000000000002", PrincipalID: "alice", Enabled: true, CreatedAt: f.now, UpdatedAt: f.now, Spec: watch.Spec{
+		Kind: watch.KindDeparture, Target: watch.Target{Mode: watch.ModeTrain, From: "Example Station", To: "Sample Station"},
+		Triggers: []string{watch.TriggerCancelled}, Days: []string{"mon"}, Start: "00:00", End: "24:00", Zone: "Europe/Amsterdam",
+		CalendarTitle: "weekly class", ArriveBefore: 25, LeadMinutes: 90,
+	}}, watch.MaximumWatchesPerPrincipal)
+	if err != nil || !created {
+		t.Fatalf("create watch: %v %v", created, err)
+	}
+	if deleted, err := f.store.DeleteWatch(t.Context(), "alice", "0000000000000001"); err != nil || !deleted {
+		t.Fatalf("delete the fixed watch: %v %v", deleted, err)
+	}
+	allDay := calendarsim.Event{ID: "day", Summary: "Weekly class", AllDay: true, Start: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), End: time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)}
+	f.sim.AddEvents(aliceHome, "primary", allDay)
+	for hour := 9; hour < 20; hour++ {
+		f.at(5, hour, 0)
+	}
+	f.wantAlerts()
+	if n := f.requests.Load(); n != 0 {
+		t.Fatalf("transit requests on a day with only an all-day event = %d", n)
+	}
+
+	f.sim.AddEvents(aliceWork, "primary", f.class(12))
+	f.at(12, 11, 0)
+	f.at(12, 16, 39)
+	f.wantAlerts()
+	f.at(12, 16, 40)
+	f.wantAlerts("18:10 Example Station → Sample Station: cancelled")
 }
 
 func TestPlaceWatchTakesNoCalendarTitle(t *testing.T) {

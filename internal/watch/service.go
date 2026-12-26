@@ -428,11 +428,28 @@ func (s *Service) check(ctx context.Context, watch Watch, now time.Time, cache *
 		s.logWatchError(ctx, watch, "load_state", err)
 		return
 	}
+	if !found {
+		state = State{WatchID: watch.ID, PrincipalID: watch.PrincipalID, Occurrence: occurrence.Date}
+	}
+	state.WatchVersion = watch.UpdatedAt
+	calendarRead := true
+	if watch.followsEvent() {
+		var due bool
+		if !found {
+			if state.Messages, err = s.repository.LastWatchAlertSequence(ctx, watch.ID, occurrence.Date); err != nil {
+				s.logWatchError(ctx, watch, "load_state", err)
+				return
+			}
+		}
+		if occurrence, calendarRead, due = s.follow(ctx, watch, occurrence, &state, now); !due {
+			return
+		}
+		found = true
+	}
 	if found && now.Sub(state.CheckedAt) < interval(watch.Kind, now, occurrence.End)-checkSlack {
 		return
 	}
-	calendarRead := true
-	if watch.CalendarTitle != "" {
+	if watch.CalendarTitle != "" && !watch.followsEvent() {
 		var event bool
 		event, calendarRead = s.eventOn(ctx, watch.PrincipalID, watch.ID, watch.Spec, now)
 		if ctx.Err() != nil || calendarRead && !event {
@@ -443,7 +460,6 @@ func (s *Service) check(ctx context.Context, watch Watch, now time.Time, cache *
 	ctx = s.withLanguage(ctx, watch.PrincipalID)
 	checked := state.CheckedAt
 	if !found {
-		state = State{WatchID: watch.ID, PrincipalID: watch.PrincipalID, Occurrence: occurrence.Date}
 		sent, err := s.repository.LastWatchAlertSequence(ctx, watch.ID, occurrence.Date)
 		if err != nil {
 			s.logWatchError(ctx, watch, "load_state", err)
@@ -1032,6 +1048,9 @@ func (s *Service) DescribeState(ctx context.Context, watch Watch) string {
 	state := watch.DescribeDaysIn(language) + ", " + watch.DescribeWindowIn(language)
 	if watch.CalendarTitle != "" {
 		state = stateEvent.FormatIn(language, state, watch.CalendarTitle)
+	}
+	if train := s.chosenTrain(ctx, watch); !train.IsZero() {
+		state = followToday.FormatIn(language, state, train.Format(clockLayout))
 	}
 	if !watch.Enabled {
 		return statePaused.FormatIn(language, state)

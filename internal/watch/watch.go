@@ -214,6 +214,10 @@ type Spec struct {
 	Language     string     `json:"language,omitempty"`
 	// The watch runs only on days with an event whose title contains it.
 	CalendarTitle string `json:"calendar_title,omitempty"`
+	// Set, the watch finds each day's train by its arrival this many minutes before that event, and
+	// checks it from LeadMinutes before it leaves; Start and End then span the whole day.
+	ArriveBefore int `json:"arrive_minutes_before,omitempty"`
+	LeadMinutes  int `json:"lead_minutes,omitempty"`
 }
 
 // MutedOn is the local date that "Mute today" silenced.
@@ -248,6 +252,9 @@ type Occurrence struct {
 	// An agent watch's window starts from the previous window's Previous, Since, and Checked
 	// whatever the gap, since what it watches changes over days rather than within one.
 	Checked time.Time
+	// Only for a watch that follows an event.
+	ArriveBy time.Time
+	Now      time.Time
 }
 
 // Route upstream queries through Cached with the occurrence's cache.
@@ -295,6 +302,13 @@ type State struct {
 	FailureNoticed bool
 	Since          time.Time
 	CheckedAt      time.Time
+	// The planned departure chosen for the event that starts at EventStart, which is zero while the
+	// day has no such event ahead.
+	Departure  time.Time
+	EventStart time.Time
+	// The watch's UpdatedAt when the check started. When set, a check of a watch edited since is not
+	// saved, because an edit forgets the states.
+	WatchVersion time.Time
 }
 
 // Kind, Enabled, MutedOn, TravelPause, and Language are read from the watch along with the alert.
@@ -387,6 +401,9 @@ func (s Spec) LabelIn(language locale.Language) string {
 			return labelBus.FormatIn(language, s.End, target.Line, target.Stop)
 		}
 		label := labelTrain.FormatIn(language, s.End, target.From, target.To)
+		if s.followsEvent() {
+			label = labelFollow.FormatIn(language, target.From, target.To, s.CalendarTitle)
+		}
 		if target.Via != "" {
 			label = labelVia.FormatIn(language, label, target.Via)
 		}
@@ -503,6 +520,9 @@ func (s Spec) DescribeTriggersIn(language locale.Language) string {
 func (s Spec) DescribeWindow() string { return s.DescribeWindowIn(locale.English) }
 
 func (s Spec) DescribeWindowIn(language locale.Language) string {
+	if s.followsEvent() {
+		return windowFollow.FormatIn(language, s.ArriveBefore)
+	}
 	if s.Start == startOfDay && s.End == endOfDay {
 		return allDayWindow.In(language)
 	}
@@ -554,8 +574,12 @@ func (s Spec) DescribeIn(language locale.Language) string {
 	if s.CalendarTitle != "" {
 		lines = append(lines, describeEvent.FormatIn(language, s.CalendarTitle))
 	}
+	window := describeWindow.FormatIn(language, s.DescribeWindowIn(language), s.Zone, s.checkEveryIn(language))
+	if s.followsEvent() {
+		window = describeFollow.FormatIn(language, s.ArriveBefore, s.LeadMinutes, s.Zone, s.checkEveryIn(language))
+	}
 	lines = append(lines,
-		describeWindow.FormatIn(language, s.DescribeWindowIn(language), s.Zone, s.checkEveryIn(language)),
+		window,
 		describeAbout.FormatIn(language, s.DescribeTriggersIn(language)),
 	)
 	if s.Language != "" {
@@ -694,6 +718,9 @@ func normalizeWhen(spec Spec, now time.Time) (Spec, error) {
 	if spec.CalendarTitle, err = normalizeCalendarTitle(spec.Kind, spec.CalendarTitle); err != nil {
 		return Spec{}, err
 	}
+	if spec, err = normalizeFollow(spec); err != nil {
+		return Spec{}, err
+	}
 	if allDay(spec.Kind) {
 		if spec.Start == "" {
 			spec.Start = startOfDay
@@ -703,7 +730,7 @@ func normalizeWhen(spec Spec, now time.Time) (Spec, error) {
 		}
 	}
 	start, startErr := clockOffset(spec.Start, false)
-	end, endErr := clockOffset(spec.End, allDay(spec.Kind))
+	end, endErr := clockOffset(spec.End, allDay(spec.Kind) || spec.followsEvent())
 	if startErr != nil || endErr != nil {
 		return Spec{}, fmt.Errorf("times must be local HH:MM, such as 07:42")
 	}
@@ -719,7 +746,7 @@ func normalizeWhen(spec Spec, now time.Time) (Spec, error) {
 			return Spec{}, fmt.Errorf("the window must run forward within one day, at least %d minutes long, and may end at 24:00", int(minimumFixedWindow.Minutes()))
 		}
 	default:
-		if length < minimumLead || length > maximumLead {
+		if !spec.followsEvent() && (length < minimumLead || length > maximumLead) {
 			return Spec{}, fmt.Errorf("checking must start between %d and %d minutes before the departure, on the same day", int(minimumLead.Minutes()), int(maximumLead.Minutes()))
 		}
 	}

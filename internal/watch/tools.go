@@ -94,6 +94,8 @@ func proposeGuidance(zone string, kinds []string) string {
 		"watch_update changes a watch by its id from watch_list, given only the fields that change; pause_while_traveling there turns the pause on or off, and it and other omitted fields keep their current values. watch_remove deletes one. Each user may have " + fmt.Sprint(MaximumWatchesPerPrincipal) + " watches."
 	if transit {
 		guidance += " A departure watch is one train (mode train, from, to, optional via) or bus (mode bus, stop, line) with its planned departure time; checking starts minutes_before the departure, 90 by default, and ends at it. Its triggers are cancelled, partly_cancelled, delay (delay_minutes or more, 5 by default), and platform. " +
+			"When the event a train serves changes its time, or is at different times on different days, give the train watch calendar_title and arrive_minutes_before instead of departure: each day it finds the last train that arrives that many minutes before the event starts, and its alert on a cancellation names the nearest trains still running. " +
+			"Count the walk from the arrival station and how early the user wants to be there, and ask when you know neither. watch_list shows today's train once it is chosen; departure in watch_update goes back to a fixed train. " +
 			"A route watch names a saved route and, in departure, the time the user leaves, with minutes_before as for a departure; its triggers are leg and arrival. A disruptions watch takes one or more stations and a fixed window, window_from to window_until; its triggers are new and changed. Omitting triggers means all of the kind's triggers. " +
 			"Never invent a departure time, station, stop, or line: ask the user for one they did not give. Transit watches are checked every 5 minutes in the window and every 2 in its last 30, so tell the user it may take that long to notice a change."
 	}
@@ -171,6 +173,7 @@ const specProperties = `"mode":{"type":"string","enum":["train","bus"]},` +
 	`"timezone":{"type":"string","description":"IANA time zone; omit for the user's own."},` +
 	`"language":{"type":"string"},` +
 	`"calendar_title":{"type":"string","maxLength":80,"description":"Not for place: check only on days with a calendar event whose title contains this."},` +
+	`"arrive_minutes_before":{"type":"integer","minimum":1,"maximum":180,"description":"Train with calendar_title, instead of departure: arrive this long before the event starts."},` +
 	`"current_location":{"type":"boolean"},` +
 	`"within_minutes":{"type":"integer","minimum":15,"maximum":360},` +
 	`"threshold_mm":{"type":"number","exclusiveMinimum":0,"maximum":50},` +
@@ -253,7 +256,7 @@ func (s *Service) Execute(ctx context.Context, principalID string, call tools.Ca
 			return tools.Result{}, err
 		}
 		outside := slices.ContainsFunc(watches, func(watch Watch) bool { return !watch.OutsideAt.IsZero() })
-		return tools.Result{Text: s.renderWatches(watches), External: outside}, nil
+		return tools.Result{Text: s.renderWatches(ctx, watches), External: outside}, nil
 	case toolPropose:
 		return s.proposeWatch(ctx, principalID, call)
 	case toolUpdate:
@@ -294,6 +297,7 @@ type specArguments struct {
 	// Nil when the model left the flag alone.
 	PauseWhileTraveling *bool  `json:"pause_while_traveling"`
 	CalendarTitle       string `json:"calendar_title"`
+	ArriveBefore        int    `json:"arrive_minutes_before"`
 }
 
 type proposeArguments struct {
@@ -374,6 +378,7 @@ func (s *Service) specOf(kind string, arguments specArguments) (Spec, error) {
 		Zone:          strings.TrimSpace(arguments.Timezone),
 		Language:      arguments.Language,
 		CalendarTitle: arguments.CalendarTitle,
+		ArriveBefore:  arguments.ArriveBefore,
 	}
 	if spec.Zone == "" {
 		spec.Zone = s.zone
@@ -386,6 +391,15 @@ func (s *Service) specOf(kind string, arguments specArguments) (Spec, error) {
 	} else {
 		if arguments.WindowFrom != "" || arguments.WindowUntil != "" {
 			return Spec{}, fmt.Errorf("a %s watch takes a departure and minutes_before, not a fixed window", kind)
+		}
+		if spec.followsEvent() {
+			if strings.TrimSpace(arguments.Departure) != "" {
+				return Spec{}, fmt.Errorf("give either departure for a fixed train or arrive_minutes_before for one that follows the event, not both")
+			}
+			if spec.LeadMinutes = arguments.MinutesBefore; spec.LeadMinutes == 0 {
+				spec.LeadMinutes = int(DefaultLead.Minutes())
+			}
+			return normalize(spec, s.now())
 		}
 		departure, err := time.Parse(clockLayout, strings.TrimSpace(arguments.Departure))
 		if err != nil {
@@ -420,6 +434,10 @@ func argumentsOf(spec Spec) specArguments {
 		arguments.WindowFrom, arguments.WindowUntil = spec.Start, spec.End
 		return arguments
 	}
+	if spec.followsEvent() {
+		arguments.ArriveBefore, arguments.MinutesBefore = spec.ArriveBefore, spec.LeadMinutes
+		return arguments
+	}
 	start, startErr := time.Parse(clockLayout, spec.Start)
 	end, endErr := time.Parse(clockLayout, spec.End)
 	if startErr == nil && endErr == nil {
@@ -432,6 +450,7 @@ func overlay(current, change specArguments) specArguments {
 	next := current
 	if mode := strings.TrimSpace(change.Mode); mode != "" && !strings.EqualFold(mode, current.Mode) {
 		next.Mode, next.From, next.To, next.Via, next.Stop, next.Line = mode, "", "", "", "", ""
+		next.ArriveBefore = 0
 	}
 	set := func(field *string, value string) {
 		if strings.TrimSpace(value) != "" {
@@ -476,7 +495,12 @@ func overlay(current, change specArguments) specArguments {
 		}
 		next.Check = &check
 	}
-	set(&next.Departure, change.Departure)
+	switch fixed := strings.TrimSpace(change.Departure) != ""; {
+	case fixed:
+		next.Departure, next.ArriveBefore = change.Departure, change.ArriveBefore
+	case change.ArriveBefore != 0:
+		next.Departure, next.ArriveBefore = "", change.ArriveBefore
+	}
 	set(&next.WindowFrom, change.WindowFrom)
 	set(&next.WindowUntil, change.WindowUntil)
 	set(&next.Timezone, change.Timezone)
@@ -816,6 +840,9 @@ func (s *Service) executeUpdate(ctx context.Context, record approval.Record) (ap
 }
 
 func (s *Service) nextWindow(spec Spec, language locale.Language) string {
+	if spec.followsEvent() {
+		return followNext.FormatIn(language, int(chooseAhead.Hours()))
+	}
 	text := s.nextCheck(spec, language)
 	if spec.CalendarTitle != "" {
 		text = strings.TrimSpace(text + " " + onlyWithEvent.In(language))
@@ -857,7 +884,9 @@ func intentName(spec Spec) string {
 	if spec.Kind == KindAgent && spec.Check != nil {
 		name += ": " + spec.Check.Condition
 	}
-	if spec.CalendarTitle != "" {
+	if spec.followsEvent() {
+		name += fmt.Sprintf(", arriving %d minutes before it", spec.ArriveBefore)
+	} else if spec.CalendarTitle != "" {
 		name += ", only on days with the calendar event " + spec.CalendarTitle
 	}
 	if spec.Language == "" {
@@ -890,7 +919,7 @@ func tooManyText() string {
 	return fmt.Sprintf("You already have %d watches, which is the most allowed; delete one in /jobs first.", MaximumWatchesPerPrincipal)
 }
 
-func (s *Service) renderWatches(watches []Watch) string {
+func (s *Service) renderWatches(ctx context.Context, watches []Watch) string {
 	if len(watches) == 0 {
 		return "The user has no watches."
 	}
@@ -914,7 +943,11 @@ func (s *Service) renderWatches(watches []Watch) string {
 		if len(states) > 0 {
 			heading += " (" + strings.Join(states, ", ") + ")"
 		}
-		rendered = append(rendered, heading+"\n"+watch.Describe())
+		text := heading + "\n" + watch.Describe()
+		if train := s.chosenTrain(ctx, watch); !train.IsZero() {
+			text += "\nToday's train: the one planned to leave at " + train.Format(clockLayout)
+		}
+		rendered = append(rendered, text)
 	}
 	return strings.Join(rendered, "\n\n")
 }

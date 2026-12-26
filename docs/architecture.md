@@ -939,7 +939,7 @@ forward with no run queued, as a missed occurrence does, and is logged as
 `deliver` drops their queued alerts. `Enabled` is never touched, and Run now
 bypasses the gate. A watch whose definition has a `calendar_title` is checked only
 on days with an event of that title (plan 0205): when it is due, the cycle reads the
-day's event titles through the `Calendar` interface that wiring implements over
+day's events through the `Calendar` interface that wiring implements over
 `calendar.EventsBetween`, and keeps them in memory for five minutes. A failed read
 (`watch.calendar.failed`) falls back to the day's last answer; without one the watch
 is checked and its alert says so. A minute loop (module `trip`) sends the start and end notices,
@@ -1493,7 +1493,20 @@ names. A departure watch checks its one planned departure through the NS or bus
 departure check and alerts with the same status phrase: a delay under the
 threshold counts as on time, and above it changes state only every 5 more
 minutes; a departure no longer in the timetable always alerts, and a failed check
-counts as an upstream failure. A disruption watch asks NS per station for what is
+counts as an upstream failure. With `arrive_minutes_before` instead of a departure, a
+train watch follows its calendar event (plan 0206): from eight hours before the first
+matching event that has not started, code asks NS once for the trips arriving that
+many minutes before it, and the station's departure board for cancelled trains the trip
+planner has dropped, and stores the last one to leave with
+the event's start in the day's `watch_states` row (`watch.train.chosen`). That train is
+then checked from `minutes_before` its departure as a fixed one is, even when NS stops
+offering it; only a changed event start or an edit chooses again. An alert that it is
+cancelled or gone from the timetable names the nearest earlier and later trains still
+running. A failed choice (`watch.train.not_chosen`) counts as a failed check, but only
+from an hour plus `minutes_before` ahead of the arrival wanted, or from 08:00 when the
+calendar cannot be read. Such a watch reads the calendar every fifteen minutes, and every
+five from shortly before its checks start; without an answer it keeps a train already
+chosen and otherwise checks nothing. A disruption watch asks NS per station for what is
 in effect now and at the end of its window, and alerts on an entry that is new or
 whose title, situation, advice, or expected end changed; one of several ending is
 silent. A route watch resolves the route name against the owner's saved routes
