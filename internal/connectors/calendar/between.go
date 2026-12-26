@@ -24,7 +24,9 @@ type RangeEvent struct {
 	Description   string
 	Organizer     string
 	OrganizerSelf bool
-	Updated       string
+	// The user answered no to the invitation.
+	Declined bool
+	Updated  string
 }
 
 // The second result is false when the list is not whole: no account has Calendar on, something
@@ -102,6 +104,11 @@ func rangeEvent(calendarID string, event Event) (RangeEvent, bool) {
 	found := RangeEvent{
 		CalendarID: calendarID, ID: event.ID, Title: event.Summary, Place: event.Location, Description: event.Description,
 		Organizer: event.Organizer.Email, OrganizerSelf: event.Organizer.Self, Updated: event.Updated,
+	}
+	for _, attendee := range event.Attendees {
+		if attendee.Self && attendee.ResponseStatus == "declined" {
+			found.Declined = true
+		}
 	}
 	var startErr, endErr error
 	if event.Start.DateTime != "" && event.End.DateTime != "" {

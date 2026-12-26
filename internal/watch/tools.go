@@ -90,6 +90,7 @@ func proposeGuidance(zone string, kinds []string) string {
 		"Set language to the language the user writes to you in, such as Russian, so the watch's messages are written in it; leave it out for English, and pass English to switch a watch back. " +
 		"When the user clearly asked for it, watch_propose, watch_update, and watch_remove make the change at once, and the user sees it in a \"Done\" message under your reply with an Undo button, so never restate it. Otherwise they only propose it with Confirm and Reject buttons, so never claim it is set. " +
 		"Set pause_while_traveling on a watch that only matters while the user is home, such as a commute departure or a home device, so it stays silent during a trip and resumes by itself afterwards; leave it out for anything that should still alert while away. " +
+		"Set calendar_title on a watch that only matters on days with a certain calendar event, such as the train to a weekly class, so it stays silent when the event is missing that day: read the event first when you can, and give a short part of its title as written there. It narrows the days, so give those too. watch_update's any_calendar_day drops it. " +
 		"watch_update changes a watch by its id from watch_list, given only the fields that change; pause_while_traveling there turns the pause on or off, and it and other omitted fields keep their current values. watch_remove deletes one. Each user may have " + fmt.Sprint(MaximumWatchesPerPrincipal) + " watches."
 	if transit {
 		guidance += " A departure watch is one train (mode train, from, to, optional via) or bus (mode bus, stop, line) with its planned departure time; checking starts minutes_before the departure, 90 by default, and ends at it. Its triggers are cancelled, partly_cancelled, delay (delay_minutes or more, 5 by default), and platform. " +
@@ -169,6 +170,7 @@ const specProperties = `"mode":{"type":"string","enum":["train","bus"]},` +
 	`"delay_minutes":{"type":"integer","minimum":1,"maximum":120},` +
 	`"timezone":{"type":"string","description":"IANA time zone; omit for the user's own."},` +
 	`"language":{"type":"string"},` +
+	`"calendar_title":{"type":"string","maxLength":80,"description":"Not for place: check only on days with a calendar event whose title contains this."},` +
 	`"current_location":{"type":"boolean"},` +
 	`"within_minutes":{"type":"integer","minimum":15,"maximum":360},` +
 	`"threshold_mm":{"type":"number","exclusiveMinimum":0,"maximum":50},` +
@@ -193,6 +195,7 @@ var writeDefinitions = []tools.Definition{
 		Timeout:     actTimeout,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"watch_id":{"type":"string","description":"The id from watch_list."},` +
+			`"any_calendar_day":{"type":"boolean","description":"Stop depending on a calendar event."},` +
 			specProperties + `},"required":["watch_id"],"additionalProperties":false}`),
 	},
 	{
@@ -289,7 +292,8 @@ type specArguments struct {
 	WithinMinutes   int        `json:"within_minutes"`
 	ThresholdMM     *float64   `json:"threshold_mm"`
 	// Nil when the model left the flag alone.
-	PauseWhileTraveling *bool `json:"pause_while_traveling"`
+	PauseWhileTraveling *bool  `json:"pause_while_traveling"`
+	CalendarTitle       string `json:"calendar_title"`
 }
 
 type proposeArguments struct {
@@ -298,7 +302,8 @@ type proposeArguments struct {
 }
 
 type updateArguments struct {
-	WatchID string `json:"watch_id"`
+	WatchID        string `json:"watch_id"`
+	AnyCalendarDay bool   `json:"any_calendar_day"`
 	specArguments
 }
 
@@ -359,15 +364,16 @@ func (s *Service) specOf(kind string, arguments specArguments) (Spec, error) {
 			Stop: arguments.Stop, Line: arguments.Line, Stations: arguments.Stations, Route: arguments.Route,
 			Entity: arguments.Entity, Name: arguments.Name, Current: arguments.CurrentLocation,
 		},
-		Condition:    arguments.Condition,
-		Check:        arguments.Check,
-		Weather:      weatherOf(kind, arguments),
-		Triggers:     arguments.Triggers,
-		DelayMinutes: arguments.DelayMinutes,
-		Days:         arguments.Days,
-		Date:         strings.TrimSpace(arguments.Date),
-		Zone:         strings.TrimSpace(arguments.Timezone),
-		Language:     arguments.Language,
+		Condition:     arguments.Condition,
+		Check:         arguments.Check,
+		Weather:       weatherOf(kind, arguments),
+		Triggers:      arguments.Triggers,
+		DelayMinutes:  arguments.DelayMinutes,
+		Days:          arguments.Days,
+		Date:          strings.TrimSpace(arguments.Date),
+		Zone:          strings.TrimSpace(arguments.Timezone),
+		Language:      arguments.Language,
+		CalendarTitle: arguments.CalendarTitle,
 	}
 	if spec.Zone == "" {
 		spec.Zone = s.zone
@@ -404,7 +410,7 @@ func argumentsOf(spec Spec) specArguments {
 		Stop: spec.Target.Stop, Line: spec.Target.Line, Stations: spec.Target.Stations, Route: spec.Target.Route,
 		Name: spec.Target.Name, Entity: spec.Target.Entity, Condition: spec.Condition, Check: spec.Check,
 		Days: spec.Days, Date: spec.Date, Triggers: spec.Triggers, DelayMinutes: spec.DelayMinutes, Timezone: spec.Zone,
-		Language: spec.Language, CurrentLocation: spec.Target.Current,
+		Language: spec.Language, CurrentLocation: spec.Target.Current, CalendarTitle: spec.CalendarTitle,
 	}
 	if spec.Weather != nil {
 		threshold := spec.Weather.ThresholdMM
@@ -475,6 +481,7 @@ func overlay(current, change specArguments) specArguments {
 	set(&next.WindowUntil, change.WindowUntil)
 	set(&next.Timezone, change.Timezone)
 	set(&next.Language, change.Language)
+	set(&next.CalendarTitle, change.CalendarTitle)
 	if len(change.Stations) > 0 {
 		next.Stations = change.Stations
 	}
@@ -531,6 +538,9 @@ func (s *Service) newWatchProposal(ctx context.Context, principalID, kind string
 	if err != nil {
 		return approval.Proposal{}, err.Error(), nil
 	}
+	if spec.CalendarTitle != "" && !s.calendarReadable(ctx, principalID, spec) {
+		return approval.Proposal{}, calendarUnavailable, nil
+	}
 	existing, err := s.repository.ListWatches(ctx, principalID)
 	if err != nil {
 		return approval.Proposal{}, "", err
@@ -585,9 +595,16 @@ func (s *Service) proposeUpdate(ctx context.Context, principalID string, call to
 	if !found {
 		return tools.Result{Text: "No watch has that id. Use watch_list to see the user's watches.", IsError: true}, nil
 	}
-	spec, err := s.prepare(ctx, principalID, watch.Kind, overlay(argumentsOf(watch.Spec), arguments.specArguments))
+	current := argumentsOf(watch.Spec)
+	if arguments.AnyCalendarDay {
+		current.CalendarTitle = ""
+	}
+	spec, err := s.prepare(ctx, principalID, watch.Kind, overlay(current, arguments.specArguments))
 	if err != nil {
 		return tools.Result{Text: err.Error(), IsError: true}, nil
+	}
+	if spec.CalendarTitle != "" && spec.CalendarTitle != watch.CalendarTitle && !s.calendarReadable(ctx, principalID, spec) {
+		return tools.Result{Text: calendarUnavailable, IsError: true}, nil
 	}
 	flagChanged := arguments.PauseWhileTraveling != nil && *arguments.PauseWhileTraveling != watch.TravelPause
 	if sameSpec(spec, watch.Spec) && !flagChanged {
@@ -799,6 +816,14 @@ func (s *Service) executeUpdate(ctx context.Context, record approval.Record) (ap
 }
 
 func (s *Service) nextWindow(spec Spec, language locale.Language) string {
+	text := s.nextCheck(spec, language)
+	if spec.CalendarTitle != "" {
+		text = strings.TrimSpace(text + " " + onlyWithEvent.In(language))
+	}
+	return text
+}
+
+func (s *Service) nextCheck(spec Spec, language locale.Language) string {
 	if allDay(spec.Kind) && spec.Start == startOfDay && spec.End == endOfDay {
 		return checkingAllDay.FormatIn(language, spec.DescribeDaysIn(language), spec.checkEveryIn(language))
 	}
@@ -825,11 +850,15 @@ func (s *Service) nextWindow(spec Spec, language locale.Language) string {
 	return ""
 }
 
-// Includes the language, so a request to change only the language still reads as requested.
+// Includes the language and the calendar event, so a request to change only one of them still reads
+// as requested.
 func intentName(spec Spec) string {
 	name := spec.Label()
 	if spec.Kind == KindAgent && spec.Check != nil {
 		name += ": " + spec.Check.Condition
+	}
+	if spec.CalendarTitle != "" {
+		name += ", only on days with the calendar event " + spec.CalendarTitle
 	}
 	if spec.Language == "" {
 		return name

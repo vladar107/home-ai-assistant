@@ -937,7 +937,12 @@ job whose ID is derived from the trip and booking, so syncing is idempotent;
 forward with no run queued, as a missed occurrence does, and is logged as
 `schedule.run.travel_paused`. The watch cycle skips flagged watches, and
 `deliver` drops their queued alerts. `Enabled` is never touched, and Run now
-bypasses the gate. A minute loop (module `trip`) sends the start and end notices,
+bypasses the gate. A watch whose definition has a `calendar_title` is checked only
+on days with an event of that title (plan 0205): when it is due, the cycle reads the
+day's event titles through the `Calendar` interface that wiring implements over
+`calendar.EventsBetween`, and keeps them in memory for five minutes. A failed read
+(`watch.calendar.failed`) falls back to the day's last answer; without one the watch
+is checked and its alert says so. A minute loop (module `trip`) sends the start and end notices,
 naming the paused jobs and watches, marks them sent only after delivery, and
 prunes old trips. Every turn, chat, scheduled, and task, gets a one-line summary of
 the active or next trip beside the location line.

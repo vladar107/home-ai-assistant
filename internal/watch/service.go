@@ -93,7 +93,9 @@ type Config struct {
 	CheckTimeout time.Duration
 	Now          func() time.Time
 	// Without it nobody is ever traveling.
-	Travel    Travel
+	Travel Travel
+	// Without it no watch can depend on a calendar event.
+	Calendar  Calendar
 	Telemetry Telemetry
 	Rewriter  Rewriter
 	Feeds     thread.Feeds
@@ -115,6 +117,7 @@ type Service struct {
 	rewriter   Rewriter
 	telemetry  Telemetry
 	travel     Travel
+	calendar   Calendar
 	feeds      thread.Feeds
 	tabs       Tabs
 	traces     Traces
@@ -138,6 +141,8 @@ type Service struct {
 	wake     chan struct{}
 	notices  map[string][]notice
 	unserved map[string]bool
+	// Keyed by principal, zone, and date.
+	eventDays map[string]calendarDay
 }
 
 // Agent watches' messages are kept apart, since a model wrote them from what it read outside the
@@ -192,6 +197,8 @@ func NewService(cfg Config, repository Repository, chats Chats, sender Sender, p
 		sender:     sender,
 		proposer:   proposer,
 		travel:     cfg.Travel,
+		calendar:   cfg.Calendar,
+		eventDays:  make(map[string]calendarDay),
 		rewriter:   cfg.Rewriter,
 		feeds:      cfg.Feeds,
 		tabs:       cfg.Tabs,
@@ -424,6 +431,14 @@ func (s *Service) check(ctx context.Context, watch Watch, now time.Time, cache *
 	if found && now.Sub(state.CheckedAt) < interval(watch.Kind, now, occurrence.End)-checkSlack {
 		return
 	}
+	calendarRead := true
+	if watch.CalendarTitle != "" {
+		var event bool
+		event, calendarRead = s.eventOn(ctx, watch.PrincipalID, watch.ID, watch.Spec, now)
+		if ctx.Err() != nil || calendarRead && !event {
+			return
+		}
+	}
 	// Read only once the watch is due, since every tick visits every watch.
 	ctx = s.withLanguage(ctx, watch.PrincipalID)
 	checked := state.CheckedAt
@@ -507,6 +522,9 @@ func (s *Service) check(ctx context.Context, watch Watch, now time.Time, cache *
 				trigger := TriggerEnter
 				if watch.Kind == KindAgent && state.Alerted {
 					trigger = TriggerChange
+				}
+				if !calendarRead {
+					observation.Details = append(slices.Clone(observation.Details), calendarNotRead.Format(ctx))
 				}
 				if wanted(watch, trigger) {
 					alert = queue(&state, watch, occurrence, now, alertTypeAlert, alertText(ctx, watch, observation))
@@ -1012,6 +1030,9 @@ var (
 func (s *Service) DescribeState(ctx context.Context, watch Watch) string {
 	language := locale.From(ctx)
 	state := watch.DescribeDaysIn(language) + ", " + watch.DescribeWindowIn(language)
+	if watch.CalendarTitle != "" {
+		state = stateEvent.FormatIn(language, state, watch.CalendarTitle)
+	}
 	if !watch.Enabled {
 		return statePaused.FormatIn(language, state)
 	}

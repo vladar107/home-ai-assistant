@@ -2,6 +2,10 @@
   "watch_propose": {
     "additionalProperties": false,
     "properties": {
+      "calendar_title": {
+        "maxLength": 80,
+        "type": "string"
+      },
       "check": {
         "additionalProperties": false,
         "properties": {
@@ -187,6 +191,13 @@
   "watch_update": {
     "additionalProperties": false,
     "properties": {
+      "any_calendar_day": {
+        "type": "boolean"
+      },
+      "calendar_title": {
+        "maxLength": 80,
+        "type": "string"
+      },
       "check": {
         "additionalProperties": false,
         "properties": {

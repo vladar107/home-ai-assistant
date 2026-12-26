@@ -212,6 +212,8 @@ type Spec struct {
 	End          string     `json:"end"`
 	Zone         string     `json:"zone"`
 	Language     string     `json:"language,omitempty"`
+	// The watch runs only on days with an event whose title contains it.
+	CalendarTitle string `json:"calendar_title,omitempty"`
 }
 
 // MutedOn is the local date that "Mute today" silenced.
@@ -548,8 +550,11 @@ func (s Spec) DescribeIn(language locale.Language) string {
 	if s.Kind == KindWeather && s.Weather != nil {
 		lines = append(lines, describeRain.FormatIn(language, s.Weather.DescribeIn(language)))
 	}
+	lines = append(lines, describeDaysRow.FormatIn(language, s.DescribeDaysIn(language)))
+	if s.CalendarTitle != "" {
+		lines = append(lines, describeEvent.FormatIn(language, s.CalendarTitle))
+	}
 	lines = append(lines,
-		describeDaysRow.FormatIn(language, s.DescribeDaysIn(language)),
 		describeWindow.FormatIn(language, s.DescribeWindowIn(language), s.Zone, s.checkEveryIn(language)),
 		describeAbout.FormatIn(language, s.DescribeTriggersIn(language)),
 	)
@@ -684,6 +689,9 @@ func normalizeWhat(spec Spec) (Spec, error) {
 func normalizeWhen(spec Spec, now time.Time) (Spec, error) {
 	location, err := localtime.LoadZone(spec.Zone)
 	if err != nil {
+		return Spec{}, err
+	}
+	if spec.CalendarTitle, err = normalizeCalendarTitle(spec.Kind, spec.CalendarTitle); err != nil {
 		return Spec{}, err
 	}
 	if allDay(spec.Kind) {

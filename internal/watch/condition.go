@@ -49,6 +49,8 @@ func (s *Service) PrepareCondition(ctx context.Context, principalID string, raw 
 		return nil, "", fmt.Errorf("a reminder is sent as written, so its condition can only be weather or home, whose values code writes; for a departure, disruptions, or agent condition, make it a scheduled job")
 	case kind == KindHome && arguments.Condition != nil && arguments.Condition.ForMinutes > 0:
 		return nil, "", fmt.Errorf("a condition is checked once, when the job is due, so it cannot wait for something to hold for_minutes; leave for_minutes out")
+	case arguments.CalendarTitle != "":
+		return nil, "", fmt.Errorf("a condition takes no calendar_title; to run a job by a calendar event, anchor it to the event instead")
 	case len(arguments.Days) > 0 || arguments.Date != "" || arguments.WindowFrom != "" || arguments.WindowUntil != "" || arguments.MinutesBefore != 0 || arguments.PauseWhileTraveling != nil:
 		return nil, "", fmt.Errorf("a condition is checked when the job is due, so it takes no days, date, window, minutes_before, or pause_while_traveling")
 	}
@@ -94,8 +96,8 @@ func (s *Service) ValidateCondition(raw json.RawMessage, light bool) (json.RawMe
 		return nil, fmt.Errorf("a reminder's condition can only be weather or home")
 	case kind == KindHome && spec.Condition != nil && spec.Condition.ForMinutes > 0:
 		return nil, fmt.Errorf("a condition is checked once, so it cannot wait for minutes")
-	case len(spec.Days) > 0 || spec.Date != "" || spec.Start != "":
-		return nil, fmt.Errorf("a condition takes no days, date, or window")
+	case len(spec.Days) > 0 || spec.Date != "" || spec.Start != "" || spec.CalendarTitle != "":
+		return nil, fmt.Errorf("a condition takes no days, date, window, or calendar event")
 	}
 	evaluator, known := s.evaluators[spec.Kind]
 	if !known {
