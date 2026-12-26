@@ -108,7 +108,7 @@ func proposeGuidance(zone string, kinds []string) string {
 	if slices.Contains(kinds, KindAgent) {
 		guidance += " An agent watch tells the user when something no other kind can check changes or happens, such as a ticket price dropping below a number, a mail from a sender arriving, a product coming back in stock, or a page announcing a date. Prefer a transit or home watch whenever one fits, because those cost no model turn. " +
 			"Each check is one read-only model turn on the user's own subscription with the tools the user has switched on, run without this conversation, so write check.instruction (up to 600 characters) so that a fresh turn can do it alone: what to look at and how, with any URL, search, or mail query to use. Put when to tell the user in check.condition (up to 300 characters), such as the cheapest price is below 150 euros. " +
-			"Give it a short name, such as Lisbon flight price. Pick the longest check.interval_minutes (30 to 1440, 60 by default) that still serves the request and say the interval in your proposal; set check.until (YYYY-MM-DD), the last day before the watch is deleted, when it stops mattering after a date. " +
+			"Give it a short name, such as Lisbon flight price. Pick the longest check.interval_minutes (1 to 1440, 60 by default) that still serves the request and say the interval in your proposal; set check.until (YYYY-MM-DD), the last day before the watch is deleted, when it stops mattering after a date. " +
 			"Its triggers are enter, when the condition starts to hold (the default), change, when the value it reports changes while the condition holds, and clear, when it stops holding after an alert; ask for change or clear only when the user wants to hear them. " +
 			"An agent watch runs every day and all day unless the user narrows it. With tabs on it gets its own tab with a pinned summary, where its messages go and where the user can talk about it. Each user may have " + fmt.Sprint(MaximumAgentWatchesPerPrincipal) + " agent watches."
 	}
@@ -158,7 +158,7 @@ const specProperties = `"mode":{"type":"string","enum":["train","bus"]},` +
 	`"check":{"type":"object","description":"Agent: what each check does.","properties":{` +
 	`"instruction":{"type":"string","maxLength":600},` +
 	`"condition":{"type":"string","maxLength":300},` +
-	`"interval_minutes":{"type":"integer","minimum":30,"maximum":1440},` +
+	`"interval_minutes":{"type":"integer","minimum":1,"maximum":1440},` +
 	`"until":{"type":"string"}},"additionalProperties":false},` +
 	`"departure":{"type":"string","description":"Departure or route: the planned departure, HH:MM."},` +
 	`"minutes_before":{"type":"integer","minimum":10,"maximum":240,"description":"Departure or route."},` +

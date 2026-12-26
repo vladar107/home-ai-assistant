@@ -80,7 +80,7 @@ const (
 	maximumForMinutes    = 240
 	maximumInstruction   = 600
 	maximumCheckClause   = 300
-	minimumAgentInterval = 30
+	minimumAgentInterval = 1
 	maximumAgentInterval = 1440
 	minimumWithin        = 15
 	maximumWithin        = 360

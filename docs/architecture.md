@@ -1507,9 +1507,10 @@ route has been deleted; either ends in the usual failure notice.
 
 An agent watch checks anything the assistant can look at with a model turn instead of
 code. It has a short name, an instruction (what to look at and how), a condition (when
-to tell the user), an interval of 30 to 1440 minutes, and an optional last day after
-which it is deleted; each user may keep five. The service polls the kind every
-minute, and its evaluator decides when a check is due. A check is an unwatched turn
+to tell the user), an interval of 1 to 1440 minutes (60 by default), and an optional
+last day after which it is deleted; each user may keep five. The service polls the
+kind every minute, and its evaluator decides when a check is due; of a user's due
+watches, the one that has waited longest goes first. A check is an unwatched turn
 like a scheduled run: the owner's own subscription, a fresh session, read-only tools
 with web search when the owner has it on, and memory, but no turn slot, so a chat
 turn never waits behind it, as with a background task. It runs

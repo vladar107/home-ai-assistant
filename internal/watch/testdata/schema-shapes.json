@@ -19,7 +19,7 @@
           },
           "interval_minutes": {
             "maximum": 1440,
-            "minimum": 30,
+            "minimum": 1,
             "type": "integer"
           },
           "until": {
@@ -211,7 +211,7 @@
           },
           "interval_minutes": {
             "maximum": 1440,
-            "minimum": 30,
+            "minimum": 1,
             "type": "integer"
           },
           "until": {

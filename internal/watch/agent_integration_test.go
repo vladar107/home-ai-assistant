@@ -516,7 +516,8 @@ func TestAgentWatchProposalValidatesAndLimits(t *testing.T) {
 		"no name":           func(arguments, _ map[string]any) { delete(arguments, "name") },
 		"no condition":      func(_, check map[string]any) { delete(check, "condition") },
 		"long instruction":  func(_, check map[string]any) { check["instruction"] = strings.Repeat("a", 601) },
-		"fast interval":     func(_, check map[string]any) { check["interval_minutes"] = 10 },
+		"negative interval": func(_, check map[string]any) { check["interval_minutes"] = -1 },
+		"over a day":        func(_, check map[string]any) { check["interval_minutes"] = 1441 },
 		"past last day":     func(_, check map[string]any) { check["until"] = "2026-09-27" },
 		"a home condition":  func(arguments, _ map[string]any) { arguments["condition"] = map[string]any{"state": []string{"on"}} },
 		"a departure":       func(arguments, _ map[string]any) { arguments["departure"] = "08:00" },
@@ -524,6 +525,14 @@ func TestAgentWatchProposalValidatesAndLimits(t *testing.T) {
 	} {
 		if result := a.propose(agentArguments(change)); !result.IsError {
 			t.Fatalf("%s: proposal = %+v", name, result)
+		}
+	}
+	for given, want := range map[int]int{0: 60, 1: 1, 29: 29, 1440: 1440} {
+		if result := a.propose(agentArguments(func(_, check map[string]any) { check["interval_minutes"] = given })); result.IsError {
+			t.Fatalf("an interval of %d = %+v", given, result)
+		}
+		if spec := a.proposed(); spec.Check.IntervalMinutes != want {
+			t.Fatalf("an interval of %d is stored as %d, want %d", given, spec.Check.IntervalMinutes, want)
 		}
 	}
 	home := homeSpec("00:00", "24:00")
@@ -756,5 +765,123 @@ func TestAgentNoticeDoesNotCutAnAddress(t *testing.T) {
 	text, _ := a.service.AgentNotices().TakeNotice("alice")
 	if !strings.HasSuffix(text, "\n🔗 Listing 2: "+links[2][1]+"\n…") || strings.Contains(text, "Listing 3") {
 		t.Fatalf("notice = %q, want it to end after the third link", text)
+	}
+}
+
+func namedAgent(name string, minutes int) watch.Spec {
+	spec := agentSpec()
+	spec.Target.Name, spec.Check.IntervalMinutes = name, minutes
+	return spec
+}
+
+// The names of the watches in the order their checks started.
+func (a *agentEngine) order() []string {
+	var names []string
+	for _, message := range a.checks.sent() {
+		_, rest, _ := strings.Cut(message, `watch "`)
+		name, _, _ := strings.Cut(rest, `"`)
+		names = append(names, name)
+	}
+	return names
+}
+
+func TestAgentWatchMayCheckEveryMinute(t *testing.T) {
+	a := newAgentEngine(t)
+	a.create("alice", watchID, namedAgent("fast", 1))
+	for _, clock := range []string{"10:00", "10:02", "10:04"} {
+		a.check("2026-09-28 "+clock, verdict(false, "€180", "€180."))
+	}
+	a.check("2026-09-28 10:05", verdict(true, "€140", "Down to €140."))
+	a.wantAlert("Down to €140.")
+}
+
+func TestAgentWatchesAlwaysDueDoNotKeepAnotherFromRunning(t *testing.T) {
+	a := newAgentEngine(t)
+	a.create("alice", "0000000000000001", namedAgent("first fast", 1))
+	a.create("alice", "0000000000000002", namedAgent("second fast", 1))
+	a.create("alice", "0000000000000003", namedAgent("slow", 60))
+	a.create("alice", "0000000000000004", namedAgent("third fast", 1))
+	a.checks.answer(verdict(false, "€180", "€180."))
+	for minute := range 12 {
+		// Held until the cycle is over, so that no second check starts in it.
+		gate := a.checks.hold()
+		a.at(fmt.Sprintf("2026-09-28 10:%02d", minute))
+		a.waitStarted(1)
+		close(gate)
+		a.waitFinished()
+	}
+	order := a.order()
+	counts := map[string]int{}
+	for index, name := range order {
+		if counts[name]++; index == 3 && len(counts) != 4 {
+			t.Fatalf("the first checks were %v, want one of each watch", order[:4])
+		}
+	}
+	if counts["slow"] != 1 || counts["first fast"] < 3 || counts["second fast"] < 3 || counts["third fast"] < 3 {
+		t.Fatalf("checks = %v", order)
+	}
+}
+
+func TestAgentWatchWaitingLongestStartsNext(t *testing.T) {
+	a := newAgentEngine(t)
+	a.create("alice", "0000000000000001", namedAgent("running", 60))
+	a.create("alice", "0000000000000002", namedAgent("due later", 60))
+	a.create("alice", "0000000000000003", namedAgent("due earlier", 60))
+	if _, err := a.service.SetEnabled(a.ctx, "alice", "0000000000000002", false); err != nil {
+		t.Fatal(err)
+	}
+	a.checks.answer(verdict(false, "€180", "€180."))
+	gate := a.checks.hold()
+	a.at("2026-09-28 10:00")
+	a.waitStarted(1)
+	a.at("2026-09-28 10:01")
+	if _, err := a.service.SetEnabled(a.ctx, "alice", "0000000000000002", true); err != nil {
+		t.Fatal(err)
+	}
+	a.at("2026-09-28 10:02")
+	a.at("2026-09-28 10:03")
+	close(gate)
+	a.waitFinished()
+	for _, clock := range []string{"10:04", "10:05"} {
+		a.at("2026-09-28 " + clock)
+		a.waitStarted(1)
+		a.waitFinished()
+	}
+	if order := a.order(); !slices.Equal(order, []string{"running", "due earlier", "due later"}) {
+		t.Fatalf("checks = %v", order)
+	}
+}
+
+func TestAgentWatchNoLongerWaitingDoesNotBlockTheOthers(t *testing.T) {
+	const waiting = "0000000000000002"
+	for name, leave := range map[string]func(a *agentEngine) (bool, error){
+		"paused":  func(a *agentEngine) (bool, error) { return a.service.SetEnabled(a.ctx, "alice", waiting, false) },
+		"deleted": func(a *agentEngine) (bool, error) { return a.service.Delete(a.ctx, "alice", waiting) },
+		"muted":   func(a *agentEngine) (bool, error) { return a.service.Mute(a.ctx, "alice", waiting) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newAgentEngine(t)
+			a.create("alice", "0000000000000001", namedAgent("running", 60))
+			a.create("alice", waiting, namedAgent("leaving", 60))
+			a.checks.answer(verdict(false, "€180", "€180."))
+			gate := a.checks.hold()
+			a.at("2026-09-28 10:00")
+			a.waitStarted(1)
+			a.create("alice", "0000000000000003", namedAgent("staying", 60))
+			a.at("2026-09-28 10:01")
+			if left, err := leave(a); err != nil || !left {
+				t.Fatalf("leave = %v %v", left, err)
+			}
+			close(gate)
+			a.waitFinished()
+			for _, clock := range []string{"10:02", "10:03", "10:04"} {
+				a.at("2026-09-28 " + clock)
+			}
+			a.waitStarted(1)
+			a.waitFinished()
+			if order := a.order(); !slices.Equal(order, []string{"running", "staying"}) {
+				t.Fatalf("checks = %v", order)
+			}
+		})
 	}
 }

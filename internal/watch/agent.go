@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"regexp"
 	"strings"
@@ -27,6 +28,7 @@ const (
 	maximumAgentChecks = 2
 	// A result can go uncollected when its watch was paused, muted, or deleted while the check ran.
 	agentResultLifetime = 10 * time.Minute
+	agentWaitLifetime   = 2 * AgentPollInterval
 
 	maximumValueRunes    = 200
 	maximumHeadlineRunes = 300
@@ -78,6 +80,8 @@ type AgentEvaluator struct {
 
 	mu      sync.Mutex
 	running map[string]string
+	// Due watches that could not start, by principal and then by watch.
+	waiting map[string]map[string]agentWait
 	results map[string]agentResult
 }
 
@@ -88,6 +92,11 @@ type agentResult struct {
 	finishedAt  time.Time
 	observation Observation
 	err         error
+}
+
+type agentWait struct {
+	since time.Time
+	seen  time.Time
 }
 
 var (
@@ -121,6 +130,7 @@ func NewAgentEvaluator(runner CheckRunner, cfg AgentConfig) (*AgentEvaluator, er
 		ctx:      ctx,
 		cancel:   cancel,
 		running:  make(map[string]string),
+		waiting:  make(map[string]map[string]agentWait),
 		results:  make(map[string]agentResult),
 	}, nil
 }
@@ -143,20 +153,51 @@ func (e *AgentEvaluator) Evaluate(ctx context.Context, principalID string, watch
 			return result.observation, result.err
 		}
 	}
-	if e.running[principalID] != "" {
-		return Observation{}, ErrSkip
-	}
 	if !occurrence.Checked.IsZero() && now.Sub(occurrence.Checked) < watch.Check.interval()-checkSlack {
 		return Observation{}, ErrSkip
 	}
-	if len(e.running) >= maximumAgentChecks || e.ctx.Err() != nil {
+	if e.running[principalID] == watch.ID {
 		return Observation{}, ErrSkip
 	}
+	if e.running[principalID] != "" || len(e.running) >= maximumAgentChecks || e.ctx.Err() != nil || e.behind(principalID, watch.ID, now) {
+		e.wait(principalID, watch.ID, now)
+		return Observation{}, ErrSkip
+	}
+	delete(e.waiting[principalID], watch.ID)
 	e.running[principalID] = watch.ID
 	message := checkMessage(watch, occurrence.Previous, now)
 	e.wg.Add(1)
 	go e.run(locale.From(ctx), principalID, watch, occurrence.Previous, message)
 	return Observation{}, ErrSkip
+}
+
+func (e *AgentEvaluator) wait(principalID, watchID string, now time.Time) {
+	if e.waiting[principalID] == nil {
+		e.waiting[principalID] = make(map[string]agentWait)
+	}
+	entry, known := e.waiting[principalID][watchID]
+	if !known {
+		entry.since = now
+	}
+	entry.seen = now
+	e.waiting[principalID][watchID] = entry
+}
+
+// Without it, watches due again as soon as they finish would keep the others from ever starting. A
+// watch no longer asked about, such as a paused one, loses its place.
+func (e *AgentEvaluator) behind(principalID, watchID string, now time.Time) bool {
+	waiting := e.waiting[principalID]
+	maps.DeleteFunc(waiting, func(_ string, entry agentWait) bool { return now.Sub(entry.seen) > agentWaitLifetime })
+	since := now
+	if entry, known := waiting[watchID]; known {
+		since = entry.since
+	}
+	for id, entry := range waiting {
+		if id != watchID && entry.since.Before(since) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *AgentEvaluator) run(language locale.Language, principalID string, watch Watch, previous, message string) {
