@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -219,7 +220,11 @@ func (s scan) Run(ctx context.Context, occurrence schedule.Occurrence) (schedule
 				}
 			}
 		case result.Outcome == OutcomeUpdated && result.Trip.Status == StatusPlanned:
-			if err := s.sender.Send(ctx, occurrence.PrincipalID, result.Trip.ID, updateLine(result)); err != nil {
+			line := updateLine(result)
+			if line == "" {
+				continue
+			}
+			if err := s.sender.Send(ctx, occurrence.PrincipalID, result.Trip.ID, line); err != nil {
 				s.logger.WarnContext(ctx, "trip.scan.update_failed", "principal_id", occurrence.PrincipalID, "trip_id", result.Trip.ID, "error", err)
 				continue
 			}
@@ -327,45 +332,47 @@ func parseInstant(value string) (time.Time, bool) {
 	return at, err == nil
 }
 
+// Empty when nothing changed that the user would act on, such as only a check-in time.
 func updateLine(result Result) string {
 	trip := result.Trip
 	location := localtime.SavedZone(trip.Zone)
-	line := fmt.Sprintf("Updated trip %q", trip.Title)
-	if previous := result.Previous; previous != nil && (!previous.StartsAt.Equal(trip.StartsAt) || !previous.EndsAt.Equal(trip.EndsAt)) {
-		line += fmt.Sprintf(": now %s, was %s", span(trip, location), span(*previous, location))
-	}
-	if changed := rebookedFlights(result); len(changed) > 0 {
-		line += ". Rebooked: " + strings.Join(changed, ", ")
-	}
-	var added []string
-	for _, id := range result.Added {
-		for _, booking := range trip.Bookings {
-			if booking.ID == id {
-				added = append(added, booking.Title)
-			}
-		}
-	}
-	if len(added) > 0 {
-		line += ". Added: " + strings.Join(added, ", ")
-	}
-	return line + "."
-}
-
-func rebookedFlights(result Result) []string {
-	if result.Previous == nil {
-		return nil
-	}
+	at := func(booking Booking) string { return booking.StartsAt.In(location).Format("Mon 2 Jan 15:04") }
 	before := map[string]Booking{}
-	for _, booking := range result.Previous.Bookings {
-		before[booking.ID] = booking
-	}
-	var changed []string
-	for _, booking := range result.Trip.Bookings {
-		if old, known := before[booking.ID]; known && rebooked(old, booking) {
-			changed = append(changed, fmt.Sprintf("%s instead of %s", booking.FlightNumber, old.FlightNumber))
+	dates := ""
+	if previous := result.Previous; previous != nil {
+		if now, was := span(trip, location), span(*previous, location); now != was {
+			dates = fmt.Sprintf(": now %s, was %s", now, was)
+		}
+		for _, booking := range previous.Bookings {
+			before[booking.ID] = booking
 		}
 	}
-	return changed
+	var replaced, moved, added []string
+	for _, booking := range trip.Bookings {
+		old, known := before[booking.ID]
+		switch {
+		case slices.Contains(result.Added, booking.ID):
+			added = append(added, booking.Title+", "+at(booking))
+		case !known:
+		case rebooked(old, booking):
+			replaced = append(replaced, fmt.Sprintf("%s instead of %s, %s", booking.FlightNumber, old.FlightNumber, at(booking)))
+		case !old.StartsAt.Equal(booking.StartsAt):
+			moved = append(moved, fmt.Sprintf("%s, now %s, was %s", booking.Title, at(booking), at(old)))
+		}
+	}
+	var changes string
+	for _, change := range []struct {
+		label string
+		items []string
+	}{{"Rebooked", replaced}, {"New time", moved}, {"Added", added}} {
+		if len(change.items) > 0 {
+			changes += ". " + change.label + ": " + strings.Join(change.items, "; ")
+		}
+	}
+	if dates+changes == "" {
+		return ""
+	}
+	return fmt.Sprintf("Updated trip %q", trip.Title) + dates + changes + "."
 }
 
 func span(trip Trip, location *time.Location) string {

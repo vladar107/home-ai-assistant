@@ -356,7 +356,7 @@ func (s *Service) Suggest(ctx context.Context, principalID string, draft Draft) 
 		}
 		for _, booking := range match.Bookings {
 			foreign[booking.Fingerprint] = true
-			foreign[flightKey(booking)] = true
+			foreign[ticketKey(booking)] = true
 		}
 	}
 	next, added, text := mergeTrip(*target, normalized, foreign, s.now())
@@ -374,33 +374,36 @@ func (s *Service) Suggest(ctx context.Context, principalID string, draft Draft) 
 	return result, err
 }
 
-// Flights with a reference are paired by pairFlights. Other bookings without a fingerprint match by
-// kind, title, and start; a matched one keeps its own check-in when none was found.
+// Flights and trains with a reference are paired by pairTickets. Other bookings match by reference
+// and start, by fingerprint, or by title and start; a matched one keeps its own check-in when none was found.
 func mergeTrip(known Trip, found Draft, foreign map[string]bool, now time.Time) (Trip, []Booking, string) {
 	next := known
 	next.Bookings = append([]Booking(nil), known.Bookings...)
-	pairs := pairFlights(known, found.Bookings, foreign, now)
+	pairs := pairTickets(known, found.Bookings, foreign, now)
 	var added []Booking
 	for foundIndex, booking := range found.Bookings {
-		index, key := -1, flightKey(booking)
+		index, key := -1, ticketKey(booking)
 		if position, paired := pairs[foundIndex]; paired {
 			index = position
 		}
+		// Before the fingerprint, which a scan can give to another stay on the reference than before.
+		if index < 0 {
+			index = slices.IndexFunc(next.Bookings, func(existing Booking) bool { return sameReservation(existing, booking) })
+		}
 		for position, existing := range next.Bookings {
-			if key != "" {
+			if index >= 0 || key != "" {
 				break
 			}
 			if booking.Fingerprint != "" && existing.Fingerprint == booking.Fingerprint ||
 				booking.Fingerprint == "" && existing.Fingerprint == "" && existing.Kind == booking.Kind &&
 					strings.EqualFold(existing.Title, booking.Title) && existing.StartsAt.Equal(booking.StartsAt) {
 				index = position
-				break
 			}
 		}
 		switch {
 		case index >= 0:
 			existing := &next.Bookings[index]
-			if rebooked(*existing, booking) {
+			if rebooked(*existing, booking) || booking.Kind == KindTrain && key != "" && !existing.StartsAt.Equal(booking.StartsAt) {
 				existing.Title = booking.Title
 			}
 			if key != "" && (rebooked(*existing, booking) || apart(*existing, booking) >= anotherDeparture) {
@@ -431,29 +434,33 @@ func mergeTrip(known Trip, found Draft, foreign map[string]bool, now time.Time) 
 	return next, added, ""
 }
 
-type flightPair struct {
+type ticketPair struct {
 	found, known int
 	sameNumber   bool
 	apart        time.Duration
 }
 
-func (p flightPair) exact() bool { return p.sameNumber || p.apart == 0 }
+func (p ticketPair) exact() bool { return p.sameNumber || p.apart == 0 }
 
-// Maps found flights to the known ones they update. Flights of one ticket share a reference, so it
-// alone does not tell them apart.
-func pairFlights(known Trip, found []Booking, foreign map[string]bool, now time.Time) map[int]int {
-	var candidates []flightPair
+// Maps found flights and trains to the known ones they update. Those of one ticket share a
+// reference, so it alone does not tell them apart.
+func pairTickets(known Trip, found []Booking, foreign map[string]bool, now time.Time) map[int]int {
+	var candidates []ticketPair
 	for foundIndex, booking := range found {
-		key := flightKey(booking)
+		key := ticketKey(booking)
 		if key == "" {
 			continue
 		}
-		exactOnly := foreign[key] || fillsEmptyHalf(known, booking)
+		// Already tracked without its reference, so it moves no other booking on the ticket.
+		tracked := slices.ContainsFunc(known.Bookings, func(existing Booking) bool {
+			return ticketKey(existing) == "" && sameReservation(existing, booking)
+		})
+		exactOnly := foreign[key] || tracked || fillsEmptyHalf(known, booking)
 		for knownIndex, existing := range known.Bookings {
-			if flightKey(existing) != key {
+			if ticketKey(existing) != key {
 				continue
 			}
-			candidate := flightPair{
+			candidate := ticketPair{
 				found: foundIndex, known: knownIndex, apart: apart(booking, existing),
 				sameNumber: booking.FlightNumber != "" && booking.FlightNumber == existing.FlightNumber,
 			}
@@ -470,7 +477,7 @@ func pairFlights(known Trip, found []Booking, foreign map[string]bool, now time.
 		return candidates[i].apart < candidates[j].apart
 	})
 	pairs, taken := map[int]int{}, map[int]bool{}
-	var moved []flightPair
+	var moved []ticketPair
 	for _, candidate := range candidates {
 		if _, paired := pairs[candidate.found]; paired || taken[candidate.known] {
 			continue
@@ -486,7 +493,7 @@ func pairFlights(known Trip, found []Booking, foreign map[string]bool, now time.
 	// The nearest start can cross an outbound flight with its return when both moved. Both sides hold
 	// the same keys, so sorting by key first keeps each pair on its reference.
 	inOrder := func(a, b Booking) int {
-		return cmp.Or(strings.Compare(flightKey(a), flightKey(b)), a.StartsAt.Compare(b.StartsAt))
+		return cmp.Or(strings.Compare(ticketKey(a), ticketKey(b)), a.StartsAt.Compare(b.StartsAt))
 	}
 	var foundOrder, knownOrder []int
 	for _, pair := range moved {
@@ -502,13 +509,13 @@ func pairFlights(known Trip, found []Booking, foreign map[string]bool, now time.
 
 // A connection's second leg, whose nearest known flight went to the first, must not replace a
 // flight of another day.
-func anotherLeg(known Trip, found []Booking, pairs map[int]int, candidate flightPair) bool {
+func anotherLeg(known Trip, found []Booking, pairs map[int]int, candidate ticketPair) bool {
 	if candidate.apart <= oneJourney {
 		return false
 	}
 	leg := found[candidate.found]
 	for foundIndex, knownIndex := range pairs {
-		if flightKey(found[foundIndex]) == flightKey(leg) && apart(found[foundIndex], leg) < oneJourney && apart(known.Bookings[knownIndex], leg) < candidate.apart {
+		if ticketKey(found[foundIndex]) == ticketKey(leg) && apart(found[foundIndex], leg) < oneJourney && apart(known.Bookings[knownIndex], leg) < candidate.apart {
 			return true
 		}
 	}
@@ -524,7 +531,7 @@ func fillsEmptyHalf(known Trip, found Booking) bool {
 	}
 	middle := known.StartsAt.Add(known.EndsAt.Sub(known.StartsAt) / 2)
 	for _, booking := range known.Bookings {
-		if flightKey(booking) == flightKey(found) && (apart(booking, found) <= oneJourney || booking.StartsAt.After(middle) == at.After(middle)) {
+		if ticketKey(booking) == ticketKey(found) && (apart(booking, found) <= oneJourney || booking.StartsAt.After(middle) == at.After(middle)) {
 			return false
 		}
 	}
@@ -538,10 +545,24 @@ func rebooked(before, after Booking) bool {
 	return before.FlightNumber != "" && after.FlightNumber != "" && before.FlightNumber != after.FlightNumber && !before.StartsAt.Equal(after.StartsAt)
 }
 
-// Empty for anything but a flight with a reference. It stands in for the fingerprint, which only
-// one booking on a reference keeps.
-func flightKey(booking Booking) string {
-	if booking.Kind != KindFlight || booking.Reference == "" {
+// The model words a title anew on every scan, so the title does not count. Two flights can leave at
+// one time under different numbers, so pairTickets alone decides on those.
+func sameReservation(a, b Booking) bool {
+	if a.Kind != b.Kind || a.Kind == KindFlight || !a.StartsAt.Equal(b.StartsAt) {
+		return false
+	}
+	first, second := fingerprint(SourceMail, a), fingerprint(SourceMail, b)
+	// Nobody takes two trains at once, so a train tracked without its reference is still the same one.
+	if a.Kind == KindTrain && (first == "" || second == "") {
+		return true
+	}
+	return first != "" && first == second
+}
+
+// Empty for anything but a flight or a train with a reference. It stands in for the fingerprint,
+// which only one booking on a reference keeps.
+func ticketKey(booking Booking) string {
+	if booking.Kind != KindFlight && booking.Kind != KindTrain || booking.Reference == "" {
 		return ""
 	}
 	return fingerprint(SourceMail, booking)

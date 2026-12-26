@@ -213,6 +213,7 @@ plan that links back to the earlier record.
 | 0201 | [Test audit cleanup](0201-test-audit-cleanup.md) | done |
 | 0202 | [Flights that share a booking reference](0202-flights-that-share-a-reference.md) | done |
 | 0203 | [One-off Inbox intake failures stay quiet](0203-quiet-one-off-inbox-failures.md) | done |
+| 0204 | [Trip updates only for a real change, and with its details](0204-trip-updates-that-say-what-changed.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

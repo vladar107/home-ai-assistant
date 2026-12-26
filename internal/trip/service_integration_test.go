@@ -484,6 +484,110 @@ func TestSuggestUpdatesTheRebookedFlightOfASharedReference(t *testing.T) {
 	}
 }
 
+func TestSuggestRecognisesTheBookingsOfASharedReference(t *testing.T) {
+	t.Parallel()
+	train := func(title string, startsAt time.Time, source string) trip.Booking {
+		b := booking(trip.KindTrain, title, "ABC123", startsAt, startsAt.Add(-24*time.Hour))
+		b.CheckInSource = source
+		return b
+	}
+	outbound := train("Train to Example City", days(3), trip.CheckInStated)
+	homeward := train("Train home", days(13), trip.CheckInStated)
+	reworded := train("Return from Example City", days(13), trip.CheckInStated)
+	earlier := train("Earlier train home", days(11), trip.CheckInDefault)
+	hotel := func(title string, startsAt time.Time) trip.Booking {
+		return booking(trip.KindHotel, title, "HOTEL9", startsAt, startsAt.Add(-time.Hour))
+	}
+	stay, secondStay := hotel("Example Hotel", days(3)), hotel("Example Hotel by the lake", days(8))
+	stayReworded := hotel("Lakeside room", days(8))
+	unreferenced := func(b trip.Booking) trip.Booking {
+		b.Reference = ""
+		return b
+	}
+	sameEvening := train("Evening train home", days(3).Add(8*time.Hour), trip.CheckInStated)
+	excursion := unreferenced(train("Train home", days(8), trip.CheckInStated))
+	cabin, otherCabin := unreferenced(hotel("Forest cabin", days(8))), unreferenced(hotel("Lake cabin", days(8)))
+	flightOut := flight("Flight out", "", days(3), days(2), trip.CheckInStated)
+	flightNearTrain := flight("Flight home", "EX2", days(12), days(11), trip.CheckInStated)
+
+	for name, test := range map[string]struct {
+		known, found trip.Draft
+		want         []trip.Booking
+	}{
+		"return worded differently":                                {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, outbound, reworded), []trip.Booking{outbound, homeward}},
+		"return worded differently, found first":                   {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, reworded, outbound), []trip.Booking{outbound, homeward}},
+		"return worded differently, found alone":                   {mailTrip(3, 13, outbound, homeward), mailTrip(12, 13, reworded), []trip.Booking{outbound, homeward}},
+		"known return found twice":                                 {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, outbound, homeward, reworded), []trip.Booking{outbound, homeward}},
+		"return moved, found with the outbound":                    {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, outbound, earlier), []trip.Booking{outbound, earlier}},
+		"return moved, found alone":                                {mailTrip(3, 13, outbound, homeward), mailTrip(10, 13, earlier), []trip.Booking{outbound, earlier}},
+		"return found alone for a lone outbound":                   {mailTrip(3, 13, outbound), mailTrip(12, 13, homeward), []trip.Booking{outbound, homeward}},
+		"new return found twice":                                   {mailTrip(3, 13, outbound), mailTrip(3, 13, outbound, homeward, reworded), []trip.Booking{outbound, homeward}},
+		"new return found twice, alone":                            {mailTrip(3, 13, outbound), mailTrip(12, 13, homeward, reworded), []trip.Booking{outbound, homeward}},
+		"flight on the reference of the trains":                    {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, outbound, homeward, flightNearTrain), []trip.Booking{outbound, homeward, flightNearTrain}},
+		"flight at the start of a train":                           {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, flightOut, outbound), []trip.Booking{outbound, homeward, flightOut}},
+		"train moved next to a flight":                             {mailTrip(3, 13, flightNearTrain, homeward), mailTrip(3, 13, flightNearTrain, earlier), []trip.Booking{flightNearTrain, earlier}},
+		"second stay worded differently":                           {mailTrip(3, 13, stay, secondStay), mailTrip(3, 13, stay, stayReworded), []trip.Booking{stay, secondStay}},
+		"second stay worded differently, found first":              {mailTrip(3, 13, stay, secondStay), mailTrip(3, 13, stayReworded, stay), []trip.Booking{stay, secondStay}},
+		"second stay worded differently, found alone":              {mailTrip(3, 13, stay, secondStay), mailTrip(8, 13, stayReworded), []trip.Booking{stay, secondStay}},
+		"second stay added beside the first":                       {mailTrip(3, 13, stay), mailTrip(3, 13, stay, secondStay), []trip.Booking{stay, secondStay}},
+		"return known without its reference":                       {mailTrip(3, 13, outbound, unreferenced(homeward)), mailTrip(3, 13, outbound, homeward), []trip.Booking{outbound, homeward}},
+		"return known without its reference, worded differently":   {mailTrip(3, 13, outbound, unreferenced(homeward)), mailTrip(3, 13, outbound, reworded), []trip.Booking{outbound, homeward}},
+		"return known without its reference, found alone":          {mailTrip(3, 13, outbound, unreferenced(homeward)), mailTrip(12, 13, reworded), []trip.Booking{outbound, homeward}},
+		"same-day return known without its reference, found alone": {mailTrip(3, 4, outbound, unreferenced(sameEvening)), mailTrip(3, 4, sameEvening), []trip.Booking{outbound, sameEvening}},
+		"return found without its reference":                       {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, outbound, unreferenced(reworded)), []trip.Booking{outbound, homeward}},
+		"outbound found without its reference":                     {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, unreferenced(outbound), homeward), []trip.Booking{outbound, homeward}},
+		"train without a reference at another start":               {mailTrip(3, 13, outbound, homeward), mailTrip(3, 13, outbound, homeward, excursion), []trip.Booking{outbound, homeward, excursion}},
+		"stay without a reference under its title":                 {mailTrip(3, 13, stay, cabin), mailTrip(3, 13, stay, cabin), []trip.Booking{stay, cabin}},
+		"stay without a reference under another title":             {mailTrip(3, 13, stay, cabin), mailTrip(3, 13, stay, otherCabin), []trip.Booking{stay, cabin, otherCabin}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			suggested, err := f.trips.Suggest(t.Context(), "alice", test.known)
+			if err != nil || suggested.Outcome != trip.OutcomeNew {
+				t.Fatalf("suggest = %+v, %v", suggested, err)
+			}
+			tracked, err := f.trips.Track(t.Context(), "alice", suggested.Trip.ID)
+			if err != nil || tracked.Rejection != "" {
+				t.Fatalf("track = %+v, %v", tracked, err)
+			}
+
+			result, err := f.trips.Suggest(t.Context(), "alice", test.found)
+			if err != nil || result.Rejection != "" || result.Trip.ID != tracked.Trip.ID {
+				t.Fatalf("find = %+v, %v", result, err)
+			}
+			if got, want := len(result.Added), len(test.want)-len(test.known.Bookings); got != want {
+				t.Errorf("added = %d, want %d", got, want)
+			}
+			stored, _, err := f.trips.Trip(t.Context(), "alice", tracked.Trip.ID)
+			if err != nil || len(stored.Bookings) != len(test.want) {
+				t.Fatalf("stored = %+v, %v, want %d bookings", stored.Bookings, err, len(test.want))
+			}
+			reminders := f.reminders("alice")
+			if len(reminders) != len(test.want) {
+				t.Errorf("reminders = %d, want %d", len(reminders), len(test.want))
+			}
+			for index, want := range test.want {
+				got := stored.Bookings[index]
+				if index < len(test.known.Bookings) && got.ID != tracked.Trip.Bookings[index].ID {
+					t.Errorf("booking %d changed its ID", index)
+				}
+				if got.Kind != want.Kind || got.Title != want.Title || got.FlightNumber != want.FlightNumber || !got.StartsAt.Equal(want.StartsAt) ||
+					!got.CheckInAt.Equal(want.CheckInAt) || got.CheckInSource != want.CheckInSource {
+					t.Errorf("booking %d = %+v, want %+v", index, got, want)
+				}
+				if at := reminders[trip.ReminderID(stored.ID, got.ID)].RunAt; !at.Equal(want.CheckInAt) {
+					t.Errorf("reminder %d at %v, want %v", index, at, want.CheckInAt)
+				}
+			}
+
+			if again, err := f.trips.Suggest(t.Context(), "alice", test.found); err != nil || again.Outcome != trip.OutcomeKnown {
+				t.Errorf("repeat = %+v, %v", again, err)
+			}
+		})
+	}
+}
+
 func TestPartnerCodeAtTheSameStartKeepsTitleAndCheckIn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

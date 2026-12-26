@@ -283,6 +283,143 @@ func TestScanNamesTheRebookedFlight(t *testing.T) {
 	}
 }
 
+func scanBookingJSON(kind, title, reference string, startsAt time.Time) map[string]any {
+	return map[string]any{"kind": kind, "title": title, "reference": reference, "starts_at": instant(startsAt)}
+}
+
+func (s *scanFixture) scanAndTrack(found map[string]any) trip.Trip {
+	s.t.Helper()
+	s.checker.text = scanReplyJSON(s.t, found)
+	s.run()
+	card := s.recorded.cards[len(s.recorded.cards)-1]
+	tracked, err := s.trips.Track(s.t.Context(), "alice", card.ID)
+	if err != nil || tracked.Rejection != "" {
+		s.t.Fatalf("track: %v %q", err, tracked.Rejection)
+	}
+	return tracked.Trip
+}
+
+func TestScanTellsOnlyWhatChangedAndWhenItIs(t *testing.T) {
+	t.Parallel()
+	inTokyo := func(startDay, endDay int, bookings ...map[string]any) map[string]any {
+		return map[string]any{
+			"title": "Example trip", "destination": "Example City", "timezone": "Asia/Tokyo",
+			"starts_at": instant(days(startDay)), "ends_at": instant(days(endDay)), "bookings": bookings,
+		}
+	}
+	train := func(title string, startsAt time.Time) map[string]any {
+		return scanBookingJSON("train", title, "RAIL42", startsAt)
+	}
+	flight := func(title, number string, startsAt time.Time) map[string]any {
+		found := scanBookingJSON("flight", title, "ABC123", startsAt)
+		found["flight_number"] = number
+		return found
+	}
+	hotel := func(title string, startsAt time.Time) map[string]any {
+		return scanBookingJSON("hotel", title, "HOTEL1", startsAt)
+	}
+	outbound, homeward := train("Train to Example City", days(3)), train("Train home", days(13))
+	reworded := train("Return train from Example City", days(13))
+	earlier := train("Earlier train home", days(12).Add(2*time.Hour))
+	firstStay, secondStay := hotel("Example Hotel", days(3)), hotel("Example Hotel by the lake", days(8))
+	stayReworded := hotel("Lakeside room, Example Hotel", days(8))
+	homewardNoReference := scanBookingJSON("train", "Train home", "", days(13))
+	rewordedNoReference := scanBookingJSON("train", "Return train from Example City", "", days(13))
+	excursion := scanBookingJSON("train", "Train home", "", days(8))
+	car := scanBookingJSON("car", "Rental car", "CAR777", days(11).Add(5*time.Hour))
+	out, back := flight("Outbound", "EX1", days(3)), flight("Return", "EX7", days(13))
+
+	for name, test := range map[string]struct {
+		known, found map[string]any
+		want         string
+	}{
+		"return train under another title":                                {inTokyo(3, 13, outbound, homeward), inTokyo(3, 13, outbound, reworded), ""},
+		"return train alone under another title":                          {inTokyo(3, 13, outbound, homeward), inTokyo(12, 13, reworded), ""},
+		"second stay under another title":                                 {inTokyo(3, 13, firstStay, secondStay), inTokyo(3, 13, firstStay, stayReworded), ""},
+		"both stays in the other order":                                   {inTokyo(3, 13, firstStay, secondStay), inTokyo(3, 13, secondStay, firstStay), ""},
+		"second stay alone":                                               {inTokyo(3, 13, firstStay, secondStay), inTokyo(8, 13, secondStay), ""},
+		"return train tracked without its reference":                      {inTokyo(3, 13, outbound, homewardNoReference), inTokyo(3, 13, outbound, homeward), ""},
+		"return train tracked without its reference, under another title": {inTokyo(3, 13, outbound, homewardNoReference), inTokyo(3, 13, outbound, reworded), ""},
+		"return train found without its reference":                        {inTokyo(3, 13, outbound, homeward), inTokyo(3, 13, outbound, rewordedNoReference), ""},
+		"train without a reference at another start":                      {inTokyo(3, 13, outbound, homeward), inTokyo(3, 13, outbound, homeward, excursion), `Updated trip "Example trip". Added: Train home, Fri 23 Oct 21:00.`},
+		"flight number filled in":                                         {inTokyo(3, 13, flight("Outbound", "", days(3))), inTokyo(3, 13, out), ""},
+		"partner code for the same flight":                                {inTokyo(3, 13, out), inTokyo(3, 13, flight("Partner flight", "ZZ701", days(3))), ""},
+		"train moved":                                                     {inTokyo(3, 13, outbound, homeward), inTokyo(3, 13, outbound, earlier), `Updated trip "Example trip". New time: Earlier train home, now Tue 27 Oct 23:00, was Wed 28 Oct 21:00.`},
+		"flight moved under its number":                                   {inTokyo(3, 13, out, back), inTokyo(3, 13, out, flight("Return", "EX7", days(12))), `Updated trip "Example trip". New time: Return, now Tue 27 Oct 21:00, was Wed 28 Oct 21:00.`},
+		"flight rebooked":                                                 {inTokyo(3, 13, out, back), inTokyo(3, 13, out, flight("New return", "EX9", days(12))), `Updated trip "Example trip". Rebooked: EX9 instead of EX7, Tue 27 Oct 21:00.`},
+		"booking added after midnight in the zone":                        {inTokyo(3, 13, outbound, homeward), inTokyo(3, 13, outbound, homeward, car), `Updated trip "Example trip". Added: Rental car, Tue 27 Oct 02:00.`},
+		"two bookings added":                                              {inTokyo(3, 13, outbound, homeward), inTokyo(3, 13, outbound, homeward, firstStay, car), `Updated trip "Example trip". Added: Example Hotel, Sun 18 Oct 21:00; Rental car, Tue 27 Oct 02:00.`},
+		"trip longer":                                                     {inTokyo(3, 13, outbound, homeward), inTokyo(3, 15, outbound, homeward), `Updated trip "Example trip": now 18 Oct 2026 to 30 Oct 2026, was 18 Oct 2026 to 28 Oct 2026.`},
+		"everything at once": {
+			inTokyo(3, 13, out, back, outbound, homeward), inTokyo(3, 15, out, flight("New return", "EX9", days(12)), outbound, earlier, car),
+			`Updated trip "Example trip": now 18 Oct 2026 to 30 Oct 2026, was 18 Oct 2026 to 28 Oct 2026` +
+				`. Rebooked: EX9 instead of EX7, Tue 27 Oct 21:00` +
+				`. New time: Earlier train home, now Tue 27 Oct 23:00, was Wed 28 Oct 21:00` +
+				`. Added: Rental car, Tue 27 Oct 02:00.`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScanFixture(t)
+			s.scanAndTrack(test.known)
+
+			s.checker.text = scanReplyJSON(t, test.found)
+			result := s.runAs(true)
+			if test.want == "" {
+				if len(s.recorded.lines) != 0 || !result.Quiet || result.Text != "" {
+					t.Errorf("lines = %q, result = %+v, want silence", s.recorded.lines, result)
+				}
+				return
+			}
+			if len(s.recorded.lines) != 1 || s.recorded.lines[0] != test.want {
+				t.Errorf("lines = %q, want %q", s.recorded.lines, test.want)
+			}
+			if result.Text != "Updated 1 tracked trip; the change is above." {
+				t.Errorf("result = %+v", result)
+			}
+			if s.run(); len(s.recorded.lines) != 1 {
+				t.Errorf("the same change was announced twice: %q", s.recorded.lines)
+			}
+		})
+	}
+}
+
+func TestScanMovesTheReminderInSilenceWhenOnlyTheCheckInChanged(t *testing.T) {
+	t.Parallel()
+	s := newScanFixture(t)
+	tracked := s.scanAndTrack(scanTripJSON("Example trip", "ABC123", 10, 15))
+	id := trip.ReminderID(tracked.ID, tracked.Bookings[0].ID)
+	if at := s.reminders("alice")[id].RunAt; !at.Equal(days(9)) {
+		t.Fatalf("reminder at %v, want %v", at, days(9))
+	}
+
+	changed := scanTripJSON("Example trip", "ABC123", 10, 15)
+	changed["bookings"].([]map[string]any)[0]["check_in_at"] = instant(days(9).Add(5 * time.Hour))
+	s.checker.text = scanReplyJSON(t, changed)
+	if result := s.runAs(true); !result.Quiet || result.Text != "" || len(s.recorded.lines) != 0 {
+		t.Fatalf("result = %+v, lines = %q", result, s.recorded.lines)
+	}
+	reminders := s.reminders("alice")
+	if at := reminders[id].RunAt; len(reminders) != 1 || !at.Equal(days(9).Add(5*time.Hour)) {
+		t.Fatalf("%d reminders, the booking's at %v, want one at %v", len(reminders), at, days(9).Add(5*time.Hour))
+	}
+}
+
+func TestManualScanCountsOnlyTheTripsItToldAbout(t *testing.T) {
+	t.Parallel()
+	s := newScanFixture(t)
+	s.scanAndTrack(scanTripJSON("Example trip", "ABC123", 10, 15))
+	s.scanAndTrack(scanTripJSON("Second trip", "XYZ789", 20, 25))
+
+	silent := scanTripJSON("Example trip", "ABC123", 10, 15)
+	silent["bookings"].([]map[string]any)[0]["check_in_at"] = instant(days(9).Add(5 * time.Hour))
+	s.checker.text = scanReplyJSON(t, silent, scanTripJSON("Second trip", "XYZ789", 20, 27))
+	result := s.runAs(true)
+	if result.Text != "Updated 1 tracked trip; the change is above." || len(s.recorded.lines) != 1 || !strings.Contains(s.recorded.lines[0], "Second trip") {
+		t.Fatalf("result = %+v, lines = %q", result, s.recorded.lines)
+	}
+}
+
 func TestFailedCardIsRetriedAndReported(t *testing.T) {
 	t.Parallel()
 	s := newScanFixture(t)
