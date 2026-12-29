@@ -330,7 +330,7 @@ func (s *Service) readMessage(entry sessionEntry, empty bool) (message, bool) {
 	var forwarded bool
 	switch entry.Message.Role {
 	case roleUser:
-		written := contentText(entry.Message.Content)
+		written, _, _ := strings.Cut(contentText(entry.Message.Content), prompt.ForwardedAlong)
 		text, forwarded = userText(written), strings.Contains(written, prompt.Forwarded)
 	case roleAssistant:
 		if entry.Message.StopReason == "error" || entry.Message.StopReason == "aborted" {

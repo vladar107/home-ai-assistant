@@ -226,6 +226,7 @@ func (s *Store) EnqueueConversation(
 		State:             conversation.RequestStateQueued,
 		SubjectLabel:      subjectLabel,
 		Forwarded:         input.Forwarded,
+		ForwardedText:     input.ForwardedText,
 	}
 	var replyTo any
 	if input.ReplyToMessageID > 0 {
@@ -241,8 +242,8 @@ func (s *Store) EnqueueConversation(
 		ctx,
 		`INSERT INTO conversation_requests (
 		    id, bot_user_id, telegram_update_id, telegram_message_id, principal_id, chat_id, session_id, message,
-		    resumed_from, reply_to_message_id, thread_id, subject_label, forwarded
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)`,
+		    resumed_from, reply_to_message_id, thread_id, subject_label, forwarded, forwarded_text
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
 		request.ID,
 		input.BotUserID,
 		input.TelegramUpdateID,
@@ -256,6 +257,7 @@ func (s *Store) EnqueueConversation(
 		request.ThreadID,
 		subjectLabel,
 		request.Forwarded,
+		request.ForwardedText,
 	); err != nil {
 		return conversation.EnqueueResult{}, fmt.Errorf("create conversation request: %w", err)
 	}
@@ -278,7 +280,7 @@ func (s *Store) RecoverConversations(ctx context.Context) ([]conversation.Lane, 
 	if _, err := s.db.ExecContext(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'ready', message = '', response_text = ?, error_kind = 'runtime'
+		 SET state = 'ready', message = '', forwarded_text = '', response_text = ?, error_kind = 'runtime'
 		 WHERE state = 'running'`,
 		conversation.InterruptedReply.In(locale.English),
 	); err != nil {
@@ -326,7 +328,7 @@ func (s *Store) NextConversationRequest(ctx context.Context, lane conversation.L
 		        COALESCE(request.response_text, ''), COALESCE(request.error_kind, ''), request.created_at,
 		        COALESCE(request.resumed_from, ''), COALESCE(request.reply_to_message_id, 0),
 		        request.thread_id, `+requestOpensSession+`,
-		        COALESCE(session.subject, ''), COALESCE(request.subject_label, ''), request.delivered_chunks, request.forwarded
+		        COALESCE(session.subject, ''), COALESCE(request.subject_label, ''), request.delivered_chunks, request.forwarded, request.forwarded_text
 		 FROM conversation_requests AS request
 		 JOIN conversation_sessions AS session
 		   ON session.id = request.session_id AND session.principal_id = request.principal_id
@@ -367,7 +369,7 @@ func (s *Store) SaveConversationResponse(ctx context.Context, requestID, respons
 	result, err := s.db.ExecContext(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'ready', response_text = ?, message = '', error_kind = NULLIF(?, '')
+		 SET state = 'ready', response_text = ?, message = '', forwarded_text = '', error_kind = NULLIF(?, '')
 		 WHERE id = ? AND state = 'running'`,
 		response,
 		errorKind,
@@ -390,7 +392,7 @@ func (s *Store) MarkConversationDelivered(ctx context.Context, requestID string)
 	if _, err := s.db.ExecContext(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'delivered', response_text = NULL, message = '',
+		 SET state = 'delivered', response_text = NULL, message = '', forwarded_text = '',
 		     finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		 WHERE id = ? AND state = 'delivering'`,
 		requestID,
@@ -445,7 +447,7 @@ func (s *Store) CancelConversationDelivery(ctx context.Context, requestID string
 	if _, err := s.db.ExecContext(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'cancelled', message = '', response_text = NULL,
+		 SET state = 'cancelled', message = '', forwarded_text = '', response_text = NULL,
 		     finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		 WHERE id = ? AND state = 'delivering'`,
 		requestID,
@@ -459,7 +461,7 @@ func (s *Store) CancelPendingConversation(ctx context.Context, lane conversation
 	return s.changeConversationState(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'cancelled', message = '', response_text = NULL,
+		 SET state = 'cancelled', message = '', forwarded_text = '', response_text = NULL,
 		     finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		 WHERE principal_id = ? AND thread_id = ? AND state IN ('queued', 'running', 'ready', 'delivering')`,
 		"cancel pending conversation",
@@ -472,7 +474,7 @@ func (s *Store) CancelPrincipalConversations(ctx context.Context, principalID st
 	return s.changeConversationState(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'cancelled', message = '', response_text = NULL,
+		 SET state = 'cancelled', message = '', forwarded_text = '', response_text = NULL,
 		     finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		 WHERE principal_id = ? AND state IN ('queued', 'running', 'ready', 'delivering')`,
 		"cancel principal conversations",
@@ -498,7 +500,7 @@ func (s *Store) ResetConversation(ctx context.Context, lane conversation.Lane) (
 	if _, err := tx.ExecContext(
 		ctx,
 		`UPDATE conversation_requests
-		 SET state = 'cancelled', message = '', response_text = NULL,
+		 SET state = 'cancelled', message = '', forwarded_text = '', response_text = NULL,
 		     finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		 WHERE principal_id = ? AND thread_id = ? AND state IN ('queued', 'running', 'ready', 'delivering')`,
 		lane.PrincipalID,
@@ -938,7 +940,7 @@ func loadConversationByUpdate(ctx context.Context, db queryRower, botUserID, upd
 		        COALESCE(request.response_text, ''), COALESCE(request.error_kind, ''), request.created_at,
 		        COALESCE(request.resumed_from, ''), COALESCE(request.reply_to_message_id, 0),
 		        request.thread_id, `+requestOpensSession+`,
-		        COALESCE(session.subject, ''), COALESCE(request.subject_label, ''), request.delivered_chunks, request.forwarded
+		        COALESCE(session.subject, ''), COALESCE(request.subject_label, ''), request.delivered_chunks, request.forwarded, request.forwarded_text
 		 FROM conversation_requests AS request
 		 JOIN conversation_sessions AS session
 		   ON session.id = request.session_id AND session.principal_id = request.principal_id
@@ -1012,6 +1014,7 @@ func scanConversationRequest(row *sql.Row) (conversation.Request, error) {
 		&request.SubjectLabel,
 		&request.DeliveredChunks,
 		&request.Forwarded,
+		&request.ForwardedText,
 	)
 	if err != nil {
 		return request, err

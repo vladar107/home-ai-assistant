@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -23,9 +24,11 @@ import (
 
 const (
 	MaximumMessageRunes = 4096
-	maximumReplyRunes   = 4000
-	deliveryRetryDelay  = 5 * time.Second
-	toolHintBudget      = 800 * time.Millisecond
+	// Several forwarded messages may share a turn.
+	MaximumForwardedRunes = 4 * MaximumMessageRunes
+	maximumReplyRunes     = 4000
+	deliveryRetryDelay    = 5 * time.Second
+	toolHintBudget        = 800 * time.Millisecond
 
 	// How long a staged card may wait for its reply before a sweep removes it.
 	CardRetention = 24 * time.Hour
@@ -233,7 +236,10 @@ func (s *Service) Enqueue(ctx context.Context, input EnqueueInput) error {
 	if !utf8.ValidString(input.Message) || utf8.RuneCountInString(input.Message) > MaximumMessageRunes {
 		return fmt.Errorf("%w: message must be valid UTF-8 within %d characters", ErrInvalidRequest, MaximumMessageRunes)
 	}
-	if strings.TrimSpace(input.Message) == "" && len(input.Attachments) == 0 {
+	if !utf8.ValidString(input.ForwardedText) || utf8.RuneCountInString(input.ForwardedText) > MaximumForwardedRunes {
+		return fmt.Errorf("%w: forwarded text must be valid UTF-8 within %d characters", ErrInvalidRequest, MaximumForwardedRunes)
+	}
+	if strings.TrimSpace(input.Message) == "" && strings.TrimSpace(input.ForwardedText) == "" && len(input.Attachments) == 0 {
 		return fmt.Errorf("%w: it must carry a message or an attachment", ErrInvalidRequest)
 	}
 	if len(input.Attachments) > 0 && s.config.Attachments == nil {
@@ -639,7 +645,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 	if !ownMessage(request.Message) {
 		run.MarkUserMessage()
 	}
-	if request.Forwarded {
+	if request.onlyForwarded() {
 		run.MarkForwarded()
 	}
 	if strings.HasPrefix(request.Message, prompt.Reconsider) {
@@ -672,7 +678,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 	claimedAt := time.Now()
 	language := s.conversationLanguage(turnCtx, request)
 	if request.Forwarded {
-		s.markTurnExternal(turnCtx, request, run, request.Message)
+		s.markTurnExternal(turnCtx, request, run, request.ForwardedText)
 	}
 
 	safetyChecks := s.safetyChecksLabel(turnCtx, request.PrincipalID)
@@ -741,23 +747,24 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 	} else {
 		// A continuation's or a reconsider's message is ours, and a forwarded one someone else's, so
 		// the user's own earlier request stays the one actions are judged against.
-		if s.config.Recent != nil && !ownMessage(request.Message) && !request.Forwarded {
+		if s.config.Recent != nil && !ownMessage(request.Message) && !request.onlyForwarded() {
 			s.config.Recent.RecordMessage(request.PrincipalID, request.ThreadID, request.Message)
 		}
 		notice := s.takeNotice(turnCtx, request)
 		runStarted = time.Now()
 		message := s.engine.Compose(turnCtx, request.PrincipalID, turn.Parts{
-			Message:     request.Message,
-			Forwarded:   request.Forwarded,
-			Hint:        hint.name,
-			HintGroup:   hint.group,
-			Notice:      notice.text,
-			Subject:     s.subjectContext(turnCtx, request),
-			Attachments: attachments.Summary,
-			Language:    language,
+			Message:       request.Message,
+			Forwarded:     request.Forwarded,
+			ForwardedText: request.ForwardedText,
+			Hint:          hint.name,
+			HintGroup:     hint.group,
+			Notice:        notice.text,
+			Subject:       s.subjectContext(turnCtx, request),
+			Attachments:   attachments.Summary,
+			Language:      language,
 			// The bot's own message and a forwarded one are not the user's words, so neither
 			// switches the conversation's language.
-			LanguageHeld: ownMessage(request.Message) || request.Forwarded,
+			LanguageHeld: ownMessage(request.Message) || request.onlyForwarded(),
 		})
 		result, err := s.engine.Run(turnCtx, turn.Run{
 			PrincipalID: request.PrincipalID,
@@ -854,7 +861,7 @@ func (s *Service) runTurn(ctx context.Context, request Request) {
 	}
 	message := ""
 	if plainReply != "" && !ownMessage(request.Message) {
-		message = request.Message
+		message = cmp.Or(request.Message, request.ForwardedText)
 	}
 	s.mu.Lock()
 	s.captures[request.ID] = replyCapture{
@@ -900,7 +907,11 @@ type toolHint struct {
 
 // Advisory: any failure or a late answer yields no answer. A nil result means no hint was started.
 func (s *Service) startToolHint(ctx context.Context, request Request, tools agentruntime.ToolSet) <-chan toolHint {
-	if s.config.ToolHint == nil || tools.Empty() || strings.TrimSpace(request.Message) == "" || ownMessage(request.Message) {
+	message := request.Message
+	if request.onlyForwarded() {
+		message = request.ForwardedText
+	}
+	if s.config.ToolHint == nil || tools.Empty() || strings.TrimSpace(message) == "" || ownMessage(message) {
 		return nil
 	}
 	// Read before this turn's message is recorded, so earlier holds only what came before it.
@@ -912,7 +923,7 @@ func (s *Service) startToolHint(ctx context.Context, request Request, tools agen
 	go func() {
 		hintCtx, cancel := context.WithTimeout(ctx, toolHintBudget)
 		defer cancel()
-		name, answered, err := s.config.ToolHint.Hint(hintCtx, request.PrincipalID, request.Message, earlier, tools.Definitions)
+		name, answered, err := s.config.ToolHint.Hint(hintCtx, request.PrincipalID, message, earlier, tools.Definitions)
 		if err != nil {
 			s.telemetry.ContextLogger(ctx, s.logger).DebugContext(ctx, "conversation.tool_hint.failed")
 			result <- toolHint{}

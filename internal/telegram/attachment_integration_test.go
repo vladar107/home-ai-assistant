@@ -235,28 +235,24 @@ func TestPhotosAndFilesSentTogetherAreOneTurn(t *testing.T) {
 			updates := []Update{
 				h.photo(1, 101, "the front"), h.photo(2, 101, ""),
 				documentUpdate(3, 101, "my notes", MediaFile{FileID: "doc-1", FileName: "notes.md", MimeType: "text/markdown", FileSize: 8}),
-				h.photo(4, 101, "the back"),
+				h.photo(4, 101, "the back"), textUpdate(5, 101, "which is best?"),
 			}
 			if tc.split {
 				h.push(updates[:2]...)
 				h.push(updates[2:]...)
 			} else {
-				h.push(append(updates, textUpdate(5, 101, "which is best?"))...)
+				h.push(updates...)
 			}
 			h.start()
 
 			call := receive(t, h.ctx, runtime.calls)
 			wantImages(t, call, 1, 2, 4)
-			if !strings.Contains(call.request.Message, "the front\n\nmy notes\n\nthe back") ||
-				!strings.Contains(call.request.Message, "notes.md") || strings.Contains(call.request.Message, "which is best?") {
-				t.Fatalf("turn message = %q, want the captions joined and the file listed", call.request.Message)
-			}
-			if !tc.split {
-				h.wantReply(101, 5, localetest.English(conversation.BusyReply))
+			if !strings.HasPrefix(call.request.Message, "the front\n\nmy notes\n\nthe back\n\nwhich is best?\n\n") || !strings.Contains(call.request.Message, "notes.md") {
+				t.Fatalf("turn message = %q, want the captions and the text joined and the file listed", call.request.Message)
 			}
 			call.answer <- agentruntime.RunResult{Response: "all four"}
-			h.wantReply(101, 4, "all four")
-			h.waitState(4, "delivered")
+			h.wantReply(101, 5, "all four")
+			h.waitState(5, "delivered")
 			if requests := h.count(`SELECT count(*) FROM conversation_requests`); requests != 1 {
 				t.Fatalf("persisted %d requests, want 1", requests)
 			}
@@ -306,12 +302,8 @@ func TestMediaThatDoesNotShareATurn(t *testing.T) {
 		name   string
 		second func(h *conversationHarness) Update
 	}{
-		{"forwarded photo", func(h *conversationHarness) Update {
-			update := h.photo(2, 101, "")
-			update.Message.ForwardOrigin = &MessageOrigin{Type: "user"}
-			return update
-		}},
 		{"caption starting with a slash", func(h *conversationHarness) Update { return h.photo(2, 101, "/label this") }},
+		{"forwarded caption starting with a slash", func(h *conversationHarness) Update { return forwarded(h.photo(2, 101, "/label this")) }},
 		{"another user", func(h *conversationHarness) Update { return h.photo(2, 202, "") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

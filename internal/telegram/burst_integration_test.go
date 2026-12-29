@@ -52,45 +52,64 @@ func TestBurstOfTextsInATabIsOneTurn(t *testing.T) {
 	}
 }
 
-func TestPhotoCaptionedWithASecretStandsAlone(t *testing.T) {
-	t.Parallel()
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{notion: notionsim.New(t)})
-	h.provision("alice", "acct-alice")
-	h.start()
-
-	h.push(h.photo(10, 101, "the label"), h.photo(11, 101, aliceNotionToken))
-	call := receive(t, h.ctx, runtime.calls)
-	wantImages(t, call, 10)
-	if !strings.Contains(call.request.Message, "the label") || strings.Contains(call.request.Message, aliceNotionToken) {
-		t.Fatalf("turn message = %q, want the first caption without the token", call.request.Message)
-	}
-	if deleted := h.nextDelete(); deleted.messageID != requestMessageID(11) {
-		t.Fatalf("token deletion = %+v", deleted)
-	}
-	h.wantMessage(101, localetest.English(NotionTokenGuardReply))
-	call.answer <- agentruntime.RunResult{Response: "amber honey"}
-	h.wantReply(101, 10, "amber honey")
+// The ways a secret can follow a photo.
+var secretUpdates = map[string]func(h *conversationHarness, id int64, secret string) Update{
+	"in a caption": func(h *conversationHarness, id int64, secret string) Update { return h.photo(id, 101, secret) },
+	"typed":        func(_ *conversationHarness, id int64, secret string) Update { return textUpdate(id, 101, secret) },
+	"forwarded": func(_ *conversationHarness, id int64, secret string) Update {
+		return forwarded(textUpdate(id, 101, secret))
+	},
 }
 
-func TestPhotoCaptionedDuringAnIntakeStandsAlone(t *testing.T) {
+func TestSecretAfterAPhotoStandsAlone(t *testing.T) {
 	t.Parallel()
-	prices := newListingsServer(t)
-	prices.RequireHeader("Authorization", "Bearer "+aliceMCPKey)
-	runtime := newControlledRuntime()
-	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{mcp: []config.MCPServer{keyedServer("prices", prices)}})
-	h.provision("alice", "acct-alice")
-	h.start()
-	h.requestSettings(1, 101)
-	h.press(2, 101, settingsMessageID(1), "mcp:connect:prices")
-	h.nextMessage()
+	for name, secretUpdate := range secretUpdates {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runtime := newControlledRuntime()
+			h := newConversationHarnessWithOptions(t, runtime, harnessOptions{notion: notionsim.New(t)})
+			h.provision("alice", "acct-alice")
+			h.start()
 
-	h.push(h.photo(3, 101, ""), h.photo(4, 101, aliceMCPKey))
-	call := receive(t, h.ctx, runtime.calls)
-	wantImages(t, call, 3)
-	h.wantDeleted(101, 4)
-	h.wantMessage(101, ServicesConnectedReply("Prices prices"))
-	call.answer <- agentruntime.RunResult{Response: "a jar"}
-	h.wantReply(101, 3, "a jar")
-	h.assertMCPKeysHidden(aliceMCPKey)
+			h.push(h.photo(10, 101, "the label"), secretUpdate(h, 11, aliceNotionToken))
+			call := receive(t, h.ctx, runtime.calls)
+			wantImages(t, call, 10)
+			if !strings.Contains(call.request.Message, "the label") || strings.Contains(call.request.Message, aliceNotionToken) {
+				t.Fatalf("turn message = %q, want the first caption without the token", call.request.Message)
+			}
+			if deleted := h.nextDelete(); deleted.messageID != requestMessageID(11) {
+				t.Fatalf("token deletion = %+v", deleted)
+			}
+			h.wantMessage(101, localetest.English(NotionTokenGuardReply))
+			call.answer <- agentruntime.RunResult{Response: "amber honey"}
+			h.wantReply(101, 10, "amber honey")
+		})
+	}
+}
+
+func TestMessageDuringAnIntakeStandsAlone(t *testing.T) {
+	t.Parallel()
+	for name, secretUpdate := range secretUpdates {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			prices := newListingsServer(t)
+			prices.RequireHeader("Authorization", "Bearer "+aliceMCPKey)
+			runtime := newControlledRuntime()
+			h := newConversationHarnessWithOptions(t, runtime, harnessOptions{mcp: []config.MCPServer{keyedServer("prices", prices)}})
+			h.provision("alice", "acct-alice")
+			h.start()
+			h.requestSettings(1, 101)
+			h.press(2, 101, settingsMessageID(1), "mcp:connect:prices")
+			h.nextMessage()
+
+			h.push(h.photo(3, 101, ""), secretUpdate(h, 4, aliceMCPKey))
+			call := receive(t, h.ctx, runtime.calls)
+			wantImages(t, call, 3)
+			h.wantDeleted(101, 4)
+			h.wantMessage(101, ServicesConnectedReply("Prices prices"))
+			call.answer <- agentruntime.RunResult{Response: "a jar"}
+			h.wantReply(101, 3, "a jar")
+			h.assertMCPKeysHidden(aliceMCPKey)
+		})
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/conversation/history"
+	"github.com/vladar107/home-ai-assistant/internal/prompt"
 )
 
 const photoSession = "11111111-1111-4111-8111-000000000001"
@@ -92,4 +93,14 @@ func TestTextAroundOtherDataIsKept(t *testing.T) {
 			`{"type":"toolCall","id":"call-1","name":"save_note","arguments":{"data":"a \"quoted\" path C:\\","title":"note"}}`,
 			textBlock("Saved.")),
 	}, quoted, map[int]history.Exchange{2: {User: quoted, Reply: "Saving it.\nSaved.", Found: true}})
+}
+
+func TestOnlyTheCommentOfAForwardIsKept(t *testing.T) {
+	t.Parallel()
+	message := "is this worth it?\n\n" + prompt.Prepend(prompt.ForwardedAlong, "Buy now and save.\n\nToday only.") +
+		"\n\n[Attached by the user]\n- photo.jpg"
+	checkExchanges(t, []string{
+		recordedLine("user", 1, textBlock(message)),
+		recordedLine("assistant", 2, textBlock("It is an advertisement.")),
+	}, "is this worth it?", map[int]history.Exchange{2: {User: "is this worth it?", Reply: "It is an advertisement.", Found: true}})
 }

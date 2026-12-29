@@ -155,6 +155,7 @@ func TestDayKeepsTheUsersTextAndTheRepliesBeforeEachConversationsMark(t *testing
 		assistant("2026-10-25T11:01:00.000Z", "That is an advertisement."),
 		user("2026-10-25T12:00:00.000Z", system("The user pressed 👎 on your last reply.")),
 		user("2026-10-25T12:05:00.000Z", "[Attached by the user]\n- notes.txt"),
+		user("2026-10-25T12:07:00.000Z", "is this worth it\n\n"+prompt.Prepend(prompt.ForwardedAlong, "Buy now and save.\n\nToday only.")),
 		user("2026-10-25T12:10:00.000Z", "thanks, add it to the calendar at {{PLACE_1}}"),
 		assistant("2026-10-25T12:11:00.000Z", "Added."),
 		// A reply to a report: the report's own paragraphs are outside text, not the user's.
@@ -235,6 +236,7 @@ func TestDayKeepsTheUsersTextAndTheRepliesBeforeEachConversationsMark(t *testing
 		{external, true, "10:00 CET", "plan the weekend"},
 		{external, false, "10:01 CET", "A walk on Saturday."},
 		{external, true, "11:00 CET", "check my mail"},
+		{external, true, "13:07 CET", "is this worth it"},
 		{external, true, "13:10 CET", "thanks, add it to the calendar at the library"},
 		{external, true, "13:20 CET", "what do you think"},
 		{private, true, "14:00 CET", "what is for dinner"},

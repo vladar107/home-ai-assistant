@@ -72,7 +72,7 @@ func (s *Service) conversationLanguage(ctx context.Context, request Request) str
 	tag := cmp.Or(held.Tag, fallback)
 	// A continuation's or a reconsider's message is the bot's own, and a forwarded one someone
 	// else's.
-	if held.SessionID == "" || ownMessage(request.Message) || request.Forwarded ||
+	if held.SessionID == "" || ownMessage(request.Message) || request.onlyForwarded() ||
 		tagScript(tag) == ScriptCyrillic || textScript(request.Message) != ScriptCyrillic {
 		return tag
 	}

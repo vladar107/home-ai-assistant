@@ -1424,7 +1424,7 @@ func (h *conversationHarness) waitState(updateID int64, state string) {
 	for {
 		var actual, message string
 		var response sql.NullString
-		err := h.db.QueryRowContext(h.ctx, `SELECT state, message, response_text FROM conversation_requests WHERE telegram_update_id = ?`, updateID).Scan(&actual, &message, &response)
+		err := h.db.QueryRowContext(h.ctx, `SELECT state, message || forwarded_text, response_text FROM conversation_requests WHERE telegram_update_id = ?`, updateID).Scan(&actual, &message, &response)
 		if err == nil && actual == state {
 			if (state == "delivered" || state == "cancelled") && (message != "" || response.Valid) {
 				h.t.Fatalf("terminal request retained content: message=%q response=%v", message, response)

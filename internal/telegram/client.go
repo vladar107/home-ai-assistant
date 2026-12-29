@@ -336,7 +336,8 @@ type Message struct {
 	ForumTopicCreated *ForumTopicCreated `json:"forum_topic_created"`
 	ForumTopicEdited  *ForumTopicEdited  `json:"forum_topic_edited"`
 
-	// The message itself is included.
+	// The messages of a run that holds more than the user's own texts. The message that stands for
+	// the run then carries no content itself.
 	joined []*Message
 }
 

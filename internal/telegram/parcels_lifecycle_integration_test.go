@@ -77,18 +77,25 @@ func TestAStoppedNumberAskedAgainIsNotFollowedAgain(t *testing.T) {
 
 func TestANumberInAForwardedMessageIsProposed(t *testing.T) {
 	t.Parallel()
-	w := newParcelWiring(t, parcelAssignments)
-	update := textUpdate(1, 101, "Your parcel 1234567896 is on its way")
-	update.Message.ForwardOrigin = &MessageOrigin{Type: "user"}
-	w.push(update)
-	call := receive(t, w.ctx, w.runtime.calls)
-	if text := w.track(call, "1234567896"); !strings.Contains(text, approval.ProposedText) {
-		t.Fatalf("result = %q", text)
+	post := forwarded(textUpdate(2, 101, "Your parcel 1234567896 is on its way"))
+	for name, updates := range map[string][]Update{
+		"alone":          {post},
+		"with a comment": {textUpdate(1, 101, "follow this parcel"), post},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newParcelWiring(t, parcelAssignments)
+			w.push(updates...)
+			call := receive(t, w.ctx, w.runtime.calls)
+			if text := w.track(call, "1234567896"); !strings.Contains(text, approval.ProposedText) {
+				t.Fatalf("result = %q", text)
+			}
+			if calls := w.serviceCalls(); len(calls) != 0 {
+				t.Fatalf("calls = %v", calls)
+			}
+			w.finishTurn(call, 2, "proposed")
+		})
 	}
-	if calls := w.serviceCalls(); len(calls) != 0 {
-		t.Fatalf("calls = %v", calls)
-	}
-	w.finishTurn(call, 1, "proposed")
 }
 
 func TestUndoLeavesNoFrozenParcelAndTheNumberCanBeProposedAgain(t *testing.T) {

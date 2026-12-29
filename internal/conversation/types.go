@@ -60,6 +60,11 @@ func (r Request) Lane() Lane {
 	return Lane{PrincipalID: r.PrincipalID, ThreadID: r.ThreadID}
 }
 
+// Nothing in the request is the user's own words.
+func (r Request) onlyForwarded() bool {
+	return r.Forwarded && strings.TrimSpace(r.Message) == ""
+}
+
 type Session struct {
 	ID               string
 	PrincipalID      string
@@ -79,8 +84,10 @@ type EnqueueInput struct {
 	// A reply to an answer from a closed conversation returns to that conversation. Zero when the
 	// message is not a reply.
 	ReplyToMessageID int64
-	// A forwarded message's text, caption, or transcript is someone else's rather than the user's
-	// instruction.
+	// The texts, captions, and transcripts of forwarded messages, which are someone else's rather than
+	// the user's instruction.
+	ForwardedText string
+	// Set when anything in the turn was forwarded, a file without a caption included.
 	Forwarded bool
 }
 
@@ -103,6 +110,7 @@ type Request struct {
 	ReplyToMessageID int64
 	OpensSession     bool
 	Forwarded        bool
+	ForwardedText    string
 	// What the conversation is about, such as JobSubject of one job, or "".
 	Subject string
 	// The name the subject's job or watch last went by, or the trip's title; "" when none is kept.

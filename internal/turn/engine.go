@@ -103,13 +103,14 @@ func (e *Engine) Switches(ctx context.Context, principalID string) (Switches, er
 
 type Parts struct {
 	Message string
-	// The text of a forwarded message is someone else's.
-	Forwarded   bool
-	Hint        string
-	HintGroup   string
-	Notice      string
-	Subject     string
-	Attachments string
+	// Set when anything in the turn was forwarded, a file without a caption included.
+	Forwarded     bool
+	ForwardedText string
+	Hint          string
+	HintGroup     string
+	Notice        string
+	Subject       string
+	Attachments   string
 	// A BCP-47 tag, or empty when unknown.
 	Language string
 	// For a message that is not the user's own words, whose language must not change the
@@ -119,8 +120,11 @@ type Parts struct {
 
 func (e *Engine) Compose(ctx context.Context, principalID string, parts Parts) string {
 	message := parts.Message
-	if parts.Forwarded {
-		message = prompt.Prepend(prompt.Forwarded, message)
+	switch {
+	case parts.Forwarded && strings.TrimSpace(message) == "":
+		message = prompt.Prepend(prompt.Forwarded, parts.ForwardedText)
+	case parts.Forwarded:
+		message = strings.TrimRight(message+"\n\n"+prompt.Prepend(prompt.ForwardedAlong, parts.ForwardedText), "\n")
 	}
 	message = prompt.Prepend(prompt.ToolHint(parts.Hint, parts.HintGroup), message)
 	message = prompt.Prepend(prompt.Notice(parts.Notice), message)

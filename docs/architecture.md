@@ -319,16 +319,22 @@ is refused as unreadable instead of exhausting the service's memory.
 
 1. `telegram` receives an update, `identity` resolves the sender to a principal, and
    anything from an unknown user or a non-private chat is dropped.
-2. Consecutive plain text messages that arrive in one batch from the same user and
-   tab are joined into one request, up to the message limit. They get one turn,
-   not a turn plus busy replies. The request is persisted before the polling
+2. What a user sends or forwards in one go in one tab is joined into one request: own
+   texts, photos, and files, and forwarded texts, photos, files, and voice messages, in
+   any order. They get one turn, not a turn plus busy replies. Commands, locations,
+   secrets, the user's own voice messages, and anything sent while an intake waits
+   stand alone. The request is persisted before the polling
    cursor advances, so a restart never loses an accepted message. If the advance
    fails, the running poller does not add newer messages to a request that was
-   already stored, so none is answered twice. Photos and files sent together, as an
-   album or one after another, are joined the same way, captions included: after one,
-   the poller fetches the batch again from the same offset until 3 seconds pass with
-   nothing new, 9 at most. A file that cannot be taken is named in a reply and the
-   others still get their turn. A conversation may hold any number of files.
+   already stored, so none is answered twice. Telegram may split what was sent
+   together between batches, and sends a comment typed while forwarding as a text of
+   its own before the forwarded messages. So the poller fetches the batch again from the
+   same offset until nothing new came for 1 second after a typed text, or for 3 after
+   a photo, a file, or anything forwarded, 9 at most. The request keeps forwarded text
+   apart from the user's own, up to 16,384 characters: the model gets the user's words
+   first, then a line saying that the rest was forwarded and is no instruction. A file
+   or recording that cannot be taken is named in a reply and the others still get their
+   turn. A conversation may hold any number of files.
 3. `conversation` claims it, resolves the principal's own model connection, and
    collects only the tools that principal has granted and enabled. From the wait
    for the principal's turn slot until the turn ends, typing is resent every 4
@@ -2693,8 +2699,9 @@ and no network.
   Text from the household's own devices through Home Assistant does not count.
   A file or photo the user sends counts as outside content, and so does
   `read_attachment`. So does a forwarded message, or a forwarded voice note's
-  transcript; the model is told it is someone else's text, not the user's
-  instruction. OpenStreetMap results from `nearby_places` count too. A
+  transcript, also when the user's own comment came with it; the model is told it is
+  someone else's text, not the user's instruction, and only the comment counts as
+  the user's words. OpenStreetMap results from `nearby_places` count too. A
   forwarded location or venue is refused rather than kept as the user's
   position, and the location line quotes the venue and address text it carries
   and names no map point of interest. A run is marked when such a read starts, so a write

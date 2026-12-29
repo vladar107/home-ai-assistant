@@ -1,16 +1,13 @@
 package telegram
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/attachment"
-	"github.com/vladar107/home-ai-assistant/internal/clip"
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 )
 
@@ -18,6 +15,9 @@ const (
 	defaultMediaQuiet = 3 * time.Second
 	// The wait is bounded because every other update waits with it.
 	maximumMediaQuiets = 3
+	// Nothing in a typed text tells that a forward follows it, so each one waits, but for this share
+	// of the time.
+	textQuietShare = 3
 
 	// The files of one turn are held in memory until it is stored. This fits an album of ten files
 	// of the largest size.
@@ -29,6 +29,8 @@ const (
 var (
 	imageTooLargeReply = locale.T("That image is too large for me to hold; images must stay under 5 MB.", "Это изображение слишком большое, я не могу его сохранить; изображения должны быть меньше 5 МБ.")
 	videoName          = locale.T("video", "видео")
+	stickerName        = locale.T("sticker", "стикер")
+	recordingName      = locale.T("recording", "запись")
 	fileTooLargeReply  = locale.T("That file is too large for me to hold; files must stay under 20 MB.", "Этот файл слишком большой, я не могу его сохранить; файлы должны быть меньше 20 МБ.")
 )
 
@@ -116,21 +118,6 @@ func documentMedia(document *MediaFile) media {
 	return media{fileID: document.FileID, kind: kind, name: name, mimeType: mimeType, size: document.FileSize}
 }
 
-// A video joins too, so the one in an album does not split it. A caption that starts with "/"
-// stands alone, since /restore is read from one.
-func joinsMedia(update Update) bool {
-	if !newPrivateMessage(update) {
-		return false
-	}
-	message := update.Message
-	if len(message.Photo) == 0 && message.Document == nil && message.Video == nil && message.Animation == nil {
-		return false
-	}
-	return message.Text == "" && message.Location == nil && message.Venue == nil &&
-		message.Voice == nil && message.Audio == nil && message.VideoNote == nil && message.Sticker == nil &&
-		!strings.HasPrefix(strings.TrimSpace(message.Caption), "/")
-}
-
 func mediaBytes(message *Message) int64 {
 	var total int64
 	items, _ := classifyMedia(message)
@@ -142,76 +129,25 @@ func mediaBytes(message *Message) int64 {
 	return total
 }
 
-// Telegram delivers an album as one message per photo and may split it between batches. Fetching
-// again from the same offset confirms nothing.
-func (s *Service) settleMedia(ctx context.Context, offset int64, updates []Update) []Update {
-	if s.conversation == nil || s.attachments == nil {
-		return updates
-	}
-	deadline := time.Now().Add(maximumMediaQuiets * s.mediaQuiet)
-	for time.Now().Before(deadline) {
-		last, found := newestUpdate(updates)
-		if !found || last.UpdateID < offset || !joinsMedia(last) || s.mergingPrincipal(ctx, last.Message.From) == "" {
-			return updates
-		}
-		if !waitForRetry(ctx, min(s.mediaQuiet, time.Until(deadline))) {
-			return updates
-		}
-		grown, err := s.client.GetUpdates(ctx, offset)
-		if err != nil {
-			return updates
-		}
-		newest, found := newestUpdate(grown)
-		if !found || newest.UpdateID <= last.UpdateID {
-			return updates
-		}
-		updates = grown
-	}
-	return updates
-}
-
-func newestUpdate(updates []Update) (Update, bool) {
-	if len(updates) == 0 {
-		return Update{}, false
-	}
-	return slices.MaxFunc(updates, func(left, right Update) int {
-		return cmp.Compare(left.UpdateID, right.UpdateID)
-	}), true
-}
-
-// An error is a failure that should be retried with the update.
-func (s *Service) fetchMedia(ctx context.Context, messages []*Message) ([]attachment.Incoming, string, error) {
-	if s.attachments == nil {
-		return nil, UnsupportedAttachmentReply.Format(ctx), nil
+// The second and third results name the file that cannot be taken and why. An error is a failure
+// that should be retried with the update.
+func (s *Service) fetchMedia(ctx context.Context, message *Message) ([]attachment.Incoming, string, string, error) {
+	items, unsupported := classifyMedia(message)
+	if unsupported != "" {
+		return nil, unsupportedMediaName(ctx, unsupported), unsupportedMediaReply(ctx, unsupported), nil
 	}
 	var files []attachment.Incoming
-	var refusals []string
-	for index, message := range messages {
-		name, refusal := videoName.Format(ctx), ""
-		items, unsupported := classifyMedia(message)
-		if unsupported != "" {
-			refusal = unsupportedMediaReply(ctx, unsupported)
+	for _, item := range items {
+		if s.attachments == nil {
+			return nil, item.name, UnsupportedAttachmentReply.Format(ctx), nil
 		}
-		for _, item := range items {
-			file, reason, err := s.fetchFile(ctx, item)
-			if err != nil {
-				return nil, "", err
-			}
-			if reason != "" {
-				name, refusal = item.name, reason
-				continue
-			}
-			files = append(files, file)
+		file, refusal, err := s.fetchFile(ctx, item)
+		if err != nil || refusal != "" {
+			return nil, item.name, refusal, err
 		}
-		if refusal == "" {
-			continue
-		}
-		if len(messages) > 1 {
-			refusal = skippedFileLine.Format(ctx, index+1, len(messages), clip.Runes(name, maximumSkippedNameRunes), refusal)
-		}
-		refusals = append(refusals, refusal)
+		files = append(files, file)
 	}
-	return files, strings.Join(refusals, "\n"), nil
+	return files, "", "", nil
 }
 
 func (s *Service) fetchFile(ctx context.Context, item media) (attachment.Incoming, string, error) {
@@ -263,6 +199,17 @@ func attachmentTooLargeReply(ctx context.Context, item media) string {
 		return imageTooLargeReply.Format(ctx)
 	}
 	return fileTooLargeReply.Format(ctx)
+}
+
+func unsupportedMediaName(ctx context.Context, reason string) string {
+	switch reason {
+	case "audio":
+		return recordingName.Format(ctx)
+	case "video":
+		return videoName.Format(ctx)
+	default:
+		return stickerName.Format(ctx)
+	}
 }
 
 func unsupportedMediaReply(ctx context.Context, reason string) string {

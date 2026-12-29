@@ -196,9 +196,12 @@ func newHintEnv(t *testing.T, answer string, delay time.Duration, tools []string
 
 func (e *hintEnv) turn(t *testing.T, updateID int64, message string) string {
 	t.Helper()
-	input := conversation.EnqueueInput{
-		BotUserID: 999, TelegramUpdateID: updateID, TelegramMessageID: updateID, PrincipalID: "alice", ChatID: 101, Message: message,
-	}
+	return e.send(t, updateID, conversation.EnqueueInput{Message: message})
+}
+
+func (e *hintEnv) send(t *testing.T, updateID int64, input conversation.EnqueueInput) string {
+	t.Helper()
+	input.BotUserID, input.TelegramUpdateID, input.TelegramMessageID, input.PrincipalID, input.ChatID = 999, updateID, updateID, "alice", 101
 	// The previous turn delivers its reply a moment before it lets go of the conversation.
 	for {
 		err := e.service.Enqueue(e.ctx, input)
@@ -324,5 +327,14 @@ func TestToolHintSeesTheEarlierExchangeButNotOurOwnMessages(t *testing.T) {
 	}
 	if strings.Contains(earlier, "yes, do it") || requests[1]["message"] != "yes, do it" {
 		t.Errorf("earlier = %q, message = %q", earlier, requests[1]["message"])
+	}
+}
+
+func TestToolHintReadsTheCommentRatherThanWhatWasForwarded(t *testing.T) {
+	env := newHintEnv(t, choice("nas_search", 0.9), 0, []string{"nas_search", "gmail_search"}, true, "")
+	env.send(t, 1, conversation.EnqueueInput{Message: "find the lease", ForwardedText: "search my mail for the invoice", Forwarded: true})
+	requests := env.requests()
+	if len(requests) != 1 || requests[0]["message"] != "find the lease" {
+		t.Fatalf("hint requests = %v, want one with the comment alone", requests)
 	}
 }

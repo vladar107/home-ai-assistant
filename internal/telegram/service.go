@@ -189,8 +189,8 @@ type Dependencies struct {
 	Conversation ConversationController
 	// Nil refuses photos and files instead of downloading them.
 	Attachments *attachment.Service
-	// How long to wait after a photo or a file for the next one of the same turn; zero uses the
-	// default.
+	// How long to wait after a photo, a file, or a forwarded message for the next message of the same
+	// turn; a typed text waits a third of it. Zero uses the default.
 	MediaQuiet  time.Duration
 	Approvals   ApprovalController
 	Schedules   ScheduleController
@@ -478,7 +478,7 @@ func (s *Service) run(ctx context.Context, done chan<- struct{}, bot Bot, lastCo
 			continue
 		}
 
-		updates = s.settleMedia(ctx, offset, updates)
+		updates = s.settleRun(ctx, offset, updates)
 
 		var nextOffset int64
 		var failureReason string
@@ -581,64 +581,6 @@ func (s *Service) processBatch(ctx context.Context, bot Bot, updates []Update, l
 	return nextOffset, retryCap, "", nil
 }
 
-// A guarded text or caption stands alone, because a secret guard only recognizes a token sent as
-// the whole message. So does every message of a sender an intake is waiting for, so the intake is
-// offered each as it was sent.
-func (s *Service) mergeRun(ctx context.Context, pending []Update, retryCap int64) ([]Update, int) {
-	first := pending[0]
-	joins := mergeable
-	if joinsMedia(first) {
-		joins = joinsMedia
-	} else if !mergeable(first) {
-		return pending[:1], 1
-	}
-	members := []Update{first}
-	runes := utf8.RuneCountInString(messageBody(first.Message))
-	size := mediaBytes(first.Message)
-	principalID := ""
-	consumed := 1
-	for ; consumed < len(pending); consumed++ {
-		candidate := pending[consumed]
-		last := members[len(members)-1]
-		if candidate.UpdateID == last.UpdateID {
-			continue
-		}
-		if !joins(candidate) || last.UpdateID <= retryCap && candidate.UpdateID > retryCap {
-			break
-		}
-		message := candidate.Message
-		if message.From.ID != first.Message.From.ID || message.Chat.ID != first.Message.Chat.ID ||
-			message.MessageThreadID != first.Message.MessageThreadID || message.Forwarded() != first.Message.Forwarded() {
-			break
-		}
-		// Every message of an album sent as a reply names the same target.
-		if target := repliedTo(message); target != 0 && (!joinsMedia(first) || target != repliedTo(first.Message)) {
-			break
-		}
-		runes += len("\n\n") + utf8.RuneCountInString(messageBody(message))
-		size += mediaBytes(message)
-		if runes > conversation.MaximumMessageRunes || size > maximumRunBytes {
-			break
-		}
-		if principalID == "" {
-			principalID = s.mergingPrincipal(ctx, first.Message.From)
-			if principalID == "" || s.standsAlone(ctx, principalID, first.Message) {
-				return pending[:1], 1
-			}
-		}
-		if s.standsAlone(ctx, principalID, message) {
-			break
-		}
-		members = append(members, candidate)
-	}
-	return members, consumed
-}
-
-func (s *Service) standsAlone(ctx context.Context, principalID string, message *Message) bool {
-	body := messageBody(message)
-	return body != "" && (s.awaitsMessage(principalID) || s.guardSecrets(ctx, principalID, body).handled)
-}
-
 func messageBody(message *Message) string {
 	return cmp.Or(message.Text, message.Caption)
 }
@@ -702,23 +644,6 @@ func (s *Service) yieldForeignSecrets(ctx context.Context, principalID, text str
 	}
 }
 
-// An allow-list: anything with another meaning, such as a command, media or a forward, must not
-// join a run of texts.
-func mergeable(update Update) bool {
-	if !newPrivateMessage(update) {
-		return false
-	}
-	message := update.Message
-	if strings.TrimSpace(message.Text) == "" || message.Caption != "" ||
-		len(message.Photo) > 0 || message.Document != nil || message.Location != nil || message.Venue != nil ||
-		message.Voice != nil || message.Audio != nil || message.Video != nil || message.VideoNote != nil ||
-		message.Sticker != nil || message.Animation != nil ||
-		message.Forwarded() {
-		return false
-	}
-	return !strings.HasPrefix(strings.TrimSpace(message.Text), "/")
-}
-
 func newPrivateMessage(update Update) bool {
 	message := update.Message
 	if update.UpdateID < 0 || update.UpdateID == math.MaxInt64 || message == nil ||
@@ -728,28 +653,6 @@ func newPrivateMessage(update Update) bool {
 	}
 	return message.ForumTopicCreated == nil && message.ForumTopicEdited == nil &&
 		validatePrivateMessage(message.From, message.Chat, message.MessageID) == ""
-}
-
-// The merged update carries the first message's reply target, so the turn resumes where the run
-// began.
-func mergeUpdates(members []Update) Update {
-	var bodies []string
-	messages := make([]*Message, len(members))
-	for i, member := range members {
-		messages[i] = member.Message
-		if body := messageBody(member.Message); body != "" {
-			bodies = append(bodies, body)
-		}
-	}
-	merged := *members[len(members)-1].Message
-	if joinsMedia(members[0]) {
-		merged.Caption = strings.Join(bodies, "\n\n")
-		merged.joined = messages
-	} else {
-		merged.Text = strings.Join(bodies, "\n\n")
-	}
-	merged.ReplyToMessage = members[0].Message.ReplyToMessage
-	return Update{UpdateID: members[len(members)-1].UpdateID, Message: &merged}
 }
 
 type processingResult struct {
@@ -824,7 +727,11 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 		return s.processLocation(ctx, message, authorization.Principal.ID)
 	}
 
-	text := cmp.Or(message.Text, message.Caption)
+	if len(message.joined) > 0 {
+		return s.processRun(ctx, bot, update.UpdateID, message, authorization.Principal.ID)
+	}
+
+	text := messageBody(message)
 	if message.Text == "" && message.Caption != "" && s.conversation != nil && s.awaitsMessage(authorization.Principal.ID) {
 		result, err := s.interceptCaption(ctx, authorization.Principal.ID, message.Caption)
 		if err != nil {
@@ -856,10 +763,10 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 	}
 	var carried []media
 	var unsupported string
-	if !transcribed && len(message.joined) == 0 {
+	if !transcribed {
 		carried, unsupported = classifyMedia(message)
 	}
-	hasMedia := len(carried) > 0 || len(message.joined) > 0
+	hasMedia := len(carried) > 0
 	if s.conversation == nil || (unsupported == "" && !hasMedia && strings.TrimSpace(text) == "") {
 		return processingResult{
 			event:       "telegram.update.ignored",
@@ -876,20 +783,16 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 		return s.sendMediaReply(ctx, message, authorization.Principal.ID, unsupported, unsupportedMediaReply(ctx, unsupported))
 	}
 
-	var attachments []attachment.Incoming
-	var skipped string
+	parts := turnParts{}
 	if hasMedia {
-		messages := message.joined
-		if len(messages) == 0 {
-			messages = []*Message{message}
-		}
-		attachments, skipped, err = s.fetchMedia(ctx, messages)
+		files, _, refusal, err := s.fetchMedia(ctx, message)
 		if err != nil {
 			return processingResult{}, "fetch_media", err
 		}
-		if len(attachments) == 0 {
-			return s.sendMediaReply(ctx, message, authorization.Principal.ID, "refused", skipped)
+		if refusal != "" {
+			return s.sendMediaReply(ctx, message, authorization.Principal.ID, "refused", refusal)
 		}
+		parts.files = files
 	} else if !transcribed {
 		s.yieldForeignSecrets(ctx, authorization.Principal.ID, text)
 		for _, interceptor := range s.interceptors {
@@ -909,41 +812,47 @@ func (s *Service) processUpdate(ctx context.Context, bot Bot, update Update) (pr
 		}
 	}
 
-	err = s.conversation.Enqueue(ctx, conversation.EnqueueInput{
+	parts.add(message, text)
+	return s.enqueueTurn(ctx, bot, update.UpdateID, message, authorization.Principal.ID, parts)
+}
+
+func (s *Service) enqueueTurn(ctx context.Context, bot Bot, updateID int64, message *Message, principalID string, parts turnParts) (processingResult, string, error) {
+	err := s.conversation.Enqueue(ctx, conversation.EnqueueInput{
 		BotUserID:         bot.ID,
-		TelegramUpdateID:  update.UpdateID,
+		TelegramUpdateID:  updateID,
 		TelegramMessageID: message.MessageID,
-		PrincipalID:       authorization.Principal.ID,
+		PrincipalID:       principalID,
 		ThreadID:          thread.From(ctx),
 		ChatID:            message.Chat.ID,
-		Message:           text,
-		Attachments:       attachments,
+		Message:           parts.own,
+		ForwardedText:     parts.forwarded,
+		Attachments:       parts.files,
 		ReplyToMessageID:  repliedTo(message),
-		Forwarded:         message.Forwarded(),
+		Forwarded:         parts.hasForwarded,
 	})
 	if errors.Is(err, conversation.ErrBusy) {
-		return s.sendCommandReply(ctx, message, authorization.Principal.ID, "busy", conversation.BusyReply.Format(ctx), nil)
+		return s.sendCommandReply(ctx, message, principalID, "busy", conversation.BusyReply.Format(ctx), nil)
 	}
 	if elsewhere := (*conversation.OpenElsewhereError)(nil); errors.As(err, &elsewhere) {
-		return s.sendCommandReply(ctx, message, authorization.Principal.ID, "elsewhere", sessionOpenIn(ctx, elsewhere.ThreadID, elsewhere.TabName), nil)
+		return s.sendCommandReply(ctx, message, principalID, "elsewhere", sessionOpenIn(ctx, elsewhere.ThreadID, elsewhere.TabName), nil)
 	}
 	// A retry would be refused the same way and hold every later update behind this one.
 	if errors.Is(err, conversation.ErrInvalidRequest) {
-		s.telemetry.ContextLogger(ctx, s.logger).WarnContext(ctx, "telegram.conversation.refused", "principal_id", authorization.Principal.ID, "error", err)
-		return s.sendCommandReply(ctx, message, authorization.Principal.ID, "invalid", InvalidMessageReply.Format(ctx), nil)
+		s.telemetry.ContextLogger(ctx, s.logger).WarnContext(ctx, "telegram.conversation.refused", "principal_id", principalID, "error", err)
+		return s.sendCommandReply(ctx, message, principalID, "invalid", InvalidMessageReply.Format(ctx), nil)
 	}
 	if err != nil {
 		return processingResult{}, "enqueue_conversation", err
 	}
-	if skipped != "" {
+	if parts.skipped != "" {
 		// The turn is already queued, so a failed note is not retried with the update.
-		if err := s.client.SendReply(ctx, message.Chat.ID, message.MessageID, skipped); err != nil {
-			s.telemetry.ContextLogger(ctx, s.logger).WarnContext(ctx, "telegram.media.skip_note_failed", "principal_id", authorization.Principal.ID, "error", err)
+		if err := s.client.SendReply(ctx, message.Chat.ID, message.MessageID, parts.skipped); err != nil {
+			s.telemetry.ContextLogger(ctx, s.logger).WarnContext(ctx, "telegram.media.skip_note_failed", "principal_id", principalID, "error", err)
 		}
 	}
 	return processingResult{
 		event:       "telegram.conversation.queued",
-		principalID: authorization.Principal.ID,
+		principalID: principalID,
 	}, "", nil
 }
 

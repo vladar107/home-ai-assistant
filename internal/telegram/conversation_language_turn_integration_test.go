@@ -313,6 +313,31 @@ func TestTheBotsOwnAndForwardedMessagesKeepTheConversationLanguage(t *testing.T)
 	h.wantLaneLanguage("ru", locale.Russian)
 }
 
+func TestTheCommentOfAForwardSetsTheConversationLanguage(t *testing.T) {
+	t.Parallel()
+	runtime := newControlledRuntime()
+	h := newConversationHarnessWithOptions(t, runtime, harnessOptions{languages: true, conversationLanguage: true})
+	h.provision("alice", "account-alice")
+	h.start()
+
+	for i, tc := range []struct {
+		comment, post, tag string
+		fixed              locale.Language
+	}{
+		{"what does this say?", "Поезда до вокзала завтра утром идут по расписанию.", "en", locale.English},
+		{"Проверь, пожалуйста, что здесь написано про поезда", "The trains to the station run on time tomorrow morning.", "ru", locale.Russian},
+	} {
+		updateID := int64(2*i + 1)
+		h.push(textUpdate(updateID, 101, tc.comment), forwarded(textUpdate(updateID+1, 101, tc.post)))
+		call := receive(t, h.ctx, runtime.calls)
+		if want := prompt.ConversationLanguage(tc.tag) + "\n\n" + commentAndForwarded(tc.comment, tc.post); call.request.Message != want {
+			t.Fatalf("turn = %q, want %q", call.request.Message, want)
+		}
+		h.finishTurn(call, updateID+1, "ok")
+		h.wantLaneLanguage(tc.tag, tc.fixed)
+	}
+}
+
 func TestTheTimeComesBeforeTheConversationLanguageLine(t *testing.T) {
 	t.Parallel()
 	amsterdam, err := time.LoadLocation("Europe/Amsterdam")

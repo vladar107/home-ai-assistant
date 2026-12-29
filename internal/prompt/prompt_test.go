@@ -86,6 +86,7 @@ func TestTurnLines(t *testing.T) {
 	checkGolden(t, "turn-about-watch", AboutWatch("", "w1"))
 	checkGolden(t, "turn-about-trip", AboutTrip("Conference", "t1"))
 	checkGolden(t, "turn-about-project", AboutProject("Find a dentist", "p1", `status active; open items (1 of 2): [a1] "Call the clinic" due 2026-11-03; next due 2026-11-03.`))
+	checkGolden(t, "turn-forwarded-along", ForwardedAlong)
 	checkGolden(t, "turn-hint-group", ToolHint("archive_restore", "archive"))
 	checkGolden(t, "turn-language-held", ConversationLanguageHeld("ru"))
 	checkGolden(t, "turn-continue", Continue)

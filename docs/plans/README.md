@@ -218,6 +218,7 @@ plan that links back to the earlier record.
 | 0206 | [Train watches that follow a calendar event's time](0206-train-watches-that-follow-an-event.md) | done |
 | 0207 | [Home control by default, confirmation for settings and risky actions](0207-home-control-by-default.md) | done |
 | 0208 | [MCP tools by default, confirmation for changes](0208-mcp-tools-by-default.md) | done |
+| 0209 | [A comment and what is forwarded with it are one turn](0209-forwards-and-comments-are-one-turn.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.
