@@ -1,10 +1,15 @@
 package pi_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +23,7 @@ import (
 
 const testStallTimeout = 1500 * time.Millisecond
 
-func stallRuntime(t *testing.T) (*pi.Runtime, pi.Config, *metric.ManualReader) {
+func stallRuntime(t *testing.T) (*pi.Runtime, pi.Config, *metric.ManualReader, *bytes.Buffer) {
 	t.Helper()
 	reader := metric.NewManualReader()
 	telemetry, err := observability.NewWithReader(reader)
@@ -27,9 +32,11 @@ func stallRuntime(t *testing.T) (*pi.Runtime, pi.Config, *metric.ManualReader) {
 	}
 	cfg := webSearchConfig(t)
 	cfg.StallTimeout = testStallTimeout
+	var logs bytes.Buffer
+	cfg.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	r := newRuntime(t, cfg)
 	r.SetTelemetry(telemetry)
-	return r, cfg, reader
+	return r, cfg, reader, &logs
 }
 
 func stallOutcomes(t *testing.T, reader *metric.ManualReader) map[string]int64 {
@@ -51,6 +58,26 @@ func stallOutcomes(t *testing.T, reader *metric.ManualReader) map[string]int64 {
 		}
 	}
 	return outcomes
+}
+
+func assertStallLogged(t *testing.T, logs *bytes.Buffer, kind string, piStarted, retried bool) {
+	t.Helper()
+	var stalls []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var entry map[string]any
+		if json.Unmarshal([]byte(line), &entry) == nil && entry["msg"] == "pi.turn.stalled" {
+			stalls = append(stalls, entry)
+		}
+	}
+	want := map[string]any{"level": "WARN", "msg": "pi.turn.stalled", "principal_id": testPrincipal, "kind": kind, "pi_started": piStarted, "retried": retried}
+	if len(stalls) != 1 {
+		t.Fatalf("stalls logged = %v, want one", stalls)
+	}
+	for _, key := range slices.Sorted(maps.Keys(want)) {
+		if stalls[0][key] != want[key] {
+			t.Errorf("logged %s = %v, want %v", key, stalls[0][key], want[key])
+		}
+	}
 }
 
 func userMessages(t *testing.T, cfg pi.Config, session, message string) int {
@@ -75,14 +102,18 @@ func userMessages(t *testing.T, cfg pi.Config, session, message string) int {
 // Serial: a start-up slowed by parallel tests must not read as a 1.5 s stall.
 func TestSilentTurnIsRetriedOnceWithoutRepeatingTheUserMessage(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		prior bool
+		name, message string
+		prior         bool
+		kind          agentruntime.RunKind
+		loggedKind    string
+		piStarted     bool
 	}{
-		{"new session", false},
-		{"resumed session", true},
+		{"new session", "fixture:stall-once", false, agentruntime.RunChat, "chat", true},
+		{"resumed session", "fixture:stall-once", true, agentruntime.RunTask, "task", true},
+		{"Pi never started", "fixture:never-start-once", false, agentruntime.RunBackground, "background", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, cfg, reader := stallRuntime(t)
+			r, cfg, reader, logs := stallRuntime(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if tc.prior {
@@ -90,19 +121,23 @@ func TestSilentTurnIsRetriedOnceWithoutRepeatingTheUserMessage(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result, err := r.Run(ctx, request("stalled", "fixture:stall-once"), &eventSink{})
+			run := request("stalled", tc.message)
+			run.Kind = tc.kind
+			result, err := r.Run(ctx, run, &eventSink{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if result.Response != "recovered" {
 				t.Fatalf("response = %q", result.Response)
 			}
-			if count := userMessages(t, cfg, "stalled", "fixture:stall-once"); count != 1 {
+			if count := userMessages(t, cfg, "stalled", tc.message); count != 1 {
 				t.Errorf("session holds the user message %d times, want once", count)
 			}
 			if tc.prior && userMessages(t, cfg, "stalled", "remember amber") != 1 {
 				t.Error("the earlier turn was lost from the session")
 			}
+			assertNewSession(t, cfg, sessionFile(t, cfg, "stalled"), "stalled")
+			assertStallLogged(t, logs, tc.loggedKind, tc.piStarted, true)
 			if got := stallOutcomes(t, reader); len(got) != 1 || got["retried_ok"] != 1 {
 				t.Errorf("stall outcomes = %v, want one retried_ok", got)
 			}
@@ -112,7 +147,7 @@ func TestSilentTurnIsRetriedOnceWithoutRepeatingTheUserMessage(t *testing.T) {
 
 // Serial: a start-up slowed by parallel tests must not read as a 1.5 s stall.
 func TestSilenceAfterOnlyAGroupLoadIsRetried(t *testing.T) {
-	r, cfg, reader := stallRuntime(t)
+	r, cfg, reader, logs := stallRuntime(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	set, _ := groupedSet(t)
@@ -132,15 +167,17 @@ func TestSilenceAfterOnlyAGroupLoadIsRetried(t *testing.T) {
 	if got := stallOutcomes(t, reader); len(got) != 1 || got["retried_ok"] != 1 {
 		t.Errorf("stall outcomes = %v, want one retried_ok", got)
 	}
+	assertStallLogged(t, logs, "chat", true, true)
 }
 
 // Serial: a start-up slowed by parallel tests must not read as a 1.5 s stall.
 func TestSilenceAfterAToolCallWaitsForTheTurnDeadline(t *testing.T) {
-	r, cfg, reader := stallRuntime(t)
+	r, cfg, reader, logs := stallRuntime(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	run := request("tool-stall", "fixture:stall-after-tool")
 	run.WebSearch = true
+	run.Kind = agentruntime.RunTask
 	_, err := r.Run(ctx, run, &eventSink{})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want the turn's own deadline", err)
@@ -152,4 +189,5 @@ func TestSilenceAfterAToolCallWaitsForTheTurnDeadline(t *testing.T) {
 	if got := stallOutcomes(t, reader); len(got) != 1 || got["not_retried"] != 1 {
 		t.Errorf("stall outcomes = %v, want one not_retried", got)
 	}
+	assertStallLogged(t, logs, "task", true, false)
 }

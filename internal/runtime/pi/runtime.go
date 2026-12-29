@@ -27,6 +27,8 @@ const (
 	maximumResponseBytes = 256 << 10
 	processStopGrace     = 2 * time.Second
 	versionTimeout       = 30 * time.Second
+	// The longest header Pi itself accepts.
+	maximumSessionHeaderBytes = 1 << 20
 	// Pi's own retry events count as activity, so its backoff does not trip this.
 	defaultStallTimeout = 45 * time.Second
 	turnDirectoryPrefix = "turn-"
@@ -254,10 +256,16 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 		return agentruntime.RunResult{}, err
 	}
 
+	sessionPath, err := prepareSession(sessionDir, workDir, request.SessionID)
+	if err != nil {
+		return agentruntime.RunResult{}, err
+	}
 	args := append(append([]string(nil), r.argsPrefix...),
 		"--mode", "rpc",
 		"--provider", r.provider,
-		"--session-id", request.SessionID,
+		// With --session-id Pi opens every session file in the directory before it reads any input,
+		// which takes longer than the stall timeout on a cold disk.
+		"--session", sessionPath,
 		"--session-dir", sessionDir,
 		"--system-prompt", promptPath,
 	)
@@ -315,10 +323,10 @@ func (r *Runtime) Run(ctx context.Context, request agentruntime.RunRequest, sink
 	}
 	if restoreErr := snapshot.restore(sessionDir, request.SessionID); restoreErr != nil {
 		r.recordStall(ctx, request.PrincipalID, "not_retried")
-		logger.Warn("pi.turn.stalled", "principal_id", request.PrincipalID, "retried", false, "restore_error", restoreErr)
+		logger.Warn("pi.turn.stalled", "principal_id", request.PrincipalID, "kind", processKind(request.Kind), "pi_started", stall.started, "retried", false, "restore_error", restoreErr)
 		return agentruntime.RunResult{}, err
 	}
-	logger.Warn("pi.turn.stalled", "principal_id", request.PrincipalID, "retried", true)
+	logger.Warn("pi.turn.stalled", "principal_id", request.PrincipalID, "kind", processKind(request.Kind), "pi_started", stall.started, "retried", true)
 	result, err = r.attempt(ctx, request, sink, args, environment, workDir, toolsEnabled, chosen.Effort)
 	if err != nil {
 		r.recordStall(ctx, request.PrincipalID, "retried_failed")
@@ -336,7 +344,10 @@ func (r *Runtime) recordStall(ctx context.Context, principal, outcome string) {
 
 // Only for a turn that did nothing a second run would repeat: no tool call started and no text
 // reached the sink.
-type stallError struct{}
+type stallError struct {
+	// started tells a silent provider from a Pi that never got as far as reading its input.
+	started bool
+}
 
 func (e *stallError) Error() string {
 	return "Pi runtime produced no output"
@@ -466,7 +477,7 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 
 	silence := time.NewTimer(r.stallTimeout)
 	defer silence.Stop()
-	stallNoted := false
+	stallNoted, started := false, false
 	for {
 		select {
 		case event, ok := <-events:
@@ -484,6 +495,7 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 				}
 				return agentruntime.RunResult{}, r.exitedEarly(ctx, request.PrincipalID, "read Pi output: event stream ended early", waitErr, exited, stderr)
 			}
+			started = true
 			state.trackModelCall(ctx, event)
 			if category, actionable := providerFailure(event); actionable {
 				if event.Type == "message_end" && event.Message != nil && event.Message.Role == "assistant" {
@@ -531,13 +543,13 @@ func (r *Runtime) attempt(ctx context.Context, request agentruntime.RunRequest, 
 					if r.telemetry != nil {
 						logger = r.telemetry.ContextLogger(ctx, logger)
 					}
-					logger.Warn("pi.turn.stalled", "principal_id", request.PrincipalID, "retried", false)
+					logger.Warn("pi.turn.stalled", "principal_id", request.PrincipalID, "kind", state.kind, "pi_started", started, "retried", false)
 				}
 				continue
 			}
 			state.closeModelCall("stalled")
 			r.stopProcess(cmd, stdin, waitResult)
-			return agentruntime.RunResult{}, &stallError{}
+			return agentruntime.RunResult{}, &stallError{started: started}
 		case <-ctx.Done():
 			r.stopProcess(cmd, stdin, waitResult)
 			return agentruntime.RunResult{}, ctx.Err()
@@ -569,8 +581,8 @@ func promptImages(images []agentruntime.Image) []map[string]string {
 }
 
 // Pi reads auth.json only from the principal's own directory, so a missing or shared one means no
-// connected subscription. The working directory must stay the same across turns: Pi resumes a
-// session by id only among those recorded for it, and creates a new one otherwise.
+// connected subscription. The working directory must stay the same across turns: a session is
+// resumed only from a file recorded for it, and gets a new one otherwise.
 func (r *Runtime) principalDirectories(principalID string) (string, string, string, error) {
 	name, err := agentruntime.ProfileDirectoryName(principalID)
 	if err != nil {
@@ -1089,6 +1101,77 @@ type sessionSnapshot map[string]int64
 
 func sessionFiles(sessionDir, sessionID string) ([]string, error) {
 	return filepath.Glob(filepath.Join(sessionDir, "*_"+sessionID+".jsonl"))
+}
+
+type sessionHeader struct {
+	Type      string `json:"type"`
+	Version   int    `json:"version"`
+	ID        string `json:"id"`
+	Timestamp string `json:"timestamp"`
+	CWD       string `json:"cwd"`
+}
+
+// Pi upgrades files of older versions itself, so this may lag behind the pinned Pi.
+const sessionVersion = 3
+
+// The caller holds the session's lock. A new file gets its header here because Pi would give it an
+// ID of its own.
+func prepareSession(sessionDir, workDir, sessionID string) (string, error) {
+	paths, err := sessionFiles(sessionDir, sessionID)
+	if err != nil {
+		return "", fmt.Errorf("find Pi session files: %w", err)
+	}
+	workInfo, err := os.Stat(workDir)
+	if err != nil {
+		return "", fmt.Errorf("inspect Pi workspace directory: %w", err)
+	}
+	for _, path := range paths {
+		header, err := readSessionHeader(path)
+		if err != nil {
+			return "", err
+		}
+		if header.Type != "session" || header.ID != sessionID {
+			continue
+		}
+		// Pi exits when the recorded directory is gone.
+		if recorded, err := os.Stat(header.CWD); err == nil && os.SameFile(recorded, workInfo) {
+			return path, nil
+		}
+	}
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	header, err := json.Marshal(sessionHeader{Type: "session", Version: sessionVersion, ID: sessionID, Timestamp: now, CWD: workDir})
+	if err != nil {
+		return "", fmt.Errorf("encode Pi session header: %w", err)
+	}
+	path := filepath.Join(sessionDir, strings.NewReplacer(":", "-", ".", "-").Replace(now)+"_"+sessionID+".jsonl")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("create Pi session file: %w", err)
+	}
+	_, err = file.Write(append(header, '\n'))
+	if err := errors.Join(err, file.Close()); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("write Pi session file: %w", err)
+	}
+	return path, nil
+}
+
+// Returns an empty header for a file that does not start with one.
+func readSessionHeader(path string) (sessionHeader, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return sessionHeader{}, fmt.Errorf("open Pi session file: %w", err)
+	}
+	defer file.Close()
+	line, err := bufio.NewReader(io.LimitReader(file, maximumSessionHeaderBytes)).ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return sessionHeader{}, fmt.Errorf("read Pi session file: %w", err)
+	}
+	var header sessionHeader
+	if json.Unmarshal(line, &header) != nil {
+		return sessionHeader{}, nil
+	}
+	return header, nil
 }
 
 func (r *Runtime) DeleteSession(ctx context.Context, principalID, sessionID string) error {

@@ -126,12 +126,17 @@ func TestProcessConfigurationAndSessionContinuity(t *testing.T) {
 			t.Errorf("missing lockdown flag %s", flag)
 		}
 	}
-	for flag, want := range map[string]string{"--mode": "rpc", "--provider": cfg.Provider, "--model": cfg.Model.Model, "--thinking": cfg.Model.Effort, "--session-id": "session-one", "--session-dir": sessionDir(cfg, testPrincipal)} {
+	for flag, want := range map[string]string{"--mode": "rpc", "--provider": cfg.Provider, "--model": cfg.Model.Model, "--thinking": cfg.Model.Effort, "--session": sessionFile(t, cfg, "session-one"), "--session-dir": sessionDir(cfg, testPrincipal)} {
 		index := slices.Index(report.Args, flag)
 		if index < 0 || index+1 >= len(report.Args) || report.Args[index+1] != want {
 			t.Errorf("%s not forwarded as %q: %#v", flag, want, report.Args)
 		}
 	}
+	if slices.Contains(report.Args, "--session-id") {
+		t.Errorf("Pi was told to search the session directory: %#v", report.Args)
+	}
+	opened := sessionFile(t, cfg, "session-one")
+	assertNewSession(t, cfg, opened, "session-one")
 	index := slices.Index(report.Args, "--system-prompt")
 	if index < 0 || index+1 >= len(report.Args) || !strings.HasPrefix(report.Args[index+1], agentDir(cfg, testPrincipal)+string(filepath.Separator)+"turn-") {
 		t.Errorf("system prompt is not passed as a file in the turn directory: %#v", report.Args)
@@ -175,6 +180,18 @@ func TestProcessConfigurationAndSessionContinuity(t *testing.T) {
 			t.Errorf("session %s: response=%q err=%v", tc.session, result.Response, err)
 		}
 	}
+	if path := sessionFile(t, cfg, "session-one"); path != opened {
+		t.Errorf("second turn used %s, want the first turn's file %s", path, opened)
+	}
+	if got := flagValue(t, readReport(t, cfg, testPrincipal, "session-one").Args, "--session"); got != opened {
+		t.Errorf("--session on the second turn = %q, want %q", got, opened)
+	}
+	for _, message := range []string{"remember amber", "recall"} {
+		if count := userMessages(t, cfg, "session-one", message); count != 1 {
+			t.Errorf("session holds %q %d times, want once", message, count)
+		}
+	}
+	assertNewSession(t, cfg, opened, "session-one")
 }
 
 func TestPromptCarriesImages(t *testing.T) {

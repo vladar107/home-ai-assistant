@@ -997,7 +997,10 @@ A turn that hears nothing from Pi for 45 seconds before any tool call or
 reply text is stopped, its model call ending as `stalled`, and run once more
 on its restored session. A silence after that point waits for the turn's own
 deadline. Both are counted in `home_agent_model_stalls` by outcome
-(`retried_ok`, `retried_failed`, `not_retried`) and log `pi.turn.stalled`.
+(`retried_ok`, `retried_failed`, `not_retried`) and log `pi.turn.stalled` with
+the run's `kind` and `pi_started`: false means Pi never got as far as answering
+its first command (a slow disk or host), true that it went silent later, usually
+waiting for the provider.
 `home_agent_model_processes` shows how many Pi processes are running and how
 many are waiting for one of the 5 slots, by `kind` and `state` (`running`,
 `waiting`). The kinds are `chat` for chat turns, `task` for background tasks

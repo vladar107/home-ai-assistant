@@ -3,6 +3,7 @@ package pi_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -26,6 +27,43 @@ func sessionFile(t *testing.T, cfg pi.Config, session string) string {
 		t.Fatalf("session files = %v, %v", paths, err)
 	}
 	return paths[0]
+}
+
+// Pi 1.10.0 takes the session's ID and working directory from this line.
+func assertNewSession(t *testing.T, cfg pi.Config, path, session string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("session file: info=%v err=%v, want mode 0600", info, err)
+	}
+	contents := readFile(t, path)
+	if count := strings.Count(contents, `"type":"session"`); count != 1 {
+		t.Errorf("session file holds %d headers, want one: %s", count, contents)
+	}
+	first, _, _ := strings.Cut(contents, "\n")
+	var header struct {
+		Type      string
+		Version   int
+		ID        string
+		Timestamp time.Time
+		CWD       string
+	}
+	if err := json.Unmarshal([]byte(first), &header); err != nil {
+		t.Fatalf("session header %q: %v", first, err)
+	}
+	if header.Type != "session" || header.Version != 3 || header.ID != session {
+		t.Errorf("session header = %s, want a version 3 session %s", first, session)
+	}
+	if age := time.Since(header.Timestamp); age < -time.Second || age > time.Minute {
+		t.Errorf("session header timestamp = %v, want the time of the turn", header.Timestamp)
+	}
+	if want := filepath.Join(agentDir(cfg, testPrincipal), "workspace"); header.CWD != want {
+		t.Errorf("session header cwd = %q, want %q", header.CWD, want)
+	}
+	stamp := strings.TrimSuffix(filepath.Base(path), "_"+session+".jsonl")
+	if named, err := time.Parse("2006-01-02T15-04-05", stamp[:min(len(stamp), 19)]); err != nil || !named.Equal(header.Timestamp.UTC().Truncate(time.Second)) {
+		t.Errorf("session file %s is not named after its time %v", filepath.Base(path), header.Timestamp)
+	}
 }
 
 func readFile(t *testing.T, path string) string {
@@ -101,6 +139,73 @@ func TestForgetImagesKeepsTheConversationResumable(t *testing.T) {
 	}
 	if sessionFile(t, cfg, "photo-session") != path {
 		t.Fatal("the resumed turn did not continue the stripped file")
+	}
+}
+
+func TestSessionFileThatPiCannotResumeIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	const session = "unresumable"
+	header := func(id, cwd string) string {
+		return `{"type":"session","version":3,"id":"` + id + `","timestamp":"2026-01-01T00:00:00Z","cwd":"` + cwd + `"}`
+	}
+	const message = `{"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"earlier"}}` + "\n"
+	for _, tc := range []struct {
+		name     string
+		contents func(t *testing.T, workspace string) string
+	}{
+		{"another working directory", func(t *testing.T, _ string) string { return header(session, t.TempDir()) + "\n" + message }},
+		{"missing working directory", func(t *testing.T, _ string) string {
+			return header(session, filepath.Join(t.TempDir(), "gone")) + "\n" + message
+		}},
+		{"no working directory", func(*testing.T, string) string { return header(session, "") + "\n" + message }},
+		{"another ID", func(_ *testing.T, workspace string) string { return header("other", workspace) + "\n" + message }},
+		{"no header", func(*testing.T, string) string { return message }},
+		{"malformed header", func(*testing.T, string) string { return `{"type":"session","ver` + "\n" + message }},
+		{"header with a message on its line", func(_ *testing.T, workspace string) string { return header(session, workspace) + message }},
+		{"empty", func(*testing.T, string) string { return "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config(t)
+			r := newRuntime(t, cfg)
+			// The first turn of another session creates the principal's directories.
+			if _, err := r.Run(context.Background(), request("neighbour", "hello"), &eventSink{}); err != nil {
+				t.Fatal(err)
+			}
+			contents := tc.contents(t, filepath.Join(agentDir(cfg, testPrincipal), "workspace"))
+			old := filepath.Join(sessionDir(cfg, testPrincipal), "2026-01-01T00-00-00-000Z_"+session+".jsonl")
+			if err := os.WriteFile(old, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var opened string
+			for i, text := range []string{"remember amber", "recall"} {
+				if _, err := r.Run(context.Background(), request(session, text), &eventSink{}); err != nil {
+					t.Fatal(err)
+				}
+				path := flagValue(t, readReport(t, cfg, testPrincipal, session).Args, "--session")
+				if path == old {
+					t.Fatalf("turn %d resumed the unusable file", i+1)
+				}
+				if i > 0 && path != opened {
+					t.Errorf("turn %d opened %s, want the session's new file %s", i+1, path, opened)
+				}
+				opened = path
+			}
+			assertNewSession(t, cfg, opened, session)
+			recorded := readFile(t, opened)
+			for _, text := range []string{"remember amber", "recall"} {
+				if strings.Count(recorded, `"content":"`+text+`"`) != 1 {
+					t.Errorf("new session file does not hold %q once: %s", text, recorded)
+				}
+			}
+			if after := readFile(t, old); after != contents {
+				t.Errorf("old session file changed from %q to %q", contents, after)
+			}
+			paths, err := filepath.Glob(filepath.Join(sessionDir(cfg, testPrincipal), "*_"+session+".jsonl"))
+			if err != nil || len(paths) != 2 {
+				t.Errorf("session files = %v, %v, want the old and one new", paths, err)
+			}
+		})
 	}
 }
 

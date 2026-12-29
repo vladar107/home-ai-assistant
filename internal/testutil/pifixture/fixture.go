@@ -167,6 +167,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Session files are named <time>_<session ID>.jsonl.
+	_, sessionID, _ := strings.Cut(strings.TrimSuffix(filepath.Base(args["--session"]), ".jsonl"), "_")
 	report := Report{Args: os.Args[1:], Environment: os.Environ(), Directory: directory, PID: os.Getpid(), PromptID: prompt.ID, Message: prompt.Message, Images: prompt.Images, Commands: before}
 	report.SystemPrompt = args["--system-prompt"]
 	if info, err := os.Stat(report.SystemPrompt); err == nil && info.Mode().IsRegular() {
@@ -202,7 +204,7 @@ func run() error {
 			return err
 		}
 		// The relay scenario rewrites the report while a test may read it, so it is replaced whole.
-		path := ReportPath(args["--session-dir"], args["--session-id"])
+		path := ReportPath(args["--session-dir"], sessionID)
 		if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
 			return err
 		}
@@ -299,7 +301,7 @@ func run() error {
 		if isError {
 			text = "error: " + text
 		}
-		if err := recordExchange(args["--session-dir"], args["--session-id"], directory, prompt.Message, nil, text); err != nil {
+		if err := recordExchange(args["--session"], prompt.Message, nil, text); err != nil {
 			return err
 		}
 		for runes := []rune(text); len(runes) > 0; {
@@ -387,6 +389,17 @@ func run() error {
 		settle()
 		_, err = io.Copy(io.Discard, os.Stdin)
 		return err
+	}
+	if prompt.Message == "fixture:never-start-once" {
+		marker := filepath.Join(args["--session-dir"], sessionID+".stalled")
+		if _, statErr := os.Stat(marker); statErr != nil {
+			if err := os.WriteFile(marker, nil, 0o600); err != nil {
+				return err
+			}
+			for {
+				time.Sleep(time.Hour)
+			}
+		}
 	}
 	// Pi answers get_available_models with every model it can use, of every provider.
 	for range before {
@@ -540,13 +553,20 @@ func run() error {
 		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
 		delta("found: synthetic search answer")
 		settle()
+	case "fixture:never-start-once":
+		if err := recordExchange(args["--session"], prompt.Message, nil, "recovered"); err != nil {
+			return err
+		}
+		ack()
+		delta("recovered")
+		settle()
 	case "fixture:stall-once":
-		marker := filepath.Join(args["--session-dir"], args["--session-id"]+".stalled")
+		marker := filepath.Join(args["--session-dir"], sessionID+".stalled")
 		if _, statErr := os.Stat(marker); statErr != nil {
 			if err := os.WriteFile(marker, nil, 0o600); err != nil {
 				return err
 			}
-			if err := recordExchange(args["--session-dir"], args["--session-id"], directory, prompt.Message, nil, ""); err != nil {
+			if err := recordExchange(args["--session"], prompt.Message, nil, ""); err != nil {
 				return err
 			}
 			ack()
@@ -554,14 +574,14 @@ func run() error {
 				time.Sleep(time.Hour)
 			}
 		}
-		if err := recordExchange(args["--session-dir"], args["--session-id"], directory, prompt.Message, nil, "recovered"); err != nil {
+		if err := recordExchange(args["--session"], prompt.Message, nil, "recovered"); err != nil {
 			return err
 		}
 		ack()
 		delta("recovered")
 		settle()
 	case "fixture:stall-after-tool":
-		starts, err := os.OpenFile(filepath.Join(args["--session-dir"], args["--session-id"]+".starts"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		starts, err := os.OpenFile(filepath.Join(args["--session-dir"], sessionID+".starts"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 		if err != nil {
 			return err
 		}
@@ -574,7 +594,7 @@ func run() error {
 			time.Sleep(time.Hour)
 		}
 	case "fixture:stall-after-load":
-		starts := filepath.Join(args["--session-dir"], args["--session-id"]+".starts")
+		starts := filepath.Join(args["--session-dir"], sessionID+".starts")
 		previous, _ := os.ReadFile(starts)
 		if err := os.WriteFile(starts, append(previous, 'x'), 0o600); err != nil {
 			return err
@@ -684,7 +704,7 @@ func run() error {
 		}
 		fmt.Fprint(os.Stdout, batch.String())
 	default:
-		sessionFile := filepath.Join(args["--session-dir"], args["--session-id"]+".history")
+		sessionFile := filepath.Join(args["--session-dir"], sessionID+".history")
 		answer := "reply: " + prompt.Message
 		if strings.HasPrefix(prompt.Message, "remember ") {
 			value := strings.TrimPrefix(prompt.Message, "remember ")
@@ -703,7 +723,7 @@ func run() error {
 				return err
 			}
 		}
-		if err := recordExchange(args["--session-dir"], args["--session-id"], directory, prompt.Message, prompt.Images, answer); err != nil {
+		if err := recordExchange(args["--session"], prompt.Message, prompt.Images, answer); err != nil {
 			return err
 		}
 		ack()
@@ -798,38 +818,22 @@ func runWithoutSession(args map[string]string) error {
 	}
 }
 
-// Pi 1.10.0 resumes a session file only when its header records the same working directory.
-func recordExchange(sessionDir, sessionID, cwd, message string, images []Image, answer string) error {
-	matches, err := filepath.Glob(filepath.Join(sessionDir, "*_"+sessionID+".jsonl"))
+func recordExchange(path, message string, images []Image, answer string) error {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
-	var path, parent string
-	var lines []any
-	for _, match := range matches {
-		data, err := os.ReadFile(match)
-		if err != nil {
-			return err
-		}
-		entries := strings.Split(strings.TrimSpace(string(data)), "\n")
-		var header struct {
-			CWD string `json:"cwd"`
-		}
-		var last struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal([]byte(entries[0]), &header) != nil || header.CWD != cwd {
-			continue
-		}
-		_ = json.Unmarshal([]byte(entries[len(entries)-1]), &last)
-		path, parent = match, last.ID
-		break
+	entries := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var last struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
 	}
-	if path == "" {
-		stamp := strings.NewReplacer(":", "-", ".", "-").Replace(now.Format("2006-01-02T15:04:05.000Z"))
-		path = filepath.Join(sessionDir, stamp+"_"+sessionID+".jsonl")
-		lines = append(lines, map[string]any{"type": "session", "version": 3, "id": sessionID, "timestamp": now.Format(time.RFC3339Nano), "cwd": cwd})
+	_ = json.Unmarshal([]byte(entries[len(entries)-1]), &last)
+	var lines []any
+	var parent string
+	if last.Type != "session" {
+		parent = last.ID
 	}
 	userID, assistantID := fmt.Sprintf("u%07d", now.UnixNano()%1e7), fmt.Sprintf("a%07d", now.UnixNano()%1e7)
 	var parentID any

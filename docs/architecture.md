@@ -842,6 +842,12 @@ never counts toward the stall timer. Pi receives the system prompt, with the use
 memory and jobs, through a `0600` file in a per-turn directory, never on its
 command line.
 
+The application finds a session's file by its name and passes Pi the path. For a
+new session, or one whose file was recorded for another working directory, it
+first creates the file with its header line. Pi is never given only the session
+ID: it would open every session file of the user to look for it, which on a cold
+disk outlasts the stall timer.
+
 ### Quiet runs and Heads-up
 
 A model-turn run whose reply is only `[nothing-to-add]` ends as `skipped` with

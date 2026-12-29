@@ -241,7 +241,7 @@ func TestRefreshModelsSavesWhatPiOffersWithoutASession(t *testing.T) {
 	want := []string{"--no-session"}
 	for i := 0; i < len(turn.Args); i++ {
 		switch turn.Args[i] {
-		case "--session-id", "--session-dir", "--system-prompt":
+		case "--session", "--session-dir", "--system-prompt":
 			i++
 		default:
 			want = append(want, turn.Args[i])
