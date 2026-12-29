@@ -59,6 +59,7 @@ func TestMigrationIntegrationSwitchesKeepsEachUsersState(t *testing.T) {
 		{web.Switch, true, false},
 		{bus.Switch, true, false},
 		{judgment.OptInSwitch, true, false},
+		{judgment.PhotoSwitch, false, false},
 	} {
 		for principal, on := range map[string]bool{"alice": want.alice, "bob": want.bob} {
 			if enabled, err := switches.Enabled(ctx, principal, want.sw); err != nil || enabled != on {

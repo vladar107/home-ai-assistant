@@ -30,6 +30,7 @@ var privacyOrder = []string{
 	grafanaSectionPrefix,
 	memorySectionPrefix,
 	typeSafeSectionPrefix,
+	photoCheckSectionPrefix,
 	widgetSectionPrefix,
 	parcelsSectionPrefix,
 }

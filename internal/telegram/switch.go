@@ -25,8 +25,6 @@ type SwitchPage struct {
 	HelpTopic   string
 	PrivacyLine locale.Text
 	PrivacyMore []locale.Text
-	// Unset says on or off.
-	SummaryOn, SummaryOff locale.Text
 }
 
 type SwitchDetails interface {
@@ -65,13 +63,7 @@ func (s switchSection) summary(ctx context.Context, principalID string) (setting
 	if err != nil {
 		return settingsSummary{}, err
 	}
-	state := stateOf(ctx, enabled)
-	if page := s.settings.Page; enabled && page.SummaryOn != (locale.Text{}) {
-		state = page.SummaryOn.Format(ctx)
-	} else if !enabled && page.SummaryOff != (locale.Text{}) {
-		state = page.SummaryOff.Format(ctx)
-	}
-	summary := settingsSummary{name: s.settings.Page.Name.Format(ctx), state: state}
+	summary := settingsSummary{name: s.settings.Page.Name.Format(ctx), state: stateOf(ctx, enabled)}
 	if s.settings.Details != nil {
 		if _, attention := s.settings.Details.Details(ctx); enabled {
 			summary.attention = attention

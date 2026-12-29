@@ -41,6 +41,8 @@ type Incoming struct {
 	FileName string
 	MimeType string
 	Data     []byte
+	// Passed on from another chat, so usually someone else's.
+	Forwarded bool
 }
 
 type Record struct {

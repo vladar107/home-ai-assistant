@@ -163,7 +163,7 @@ func TestEverySettingsPageReadsInRussianWithTheSameButtons(t *testing.T) {
 	}
 	if !strings.Contains(russian["root"].text, "Язык: русский") || !strings.Contains(russian["tools"].text, "Разбор почты: выключен") ||
 		!strings.Contains(russian["tools"].text, "Оповещения: выключены") || !strings.Contains(russian["events"].text, "Источники событий позволяют") ||
-		!strings.Contains(russian["safety"].text, "Проверки безопасности (TypeSafe): выключены") || !strings.Contains(russian["widgets"].text, "Виджеты: выключены") ||
+		!strings.Contains(russian["safety"].text, "Проверки безопасности (TypeSafe): выключены") || !strings.Contains(russian["safety"].text, "Проверка фото (TypeSafe): выключена") || !strings.Contains(russian["widgets"].text, "Виджеты: выключены") ||
 		!strings.Contains(russian["services"].text, "Сервисы вне дома") || !strings.Contains(russian["memory"].text, "Память: включена") {
 		t.Fatalf("a distinctive phrase is missing from the Russian pages: %v", russian)
 	}

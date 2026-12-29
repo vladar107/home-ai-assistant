@@ -41,6 +41,7 @@ func TestUnconfiguredIntegrationsAreHidden(t *testing.T) {
 		{"home", []string{"Home"}, []string{homeAssistantSectionPrefix + ":", "nav:home"}, []string{"ha_"}},
 		{"monitoring", []string{"Monitoring", "Grafana"}, []string{grafanaSectionPrefix + ":", "nav:monitoring"}, []string{"grafana_"}},
 		{"TypeSafe", []string{"TypeSafe", "Safety"}, []string{typeSafeSectionPrefix + ":", "nav:safety"}, nil},
+		{"photo checks", []string{"Photo"}, []string{photoCheckSectionPrefix + ":"}, nil},
 	} {
 		for _, label := range hidden.labels {
 			if strings.Contains(text, label) {

@@ -344,6 +344,11 @@ type SafetyChecks interface {
 	JudgmentsEnabled(ctx context.Context, principalID string) (bool, error)
 }
 
+// Runs beside the turn, which neither waits for it nor learns its result.
+type PhotoChecks interface {
+	ScreenPhotos(ctx context.Context, principalID, requestID string, photos [][]byte)
+}
+
 // Failures are logged, never retried with the reply.
 type FollowUp interface {
 	AfterDelivery(ctx context.Context, principalID string, chatID int64) error
@@ -527,6 +532,8 @@ type Config struct {
 	ToolHint    ToolHinter
 	// nil labels every turn "unavailable".
 	SafetyChecks SafetyChecks
+	// nil checks no forwarded photo.
+	PhotoChecks PhotoChecks
 	// nil leaves replies text only.
 	Cards  Cards
 	Photos PhotoDeliverer

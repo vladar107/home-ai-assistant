@@ -169,6 +169,7 @@ var sectionOrder = []string{
 	busSectionPrefix,
 	headsUpSectionPrefix,
 	typeSafeSectionPrefix,
+	photoCheckSectionPrefix,
 	widgetSectionPrefix,
 	locationSectionPrefix,
 	grafanaSectionPrefix,
@@ -195,7 +196,7 @@ var settingsGroups = []settingsGroup{
 	{id: "monitoring", title: locale.T("Monitoring", "Мониторинг"), inline: true, members: []string{grafanaSectionPrefix}},
 	{id: "events", title: locale.T("Events", "События"), inline: true, members: []string{eventsSectionPrefix}},
 	{id: "widgets", title: locale.T("Widgets", "Виджеты"), inline: true, members: []string{widgetSectionPrefix}},
-	{id: "safety", title: locale.T("Safety & privacy", "Безопасность и приватность"), inline: true, members: []string{typeSafeSectionPrefix}},
+	{id: "safety", title: locale.T("Safety & privacy", "Безопасность и приватность"), inline: true, members: []string{typeSafeSectionPrefix, photoCheckSectionPrefix}},
 }
 
 func (g settingsGroup) titleIn(ctx context.Context) string {

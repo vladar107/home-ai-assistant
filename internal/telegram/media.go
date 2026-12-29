@@ -145,6 +145,7 @@ func (s *Service) fetchMedia(ctx context.Context, message *Message) ([]attachmen
 		if err != nil || refusal != "" {
 			return nil, item.name, refusal, err
 		}
+		file.Forwarded = message.Forwarded()
 		files = append(files, file)
 	}
 	return files, "", "", nil

@@ -129,7 +129,7 @@ flowchart TB
     task["<b>task</b><br/>background sub-agents<br/>beside the chat"]
     watch["<b>watch</b><br/>windowed checks in code<br/>or model turns, alerts on change"]
     routes["<b>routes</b><br/>saved journeys,<br/>checked leg by leg in code"]
-    judgment["<b>judgment</b><br/>TypeSafe screening, intent checks,<br/>tool hints (opt-in)"]
+    judgment["<b>judgment</b><br/>TypeSafe screening, intent checks,<br/>tool hints, photo checks (opt-in)"]
     searchcheck["<b>searchcheck</b><br/>per-query web search checks"]
     exposure["<b>exposure</b><br/>which conversations read<br/>outside content"]
     turnstate["<b>turnstate</b><br/>recent messages and trust<br/>per tab, memory-only"]
@@ -2757,6 +2757,18 @@ and no network.
   Confirm. When `route_check` is offered, the hint also sends the names and
   weekdays of the user's saved routes, redacted like the message, and never
   their legs, stations, stops, lines, or departures.
+- **Photo checks.** A trial in shadow mode with its own per-user switch, off by
+  default and independent of the safety checks. Each JPEG or PNG a user forwards
+  goes to TypeSafe with the screener's two questions. A photo cannot be
+  redacted, so everything in it is sent; only its metadata is dropped. A photo
+  sent without forwarding never goes, and nothing is sent from a conversation
+  marked private; the switch and the mark are read before each photo. The check
+  runs beside the turn from the moment the message is queued. Its result is
+  logged and counted, and never reaches the turn, the reply, or the suspicion
+  mark. `judgment.photo.completed` has the scores, the latency, the input
+  tokens, and the sizes, never the photo or its file name. These calls stay out
+  of `home_agent.judgment.requests`, which an alert watches for a total failure
+  of the text checks.
 - **Home Assistant scope.** One household token from a dedicated non-admin Home
   Assistant user. Assist's MCP tools reach only the entities exposed to it.
   `ha_devices` and `ha_service_call` reach every other entity by default, one entity

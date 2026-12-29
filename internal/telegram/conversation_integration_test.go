@@ -221,6 +221,7 @@ type harnessOptions struct {
 	typingInterval, draftDelay, draftInterval time.Duration
 	topics                                    bool
 	typeSafe                                  bool
+	typeSafeURL                               string
 	events                                    bool
 	eventBodyTimeout, eventAssessTimeout      time.Duration
 	mcp                                       []config.MCPServer
@@ -548,7 +549,7 @@ func (h *conversationHarness) wiringInputs(t *testing.T, runtime agentruntime.Ag
 		in.Core.EventBodyTimeout, in.Core.EventAssessTimeout = options.eventBodyTimeout, options.eventAssessTimeout
 	}
 	if options.typeSafe {
-		in.Core.TypeSafe = judgment.Config{APIKey: "test-key", Endpoint: "http://127.0.0.1:1/judge"}
+		in.Core.TypeSafe = judgment.Config{APIKey: "test-key", Endpoint: cmp.Or(options.typeSafeURL, "http://127.0.0.1:1/judge")}
 	}
 	if options.locations {
 		in.Core.Location = &wiring.LocationConfig{

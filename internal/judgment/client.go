@@ -121,11 +121,15 @@ type answer struct {
 type response struct {
 	Model   string            `json:"model"`
 	Answers map[string]answer `json:"answers"`
+	Usage   struct {
+		InputTokens int64 `json:"input_tokens"`
+	} `json:"usage"`
 }
 
 type Answers struct {
-	model   string
-	answers map[string]answer
+	model       string
+	answers     map[string]answer
+	inputTokens int64
 }
 
 func (a Answers) Model() string { return a.model }
@@ -182,10 +186,13 @@ func (c *Client) ask(ctx context.Context, state map[string]Redacted, questions m
 	if err != nil {
 		return Answers{}, fmt.Errorf("build judgment request: %w", err)
 	}
-	httpRequest.Header.Set("Authorization", "Bearer "+c.apiKey)
 	httpRequest.Header.Set("Content-Type", "application/json")
+	return c.send(c.httpClient, httpRequest, questions)
+}
 
-	httpResponse, err := c.httpClient.Do(httpRequest)
+func (c *Client) send(httpClient *http.Client, httpRequest *http.Request, questions map[string]Question) (Answers, error) {
+	httpRequest.Header.Set("Authorization", "Bearer "+c.apiKey)
+	httpResponse, err := httpClient.Do(httpRequest)
 	if err != nil {
 		return Answers{}, fmt.Errorf("send judgment request: %w", unwrapURLError(err))
 	}
@@ -203,7 +210,7 @@ func (c *Client) ask(ctx context.Context, state map[string]Redacted, questions m
 	if err != nil {
 		return Answers{}, err
 	}
-	return Answers{model: decoded.Model, answers: validated}, nil
+	return Answers{model: decoded.Model, answers: validated, inputTokens: decoded.Usage.InputTokens}, nil
 }
 
 func validateAnswers(questions map[string]Question, answers map[string]answer) (map[string]answer, error) {

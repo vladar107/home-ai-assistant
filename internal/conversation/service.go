@@ -290,6 +290,7 @@ func (s *Service) Enqueue(ctx context.Context, input EnqueueInput) error {
 	}
 	if result.Created {
 		s.leaveSession(ctx, input.PrincipalID, result.SwitchedFrom)
+		s.startPhotoChecks(input, requestID)
 	}
 	if result.Created && !result.Request.ResumedFrom.IsZero() {
 		s.telemetry.RecordConversationResume(ctx, input.PrincipalID, "reply")
@@ -298,6 +299,29 @@ func (s *Service) Enqueue(ctx context.Context, input EnqueueInput) error {
 		s.notify(result.Request.Lane())
 	}
 	return nil
+}
+
+func (s *Service) startPhotoChecks(input EnqueueInput, requestID string) {
+	if s.config.PhotoChecks == nil {
+		return
+	}
+	var photos [][]byte
+	for _, file := range input.Attachments {
+		if file.Forwarded && file.Kind == attachment.KindImage {
+			photos = append(photos, file.Data)
+		}
+	}
+	if len(photos) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.cancel == nil {
+		return
+	}
+	// Capturing input would keep every other file of the message in memory.
+	ctx, principalID := s.ctx, input.PrincipalID
+	s.wg.Go(func() { s.config.PhotoChecks.ScreenPhotos(ctx, principalID, requestID, photos) })
 }
 
 func (s *Service) Cancel(ctx context.Context, lane Lane) (bool, error) {

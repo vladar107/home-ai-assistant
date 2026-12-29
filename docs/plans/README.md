@@ -220,6 +220,7 @@ plan that links back to the earlier record.
 | 0208 | [MCP tools by default, confirmation for changes](0208-mcp-tools-by-default.md) | done |
 | 0209 | [A comment and what is forwarded with it are one turn](0209-forwards-and-comments-are-one-turn.md) | done |
 | 0210 | [Jev 1.16 and rechecked thresholds](0210-jev-1-16.md) | done |
+| 0211 | [Photo checks in shadow mode](0211-photo-checks-in-shadow.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

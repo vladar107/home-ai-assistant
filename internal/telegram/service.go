@@ -1648,7 +1648,7 @@ func (s *Service) sendCommandReply(
 	if len(keyboard) > 0 {
 		err = s.client.SendKeyboard(ctx, message.Chat.ID, message.MessageID, reply, keyboard)
 	} else {
-		err = s.client.SendReply(ctx, message.Chat.ID, message.MessageID, reply)
+		err = s.sendReplyChunks(ctx, message.Chat.ID, message.MessageID, reply)
 	}
 	if err != nil {
 		if isPermanentAPIError(err) {

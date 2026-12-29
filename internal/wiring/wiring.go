@@ -587,6 +587,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 	}
 	var toolHint conversation.ToolHinter
 	var safetyChecks conversation.SafetyChecks
+	var photoChecks conversation.PhotoChecks
 	if in.Core.TypeSafe.APIKey != "" {
 		registry := turnstate.New(nil)
 		broker.SetExposure(registry)
@@ -608,8 +609,11 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 		searchChecks.SetJudge(judgment.NewSearchJudge(judge, typeSafe, registry, registry))
 		toolHint = judgment.NewToolHinter(judge, typeSafe, hintRoutes{repository: in.Store})
 		safetyChecks = typeSafe
-		if err := a.register(ctx, Connector{Switch: &SwitchSettings{Switch: judgment.OptInSwitch}}); err != nil {
-			return err
+		photoChecks = judgment.NewPhotoScreener(judge, judgment.NewPhotoOptIn(switches), exposures)
+		for _, optIn := range []integration.Switch{judgment.OptInSwitch, judgment.PhotoSwitch} {
+			if err := a.register(ctx, Connector{Switch: &SwitchSettings{Switch: optIn}}); err != nil {
+				return err
+			}
 		}
 	}
 	var trains transit.Trips
@@ -851,6 +855,7 @@ func (a *Assembly) buildCore(ctx context.Context) error {
 			Recent:             recent,
 			ToolHint:           toolHint,
 			SafetyChecks:       safetyChecks,
+			PhotoChecks:        photoChecks,
 			Now:                in.Core.Now,
 			Memory:             memoryService,
 			Exposure:           exposures,

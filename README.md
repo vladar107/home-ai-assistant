@@ -414,6 +414,8 @@ borrowed between users.
   can be as short as "report today's route". `/jobs` lists and deletes them.
 - **Safety checks.** Optional, per-user TypeSafe screening of outside content,
   approvals, and tool choice.
+- **Photo checks.** Optional and separate: forwarded photos are screened by
+  TypeSafe for instructions to the assistant. A trial that only records results.
 
 ## Quick start
 
