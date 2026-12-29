@@ -4,7 +4,7 @@
 # and UPSTREAM_SHA256 together, in their own commit, after reading the upstream diff.
 ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 
 FROM ${PYTHON_IMAGE} AS build
 ARG UPSTREAM_SHA=6a0232681c2db2e42c9095e140ec420f74652ae3
