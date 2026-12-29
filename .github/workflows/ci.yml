@@ -69,8 +69,9 @@ jobs:
           esac
           (( ${#packages[@]} ))
           set +e
-          # Checking the generated SQLite code for races takes most of the run's time.
-          go test -race -gcflags='modernc.org/...=-race=false' -timeout 30m "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
+          # Checking the generated SQLite code for races takes most of the run's time. The driver itself
+          # stays checked: it uses sync.Map, and leaving it out causes false reports in other packages.
+          go test -race -gcflags='modernc.org/sqlite/lib=-race=false' -gcflags='modernc.org/libc/...=-race=false' -timeout 30m "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
           status=${PIPESTATUS[0]}
           set -e
           echo "reran=$(grep -cE '^ok\s+\S+\s+[0-9.]+s' "$RUNNER_TEMP/test.log" || true)" >> "$GITHUB_OUTPUT"
