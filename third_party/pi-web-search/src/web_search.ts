@@ -1,5 +1,4 @@
 import type { ExtensionContext, AgentToolUpdateCallback } from "@earendil-works/pi-coding-agent";
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import { callApiStream, getConfig } from "./api.ts";
 import { formatWebSearchResult } from "./format.ts";
@@ -16,14 +15,14 @@ export async function webSearch(
     params: WebSearchInput, 
     signal: AbortSignal,
     onUpdate: AgentToolUpdateCallback | undefined, 
-    ctx: ExtensionContext,
-    thinkingLevel?: ModelThinkingLevel
+    ctx: ExtensionContext
 ) {
     const refusal = await searchRefusal(params.query, signal);
     if (refusal) return { content: [{ type: "text", text: refusal }], details: {} };
 
-    const model = await getWebSearchModel(ctx);
-    if (!model) return missingWebSearchConfigResult(ctx);
+    const search = await getWebSearchModel(ctx);
+    if (!search) return missingWebSearchConfigResult(ctx);
+    const { model, thinkingLevel } = search;
 
     onUpdate?.({
         content: [{ type: "text", text: `Searching for "${params.query}"...` }],

@@ -4,15 +4,25 @@ package pi_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/vladar107/home-ai-assistant/internal/observability"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/runtime/pi"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 // HOME_AGENT_SMOKE_PI names the Pi binary, and HOME_AGENT_SMOKE_NODE the Node binary when Pi's
@@ -90,4 +100,99 @@ func TestRealPiStartsWithoutReadingOtherSessions(t *testing.T) {
 		}
 	}
 	assertNewSession(t, cfg, sessionFile(t, cfg, "smoke"), "smoke")
+}
+
+// The provider is a local server that answers both the conversation and the search, so Pi's own
+// loader, level clamping and tool events take part.
+func TestRealPiCountsAWebSearch(t *testing.T) {
+	var mu sync.Mutex
+	var searches []map[string]any
+	turns := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("provider request: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		text := `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg-1","delta":"synthetic answer"}`
+		item, usage := `{"type":"message","id":"msg-1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"synthetic answer","annotations":[]}]}`,
+			`{"input_tokens":30,"output_tokens":0,"total_tokens":30}`
+		if body["model"] == "search-model" {
+			searches = append(searches, body)
+			usage = `{"input_tokens":1000,"input_tokens_details":{"cached_tokens":300,"cache_write_tokens":200},"output_tokens":50,"total_tokens":1050}`
+		} else if turns++; turns == 1 {
+			item = `{"type":"function_call","id":"fc-1","call_id":"call-1","name":"web_search","arguments":"{\"query\":\"synthetic query\"}","status":"completed"}`
+			text = `{"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc-1","arguments":"{\"query\":\"synthetic query\"}"}`
+			usage = `{"input_tokens":100,"output_tokens":0,"total_tokens":100}`
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range []string{
+			`{"type":"response.created","response":{"id":"response-1","status":"in_progress"}}`,
+			`{"type":"response.output_item.added","output_index":0,"item":` + item + `}`,
+			text,
+			`{"type":"response.output_item.done","output_index":0,"item":` + item + `}`,
+			`{"type":"response.completed","response":{"id":"response-1","status":"completed","output":[` + item + `],"usage":` + usage + `}}`,
+		} {
+			_, _ = io.WriteString(w, "data: "+event+"\n\n")
+		}
+	}))
+	defer server.Close()
+
+	cfg := smokeConfig(t)
+	cfg.Provider, cfg.Model = "smoke-provider", agentruntime.ModelEffort{Model: "chat-model", Effort: "high"}
+	r := newRuntime(t, cfg)
+	reader := sdkmetric.NewManualReader()
+	telemetry, err := observability.NewWithReader(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetTelemetry(telemetry)
+	for name, contents := range map[string]string{
+		"models.json": `{"providers":{"smoke-provider":{"baseUrl":"` + server.URL + `","api":"openai-responses","apiKey":"synthetic","models":[
+			{"id":"chat-model","reasoning":true},
+			{"id":"search-model","reasoning":true,"thinkingLevelMap":{"low":null,"medium":"middling"}}]}}}`,
+		"web-search.json": `{"provider":"smoke-provider","model":"search-model"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(agentDir(cfg, testPrincipal), name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := request("smoke-search", "search for something")
+	run.Kind = agentruntime.RunChat
+	run.WebSearch = true
+	run.SearchCheck = func(context.Context, string) agentruntime.SearchDecision {
+		return agentruntime.SearchDecision{Verdict: agentruntime.SearchAllow}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	result, err := r.Run(ctx, run, &eventSink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(searches) != 1 {
+		t.Fatalf("search requests = %v, want one", searches)
+	}
+	if want := map[string]any{"effort": "middling"}; !reflect.DeepEqual(searches[0]["reasoning"], want) {
+		t.Errorf("search reasoning = %v, want %v", searches[0]["reasoning"], want)
+	}
+	if want := (agentruntime.Usage{ModelCalls: 2, PromptTokens: 130}); result.Usage != want {
+		t.Errorf("usage = %+v, want %+v", result.Usage, want)
+	}
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &collected); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{
+		"test-principal/smoke-provider/search-model/middling/chat/no/input":       500,
+		"test-principal/smoke-provider/search-model/middling/chat/no/output":      50,
+		"test-principal/smoke-provider/search-model/middling/chat/no/cache_read":  300,
+		"test-principal/smoke-provider/search-model/middling/chat/no/cache_write": 200,
+	}
+	if got := searchTokenPoints(collected); !maps.Equal(got, want) {
+		t.Errorf("search tokens = %v, want %v", got, want)
+	}
 }

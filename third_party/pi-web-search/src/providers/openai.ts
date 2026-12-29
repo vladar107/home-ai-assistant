@@ -1,5 +1,5 @@
 import type { ExtensionContext, AgentToolUpdateCallback } from "@earendil-works/pi-coding-agent";
-import { clampThinkingLevel, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { calculateCost, clampThinkingLevel, type Api, type Model, type ModelThinkingLevel, type Usage } from "@earendil-works/pi-ai";
 import { TextDecoder } from "util";
 import { getProviderKind } from "./config.ts";
 import { getAuth, getProviderSessionHeaders, type ResolvedAuth } from "./auth.ts";
@@ -99,6 +99,30 @@ function extractOpenAIUrlCitation(annotation: any): { endIndex?: number; title: 
     };
 }
 
+// Low, not upstream's "none": gpt-6-luna searched more often and used more tokens without reasoning.
+function getOpenAISearchReasoning(model: Model<Api>, thinkingLevel: ModelThinkingLevel = "low"): { effort: string } | undefined {
+    if (getProviderKind(model) === "xai" || !model.reasoning || thinkingLevel === "off") return undefined;
+    const level = clampThinkingLevel(model, thinkingLevel);
+    return level === "off" ? undefined : { effort: model.thinkingLevelMap?.[level] ?? level };
+}
+
+function toUsage(model: Model<Api>, reported: any): Usage {
+    const cacheRead = reported.input_tokens_details?.cached_tokens || 0;
+    const cacheWrite = reported.input_tokens_details?.cache_write_tokens || 0;
+    const usage: Usage = {
+        // input_tokens includes the cached and cache-write tokens.
+        input: Math.max(0, (reported.input_tokens || 0) - cacheRead - cacheWrite),
+        output: reported.output_tokens || 0,
+        cacheRead,
+        cacheWrite,
+        reasoning: reported.output_tokens_details?.reasoning_tokens || 0,
+        totalTokens: reported.total_tokens || 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    calculateCost(model, usage);
+    return usage;
+}
+
 export async function callOpenAIStream(
     ctx: ExtensionContext,
     model: Model<Api>,
@@ -146,7 +170,7 @@ export async function callOpenAIStream(
             ? [{ role: "user", content: [{ type: "input_text", text: prompt }] }]
             : isXai
                 ? [{ role: "user", content: prompt }]
-                : prompt,
+                : [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
         tools: [{ type: "web_search" }],
         ...(isCodex || isXai
             ? { include: ["web_search_call.action.sources"] }
@@ -154,15 +178,8 @@ export async function callOpenAIStream(
         stream: true,
         store: false,
     };
-    // Inherit the live session setting, clamped/mapped for the selected search
-    // model (which can differ from the conversation model). Keep provider defaults
-    // when thinking is off/unavailable; do not reintroduce an implicit "none".
-    // xAI shares this transport but does not share OpenAI's effort semantics.
-    if (!isXai && model.reasoning && thinkingLevel && thinkingLevel !== "off") {
-        const level = clampThinkingLevel(model, thinkingLevel);
-        const effort = model.thinkingLevelMap?.[level] ?? level;
-        if (level !== "off") requestBody.reasoning = { effort };
-    }
+    const reasoning = getOpenAISearchReasoning(model, thinkingLevel);
+    if (reasoning) requestBody.reasoning = reasoning;
     if (isCodex) {
         requestBody.instructions = "Answer the user's request using web search when needed.";
         requestBody.text = { verbosity: "low" };
@@ -183,6 +200,7 @@ export async function callOpenAIStream(
     }
 
     let accumulatedText = "";
+    let usage: Usage | undefined;
     const citations: Array<{ endIndex?: number; title: string; url: string }> = [];
     const nativeSearchEvents: string[] = [];
     const nativeSearchCalls: NativeSearchCallDetail[] = [];
@@ -248,6 +266,7 @@ export async function callOpenAIStream(
     };
 
     const collectFromResponse = (response: any) => {
+        if (response?.usage) usage = toUsage(model, response.usage);
         for (const item of response?.output || []) {
             collectWebSearchCall(item);
             if (item?.type !== "message") continue;
@@ -311,6 +330,8 @@ export async function callOpenAIStream(
 
     return {
         text: cited.text,
+        usage,
+        effort: reasoning?.effort,
         sources: cited.sources.length ? normalizeCitedSources(cited.sources) : derivedSources,
         providerKind: searchProvider,
         nativeSearchUsed: nativeSearchEvents.length > 0 || nativeSearchCalls.length > 0 || sanitizedSearchResults.length > 0,

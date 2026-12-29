@@ -3,11 +3,14 @@ package pi_test
 import (
 	"context"
 	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/observability"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -155,6 +158,84 @@ func TestAssistantMessagesRecordModelCallsAndTokens(t *testing.T) {
 				if tokens[kind] != count {
 					t.Errorf("tokens[%s] = %d, want %d (all: %v)", kind, tokens[kind], count, tokens)
 				}
+			}
+		})
+	}
+}
+
+func searchTokenPoints(collected metricdata.ResourceMetrics) map[string]int64 {
+	points := map[string]int64{}
+	for _, scope := range collected.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "home_agent.model.tokens" {
+				continue
+			}
+			for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				if call, _ := point.Attributes.Value("home_agent.call"); call.AsString() != "search" {
+					continue
+				}
+				var labels []string
+				for _, name := range []string{"principal", "provider", "model", "effort", "kind", "tools", "type"} {
+					value, _ := point.Attributes.Value(attribute.Key("home_agent." + name))
+					labels = append(labels, value.AsString())
+				}
+				points[strings.Join(labels, "/")] += point.Value
+			}
+		}
+	}
+	return points
+}
+
+func TestWebSearchUsageReachesOnlyTheTokenMetric(t *testing.T) {
+	t.Parallel()
+	const usage = `"usage":{"input":500,"output":50,"cacheRead":300,"cacheWrite":200,"totalTokens":1050}`
+	for _, tc := range []struct {
+		name, tool, result string
+		want               map[string]int64
+	}{
+		{"finished search", "web_search", `{"content":[],"details":{"model":"search-model","effort":"low"},` + usage + `}`, map[string]int64{
+			"test-principal/fixture-provider/search-model/low/chat/yes/input":       500,
+			"test-principal/fixture-provider/search-model/low/chat/yes/output":      50,
+			"test-principal/fixture-provider/search-model/low/chat/yes/cache_read":  300,
+			"test-principal/fixture-provider/search-model/low/chat/yes/cache_write": 200,
+		}},
+		{"no details", "web_search", `{"content":[],"usage":{"input":500}}`, map[string]int64{
+			"test-principal/fixture-provider/unknown/unknown/chat/yes/input": 500,
+		}},
+		{"details that are not an object", "web_search", `{"content":[],"details":"text","usage":{"input":500}}`, map[string]int64{
+			"test-principal/fixture-provider/unknown/unknown/chat/yes/input": 500,
+		}},
+		{"search without usage", "web_search", `{"content":[],"details":{"model":"search-model","effort":"low"}}`, map[string]int64{}},
+		{"another tool with usage", "echo_tool", `{"content":[],"details":{"model":"search-model","effort":"low"},` + usage + `}`, map[string]int64{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			result, collected, sink := runUsageTurn(t, "fixture:tool-result "+tc.tool+" "+tc.result, func(run *agentruntime.RunRequest) {
+				run.Kind = agentruntime.RunChat
+				run.Tools = toolSet(t, &echoProvider{principal: testPrincipal}, testPrincipal)
+			})
+			if got := searchTokenPoints(collected); !maps.Equal(got, tc.want) {
+				t.Errorf("search tokens = %v, want %v", got, tc.want)
+			}
+			own := tokenPointLabels(collected)
+			delete(own, "chat/yes/search")
+			if want := map[string]int64{"chat/yes/first": 100, "chat/yes/later": 30}; !maps.Equal(own, want) {
+				t.Errorf("the turn's own tokens = %v, want %v", own, want)
+			}
+			if want := (agentruntime.Usage{ModelCalls: 2, PromptTokens: 130}); result.Usage != want {
+				t.Errorf("usage = %+v, want %+v", result.Usage, want)
+			}
+			if want := (agentruntime.TokenCounts{Input: 130}); result.Tokens != want {
+				t.Errorf("tokens = %+v, want %+v", result.Tokens, want)
+			}
+			var prompts []int64
+			for _, event := range sink.events {
+				if event.Type == "model_call" {
+					prompts = append(prompts, event.Usage.PromptTokens)
+				}
+			}
+			if !slices.Equal(prompts, []int64{100, 30}) {
+				t.Errorf("model_call prompt tokens = %v, want [100 30]", prompts)
 			}
 		})
 	}

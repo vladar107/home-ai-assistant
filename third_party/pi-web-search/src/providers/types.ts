@@ -1,3 +1,5 @@
+import type { Usage } from "@earendil-works/pi-ai";
+
 export type ProviderKind = "google" | "openai" | "xai" | "anthropic" | "unsupported";
 
 export interface Source {
@@ -29,6 +31,8 @@ export interface NativeSearchCallDetail {
 
 export interface StreamResult {
     text: string;
+    usage?: Usage;
+    effort?: string;
     sources?: Source[];
     providerKind?: ProviderKind;
     nativeSearchUsed?: boolean;

@@ -130,6 +130,7 @@ function buildResultDetails(
         retrieved,
         failed: failed.length > 0 ? failed : undefined,
         model: modelId,
+        effort: result.effort,
         grounded: sources.length > 0 || (result.searchResults?.length || 0) > 0,
         resultCount: result.searchResults?.length || sources.length,
     };
@@ -145,13 +146,16 @@ export function formatWebSearchResult(result: StreamResult, options: { modelId: 
     summary = appendSourcesSection(summary, sources);
     summary = appendAdditionalResultsSection(summary, additionalResults);
 
-    return formatResult(summary, buildResultDetails(
-        result,
-        sources,
-        retrieved.length > 0 ? retrieved : undefined,
-        failed,
-        options.modelId,
-    ));
+    return {
+        ...formatResult(summary, buildResultDetails(
+            result,
+            sources,
+            retrieved.length > 0 ? retrieved : undefined,
+            failed,
+            options.modelId,
+        )),
+        ...(result.usage ? { usage: result.usage } : {}),
+    };
 }
 
 export function formatUrlContextResult(result: StreamResult, options: { modelId: string }): AgentToolResult<any> {

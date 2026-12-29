@@ -1,5 +1,5 @@
 import type { ExtensionContext, AgentToolResult } from "@earendil-works/pi-coding-agent";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,11 +7,20 @@ import { getProviderKind } from "./api.ts";
 
 // --- Model Selection ---
 
+// Pi's extension loader cannot import model-schema; keep this list exhaustive instead.
+const THINKING_LEVELS = {
+    off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true,
+} satisfies Record<ModelThinkingLevel, true>;
+
+function isWebSearchThinkingLevel(value: unknown): value is ModelThinkingLevel {
+    return typeof value === "string" && Object.hasOwn(THINKING_LEVELS, value);
+}
+
 const SUPPORTED_PROVIDERS = ["google-generative-ai", "xai", "openai-responses", "azure-openai-responses", "openai-codex-responses", "anthropic-messages"];
 
 type WebSearchModelConfig =
     | { status: "missing"; path: string; }
-    | { status: "configured"; path: string; provider: string; modelId: string; }
+    | { status: "configured"; path: string; provider: string; modelId: string; thinkingLevel?: ModelThinkingLevel; }
     | { status: "invalid"; path: string; error: string; };
 
 function isSupportedSearchModel(model: Model<Api> | undefined): model is Model<Api> {
@@ -57,7 +66,12 @@ function readWebSearchModelConfig(): WebSearchModelConfig {
         return { status: "invalid", path, error: "Missing required string field: model" };
     }
 
-    return { status: "configured", path, provider: provider.trim(), modelId: modelId.trim() };
+    const thinkingLevel: unknown = parsed.thinking;
+    if (thinkingLevel !== undefined && !isWebSearchThinkingLevel(thinkingLevel)) {
+        return { status: "invalid", path, error: `Invalid thinking level: ${JSON.stringify(thinkingLevel)}. Use one of: ${Object.keys(THINKING_LEVELS).join(", ")}` };
+    }
+
+    return { status: "configured", path, provider: provider.trim(), modelId: modelId.trim(), thinkingLevel };
 }
 
 function getAvailableSupportedModels(ctx: ExtensionContext): string[] {
@@ -76,16 +90,17 @@ export async function getModel(ctx: ExtensionContext): Promise<Model<Api> | unde
     return isSupportedSearchModel(ctx.model) ? ctx.model : undefined;
 }
 
-export async function getWebSearchModel(ctx: ExtensionContext): Promise<Model<Api> | undefined> {
+export async function getWebSearchModel(ctx: ExtensionContext): Promise<{ model: Model<Api>; thinkingLevel?: ModelThinkingLevel; } | undefined> {
     const config = readWebSearchModelConfig();
     if (config.status === "invalid") return undefined;
 
     if (config.status === "configured") {
         const model = ctx.modelRegistry.find(config.provider, config.modelId);
-        return isSupportedSearchModel(model) ? model : undefined;
+        return isSupportedSearchModel(model) ? { model, thinkingLevel: config.thinkingLevel } : undefined;
     }
 
-    return getModel(ctx);
+    const model = await getModel(ctx);
+    return model && { model };
 }
 
 // --- Error Results ---

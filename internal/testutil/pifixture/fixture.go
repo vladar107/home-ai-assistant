@@ -369,6 +369,27 @@ func run() error {
 		_, err = io.Copy(io.Discard, os.Stdin)
 		return err
 	}
+	if strings.HasPrefix(prompt.Message, "fixture:tool-result ") {
+		// One tool call between two assistant messages with usage, ending with the given result.
+		name, toolResult, _ := strings.Cut(strings.TrimPrefix(prompt.Message, "fixture:tool-result "), " ")
+		assistant := func(stopReason string, input int) {
+			emit(map[string]any{"type": "message_end", "message": map[string]any{
+				"role": "assistant", "provider": args["--provider"], "model": args["--model"], "stopReason": stopReason,
+				"usage": map[string]int{"input": input, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": input},
+			}})
+		}
+		ack()
+		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
+		assistant("toolUse", 100)
+		emit(map[string]any{"type": "tool_execution_start", "toolCallId": "call-1", "toolName": name})
+		emit(map[string]any{"type": "tool_execution_end", "toolCallId": "call-1", "toolName": name, "isError": false, "result": json.RawMessage(toolResult)})
+		emit(map[string]any{"type": "message_start", "message": map[string]string{"role": "assistant"}})
+		delta("done")
+		assistant("stop", 30)
+		settle()
+		_, err = io.Copy(io.Discard, os.Stdin)
+		return err
+	}
 	if strings.HasPrefix(prompt.Message, "fixture:search ") {
 		// The vendored extension asks the application's search check first and runs only on
 		// "allow".

@@ -25,6 +25,7 @@ func TestBusinessMetricsAreRecordedWithNormalizedLabels(t *testing.T) {
 	telemetry.RecordReplyStage(ctx, "alice", "model", time.Second)
 	telemetry.RecordModelCall(ctx, "alice", "", "m1", "high", "stop", time.Second)
 	telemetry.RecordModelTokens(ctx, "alice", "p", "m1", "high", "chat", true, true, 10, 0, 5, 0)
+	telemetry.RecordSearchTokens(ctx, "alice", "p", "m2", "", "chat", true, 0, 7, 0, 0)
 	telemetry.RecordModelTurn(ctx, "alice", "on", 2, 100, 20)
 	telemetry.RecordToolCall(ctx, "alice", "calendar", "", time.Millisecond)
 	telemetry.RecordToolCallsPerTurn(ctx, "alice", "on", 1)
@@ -77,7 +78,8 @@ func TestBusinessMetricsAreRecordedWithNormalizedLabels(t *testing.T) {
 		{"home_agent.reply.duration", map[string]string{"home_agent.principal": "alice", "home_agent.kind": "chat", "home_agent.outcome": "delivered", "home_agent.safety_checks": "unavailable"}, 1},
 		{"home_agent.reply.stage.duration", map[string]string{"home_agent.stage": "model"}, 1},
 		{"home_agent.model.call.duration", map[string]string{"home_agent.provider": "unknown", "home_agent.model": "m1", "home_agent.effort": "high", "home_agent.stop_reason": "stop"}, 1},
-		{"home_agent.model.tokens", map[string]string{"home_agent.type": "input", "home_agent.provider": "p"}, 2},
+		{"home_agent.model.tokens", map[string]string{"home_agent.type": "input", "home_agent.provider": "p"}, 3},
+		{"home_agent.model.tokens", map[string]string{"home_agent.type": "output", "home_agent.principal": "alice", "home_agent.provider": "p", "home_agent.model": "m2", "home_agent.effort": "unknown", "home_agent.kind": "chat", "home_agent.tools": "yes", "home_agent.call": "search"}, 3},
 		{"home_agent.model.calls_per_turn", map[string]string{"home_agent.safety_checks": "on"}, 1},
 		{"home_agent.model.turn_tokens", map[string]string{"home_agent.direction": "prompt"}, 2},
 		{"home_agent.tool.calls", map[string]string{"home_agent.tool": "calendar", "home_agent.outcome": "unknown", "home_agent.principal": "alice"}, 1},

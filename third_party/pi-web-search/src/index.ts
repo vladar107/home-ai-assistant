@@ -11,7 +11,7 @@ export default function (pi: ExtensionAPI) {
         description: "Search the web using the current supported provider (Google Gemini, xAI Grok, OpenAI, Anthropic, or OpenCode Zen/Go).",
         parameters: WebSearchSchema,
         execute: (id, params, signal = new AbortController().signal, onUpdate, ctx): Promise<AgentToolResult<any>> =>
-            webSearch(id, params, signal, onUpdate, ctx, pi.getThinkingLevel()),
+            webSearch(id, params, signal, onUpdate, ctx),
         renderCall(args, theme) {
             const query = args.query || "…";
             return new Text(

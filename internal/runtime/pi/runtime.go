@@ -33,6 +33,7 @@ const (
 	defaultStallTimeout = 45 * time.Second
 	turnDirectoryPrefix = "turn-"
 	systemPromptFile    = "system-prompt.md"
+	webSearchTool       = "web_search"
 )
 
 // lockdownFlags keep Pi from loading anything of its own beside what the command line names.
@@ -83,6 +84,7 @@ type Runtime struct {
 type Telemetry interface {
 	RecordModelCall(ctx context.Context, principal, provider, model, effort, stopReason string, duration time.Duration)
 	RecordModelTokens(ctx context.Context, principal, provider, model, effort, kind string, tools, firstCall bool, input, output, cacheRead, cacheWrite int64)
+	RecordSearchTokens(ctx context.Context, principal, provider, model, effort, kind string, tools bool, input, output, cacheRead, cacheWrite int64)
 	// The first function records one Pi retry by category, and the second ends the call with its
 	// outcome.
 	StartModelCall(ctx context.Context, principal string) (context.Context, func(string), func(string))
@@ -646,6 +648,8 @@ type rpcToolResult struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"content"`
+	Details json.RawMessage `json:"details"`
+	Usage   *rpcUsage       `json:"usage"`
 }
 
 func (r *rpcToolResult) text() string {
@@ -1023,6 +1027,9 @@ func (s *turnState) consume(ctx context.Context, event rpcEvent) (bool, error) {
 			return false, fmt.Errorf("Pi runtime emitted a tool event while tools are disabled")
 		}
 		if event.Type == "tool_execution_end" {
+			if event.ToolName == webSearchTool {
+				s.recordSearchTokens(ctx, event.Result)
+			}
 			if err := s.sink.Emit(ctx, agentruntime.Event{Type: "tool_result", Tool: event.ToolName, Text: event.Result.text(), CallID: event.ToolCallID, IsError: event.IsError}); err != nil {
 				return false, fmt.Errorf("emit Pi runtime event: %w", err)
 			}
@@ -1068,6 +1075,21 @@ func (s *turnState) recordAssistantMessage(ctx context.Context, message *rpcMess
 	if message.StopReason != "error" && message.StopReason != "aborted" {
 		s.completedCalls++
 	}
+}
+
+// A search is a provider request of its own, outside the turn's model calls, so its tokens reach
+// only the metric and not the turn's usage or a task's progress.
+func (s *turnState) recordSearchTokens(ctx context.Context, result *rpcToolResult) {
+	if s.telemetry == nil || result == nil || result.Usage == nil {
+		return
+	}
+	var details struct {
+		Model  string `json:"model"`
+		Effort string `json:"effort"`
+	}
+	_ = json.Unmarshal(result.Details, &details)
+	usage := result.Usage
+	s.telemetry.RecordSearchTokens(ctx, s.principal, s.provider, details.Model, details.Effort, s.kind, s.tools, usage.Input, usage.Output, usage.CacheRead, usage.CacheWrite)
 }
 
 func messageUsage(message *rpcMessage) agentruntime.Usage {

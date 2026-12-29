@@ -773,12 +773,21 @@ func (t *Telemetry) RecordModelProcesses(ctx context.Context, kind, state string
 }
 
 func (t *Telemetry) RecordModelTokens(ctx context.Context, principal, provider, model, effort, kind string, tools, firstCall bool, input, output, cacheRead, cacheWrite int64) {
-	toolsLabel, call := "no", "later"
-	if tools {
-		toolsLabel = "yes"
-	}
+	call := "later"
 	if firstCall {
 		call = "first"
+	}
+	t.addModelTokens(ctx, principal, provider, model, effort, kind, call, tools, input, output, cacheRead, cacheWrite)
+}
+
+func (t *Telemetry) RecordSearchTokens(ctx context.Context, principal, provider, model, effort, kind string, tools bool, input, output, cacheRead, cacheWrite int64) {
+	t.addModelTokens(ctx, principal, provider, model, effort, kind, "search", tools, input, output, cacheRead, cacheWrite)
+}
+
+func (t *Telemetry) addModelTokens(ctx context.Context, principal, provider, model, effort, kind, call string, tools bool, input, output, cacheRead, cacheWrite int64) {
+	toolsLabel := "no"
+	if tools {
+		toolsLabel = "yes"
 	}
 	for _, tokens := range []struct {
 		kind  string
