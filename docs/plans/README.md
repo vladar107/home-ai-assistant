@@ -222,6 +222,7 @@ plan that links back to the earlier record.
 | 0210 | [Jev 1.16 and rechecked thresholds](0210-jev-1-16.md) | done |
 | 0211 | [Photo checks in shadow mode](0211-photo-checks-in-shadow.md) | done |
 | 0212 | [Open the session file directly](0212-open-the-session-file-directly.md) | done |
+| 0213 | [Marktplaats search fix and our own package lock](0213-marktplaats-search-and-packages.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

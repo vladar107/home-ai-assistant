@@ -26,6 +26,7 @@ compose.yaml              The single Compose file; three services per server
 proxy/Dockerfile          tinyproxy and socat, shared by every egress and relay
 proxy/egress.conf         Forward proxy settings shared by every egress
 marktplaats/Dockerfile    The server, built from the pinned upstream source
+marktplaats/uv.lock       Its Python packages, in place of upstream's lock file
 marktplaats/egress.filter The hosts that server may reach
 smoke/                    Checks that scripts/smoke runs on the NAS
 scripts/deploy            Build and start the committed configuration on the NAS
@@ -73,7 +74,20 @@ filter.
 2. Set `UPSTREAM_SHA` and `UPSTREAM_SHA256` (the SHA-256 of
    `https://github.com/<owner>/<repo>/archive/<sha>.tar.gz`) in its Dockerfile.
 3. If it reaches new hosts, add them to its `egress.filter`.
-4. Run the stack locally, run the smoke checks, commit, and deploy.
+4. Bring its `uv.lock` up to date, as below.
+5. Run the stack locally, run the smoke checks, commit, and deploy.
+
+`marktplaats/uv.lock` starts from upstream's and moves only the packages with
+known vulnerabilities. Make it with the uv version the Dockerfile pins, in an
+unpacked copy of the pinned upstream source, and copy the result back:
+
+```sh
+uv lock --upgrade-package <name>   # repeat the option for each package
+```
+
+The build fails when the lock file does not match upstream's `pyproject.toml`.
+Once upstream's own lock file has no vulnerable packages, delete ours and the
+`COPY uv.lock` line.
 
 ## Add a server
 
