@@ -165,6 +165,26 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+func TestEndlessStructuresAreRefusedPromptly(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		document []byte
+	}{
+		{"unterminated hex string", assemble([]content{{data: []byte("BT <41")}})},
+		{"page tree that contains itself", bytes.Replace(build([]string{"text"}), []byte("/Kids [4 0 R]"), []byte("/Kids [2 0 R]"), 1)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Below the worker's 20 s of CPU time, so its own limits cannot pass for a refusal.
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			text, err := pdftext.Extract(ctx, test.document)
+			if !errors.Is(err, pdftext.ErrNoText) && !errors.Is(err, pdftext.ErrMalformed) || text != "" {
+				t.Fatalf("Extract = %q, %v; want ErrNoText or ErrMalformed", text, err)
+			}
+		})
+	}
+}
+
 func TestCancelledContextStopsExtraction(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
