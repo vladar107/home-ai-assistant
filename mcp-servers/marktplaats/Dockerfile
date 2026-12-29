@@ -7,8 +7,8 @@ ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f63
 FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 
 FROM ${PYTHON_IMAGE} AS build
-ARG UPSTREAM_SHA=6a0232681c2db2e42c9095e140ec420f74652ae3
-ARG UPSTREAM_SHA256=bfc0f74b94cd8798867bb1dd4f32be730ab26b9a11935496e8705e1e3d04d634
+ARG UPSTREAM_SHA=98632c94d4973dab5bca53b8af5c8fd9715e7af5
+ARG UPSTREAM_SHA256=af5b2cc5699071c90938bb37bda8e4a5ec25cf5823a1dda4aea846993d0427b2
 ADD --checksum=sha256:${UPSTREAM_SHA256} \
     https://github.com/jasp-nerd/marktplaats-mcp/archive/${UPSTREAM_SHA}.tar.gz /tmp/upstream.tar.gz
 WORKDIR /app
