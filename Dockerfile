@@ -20,7 +20,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 FROM --platform=$TARGETPLATFORM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0
 
+# The base image still ships older versions of the last four with known vulnerabilities.
 RUN apk add --no-cache ca-certificates wget \
+        'busybox>=1.37.0-r35' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'zlib>=1.4-r0' \
     && addgroup -S -g 10001 homeagent \
     && adduser -S -D -H -u 10001 -G homeagent homeagent \
     && mkdir -p /var/lib/home-agent \
