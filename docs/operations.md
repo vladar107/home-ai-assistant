@@ -77,7 +77,7 @@ Tests need no credentials, Node, or Pi. They use temporary SQLite databases, a
 loopback Telegram simulator, and a Go subprocess that speaks Pi's RPC protocol:
 
 ```sh
-go test -race -gcflags='modernc.org/...=-race=false' ./...
+go test -race -gcflags='modernc.org/sqlite/lib=-race=false' -gcflags='modernc.org/libc/...=-race=false' ./...
 ```
 
 The race detector skips the generated SQLite code, which would take most of the run's

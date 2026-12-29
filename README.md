@@ -433,7 +433,7 @@ variables, and MCP servers through a catalog named by
 credentials:
 
 ```sh
-go test -race -gcflags='modernc.org/...=-race=false' ./...
+go test -race -gcflags='modernc.org/sqlite/lib=-race=false' -gcflags='modernc.org/libc/...=-race=false' ./...
 ```
 
 ## Documentation
