@@ -223,6 +223,7 @@ plan that links back to the earlier record.
 | 0211 | [Photo checks in shadow mode](0211-photo-checks-in-shadow.md) | done |
 | 0212 | [Open the session file directly](0212-open-the-session-file-directly.md) | done |
 | 0213 | [Marktplaats search fix and our own package lock](0213-marktplaats-search-and-packages.md) | done |
+| 0214 | [Pi 1.12.0](0214-pi-1-12.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

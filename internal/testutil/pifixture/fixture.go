@@ -31,7 +31,7 @@ type Report struct {
 	PromptID    string   `json:"prompt_id"`
 	Message     string   `json:"message"`
 	Images      []Image  `json:"images"`
-	// Pi 1.10.0 reads the contents of the file when the --system-prompt argument names one.
+	// Pi 1.12.0 reads the contents of the file when the --system-prompt argument names one.
 	SystemPrompt     string      `json:"system_prompt"`
 	SystemPromptMode os.FileMode `json:"system_prompt_mode"`
 	// Captured while the turn is running because the adapter removes the files after.
@@ -444,7 +444,7 @@ func run() error {
 		emit(map[string]any{"type": "message_end", "message": final})
 		settle()
 	case "fixture:pi-tools":
-		// Pi 1.10.0's own order for a parallel tool batch: turn_start precedes every assistant
+		// Pi 1.12.0's own order for a parallel tool batch: turn_start precedes every assistant
 		// request, and tool ends arrive in completion order before the tool result messages.
 		ack()
 		emit(map[string]string{"type": "agent_start"})
@@ -474,7 +474,7 @@ func run() error {
 		settle()
 	case "fixture:pi-retry", "fixture:pi-retry-exhausted", "fixture:pi-retry-busy", "fixture:pi-retry-capacity",
 		"fixture:pi-retry-reset", "fixture:pi-retry-slow-down", "fixture:pi-retry-unavailable", "fixture:pi-retry-524":
-		// Pi 1.10.0 schedules a retry only after the failed attempt's turn and run end, then
+		// Pi 1.12.0 schedules a retry only after the failed attempt's turn and run end, then
 		// sleeps through the backoff before starting a new run.
 		retryText := otherText
 		switch prompt.Message {
@@ -728,7 +728,7 @@ func run() error {
 		}
 		ack()
 		if len(prompt.Images) > 0 {
-			// Pi 1.10.0 repeats the user's message, images included, as it starts and as it ends.
+			// Pi 1.12.0 repeats the user's message, images included, as it starts and as it ends.
 			user := map[string]any{"role": "user", "content": userContent(prompt.Message, prompt.Images)}
 			emit(map[string]any{"type": "message_start", "message": user})
 			emit(map[string]any{"type": "message_end", "message": user})

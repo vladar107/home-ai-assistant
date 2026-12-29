@@ -29,7 +29,7 @@ func sessionFile(t *testing.T, cfg pi.Config, session string) string {
 	return paths[0]
 }
 
-// Pi 1.10.0 takes the session's ID and working directory from this line.
+// Pi 1.12.0 takes the session's ID and working directory from this line.
 func assertNewSession(t *testing.T, cfg pi.Config, path, session string) {
 	t.Helper()
 	info, err := os.Stat(path)
@@ -75,7 +75,7 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// The format is the one Pi 1.10.0 writes.
+// The format is the one Pi 1.12.0 writes.
 func writeSessionFile(t *testing.T, cfg pi.Config, session string, modified time.Time) string {
 	t.Helper()
 	directory := sessionDir(cfg, testPrincipal)

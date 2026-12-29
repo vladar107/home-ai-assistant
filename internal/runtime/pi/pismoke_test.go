@@ -38,7 +38,7 @@ func smokeConfig(t *testing.T) pi.Config {
 		WebSearchExtension: webSearch,
 	}
 	if cfg.ExpectedVersion == "" {
-		cfg.ExpectedVersion = "1.10.0"
+		cfg.ExpectedVersion = "1.12.0"
 	}
 	return cfg
 }
