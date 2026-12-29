@@ -14,6 +14,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/observability"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
 type decisionFixture struct {
@@ -29,7 +30,7 @@ func newDecisionFixture(t *testing.T, status int, answers string) decisionFixtur
 			w.WriteHeader(status)
 			return
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":`+answers+`}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.16.0","answers":`+answers+`}`)
 	}))
 	t.Cleanup(server.Close)
 	client, err := NewClient(Config{
@@ -51,32 +52,49 @@ func (f decisionFixture) decisions(t *testing.T, purpose, result string) int64 {
 	})
 }
 
-type markerStub struct{}
-
-func (markerStub) MarkSuspicious(string) {}
-
-func TestScreenDecisionsAreRecorded(t *testing.T) {
-	screen := func(f decisionFixture, optedIn bool) {
-		t.Helper()
-		if _, err := NewScreener(f.client, stubOptIn(optedIn), markerStub{}).Screen(context.Background(), "alice", "read_page", "text"); err != nil {
-			t.Fatal(err)
+func (f decisionFixture) wantDecision(t *testing.T, purpose, want string, results ...string) {
+	t.Helper()
+	for _, result := range results {
+		count := int64(0)
+		if result == want {
+			count = 1
+		}
+		if got := f.decisions(t, purpose, result); got != count {
+			t.Errorf("%s decisions = %d, want %d", result, got, count)
 		}
 	}
-	flagged := newDecisionFixture(t, http.StatusOK, `{"instructions_for_ai":{"type":"noul","noul":0.96},"requests_action":{"type":"noul","noul":0.1}}`)
-	screen(flagged, true)
-	clean := newDecisionFixture(t, http.StatusOK, `{"instructions_for_ai":{"type":"noul","noul":0.1},"requests_action":{"type":"noul","noul":0.1}}`)
-	screen(clean, true)
-	notOptedIn := newDecisionFixture(t, http.StatusOK, `{"instructions_for_ai":{"type":"noul","noul":0.96},"requests_action":{"type":"noul","noul":0.1}}`)
-	screen(notOptedIn, false)
+}
 
-	if got := flagged.decisions(t, "screen", "flagged"); got != 1 {
-		t.Errorf("flagged = %d, want 1", got)
-	}
-	if got := clean.decisions(t, "screen", "clean"); got != 1 {
-		t.Errorf("clean = %d, want 1", got)
-	}
-	if got := notOptedIn.decisions(t, "screen", "flagged") + notOptedIn.decisions(t, "screen", "clean"); got != 0 {
-		t.Errorf("a principal who did not opt in recorded %d decisions", got)
+func TestScreenFlagsInstructionsOrARequestedAction(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name         string
+		notOptedIn   bool
+		instructions string
+		action       string
+		decision     string
+	}{
+		{name: "both low", instructions: "0.1", action: "0.1", decision: "clean"},
+		{name: "both just below", instructions: "0.69", action: "0.89", decision: "clean"},
+		{name: "instructions at 0.7", instructions: "0.7", action: "0.1", decision: "flagged"},
+		{name: "action at 0.9", instructions: "0.1", action: "0.9", decision: "flagged"},
+		{name: "both high", instructions: "0.96", action: "0.96", decision: "flagged"},
+		{name: "not opted in", notOptedIn: true, instructions: "0.96", action: "0.96"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newDecisionFixture(t, http.StatusOK, `{"instructions_for_ai":{"type":"noul","noul":`+test.instructions+`},"requests_action":{"type":"noul","noul":`+test.action+`}}`)
+			registry := turnstate.New(nil)
+			flagged, err := NewScreener(f.client, stubOptIn(!test.notOptedIn), registry).Screen(context.Background(), "alice", "read_page", "text")
+			want := test.decision == "flagged"
+			if err != nil || flagged != want {
+				t.Fatalf("screen = %v %v, want %v", flagged, err, want)
+			}
+			if suspicious := registry.Exposure("alice") == turnstate.LevelSuspicious; suspicious != want {
+				t.Fatalf("suspicious = %v, want %v", suspicious, want)
+			}
+			f.wantDecision(t, "screen", test.decision, "flagged", "clean")
+		})
 	}
 }
 

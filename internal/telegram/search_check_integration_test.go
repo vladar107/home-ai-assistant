@@ -101,7 +101,7 @@ func newSearchJudgeStub(t *testing.T, noul float64, status int) *searchJudgeStub
 			w.WriteHeader(stub.status)
 			return
 		}
-		fmt.Fprintf(w, `{"model":"jev-1.13.0","answers":{"serves":{"type":"noul","noul":%v}}}`, stub.noul)
+		fmt.Fprintf(w, `{"model":"jev-1.16.0","answers":{"serves":{"type":"noul","noul":%v}}}`, stub.noul)
 	}))
 	t.Cleanup(stub.server.Close)
 	return stub

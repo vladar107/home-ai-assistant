@@ -92,7 +92,7 @@ func askHint(t *testing.T, repository routes.Repository, principalID string, off
 			t.Errorf("request is not JSON: %s", body)
 		}
 		mu.Unlock()
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"tool":{"type":"choice","choice":"`+offered[0]+`","confidence":0.9}}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.16.0","answers":{"tool":{"type":"choice","choice":"`+offered[0]+`","confidence":0.9}}}`)
 	}))
 	t.Cleanup(server.Close)
 	var logs bytes.Buffer

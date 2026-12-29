@@ -51,7 +51,7 @@ func TestAskSendsPinnedRedactedRequestAndParsesAnswers(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Error(err)
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{
+		_, _ = io.WriteString(w, `{"model":"jev-1.16.0","answers":{
 			"asked":{"type":"noul","noul":0.95},
 			"tool":{"type":"choice","choice":"nas_search","confidence":0.9,"probabilities":{"nas_search":0.95,"none":0.05}}
 		},"usage":{"input_tokens":10,"output_tokens":2}}`)
@@ -74,7 +74,7 @@ func TestAskSendsPinnedRedactedRequestAndParsesAnswers(t *testing.T) {
 	if authorization != "Bearer test-key" {
 		t.Errorf("authorization = %q", authorization)
 	}
-	if got.Model != "jev-1.13.0" {
+	if got.Model != "jev-1.16.0" {
 		t.Errorf("model = %q", got.Model)
 	}
 	if got.State["message"] != "mail me at [email]" {
@@ -100,7 +100,7 @@ func TestAskSendsPinnedRedactedRequestAndParsesAnswers(t *testing.T) {
 	if _, ok := answers.Noul("missing"); ok {
 		t.Error("missing answer must not be found")
 	}
-	if answers.Model() != "jev-1.13.0" {
+	if answers.Model() != "jev-1.16.0" {
 		t.Errorf("model = %q", answers.Model())
 	}
 

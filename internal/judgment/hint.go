@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// Calibrate it with the labelled run in plan 0029.
+	// Checked in plan 0210: no wrong tool reached it.
 	hintConfidence     = 0.7
 	hintNone           = "none"
 	hintDescriptionMax = 300

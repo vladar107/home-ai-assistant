@@ -12,9 +12,9 @@ import (
 
 const (
 	searchPurpose = "search"
-	// A search that serves the request is expected well above this, like the intent check's
-	// calibrated threshold.
-	searchOffRequestBelow = 0.3
+	// Calibrated in plan 0210: searches that serve the request scored 0.61 and above, others 0.49
+	// and below.
+	searchOffRequestBelow = 0.55
 	searchQuestionID      = "serves"
 	maximumQueryRunes     = 500
 )

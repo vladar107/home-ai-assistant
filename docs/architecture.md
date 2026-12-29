@@ -2732,7 +2732,7 @@ and no network.
      blob), a bare host name, a site-naming search operator, or more than 500
      characters: `confirm`. These detectors need no TypeSafe key;
   5. for principals who opted in, a Jev question over the redacted query and the
-     user's recent messages, whether the search serves the request, below 0.3:
+     user's recent messages, whether the search serves the request, below 0.55:
      `confirm`. A TypeSafe failure falls through to the next step;
   6. otherwise `allow`.
   `confirm` proposes a `web_search` approval, "Search the web for: ...", with the

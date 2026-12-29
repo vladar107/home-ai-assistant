@@ -20,7 +20,7 @@ import (
 
 const (
 	defaultEndpoint = "https://api.typesafe.ai/v1/systemone"
-	defaultModel    = "jev-1.13.0"
+	defaultModel    = "jev-1.16.0"
 	responseLimit   = 1 << 20
 	defaultTimeout  = 5 * time.Second
 

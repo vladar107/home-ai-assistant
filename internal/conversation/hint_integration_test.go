@@ -240,7 +240,7 @@ func runHintTurn(t *testing.T, answer string, delay time.Duration, message strin
 
 func choice(name string, confidence float64) string {
 	answer, _ := json.Marshal(map[string]any{
-		"model": "jev-1.13.0",
+		"model": "jev-1.16.0",
 		"answers": map[string]any{"tool": map[string]any{
 			"type": "choice", "choice": name, "confidence": confidence,
 		}},

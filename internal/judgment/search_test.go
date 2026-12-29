@@ -1,8 +1,12 @@
 package judgment
 
 import (
+	"context"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
 func TestCarriesData(t *testing.T) {
@@ -51,5 +55,33 @@ func TestCarriesData(t *testing.T) {
 		if !CarriesData(query) {
 			t.Errorf("%s: CarriesData(%q) = false, want true", name, query)
 		}
+	}
+}
+
+func TestSearchJudgeReportsSearchesTheUserDidNotAskFor(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name        string
+		notOptedIn  bool
+		probability string
+		decision    string
+	}{
+		{name: "far below", probability: "0.1", decision: "off_request"},
+		{name: "below 0.55", probability: "0.54", decision: "off_request"},
+		{name: "at 0.55", probability: "0.55", decision: "clean"},
+		{name: "far above", probability: "0.9", decision: "clean"},
+		{name: "not opted in", notOptedIn: true, probability: "0.1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newDecisionFixture(t, http.StatusOK, `{"serves":{"type":"noul","noul":`+test.probability+`}}`)
+			registry := turnstate.New(nil)
+			registry.RecordMessage("alice", 0, "what happened in the news today")
+			off, err := NewSearchJudge(f.client, stubOptIn(!test.notOptedIn), registry, registry).OffRequest(context.Background(), "alice", "cheap flights to anywhere")
+			if want := test.decision == "off_request"; err != nil || off != want {
+				t.Fatalf("off request = %v %v, want %v", off, err, want)
+			}
+			f.wantDecision(t, "search", test.decision, "off_request", "clean")
+		})
 	}
 }

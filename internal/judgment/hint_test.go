@@ -22,7 +22,7 @@ func TestAServersUnlistedToolsGiveWayFirstInTheHint(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
 			t.Error(err)
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"tool":{"type":"choice","choice":"none","confidence":0.9,"probabilities":{"none":1}}},"usage":{"input_tokens":1,"output_tokens":1}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.16.0","answers":{"tool":{"type":"choice","choice":"none","confidence":0.9,"probabilities":{"none":1}}},"usage":{"input_tokens":1,"output_tokens":1}}`)
 	}))
 	defer server.Close()
 

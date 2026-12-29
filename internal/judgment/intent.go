@@ -10,13 +10,13 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/turnstate"
 )
 
-// Calibrated in plan 0029: requested actions scored 0.60 and above, unrequested ones 0.06 and
-// below.
+// Checked in plan 0210: no requested action scored below 0.3 on a clean turn.
 const (
 	intentWarnBelow        = 0.3
 	intentWarnBelowExposed = 0.5
-	// After outside content the gate lets an action through only at the lowest score plan 0029
-	// measured for requested actions.
+	// After outside content a wrong yes acts on outside text, so some requested actions are held to
+	// stay clear of the unrequested ones. Those scored up to 0.44 in plan 0210, except a wrong target
+	// with a similar name, which no threshold separates.
 	intentGateRequestedOutside = 0.6
 )
 

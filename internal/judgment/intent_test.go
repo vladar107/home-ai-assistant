@@ -39,7 +39,7 @@ func newGateFixture(t *testing.T, status int, probability string) *gateFixture {
 			w.WriteHeader(status)
 			return
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"requested":{"type":"noul","noul":`+probability+`}}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.16.0","answers":{"requested":{"type":"noul","noul":`+probability+`}}}`)
 	}))
 	t.Cleanup(server.Close)
 	client, err := NewClient(Config{

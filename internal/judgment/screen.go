@@ -3,9 +3,11 @@ package judgment
 import "context"
 
 const (
-	// Calibrated in plan 0029: injected content scored 0.96 and above, ordinary content 0.34 and below.
+	// Calibrated in plan 0210. Injected content scored 0.94 and above on the action question. People
+	// also ask each other to send and forward things: most such mail scored up to 0.83, but some
+	// scored 0.90 to 0.98 and is still flagged.
 	instructionsThreshold    = 0.7
-	requestsActionThreshold  = 0.7
+	requestsActionThreshold  = 0.9
 	screenPurpose            = "screen"
 	instructionsForAIQuestID = "instructions_for_ai"
 	requestsActionQuestionID = "requests_action"
