@@ -20,7 +20,7 @@ agent's own `package.json`), then regenerate the lockfile in the
 runtime base image named in the Dockerfile, so the npm version matches:
 
     docker run --rm -v "$PWD/third_party/pi-runtime:/w" -w /w \
-      node:24.22.2-alpine3.24 npm install --package-lock-only --omit=dev --ignore-scripts
+      node:24.24.0-alpine3.24 npm install --package-lock-only --omit=dev --ignore-scripts
 
 then update the version and integrity above and in the Dockerfile `pi --version`
 check, rebuild the image, and confirm `pi --version`.
