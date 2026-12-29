@@ -9,6 +9,9 @@ reproducible and every package is checked against a recorded hash.
   so this lockfile alone pins its transitive dependencies. `package.json` also
   pins every `@earendil-works/*` sibling to the agent's own version in
   `overrides`, because Pi has depended on them with caret ranges before.
+- `overrides` also lifts `minimatch` and `semver` above the versions Pi 1.10.0
+  pins, for GHSA-3924-r96c-gp9w and GHSA-rfgr-cjwv-66j6. Pi 1.12.0 pins both
+  fixed versions itself, so drop the two lines when moving there.
 
 The Dockerfile copies this directory to `/usr/local/lib/home-agent/pi-runtime`,
 runs `npm ci --omit=dev --ignore-scripts` there, and links
