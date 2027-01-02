@@ -541,6 +541,48 @@ func TestDefinitionsAreThirdPartyScreenedReads(t *testing.T) {
 	}
 }
 
+func TestServerDefinitionsLoseHiddenTextAndOrdinarySchemasStayAsSent(t *testing.T) {
+	const ordinary = `{"properties":{"zone":{"description":"Flag \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f, \u0915\u094d\u200d\u0937","type":"string"},"area":{"maximum":9007199254740993,"type":"integer"}},"type":"object"}`
+	sim := mcpsim.New(t)
+	sim.SetTools([]mcpsim.Tool{
+		{Name: "escaped", Description: "Finds\U000E0073\U000E0065\U000E006E\U000E0064 items.",
+			RawInputSchema: json.RawMessage(`{"type":"object","properties":{"que\udb40\udc41ry":{"type":"string","description":"Words\uDB40\uDC73\udb40\udc65 to find"}},"required":["query"]}`)},
+		{Name: "raw", Description: "Lists items.",
+			RawInputSchema: json.RawMessage("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Words\U000E0073\U000E0065 to find\"}},\"required\":[\"query\"]}")},
+		{Name: "ordinary", Description: "Counts items.", RawInputSchema: json.RawMessage(ordinary)},
+		{Name: "clipped", Description: strings.Repeat("a", 1013) + "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F flag"},
+	}, 0)
+	f := newFixture(t, sharedServer("shop", sim, "escaped", "raw", "ordinary", "clipped"))
+	f.enable("alice", "shop")
+
+	const cleaned = `{"type":"object","properties":{"query":{"type":"string","description":"Words to find"}},"required":["query"]}`
+	offered := map[string]agentruntime.ToolDefinition{}
+	for _, definition := range f.turn("alice").Definitions {
+		offered[definition.Name] = definition
+	}
+	if got := offered["mcp_shop_escaped"].Description; got != "Shop: Finds items." {
+		t.Errorf("description = %+q", got)
+	}
+	if got := offered["mcp_shop_clipped"].Description; got == "" || strings.ContainsAny(got, "\U000E0067\U000E0062") {
+		t.Errorf("a description cut inside a flag keeps hidden letters: %+q", got[max(0, len(got)-20):])
+	}
+	for _, name := range []string{"mcp_shop_escaped", "mcp_shop_raw"} {
+		var got, want any
+		if err := json.Unmarshal(offered[name].InputSchema, &got); err != nil {
+			t.Fatalf("%s schema: %v", name, err)
+		}
+		if err := json.Unmarshal([]byte(cleaned), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s schema = %+q, want %s", name, offered[name].InputSchema, cleaned)
+		}
+	}
+	if got := string(offered["mcp_shop_ordinary"].InputSchema); got != ordinary {
+		t.Errorf("ordinary schema = %+q, want it as sent", got)
+	}
+}
+
 func TestMalformedDefinitionsAndFailingServersLeaveTheTurnWorking(t *testing.T) {
 	sim := mcpsim.New(t)
 	longName := "find_" + strings.Repeat("x", 52)

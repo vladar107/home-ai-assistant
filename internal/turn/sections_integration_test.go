@@ -17,6 +17,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/testutil"
 	"github.com/vladar107/home-ai-assistant/internal/turn"
 	"github.com/vladar107/home-ai-assistant/internal/watch"
+	"github.com/vladar107/home-ai-assistant/internal/wiring"
 )
 
 type sectionsRuntime struct {
@@ -129,5 +130,89 @@ func TestAFailingSectionReadLeavesOnlyThatSectionOut(t *testing.T) {
 	}
 	if empty := runtime.last().Jobs; empty != "" {
 		t.Fatalf("a user with no routes or watches got sections: %q", empty)
+	}
+}
+
+type hiddenText struct{}
+
+const hiddenAddress = "Ask\U000E0073\U000E0065\U000E006E\U000E0064 jan\U000E0041@example.com"
+
+func (hiddenText) Render(context.Context, string) (string, error) { return hiddenAddress, nil }
+func (hiddenText) TakeNotes(string, string) []string              { return nil }
+func (hiddenText) PromptSection(context.Context, string) string   { return hiddenAddress }
+
+func TestNoModelRunCarriesHiddenTextOrAnAddressItSplits(t *testing.T) {
+	t.Parallel()
+	store := testutil.OpenStore(t, filepath.Join(t.TempDir(), "state", "assistant.sqlite"))
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.BootstrapConfiguredPrincipals(t.Context(), []identity.ConfiguredPrincipal{{ID: "alice", DisplayName: "Alice", TelegramUserID: 101}}); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	provider := &sectionsRuntime{}
+	sections := []turn.Section{hiddenText{}}
+	engine, err := turn.New(turn.Config{TurnTimeout: time.Minute, Memory: hiddenText{}, Sections: sections, ScheduledSections: sections},
+		wiring.PlaceholderRuntime(store, provider, true, logger), connected{}, noTools{}, logger, plainTelemetry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const session = "11111111-1111-4111-8111-111111111111"
+	for _, test := range []struct {
+		name         string
+		run          func(context.Context) error
+		memory, jobs bool
+	}{
+		{"chat", func(ctx context.Context) error {
+			_, err := engine.Run(ctx, turn.Run{PrincipalID: "alice", SessionID: session, Message: hiddenAddress, Memory: hiddenAddress})
+			return err
+		}, true, true},
+		{"scheduled", func(ctx context.Context) error {
+			_, err := engine.RunScheduled(ctx, "alice", "schedule/aaaa", hiddenAddress, agentruntime.ModelEffort{})
+			return err
+		}, true, true},
+		{"check", func(ctx context.Context) error {
+			_, err := engine.RunCheck(ctx, "alice", hiddenAddress)
+			return err
+		}, true, false},
+		{"extract", func(ctx context.Context) error {
+			_, err := engine.RunExtract(ctx, "alice", hiddenAddress)
+			return err
+		}, false, false},
+		{"task", func(ctx context.Context) error {
+			_, err := engine.RunTask(ctx, turn.TaskRun{PrincipalID: "alice", Turn: "task/aaaa", SessionID: session, Message: hiddenAddress})
+			return err
+		}, true, true},
+		{"rewrite", func(ctx context.Context) error {
+			_, err := engine.RewriteAlert(ctx, "alice", "Dutch", hiddenAddress)
+			return err
+		}, false, false},
+		{"tab name", func(ctx context.Context) error {
+			// The scripted answer is no tab name; only the request matters here.
+			_, _ = engine.NameTab(ctx, "alice", hiddenAddress, hiddenAddress, nil)
+			return nil
+		}, false, false},
+	} {
+		before := len(provider.requests)
+		if err := test.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		if len(provider.requests) != before+1 {
+			t.Fatalf("%s reached the provider %d times, want once", test.name, len(provider.requests)-before)
+		}
+		request := provider.last()
+		for _, part := range []struct {
+			name, text string
+			filled     bool
+		}{{"message", request.Message, true}, {"memory", request.Memory, test.memory}, {"sections", request.Jobs, test.jobs}} {
+			if !part.filled {
+				if part.text != "" {
+					t.Errorf("%s %s = %+q, want none", test.name, part.name, part.text)
+				}
+				continue
+			}
+			if !strings.Contains(part.text, "Ask \u27e6email-") || strings.ContainsAny(part.text, "\U000E0041\U000E0065") || strings.Contains(part.text, "@example.com") {
+				t.Errorf("%s %s = %+q, want the visible text with the address as a placeholder", test.name, part.name, part.text)
+			}
+		}
 	}
 }

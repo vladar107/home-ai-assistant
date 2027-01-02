@@ -485,7 +485,7 @@ internal/project/      per-user projects with checklists, their tools, and tab s
 internal/intake/       intake records of incoming content and the inbox check
 internal/looseend/     tracked deadlines and promises, their daily scan and nudges
 internal/export/       a user's own data as a signed file, and restoring it
-internal/clip/ localtime/ weekday/ httpretry/ testutil/  small shared helpers
+internal/clip/ tagchars/ localtime/ weekday/ httpretry/ testutil/  small shared helpers
 internal/store/sqlite/ persistence and migrations
 deploy/                Compose files and configuration examples
 mcp-servers/           MCP servers as a Compose project of their own

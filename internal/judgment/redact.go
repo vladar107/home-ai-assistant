@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 const (
@@ -59,7 +61,7 @@ var (
 )
 
 func Redact(text string) Redacted {
-	text = strings.ToValidUTF8(text, "")
+	text = tagchars.Strip(strings.ToValidUTF8(text, ""))
 	text = urlPattern.ReplaceAllStringFunc(text, urlHost)
 	text = emailPattern.ReplaceAllString(text, "[email]")
 	text = jwtPattern.ReplaceAllString(text, "[token]")
@@ -107,7 +109,8 @@ func Redact(text string) Redacted {
 	text = replaceBounded(phonePattern, text, redactPhone)
 
 	if utf8.RuneCountInString(text) > maximumRedactedRunes {
-		text = string([]rune(text)[:maximumRedactedRunes])
+		// The cut can split a flag and leave its hidden letters.
+		text = tagchars.Strip(string([]rune(text)[:maximumRedactedRunes]))
 	}
 	return Redacted{text: text}
 }

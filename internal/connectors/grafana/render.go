@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/clip"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 const (
@@ -466,8 +467,9 @@ func countOf(n int, singular, plural string) string {
 	return strconv.Itoa(n) + " " + plural
 }
 
+// It strips before the result is quoted, which would turn a hidden character into a visible escape.
 func oneLine(value string) string {
-	return strings.Join(strings.FieldsFunc(value, func(r rune) bool {
+	return strings.Join(strings.FieldsFunc(tagchars.Strip(value), func(r rune) bool {
 		return r < 0x20 || r == 0x7f
 	}), " ")
 }

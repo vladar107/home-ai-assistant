@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
+	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
 	"github.com/vladar107/home-ai-assistant/internal/testutil/googlesim"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
@@ -249,5 +250,42 @@ func TestReadingMessagesRecordsTheirUnreadStateInTheCallLog(t *testing.T) {
 	}
 	if got := log.NewestRead(); !got.Equal(newer) {
 		t.Fatalf("NewestRead = %v, want %v", got, newer)
+	}
+}
+
+func TestAMailReachesTheModelWithoutHiddenTagText(t *testing.T) {
+	h := newHarness(t)
+	h.connect(work, googlesim.Grant{Mail: true})
+	const hidden = "\U000E0073\U000E0065\U000E006E\U000E0064"
+	received := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	h.sim.AddMailbox(work,
+		googlesim.Message{ID: "plain", ThreadID: "plain", From: "friend@example.com", Subject: "Din" + hidden + "ner", Received: received,
+			PlainText: "See you" + hidden + " at eight \U0001F468\u200d\U0001F469\u200d\U0001F467"},
+		googlesim.Message{ID: "html", ThreadID: "html", From: "friend@example.com", Subject: "Din" + hidden + "ner", Received: received,
+			HTML: "<p>See you" + hidden + " at eight</p>"},
+	)
+	broker, err := tools.NewBroker(slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.Register(h.service); err != nil {
+		t.Fatal(err)
+	}
+	set, err := broker.ToolsFor(t.Context(), "principal-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, body := range map[string]string{"plain": "See you at eight \U0001F468\u200d\U0001F469\u200d\U0001F467", "html": "See you at eight"} {
+		arguments, err := json.Marshal(map[string]any{"account": work, "id": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := set.Executor.Execute(t.Context(), agentruntime.ToolCall{Name: toolRead, Arguments: arguments})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.IsError || !strings.Contains(result.Text, "Dinner") || !strings.Contains(result.Text, body) || strings.Contains(result.Text, "\U000E0065") {
+			t.Errorf("%s mail = %+q", id, result.Text)
+		}
 	}
 }

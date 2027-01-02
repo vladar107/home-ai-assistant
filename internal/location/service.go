@@ -12,6 +12,7 @@ import (
 
 	"github.com/vladar107/home-ai-assistant/internal/approval"
 	"github.com/vladar107/home-ai-assistant/internal/module"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 const moduleVersion = "0.1.0"
@@ -373,8 +374,9 @@ func ago(elapsed time.Duration) string {
 	}
 }
 
+// It strips before the result is quoted, which would turn a hidden character into a visible escape.
 func oneLine(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
+	text = strings.Join(strings.Fields(tagchars.Strip(text)), " ")
 	if runes := []rune(text); len(runes) > 120 {
 		return string(runes[:120]) + "…"
 	}

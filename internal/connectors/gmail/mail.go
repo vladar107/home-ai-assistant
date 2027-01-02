@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/connectors/google"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 var ErrMessageGone = errors.New("the message is no longer in the mailbox")
@@ -157,7 +158,7 @@ func (s *Service) ReadMail(ctx context.Context, principalID string, ref MailRef)
 	if parsed, err := mail.ParseAddress(from); err == nil {
 		from = parsed.Address
 	}
-	text := messageText(message.Payload)
+	text := tagchars.Strip(messageText(message.Payload))
 	text = strings.ToValidUTF8(wholeRunes(text[:min(len(text), maximumReadBytes)]), "")
 	return Mail{
 		MailRef: read, From: strings.ToLower(strings.TrimSpace(from)), Subject: header(message.Payload, "Subject"),

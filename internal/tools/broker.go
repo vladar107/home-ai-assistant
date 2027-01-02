@@ -22,6 +22,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/personal"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
 	agentruntime "github.com/vladar107/home-ai-assistant/internal/runtime"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 const (
@@ -713,6 +714,7 @@ func (e *turnExecutor) call(ctx context.Context, call agentruntime.ToolCall, bin
 		e.run.MarkExternal("")
 	}
 	result, err := binding.provider.Execute(callCtx, e.principalID, Call{Name: call.Name, Arguments: call.Arguments})
+	result.Text = tagchars.Strip(result.Text)
 	switch {
 	case err != nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
 		return "timeout", "", agentruntime.ToolResult{Text: prompt.ToolTimedOut, IsError: true}, Result{}

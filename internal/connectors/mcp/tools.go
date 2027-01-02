@@ -13,6 +13,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/config"
 	"github.com/vladar107/home-ai-assistant/internal/integration"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 	"github.com/vladar107/home-ai-assistant/internal/tools"
 )
 
@@ -512,7 +513,7 @@ func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.D
 	}
 	description := allowed.Description
 	if description == "" {
-		description = strings.TrimSpace(tool.Description)
+		description = strings.TrimSpace(tagchars.Strip(tool.Description))
 	}
 	if description == "" {
 		return tools.Definition{}, false
@@ -527,7 +528,7 @@ func define(server config.MCPServer, allowed config.MCPTool, tool Tool) (tools.D
 	}
 	return tools.Definition{
 		Name:           name,
-		Description:    clip.Runes(server.Title+": "+description, maximumDescription),
+		Description:    tagchars.Strip(clip.Runes(server.Title+": "+description, maximumDescription)),
 		InputSchema:    schema,
 		Risk:           risk,
 		Timeout:        callTimeout,
@@ -566,5 +567,23 @@ func cleanSchema(raw json.RawMessage) (json.RawMessage, bool) {
 	if err != nil || len(encoded) > maximumSchemaBytes {
 		return nil, false
 	}
-	return encoded, true
+	return stripSchema(encoded)
+}
+
+// The raw schema can spell a hidden character as an escape, so the check reads it decoded. Only a
+// schema that holds one is encoded again, which sorts its properties.
+func stripSchema(schema json.RawMessage) (json.RawMessage, bool) {
+	var decoded any
+	if err := json.Unmarshal(schema, &decoded); err != nil {
+		return nil, false
+	}
+	plain, err := json.Marshal(decoded)
+	if err != nil {
+		return nil, false
+	}
+	stripped := tagchars.Strip(string(plain))
+	if stripped == string(plain) {
+		return schema, true
+	}
+	return json.RawMessage(stripped), true
 }

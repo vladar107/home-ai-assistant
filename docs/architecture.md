@@ -606,7 +606,7 @@ tab name and rewrite, goes through it.
   whole, and the run's `Response` and `Final` are resolved before the turn reads
   them. The broker's own checks run on resolved arguments and raw results:
   `MarkExternal` and the TypeSafe screener see the text the provider returned,
-  and proposals, cards and saved records hold real values. The eval recorder
+  without Unicode tag characters, and proposals, cards and saved records hold real values. The eval recorder
   wraps the decorator from outside, so a case's checks compare real values; Pi's
   session files and the fixture's input show what the model received.
 - **Earlier conversations.** Pi's session files hold the tokens the model saw.
@@ -2814,6 +2814,10 @@ and no network.
   local network; its egress proxy and the operator's network configuration do.
 - **Untrusted input.** Tool results, web pages, email, and model output are marked
   and treated as data. Private and loopback addresses are refused by the web tools.
+  Unicode tag characters, which a person cannot see and a model can read as letters,
+  are removed from tool results and errors, from the message, memory, and sections of
+  every turn, from MCP tool descriptions, and from what TypeSafe reads; flag emoji keep
+  theirs. The provider's own web search never passes through this code.
 - **NAS isolation by mount.** The shared folder is mounted read-only; homes and
   inboxes are writable, and a confirmed save only adds a new file there. The
   per-principal roots file decides which user sees which folders, which are

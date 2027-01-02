@@ -66,7 +66,7 @@ func New(config Config, runtime agentruntime.AgentRuntime, gate ConnectionGate, 
 		config.ScheduledTurnTimeout = config.TurnTimeout
 	}
 	return &Engine{
-		runtime:   runtime,
+		runtime:   visibleText{runtime},
 		gate:      gate,
 		tools:     toolProvider,
 		config:    config,

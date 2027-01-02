@@ -655,6 +655,41 @@ func TestMailDropsAnItemWhoseNumberIsNotInTheMessage(t *testing.T) {
 	}
 }
 
+func TestHiddenTextInAMailNeitherReachesTheModelNorCostsTheParcel(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		padding int
+	}{
+		{"padding longer than the prompt's limit", 2990},
+		{"padding longer than the mailbox read limit", 10000},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			padding := strings.Repeat("\U000E0069", test.padding)
+			h.deliver("m-1", "ship@example-shop.test", strings.Repeat("\U000E0069", 400)+"Your parcel", padding+"Number 123456\U000E00427890 is on its way", time.Hour)
+			h.expect(reply(item{MessageID: "m1", Carrier: "dhl", Number: dhlNumber, Title: "Kettle"}))
+			h.run()
+			if len(h.extractor.prompts) != 1 {
+				t.Fatalf("extractions = %d, want 1", len(h.extractor.prompts))
+			}
+			prompt := h.extractor.prompts[0]
+			for _, shown := range []string{"> Subject: Your parcel\n", "> Number " + dhlNumber + " is on its way\n"} {
+				if !strings.Contains(prompt, shown) {
+					t.Errorf("the prompt lacks %q", shown)
+				}
+			}
+			if strings.ContainsAny(prompt, "\U000E0042\U000E0069") {
+				t.Error("the prompt holds hidden text")
+			}
+			if found := h.parcels(); len(found) != 1 || found[0].Number != dhlNumber {
+				t.Errorf("parcels = %+v, want the number from the mail", found)
+			}
+		})
+	}
+}
+
 func TestMailPrefersTheNumbersOwnCarrierAndStripsAddressesWithAPath(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

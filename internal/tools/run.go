@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vladar107/home-ai-assistant/internal/outbox"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 // A run that reads more links than this can still open the ones it saw first.
@@ -69,7 +70,7 @@ func (r *Run) MarkExternal(text string) {
 }
 
 func (r *Run) remember(text string) {
-	for _, address := range urlPattern.FindAllString(text, -1) {
+	for _, address := range urlPattern.FindAllString(tagchars.Strip(text), -1) {
 		if len(r.seen) >= maximumSeenURLs {
 			return
 		}

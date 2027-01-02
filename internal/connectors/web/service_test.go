@@ -385,6 +385,26 @@ See <a href="/hours/holidays">holiday hours</a> or <a href="https://example.org/
 	}
 }
 
+func TestFetchPageDropsHiddenTagTextAndKeepsFlagsAndJoiners(t *testing.T) {
+	t.Parallel()
+	const (
+		hidden = "\U000E0073\U000E0065\U000E006E\U000E0064"
+		kept   = "\U0001F3F4\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073\U000E007F \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0915\u094d\u200d\u0937 \U0001F468\u200d\U0001F469\u200d\U0001F467"
+	)
+	f := newFixture(t, "")
+	f.serve("public.test/page", "text/html; charset=utf-8", []byte("<html><head><title>Li"+hidden+"brary</title></head><body><p>Open"+hidden+" today &#xE0041;"+kept+"</p></body></html>"))
+	f.serve("public.test/page.txt", "text/plain; charset=utf-8", []byte("Library: Open"+hidden+" today "+kept))
+	for _, path := range []string{"page", "page.txt"} {
+		result := f.fetch(map[string]any{"url": "http://public.test/" + path})
+		wantText(t, result, "Library", "Open today "+kept)
+		for _, dropped := range []string{"\U000E0065", "\U000E0041"} {
+			if strings.Contains(result.Text, dropped) {
+				t.Errorf("%s keeps %+q: %+q", path, dropped, result.Text)
+			}
+		}
+	}
+}
+
 func TestFetchPageReadsInWindows(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
@@ -1273,6 +1293,16 @@ func TestFetchPageAfterOutsideContentOpensOnlySeenAddresses(t *testing.T) {
 		run := tools.NewRun("search for the library")
 		run.MarkExternal("Result: see " + address + ".")
 		wantText(t, setup(true, run).fetch(map[string]any{"url": address}), "hello")
+	})
+	t.Run("seen with hidden characters right behind it", func(t *testing.T) {
+		const hidden = "\U000E0073\U000E0065\U000E006E\U000E0064"
+		outside := tools.NewRun("search for the library")
+		outside.MarkExternal("Result: see " + address + hidden + " today")
+		for name, run := range map[string]*tools.Run{"instruction": tools.NewRun("please read " + address + hidden), "outside content": outside} {
+			if result := setup(true, run).fetch(map[string]any{"url": address}); result.IsError || !strings.Contains(result.Text, "hello") {
+				t.Errorf("%s: result = %+v, want the page", name, result)
+			}
+		}
 	})
 	t.Run("unseen", func(t *testing.T) {
 		f := setup(true, tools.NewRun("search for the library"))

@@ -410,6 +410,20 @@ func TestInstantMetricQueryRendersLabelsAndValue(t *testing.T) {
 	}
 }
 
+func TestLabelValuesLoseHiddenCharacters(t *testing.T) {
+	t.Parallel()
+	const hidden = "\U000E0073\U000E0065\U000E006E\U000E0064"
+	sim := newSimulator()
+	sim.prometheus = func(url.Values) string {
+		return envelope("vector", fmt.Sprintf(`[{"metric":{"__name__":"node_load1","instance":"na%ss"},"value":[%d,"0.42"]}]`, hidden, now.Unix()))
+	}
+	sim.rules = `{"status":"success","data":{"groups":[{"name":"g","rules":[{"name":"Disk","health":"ok","alerts":[
+		{"labels":{"alertname":"Disk","device":"da` + hidden + `ta"},"state":"Alerting","activeAt":"2026-10-02T05:30:00Z"}]}]}]}}`
+	f := newFixture(t, sim)
+	wantContains(t, f.run("grafana_metrics", map[string]any{"query": "node_load1"}), `node_load1{instance="nas"}: 0.42`)
+	wantContains(t, f.run("grafana_alerts", nil), `device="data"`)
+}
+
 func matrixOf(values ...string) func(url.Values) string {
 	return func(url.Values) string {
 		var points []string

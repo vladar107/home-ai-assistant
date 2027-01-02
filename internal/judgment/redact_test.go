@@ -104,6 +104,9 @@ func TestRedact(t *testing.T) {
 		{"slash command", "/help me", "/help me"},
 		{"file name", "invoice-2024.pdf", "invoice-2024.pdf"},
 		{"long slug name", "a-very-long-descriptive-file-name-for-the-tax-return.pdf", "a-very-long-descriptive-file-name-for-the-tax-return.pdf"},
+		{"hidden text", "see\U000E0073\U000E0065\U000E006E\U000E0064 this", "see this"},
+		{"email split by a hidden character", "mail jan\U000E0041@exam\U000E0042ple.com please", "mail [email] please"},
+		{"flag", "won by \U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F", "won by \U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F"},
 		{"plain text", "Move the meeting to Friday at 15:00.", "Move the meeting to Friday at 15:00."},
 	}
 	for _, tc := range cases {
@@ -122,6 +125,10 @@ func TestRedactHandlesInvalidUTF8AndLength(t *testing.T) {
 	long := strings.Repeat("word ", maximumRedactedRunes)
 	if got := utf8.RuneCountInString(Redact(long).String()); got != maximumRedactedRunes {
 		t.Errorf("rune count = %d, want %d", got, maximumRedactedRunes)
+	}
+	flag := "\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F"
+	if got := Redact(strings.Repeat("a ", maximumRedactedRunes/2-2) + flag).String(); strings.ContainsAny(got, "\U000E0067\U000E0062") {
+		t.Errorf("a flag cut at the limit leaves hidden letters: %+q", got[len(got)-20:])
 	}
 	if !Redact("").Empty() {
 		t.Error("empty input must give an empty Redacted")

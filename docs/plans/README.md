@@ -225,6 +225,7 @@ plan that links back to the earlier record.
 | 0213 | [Marktplaats search fix and our own package lock](0213-marktplaats-search-and-packages.md) | done |
 | 0214 | [Pi 1.12.0](0214-pi-1-12.md) | done |
 | 0215 | [Cheaper web searches](0215-cheaper-web-searches.md) | done |
+| 0216 | [Strip invisible tag characters from outside text](0216-strip-invisible-tag-characters.md) | done |
 
 Start new plans from [the template](TEMPLATE.md). Run `scripts/check-plans`
 before every commit.

@@ -19,6 +19,7 @@ import (
 	"github.com/vladar107/home-ai-assistant/internal/locale"
 	"github.com/vladar107/home-ai-assistant/internal/modelreply"
 	"github.com/vladar107/home-ai-assistant/internal/prompt"
+	"github.com/vladar107/home-ai-assistant/internal/tagchars"
 )
 
 const (
@@ -430,12 +431,20 @@ func ExtractionPrompt(messages []gmail.Mail, carriers Carriers) string {
 	builder.WriteString(prompt.ToolResultUntrusted)
 	for index, message := range messages {
 		fmt.Fprintf(&builder, "\nMessage m%d\n", index+1)
-		builder.WriteString(quote("From: " + message.From))
-		builder.WriteString(quote("Subject: " + clip.Runes(message.Subject, 300)))
+		builder.WriteString(quote("From: " + tagchars.Strip(message.From)))
+		builder.WriteString(quote("Subject: " + shownSubject(message)))
 		builder.WriteString(quote("Received: " + message.Received.UTC().Format(time.RFC3339)))
-		builder.WriteString(quote(clip.Runes(message.Text, maximumMailRunes)))
+		builder.WriteString(quote(shownText(message)))
 	}
 	return builder.String()
+}
+
+func shownSubject(message gmail.Mail) string {
+	return clip.Runes(tagchars.Strip(message.Subject), 300)
+}
+
+func shownText(message gmail.Mail) string {
+	return clip.Runes(tagchars.Strip(message.Text), maximumMailRunes)
 }
 
 func carrierIDs(carriers Carriers) []string {
@@ -527,7 +536,7 @@ func (m *MailSource) candidate(item mailItem, message gmail.Mail, now time.Time)
 		return Parcel{}, false
 	}
 	// The model reads outside text, so what it reports must be in the message it names.
-	shown := squash(clip.Runes(message.Subject, 300) + "\n" + clip.Runes(message.Text, maximumMailRunes))
+	shown := squash(shownSubject(message) + "\n" + shownText(message))
 	if (number != "" && !strings.Contains(shown, number)) || (order != "" && !strings.Contains(shown, squash(order))) {
 		return Parcel{}, false
 	}

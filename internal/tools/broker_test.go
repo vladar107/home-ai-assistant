@@ -594,6 +594,55 @@ func TestUnscreenedToolsSendNothingToTypeSafe(t *testing.T) {
 	}
 }
 
+type recordedScreens struct{ texts []string }
+
+func (r *recordedScreens) Screen(_ context.Context, _, _, text string) (bool, error) {
+	r.texts = append(r.texts, text)
+	return false, nil
+}
+
+func TestHiddenTextReachesNeitherTheModelNorTheScreener(t *testing.T) {
+	t.Parallel()
+	const hidden, visible = "The fare\U000E0062\U000E0075\U000E0079 is 12 euros.", "The fare is 12 euros."
+	broker := testBroker(t)
+	screens := &recordedScreens{}
+	broker.SetScreener(screens)
+	page := testDefinition("read_page", 0)
+	page.ThirdParty, page.Screen = true, true
+	failing := testDefinition("read_mail", 0)
+	failing.ThirdParty = true
+	provider := &fakeProvider{
+		principal:   testPrincipal,
+		definitions: []Definition{page, failing, testDefinition("own_error", 0)},
+		respond: func(_ context.Context, call Call) (Result, error) {
+			return Result{Text: hidden, IsError: call.Name != "read_page"}, nil
+		},
+	}
+	if err := broker.Register(provider); err != nil {
+		t.Fatal(err)
+	}
+	set, err := broker.ToolsFor(context.Background(), testPrincipal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]agentruntime.ToolResult{
+		"read_page": {Text: prompt.ToolResultUntrusted + visible},
+		"read_mail": {Text: prompt.ToolResultUntrusted + visible, IsError: true},
+		"own_error": {Text: visible, IsError: true},
+	} {
+		got, err := set.Executor.Execute(context.Background(), agentruntime.ToolCall{Name: name, Arguments: json.RawMessage(`{}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Text != want.Text || got.IsError != want.IsError {
+			t.Errorf("%s = %+q (error %v), want %+q", name, got.Text, got.IsError, want.Text)
+		}
+	}
+	if len(screens.texts) != 1 || screens.texts[0] != visible {
+		t.Errorf("screened texts = %+q, want %+q", screens.texts, visible)
+	}
+}
+
 func TestFailedCallsGiveTheirBudgetBackUpToTheCeiling(t *testing.T) {
 	t.Parallel()
 	broker := testBroker(t)
